@@ -13,7 +13,7 @@ GTA HUB – deine GTA-Skripte in einem Fenster
                     per virtuellem Controller im Hintergrund, startet GTA bei Bedarf selbst
   Arena-Grind     – Einstellungen + Start deines Arena-War-Skripts (v1, läuft für sich),
                     gespeicherte Spieler verwalten und als Helper/Winner 2 einsetzen
-  Makros          – F1 Snacks, F2 Panzerung, F3 Auto einlagern, F4/F5 Sparrow bestellen/einlagern
+  Makros          – F1 Snacks, F2 Panzerung, F3 Auto einlagern, F5/F6 Sparrow bestellen/einlagern (F4 frei für Alt+F4)
                     (1:1 aus GTAHotkeys.ahk, greift nur wenn GTA läuft)
   Einstellungen   – deine GTA-settings.xml, sicher im Hub gespeichert
 
@@ -116,7 +116,7 @@ SetTimer(HubAktualisieren, 500)
 SetTimer(() => ArenaGrind.Pruefen(), 2000)
 SetTimer(() => (GtaStart.NachGtaEnde(), GtaEinstellungen.PauseAus()), 5000)   ; nach GTA-Ende: Einstellungen zurück, Pause aus
 SetTimer(() => GtaTon.Pruefen(), 300)          ; GTA im Hintergrund stumm, vorne laut
-SetTimer(HookWache, 1000)                        ; F1–F5 auch dann, wenn GTA nach dem Hub startet
+SetTimer(HookWache, 1000)                        ; Makro-Tasten auch dann, wenn GTA nach dem Hub startet
 HubAktualisieren()
 
 ; ==============================================================================
@@ -127,8 +127,8 @@ HubAktualisieren()
 F1::Makros.Makro(1)
 F2::Makros.Makro(2)
 F3::Makros.Makro(3)
-F4::Makros.Makro(4)
-F5::Makros.Makro(5)
+F5::Makros.Makro(4)          ; F4 bleibt frei (Alt+F4)
+F6::Makros.Makro(5)
 #HotIf
 
 ; Hub öffnen / wieder weg (zurück zu GTA): Umschalt+F11.
@@ -396,7 +396,7 @@ HubErstellen() {
     ; SEITE: Makros
     ; ==========================================================================
     NeueSeite("makros")
-    titel(Ue("Makros"), Ue("F-Tasten fürs Interaktionsmenü · F1–F3 1:1 aus GTAHotkeys.ahk · F4/F5 Sparrow"), h.Akzent["makros"])
+    titel(Ue("Makros"), Ue("F-Tasten fürs Interaktionsmenü · F1–F3 1:1 aus GTAHotkeys.ahk · F5/F6 Sparrow"), h.Akzent["makros"])
 
     g.SetFont("s15 w700 c" Farbe.GEDIMMT, "Segoe UI")
     h.HkStatus := A("Text", "x" CX " y86 w" CW, Ue("● An"))
@@ -412,7 +412,7 @@ HubErstellen() {
 
     g.SetFont("s8 w400 c" Farbe.LEISE, "Segoe UI")
     A("Text", "x" CX " y" (y + 6) " w" CW,
-        Ue("Greift nur, wenn GTA läuft – sonst bleiben F1–F5 für andere Programme frei. Pausiert, solange "
+        Ue("Greift nur, wenn GTA läuft – sonst bleiben die F-Tasten für andere Programme frei. Pausiert, solange "
         . "Arena-Grind läuft; während Cashflow kassiert, werden Makros übersprungen."))
 
     ; Schalter: der leuchtende Teil ist der aktuelle Zustand
@@ -1040,7 +1040,7 @@ TreiberInstallieren() {
 
 ; Tastatur-Hook neu einhängen, sobald GTA aktiv wird. Windows ruft den zuletzt
 ; eingehängten Hook zuerst auf. Startet GTA nach dem Hub (Windows-Autostart) und hängt
-; einen eigenen Hook ein, der F1–F5 nicht weiterreicht, sieht der Hub die Tasten sonst nie.
+; einen eigenen Hook ein, der die F-Tasten nicht weiterreicht, sieht der Hub die Tasten sonst nie.
 HookWache() {
     static warAktiv := false
     aktiv := WinActive(GTA) ? true : false
@@ -1337,13 +1337,13 @@ StufenAnzeigen(h, hoch, fehl) {
 SeiteMakros(h) {
     an := Makros.Aktiv
     if !an
-        t := Ue("○ Aus  ·  F1–F5 sind frei"), f := Farbe.GEDIMMT
+        t := Ue("○ Aus  ·  F-Tasten sind frei"), f := Farbe.GEDIMMT
     else if ArenaGrind.Laeuft
         t := Ue("⏸ Pausiert  ·  Arena-Grind läuft"), f := Farbe.GELB
     else if !WinExist(GTA)
         t := Ue("● An  ·  greift, sobald GTA läuft"), f := Farbe.BLAU
     else
-        t := Ue("● An  ·  F1–F5 bereit"), f := Farbe.GRUEN
+        t := Ue("● An  ·  F1–F3, F5, F6 bereit"), f := Farbe.GRUEN
     Faerbe(h.HkStatus, f)
     Setze(h.HkStatus, t)
     Faerbe(h.HkAn, an ? "FFFFFF" : Farbe.LEISE, an ? Farbe.BTN_START : Farbe.BG2)

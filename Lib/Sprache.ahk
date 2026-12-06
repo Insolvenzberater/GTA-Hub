@@ -253,10 +253,10 @@ class Sprache {
         )
         m.Set(
         ; --- Makros ---
-        "F-Tasten fürs Interaktionsmenü · F1–F3 1:1 aus GTAHotkeys.ahk · F4/F5 Sparrow", "F keys for the interaction menu · F1–F3 1:1 from GTAHotkeys.ahk · F4/F5 Sparrow",
+        "F-Tasten fürs Interaktionsmenü · F1–F3 1:1 aus GTAHotkeys.ahk · F5/F6 Sparrow", "F keys for the interaction menu · F1–F3 1:1 from GTAHotkeys.ahk · F5/F6 Sparrow",
         "● An", "● On",
-        "Greift nur, wenn GTA läuft – sonst bleiben F1–F5 für andere Programme frei. Pausiert, solange Arena-Grind läuft; während Cashflow kassiert, werden Makros übersprungen.",
-            "Only active while GTA is running – otherwise F1–F5 stay free for other programs. Paused while Arena Grind runs; while Cashflow is collecting, macros are skipped.",
+        "Greift nur, wenn GTA läuft – sonst bleiben die F-Tasten für andere Programme frei. Pausiert, solange Arena-Grind läuft; während Cashflow kassiert, werden Makros übersprungen.",
+            "Only active while GTA is running – otherwise the F keys stay free for other programs. Paused while Arena Grind runs; while Cashflow is collecting, macros are skipped.",
         "MAKROS", "MACROS",
         "An", "On",
         "Aus", "Off",
@@ -266,10 +266,10 @@ class Sprache {
         "Auto einlagern", "Store car",
         "Sparrow bestellen", "Request Sparrow",
         "Sparrow einlagern", "Store Sparrow",
-        "○ Aus  ·  F1–F5 sind frei", "○ Off  ·  F1–F5 are free",
+        "○ Aus  ·  F-Tasten sind frei", "○ Off  ·  F keys are free",
         "⏸ Pausiert  ·  Arena-Grind läuft", "⏸ Paused  ·  Arena Grind running",
         "● An  ·  greift, sobald GTA läuft", "● On  ·  active once GTA runs",
-        "● An  ·  F1–F5 bereit", "● On  ·  F1–F5 ready",
+        "● An  ·  F1–F3, F5, F6 bereit", "● On  ·  F1–F3, F5, F6 ready",
         "Cashflow kassiert gerade – Makro übersprungen", "Cashflow is collecting – macro skipped"
 
         )

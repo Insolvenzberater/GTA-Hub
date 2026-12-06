@@ -2,7 +2,7 @@
 ; Modul: Makros – F-Tasten fürs Interaktionsmenü
 ; ==============================================================================
 ; F1–F3: 1:1 aus GTAHotkeys.ahk – Tasten-Codes, Halte- und Wartezeiten unverändert.
-; F4/F5: Sparrow bestellen / einlagern (deine Tastenfolgen, Timings wie F3).
+; F5/F6: Sparrow bestellen / einlagern (F4 bleibt frei für Alt+F4) (deine Tastenfolgen, Timings wie F3).
 ; WICHTIG: Im Hub kein SetKeyDelay ändern – sonst stimmen die Timings nicht mehr.
 ;
 ; Neu gegenüber der Einzel-Datei:
@@ -16,8 +16,8 @@ class Makros {
     static Laeuft := false
 
     ; Hotkeys nur aktiv, wenn eingeschaltet, GTA läuft, Arena War nicht läuft und GTA nicht
-    ; gerade hochfährt. Ohne GTA bleiben F1–F5 für andere Programme frei (Hub läuft ja immer mit).
-    ; Wird nur beim Drücken von F1–F5 abgefragt -> ignorierte Tasten landen im Protokoll.
+    ; gerade hochfährt. Ohne GTA bleiben die F-Tasten für andere Programme frei (Hub läuft ja immer mit).
+    ; Wird nur beim Drücken der Makro-Tasten abgefragt -> ignorierte Tasten landen im Protokoll.
     static Bereit {
         get {
             static zuletzt := 0
@@ -35,12 +35,12 @@ class Makros {
         ["F1", "Snack-Menü"],
         ["F2", "Panzerungs-Menü"],
         ["F3", "Auto einlagern"],
-        ["F4", "Sparrow bestellen"],
-        ["F5", "Sparrow einlagern"]
+        ["F5", "Sparrow bestellen"],
+        ["F6", "Sparrow einlagern"]
     ]
 
     static Makro(nr) {
-        Protokoll("Makro: F" nr " gedrückt (" this.Liste[nr][2] ")  [GTA "
+        Protokoll("Makro: " this.Liste[nr][1] " gedrückt (" this.Liste[nr][2] ")  [GTA "
             . (WinActive(GTA) ? "aktiv" : "NICHT aktiv") "]")
         if Cashflow.SequenzAktiv {
             Info(Ue("Cashflow kassiert gerade – Makro übersprungen"))
@@ -151,12 +151,12 @@ class Makros {
         }
     }
 
-    ; --- F4 / F5: Sparrow bestellen bzw. einlagern (getrennt – nach dem Einlagern hat
+    ; --- F5 / F6: Sparrow bestellen bzw. einlagern (getrennt – nach dem Einlagern hat
     ; GTA einen Cooldown, direkt neu bestellen geht nicht) ---
     ; Tastenfolgen von dir. Haltezeiten wie F3: M 30 ms, alles andere 1 ms.
     ; Davor 3x Rücktaste wie bei F1–F3, damit kein Menü mehr offen ist, wenn M kommt.
 
-    ; F4 – Bestellen: M, 8x hoch, Enter, 2x hoch, Enter, 1x runter, Enter
+    ; F5 – Bestellen: M, 8x hoch, Enter, 2x hoch, Enter, 1x runter, Enter
     static SparrowBestellen() {
         if !this.SparrowStart()
             return
@@ -166,7 +166,7 @@ class Makros {
         BlockInput(false)
     }
 
-    ; F5 – Einlagern: M, 8x hoch, Enter, 2x hoch, Enter, 3x runter, Enter, 2x hoch, Enter,
+    ; F6 – Einlagern: M, 8x hoch, Enter, 2x hoch, Enter, 3x runter, Enter, 2x hoch, Enter,
     ; 4x Rechtsklick
     static SparrowEinlagern() {
         if !this.SparrowStart()

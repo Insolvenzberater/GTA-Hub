@@ -10,7 +10,7 @@ English and German UI (switch at the bottom left: **DE | EN**).
 - **Cashflow**: sends out your crews (hangar, warehouse, agents), empties the safes and keeps you from being kicked for being AFK. Uses a virtual Xbox controller, so GTA can stay in the background while you do something else.
 - **GTA + Cashflow**: starts GTA via Steam or Epic, goes through story mode into an invite-only session and then starts Cashflow.
 - **Arena Grind**: starts the Arena War AFK script (`Module/ArenaWar.ahk`, AutoHotkey v1) for 2–3 accounts, with a saved player list.
-- **Macros**: F1–F5 for the interaction menu (snacks, armor, store car, request/store Sparrow). Only active while GTA runs.
+- **Macros**: F1–F3 and F5/F6 for the interaction menu (snacks, armor, store car, request/store Sparrow) – F4 stays free for Alt+F4. Only active while GTA runs.
 - **GTA settings**: keeps a safe copy of your `settings.xml` and restores it after the hub's GTA start.
 - GTA is muted while it's in the background, **Shift+F11** opens/hides the hub, optional mini overlay.
 
@@ -54,7 +54,7 @@ This project is not affiliated with Rockstar Games or Take-Two Interactive.
 
 ## Deutsch
 
-Kleiner AutoHotkey-v2-Hub für **GTA V Enhanced**: Cashflow (Crews losschicken, Safes leeren, Anti-AFK über einen virtuellen Xbox-Controller – GTA darf im Hintergrund bleiben), GTA-Start bis in eine Einladungssitzung, Arena-Grind, F1–F5-Makros und Schutz deiner GTA-Einstellungen. Sprache unten links umschalten (**DE | EN**), **Umschalt+F11** öffnet den Hub.
+Kleiner AutoHotkey-v2-Hub für **GTA V Enhanced**: Cashflow (Crews losschicken, Safes leeren, Anti-AFK über einen virtuellen Xbox-Controller – GTA darf im Hintergrund bleiben), GTA-Start bis in eine Einladungssitzung, Arena-Grind, F-Tasten-Makros (F4 bleibt frei) und Schutz deiner GTA-Einstellungen. Sprache unten links umschalten (**DE | EN**), **Umschalt+F11** öffnet den Hub.
 
 Voraussetzungen: AutoHotkey v2 (64-Bit), für Arena-Grind zusätzlich v1.1, ViGEmBus-Treiber (Installer liegt in `Lib/`), **Steam Input für GTA an**. Start: `GTA-Hub.ahk` ausführen. Deine Daten landen in `Daten/` und gehören nie zum Repository.
 
