@@ -1,0 +1,482 @@
+"""Windows-Funktionen (ctypes): Fenster, Prozesse, Tastatur/Maus senden, BlockInput.
+
+Alles, was AutoHotkey eingebaut hatte (WinExist, WinActivate, Send, BlockInput …), hier
+direkt über die Windows-API – ohne Zusatzpakete.
+"""
+import ctypes
+import os
+import threading
+import time
+import winreg
+from ctypes import wintypes
+
+user32 = ctypes.WinDLL("user32", use_last_error=True)
+kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+dwmapi = ctypes.WinDLL("dwmapi")
+shell32 = ctypes.WinDLL("shell32")
+
+HWND = wintypes.HWND
+LPARAM = wintypes.LPARAM
+WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, HWND, LPARAM)
+
+# --- Signaturen (Zeiger-Rückgaben MÜSSEN gesetzt sein, sonst 64-Bit-Fehler) ---
+user32.EnumWindows.argtypes = [WNDENUMPROC, LPARAM]
+user32.GetForegroundWindow.restype = HWND
+user32.GetWindowThreadProcessId.argtypes = [HWND, ctypes.POINTER(wintypes.DWORD)]
+user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+user32.IsWindowVisible.argtypes = [HWND]
+user32.IsWindow.argtypes = [HWND]
+user32.IsIconic.argtypes = [HWND]
+user32.ShowWindow.argtypes = [HWND, ctypes.c_int]
+user32.SetForegroundWindow.argtypes = [HWND]
+user32.BringWindowToTop.argtypes = [HWND]
+user32.AttachThreadInput.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.BOOL]
+user32.GetWindowTextW.argtypes = [HWND, wintypes.LPWSTR, ctypes.c_int]
+user32.GetWindowTextLengthW.argtypes = [HWND]
+user32.GetClassNameW.argtypes = [HWND, wintypes.LPWSTR, ctypes.c_int]
+user32.GetWindowLongPtrW.argtypes = [HWND, ctypes.c_int]
+user32.GetWindowLongPtrW.restype = ctypes.c_ssize_t
+user32.PostMessageW.argtypes = [HWND, wintypes.UINT, wintypes.WPARAM, LPARAM]
+user32.SetWindowPos.argtypes = [HWND, HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.UINT]
+user32.GetClientRect.argtypes = [HWND, ctypes.POINTER(wintypes.RECT)]
+user32.GetWindowRect.argtypes = [HWND, ctypes.POINTER(wintypes.RECT)]
+user32.ClientToScreen.argtypes = [HWND, ctypes.POINTER(wintypes.POINT)]
+user32.GetSystemMetrics.argtypes = [ctypes.c_int]
+user32.GetAsyncKeyState.argtypes = [ctypes.c_int]
+user32.GetAsyncKeyState.restype = ctypes.c_short
+user32.BlockInput.argtypes = [wintypes.BOOL]
+user32.keybd_event.argtypes = [wintypes.BYTE, wintypes.BYTE, wintypes.DWORD, ctypes.c_size_t]
+user32.GetCursorPos.argtypes = [ctypes.POINTER(wintypes.POINT)]
+user32.MapVirtualKeyW.argtypes = [wintypes.UINT, wintypes.UINT]
+user32.MapVirtualKeyW.restype = wintypes.UINT
+user32.VkKeyScanW.argtypes = [wintypes.WCHAR]
+user32.VkKeyScanW.restype = ctypes.c_short
+user32.GetLastInputInfo.argtypes = [ctypes.c_void_p]
+kernel32.GetTickCount.restype = wintypes.DWORD
+kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+kernel32.OpenProcess.restype = wintypes.HANDLE
+kernel32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
+                                                ctypes.POINTER(wintypes.DWORD)]
+kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+kernel32.GetCurrentThreadId.restype = wintypes.DWORD
+kernel32.GetCurrentThread.restype = wintypes.HANDLE
+kernel32.SetThreadPriority.argtypes = [wintypes.HANDLE, ctypes.c_int]
+dwmapi.DwmGetWindowAttribute.argtypes = [HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD]
+dwmapi.DwmSetWindowAttribute.argtypes = [HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD]
+
+GTA_EXE = ("gta5_enhanced.exe", "gta5.exe")
+GTA_ENHANCED = ("gta5_enhanced.exe",)
+
+# Eigene Tastendrücke tragen diese Markierung (der eigene Tastatur-Hook übergeht sie)
+MARKE = 0x47544148          # "GTAH"
+
+
+# ==============================================================================
+# PROZESSE
+# ==============================================================================
+
+_namen_cache: dict = {}
+_namen_lock = threading.Lock()
+
+
+def prozess_pfad(pid: int) -> str:
+    h = kernel32.OpenProcess(0x1000, False, pid)        # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return ""
+    try:
+        buf = ctypes.create_unicode_buffer(1024)
+        n = wintypes.DWORD(1024)
+        if kernel32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(n)):
+            return buf.value
+        return ""
+    finally:
+        kernel32.CloseHandle(h)
+
+
+def prozess_name(pid: int) -> str:
+    """Name der .exe (klein geschrieben). Kurz gecacht – Fenster-Suche läuft oft."""
+    jetzt = time.monotonic()
+    with _namen_lock:
+        e = _namen_cache.get(pid)
+        if e and jetzt - e[1] < 2.0:
+            return e[0]
+    name = os.path.basename(prozess_pfad(pid)).lower()
+    with _namen_lock:
+        if len(_namen_cache) > 500:
+            _namen_cache.clear()
+        _namen_cache[pid] = (name, jetzt)
+    return name
+
+
+def fenster_pid(hwnd) -> int:
+    pid = wintypes.DWORD()
+    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    return pid.value
+
+
+# ==============================================================================
+# FENSTER
+# ==============================================================================
+
+def fenster_liste(nur_sichtbare: bool = True) -> list:
+    """Alle Hauptfenster in Z-Reihenfolge (oberstes zuerst), wie WinGetList."""
+    erg = []
+
+    def cb(hwnd, _):
+        if not nur_sichtbare or user32.IsWindowVisible(hwnd):
+            erg.append(hwnd)
+        return True
+    user32.EnumWindows(WNDENUMPROC(cb), 0)
+    return erg
+
+
+def finde_fenster(exe_namen=GTA_EXE, klasse: str = "") -> int:
+    """Erstes sichtbares Fenster eines dieser Programme (wie WinExist('ahk_exe …'))."""
+    for hwnd in fenster_liste():
+        if klasse and fenster_klasse(hwnd) != klasse:
+            continue
+        if not exe_namen or prozess_name(fenster_pid(hwnd)) in exe_namen:
+            return hwnd
+    return 0
+
+
+def gta_fenster() -> int:
+    return finde_fenster(GTA_EXE)
+
+
+def vordergrund() -> int:
+    return user32.GetForegroundWindow() or 0
+
+
+def ist_aktiv(hwnd) -> bool:
+    return bool(hwnd) and vordergrund() == hwnd
+
+
+def gta_aktiv() -> bool:
+    fg = vordergrund()
+    return bool(fg) and prozess_name(fenster_pid(fg)) in GTA_EXE
+
+
+def existiert(hwnd) -> bool:
+    return bool(hwnd) and bool(user32.IsWindow(hwnd))
+
+
+def sichtbar(hwnd) -> bool:
+    return bool(hwnd) and bool(user32.IsWindowVisible(hwnd))
+
+
+def minimiert(hwnd) -> bool:
+    return bool(user32.IsIconic(hwnd))
+
+
+def hat_besitzer(hwnd) -> bool:
+    """Gehört zu einem anderen Fenster (Menü, Popup) – kein eigenständiges Hauptfenster."""
+    return bool(user32.GetWindow(HWND(hwnd), 4))                    # GW_OWNER
+
+
+def fenster_titel(hwnd) -> str:
+    n = user32.GetWindowTextLengthW(hwnd)
+    buf = ctypes.create_unicode_buffer(n + 1)
+    user32.GetWindowTextW(hwnd, buf, n + 1)
+    return buf.value
+
+
+def fenster_klasse(hwnd) -> str:
+    buf = ctypes.create_unicode_buffer(256)
+    user32.GetClassNameW(hwnd, buf, 256)
+    return buf.value
+
+
+def ex_style(hwnd) -> int:
+    return user32.GetWindowLongPtrW(hwnd, -20)          # GWL_EXSTYLE
+
+
+def verborgen_uwp(hwnd) -> bool:
+    cloaked = wintypes.DWORD(0)
+    dwmapi.DwmGetWindowAttribute(hwnd, 14, ctypes.byref(cloaked), 4)   # DWMWA_CLOAKED
+    return bool(cloaked.value)
+
+
+def innen_rechteck(hwnd):
+    """Innenbereich (ohne Rahmen) in Bildschirm-Koordinaten -> (x, y, b, h) oder None."""
+    r = wintypes.RECT()
+    if not user32.GetClientRect(hwnd, ctypes.byref(r)):
+        return None
+    p = wintypes.POINT(0, 0)
+    user32.ClientToScreen(hwnd, ctypes.byref(p))
+    return p.x, p.y, r.right - r.left, r.bottom - r.top
+
+
+def fenster_rechteck(hwnd):
+    r = wintypes.RECT()
+    if not user32.GetWindowRect(hwnd, ctypes.byref(r)):
+        return None
+    return r.left, r.top, r.right - r.left, r.bottom - r.top
+
+
+def aktivieren(hwnd) -> bool:
+    """Wie WinActivate: Fenster sicher nach vorne holen."""
+    if not existiert(hwnd):
+        return False
+    if minimiert(hwnd):
+        user32.ShowWindow(hwnd, 9)                      # SW_RESTORE
+    if vordergrund() == hwnd:
+        return True
+    eigen = kernel32.GetCurrentThreadId()
+    fg = vordergrund()
+    threads = {user32.GetWindowThreadProcessId(fg, None) if fg else 0,
+               user32.GetWindowThreadProcessId(hwnd, None)}
+    verbunden = [t for t in threads if t and t != eigen and user32.AttachThreadInput(eigen, t, True)]
+    try:
+        user32.BringWindowToTop(hwnd)
+        user32.SetForegroundWindow(hwnd)
+    finally:
+        for t in verbunden:
+            user32.AttachThreadInput(eigen, t, False)
+    if vordergrund() != hwnd:
+        # Letzter Versuch wie bei AutoHotkey: kurz Alt tippen, dann nochmal
+        user32.keybd_event(0x12, 0, 0, MARKE)
+        user32.keybd_event(0x12, 0, 2, MARKE)
+        user32.SetForegroundWindow(hwnd)
+    return vordergrund() == hwnd
+
+
+def warte_aktiv(hwnd, sekunden: float) -> bool:
+    ende = time.monotonic() + sekunden
+    while time.monotonic() < ende:
+        if vordergrund() == hwnd:
+            return True
+        time.sleep(0.05)
+    return vordergrund() == hwnd
+
+
+def minimieren(hwnd) -> None:
+    if existiert(hwnd):
+        user32.PostMessageW(hwnd, 0x0112, 0xF020, 0)    # WM_SYSCOMMAND, SC_MINIMIZE
+
+
+def ohne_fokus_zeigen(hwnd) -> None:
+    user32.ShowWindow(hwnd, 4)                          # SW_SHOWNOACTIVATE
+
+
+def nach_hinten(hwnd) -> None:
+    user32.SetWindowPos(hwnd, HWND(1), 0, 0, 0, 0, 0x13)   # HWND_BOTTOM, NOSIZE|NOMOVE|NOACTIVATE
+
+
+def immer_oben(hwnd, an: bool) -> None:
+    user32.SetWindowPos(hwnd, HWND(-1 if an else -2), 0, 0, 0, 0, 0x13)
+
+
+def ist_immer_oben(hwnd) -> bool:
+    return bool(ex_style(hwnd) & 0x8)                   # WS_EX_TOPMOST
+
+
+def schliessen(hwnd) -> None:
+    if existiert(hwnd):
+        user32.PostMessageW(hwnd, 0x0010, 0, 0)         # WM_CLOSE
+
+
+def schliessen_klasse(klasse: str, exe: str = "") -> None:
+    """Wie WinClose('ahk_class …'): erstes sichtbares Fenster dieser Klasse schließen."""
+    for hwnd in fenster_liste():
+        if fenster_klasse(hwnd) == klasse and (not exe or prozess_name(fenster_pid(hwnd)) == exe.lower()):
+            schliessen(hwnd)
+            return
+
+
+def dunkle_titelleiste(hwnd, rund: bool = False) -> None:
+    an = ctypes.c_int(1)
+    dwmapi.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(an), 4)        # DWMWA_USE_IMMERSIVE_DARK_MODE
+    if rund:
+        pref = ctypes.c_int(2)                                          # DWMWCP_ROUND
+        dwmapi.DwmSetWindowAttribute(hwnd, 33, ctypes.byref(pref), 4)
+    rahmen = ctypes.c_int(0x46_3F_3F)                                   # COLORREF (BGR) 3F3F46
+    dwmapi.DwmSetWindowAttribute(hwnd, 34, ctypes.byref(rahmen), 4)
+
+
+# ==============================================================================
+# BILDSCHIRM / LEERLAUF / ADMIN
+# ==============================================================================
+
+def bildschirm() -> tuple:
+    """Virtueller Bildschirm (alle Monitore): x, y, b, h"""
+    return (user32.GetSystemMetrics(76), user32.GetSystemMetrics(77),
+            user32.GetSystemMetrics(78), user32.GetSystemMetrics(79))
+
+
+def hauptbildschirm() -> tuple:
+    return user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)
+
+
+class _LASTINPUTINFO(ctypes.Structure):
+    _fields_ = [("cbSize", wintypes.UINT), ("dwTime", wintypes.DWORD)]
+
+
+def leerlauf_ms() -> int:
+    """Seit wann keine Eingabe mehr (wie A_TimeIdle)."""
+    li = _LASTINPUTINFO(ctypes.sizeof(_LASTINPUTINFO), 0)
+    if not user32.GetLastInputInfo(ctypes.byref(li)):
+        return 0
+    return (kernel32.GetTickCount() - li.dwTime) & 0xFFFFFFFF
+
+
+def ist_admin() -> bool:
+    try:
+        return bool(shell32.IsUserAnAdmin())
+    except OSError:
+        return False
+
+
+def eingaben_sperren(an: bool) -> None:
+    """BlockInput (braucht Adminrechte)."""
+    user32.BlockInput(bool(an))
+
+
+def wach_halten(an: bool) -> None:
+    """PC nicht in den Energiesparmodus gehen lassen (Bildschirme dürfen ausgehen).
+    Gilt pro Thread – immer aus demselben Thread (Oberfläche) aufrufen."""
+    ES_CONTINUOUS, ES_SYSTEM_REQUIRED = 0x80000000, 0x00000001
+    kernel32.SetThreadExecutionState(ES_CONTINUOUS | (ES_SYSTEM_REQUIRED if an else 0))
+
+
+# ==============================================================================
+# TASTATUR / MAUS SENDEN (SendInput)
+# ==============================================================================
+
+class _MOUSEINPUT(ctypes.Structure):
+    _fields_ = [("dx", wintypes.LONG), ("dy", wintypes.LONG), ("mouseData", wintypes.DWORD),
+                ("dwFlags", wintypes.DWORD), ("time", wintypes.DWORD), ("dwExtraInfo", ctypes.c_size_t)]
+
+
+class _KEYBDINPUT(ctypes.Structure):
+    _fields_ = [("wVk", wintypes.WORD), ("wScan", wintypes.WORD), ("dwFlags", wintypes.DWORD),
+                ("time", wintypes.DWORD), ("dwExtraInfo", ctypes.c_size_t)]
+
+
+class _HARDWAREINPUT(ctypes.Structure):
+    _fields_ = [("uMsg", wintypes.DWORD), ("wParamL", wintypes.WORD), ("wParamH", wintypes.WORD)]
+
+
+class _INPUTUNION(ctypes.Union):
+    _fields_ = [("mi", _MOUSEINPUT), ("ki", _KEYBDINPUT), ("hi", _HARDWAREINPUT)]
+
+
+class _INPUT(ctypes.Structure):
+    _fields_ = [("type", wintypes.DWORD), ("u", _INPUTUNION)]
+
+
+user32.SendInput.argtypes = [wintypes.UINT, ctypes.POINTER(_INPUT), ctypes.c_int]
+
+# Tastennamen wie im alten Hub -> (vk, scancode)
+_NAMEN = {
+    "enter": (0x0D, 0x1C), "esc": (0x1B, 0x01), "backspace": (0x08, 0x0E), "space": (0x20, 0x39),
+    "up": (0x26, 0x148), "down": (0x28, 0x150), "left": (0x25, 0x14B), "right": (0x27, 0x14D),
+    "home": (0x24, 0x147), "tab": (0x09, 0x0F),
+    "shift": (0xA0, 0x2A), "ctrl": (0xA2, 0x1D), "alt": (0xA4, 0x38), "lwin": (0x5B, 0x15B), "rwin": (0x5C, 0x15C),
+}
+_MAUS = {"lbutton": (0x0002, 0x0004), "rbutton": (0x0008, 0x0010), "mbutton": (0x0020, 0x0040)}
+
+
+def taste_code(name: str):
+    """'vk0Dsc01C' / 'Enter' / 'w' -> (vk, sc) – wie AutoHotkeys Tastennamen."""
+    n = name.strip()
+    low = n.lower()
+    if low.startswith("vk"):
+        teile = low[2:].split("sc")
+        vk = int(teile[0], 16)
+        sc = int(teile[1], 16) if len(teile) > 1 and teile[1] else user32.MapVirtualKeyW(vk, 0)
+        return vk, sc
+    if low in _NAMEN:
+        return _NAMEN[low]
+    if len(n) == 1:
+        r = user32.VkKeyScanW(n)
+        vk = r & 0xFF
+        return vk, user32.MapVirtualKeyW(vk, 0)
+    raise ValueError(f"Unbekannte Taste: {name}")
+
+
+def _taste_input(vk: int, sc: int, hoch: bool) -> _INPUT:
+    flags = 0x0002 if hoch else 0                       # KEYEVENTF_KEYUP
+    if sc & 0x100:
+        flags |= 0x0001                                 # KEYEVENTF_EXTENDEDKEY
+    i = _INPUT(type=1)
+    i.u.ki = _KEYBDINPUT(vk, sc & 0xFF, flags, 0, MARKE)
+    return i
+
+
+def _senden(inputs) -> None:
+    arr = (_INPUT * len(inputs))(*inputs)
+    user32.SendInput(len(inputs), arr, ctypes.sizeof(_INPUT))
+
+
+def taste(name: str, hoch: bool) -> None:
+    """Eine Taste bzw. Maustaste drücken (hoch=False) oder loslassen (hoch=True)."""
+    low = name.lower()
+    if low in _MAUS:
+        flags = _MAUS[low][1 if hoch else 0]
+        i = _INPUT(type=0)
+        i.u.mi = _MOUSEINPUT(0, 0, 0, flags, 0, MARKE)
+        _senden([i])
+        return
+    vk, sc = taste_code(name)
+    _senden([_taste_input(vk, sc, hoch)])
+
+
+def text_tippen(zeichen: str) -> None:
+    """Ein Zeichen als Unicode senden (wie SendEvent bei Buchstaben)."""
+    for ch in zeichen:
+        r = user32.VkKeyScanW(ch)
+        if r != -1 and (r & 0xFF) != 0xFF:
+            vk = r & 0xFF
+            shift = bool(r & 0x100)
+            sc = user32.MapVirtualKeyW(vk, 0)
+            seq = []
+            if shift:
+                seq.append(_taste_input(0xA0, 0x2A, False))
+            seq += [_taste_input(vk, sc, False), _taste_input(vk, sc, True)]
+            if shift:
+                seq.append(_taste_input(0xA0, 0x2A, True))
+            _senden(seq)
+        else:
+            dn = _INPUT(type=1)
+            dn.u.ki = _KEYBDINPUT(0, ord(ch), 0x0004, 0, MARKE)               # KEYEVENTF_UNICODE
+            up = _INPUT(type=1)
+            up.u.ki = _KEYBDINPUT(0, ord(ch), 0x0004 | 0x0002, 0, MARKE)
+            _senden([dn, up])
+
+
+def maus_bewegen(x: int, y: int) -> None:
+    """Maus sofort an (x, y) – Bildschirm-Koordinaten (wie MouseMove mit SendInput)."""
+    vx, vy, vb, vh = bildschirm()
+    nx = int(((x - vx) * 65535) / max(1, vb - 1))
+    ny = int(((y - vy) * 65535) / max(1, vh - 1))
+    i = _INPUT(type=0)
+    i.u.mi = _MOUSEINPUT(nx, ny, 0, 0x0001 | 0x8000 | 0x4000, 0, MARKE)    # MOVE|ABSOLUTE|VIRTUALDESK
+    _senden([i])
+
+
+def maus_position() -> tuple:
+    p = wintypes.POINT()
+    user32.GetCursorPos(ctypes.byref(p))
+    return p.x, p.y
+
+
+def taste_gedrueckt(vk: int) -> bool:
+    return bool(user32.GetAsyncKeyState(vk) & 0x8000)
+
+
+# ==============================================================================
+# REGISTRY
+# ==============================================================================
+
+def reg_lesen(wurzel, pfad: str, name: str, standard=None):
+    try:
+        with winreg.OpenKey(wurzel, pfad) as k:
+            return winreg.QueryValueEx(k, name)[0]
+    except OSError:
+        return standard
+
+
+def treiber_da() -> bool:
+    """ViGEmBus ist installiert, wenn Windows den Treiber-Dienst kennt."""
+    return bool(reg_lesen(winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Services\ViGEmBus", "ImagePath", ""))

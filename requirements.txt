@@ -1,0 +1,7 @@
+PySide6-Essentials==6.12.1
+shiboken6==6.12.1
+numpy==2.5.5
+opencv-python-headless==5.1.0.95
+psutil==7.2.2
+pycaw==20260927
+comtypes==1.5.0

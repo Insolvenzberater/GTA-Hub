@@ -1,0 +1,315 @@
+"""GTA HUB – deine GTA-Skripte in einem Fenster (Python-Fassung)
+
+  Cashflow        – Crew losschicken & Safes abräumen, Anti-AFK, per virtuellem Controller
+                    im Hintergrund, startet GTA bei Bedarf selbst
+  Arena-Grind     – Arena War (läuft jetzt im Hub mit), gespeicherte Spieler verwalten
+  Makros          – F1 Snacks, F2 Panzerung, F3 Auto einlagern, F5/F6 Sparrow (F4 frei für Alt+F4)
+  Einstellungen   – deine GTA-settings.xml, sicher im Hub gespeichert
+
+Start:     GTA Hub.lnk (oder: .venv\\Scripts\\pythonw.exe GTA-Hub.pyw)
+Autostart: mit /hintergrund -> startet unsichtbar, nur Tray-Symbol.
+Das X schließt das Fenster nur – der Hub läuft im Tray weiter (Beenden: Rechtsklick).
+Umschalt+F11: Hub öffnen bzw. wieder weg und zurück zu GTA.
+Umschalt+F12: Hub neu starten (lädt geänderten Code, nicht während Cashflow/GTA-Start/Makro/Arena).
+Protokoll: Daten\\hub-protokoll.txt
+"""
+import ctypes
+import os
+import shutil
+import subprocess
+import sys
+
+HIER = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HIER)
+os.chdir(HIER)
+
+ARGS = [a for a in sys.argv[1:]]
+VERSTECKT = "/hintergrund" in (a.lower() for a in ARGS)
+SERVER = "GTA-Hub-Python"
+ALT_HUB_TITEL = ("\\GTA-Hub.ahk", "\\GTA-Hub.exe")       # egal, in welchem Ordner er liegt
+
+
+def admin_sicherstellen() -> None:
+    """BlockInput braucht Adminrechte -> sonst als Admin neu starten (Argumente bleiben)."""
+    if ctypes.windll.shell32.IsUserAnAdmin():
+        return
+    exe = sys.executable
+    if exe.lower().endswith("python.exe"):
+        exe = exe[:-10] + "pythonw.exe"
+    args = subprocess.list2cmdline([os.path.abspath(__file__)] + ARGS)
+    ctypes.windll.shell32.ShellExecuteW(None, "runas", exe, args, HIER, 1)
+    sys.exit(0)
+
+
+def alter_ahk_hub() -> bool:
+    """Läuft noch der alte AutoHotkey-Hub? Beide zugleich würden sich die Tasten und GTA teilen."""
+    from Lib import winapi
+    for hwnd in winapi.fenster_liste(nur_sichtbare=False):
+        if winapi.fenster_klasse(hwnd) == "AutoHotkey":
+            titel = winapi.fenster_titel(hwnd).lower()
+            if any(t.lower() in titel for t in ALT_HUB_TITEL):
+                return True
+    return False
+
+
+def daten_uebernehmen() -> None:
+    """Einmalig: deine Daten aus dem alten Hub (Daten\\) übernehmen – nur, was es hier noch nicht gibt."""
+    from Lib import ini, pfade
+    alt = os.path.join(pfade.ALT_HUB, "Daten")
+    ziel_ini = pfade.daten("hub.ini")
+    if not os.path.isdir(alt) or ini.lesen(ziel_ini, "Hub", "Importiert", "") == "1":
+        return
+    pfade.daten_anlegen()
+    kopiert = []
+    for name in sorted(os.listdir(alt)):
+        q = os.path.join(alt, name)
+        if not os.path.isfile(q):
+            continue
+        l = name.lower()
+        if not (l.endswith(".ini") or l in ("gta-einstellungen.xml", "gta-settings-zurueckschreiben.txt",
+                                            "gta-stumm.txt")):
+            continue
+        z = os.path.join(pfade.DATEN, name)
+        if not os.path.exists(z):
+            shutil.copy2(q, z)
+            kopiert.append(name)
+    ini.schreiben(ziel_ini, "Hub", "Importiert", "1")
+    from Lib.protokoll import protokoll
+    protokoll("Daten aus dem alten Hub übernommen: " + (", ".join(kopiert) or "nichts"))
+
+
+def fehler_protokollieren() -> None:
+    """pythonw hat keine Konsole -> unerwartete Fehler ins Protokoll statt ins Nichts."""
+    import threading
+    import traceback
+    from Lib.protokoll import protokoll
+
+    def haken(typ, wert, tb):
+        text = "".join(traceback.format_exception(typ, wert, tb)).strip()
+        protokoll("Fehler: " + " | ".join(text.splitlines()))
+    sys.excepthook = haken
+    threading.excepthook = lambda a: haken(a.exc_type, a.exc_value, a.exc_traceback)
+
+
+def main() -> int:
+    admin_sicherstellen()
+    # Eigene Taskleisten-Kennung (vor dem ersten Fenster): sonst sortiert Windows den Hub unter
+    # pythonw.exe ein und zeigt das Python-Symbol. So nimmt die Taskleiste Titel + Logo des Hubs.
+    ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("GTAHub.Hub")
+
+    from PySide6.QtCore import QTimer
+    from PySide6.QtGui import QIcon
+    from PySide6.QtNetwork import QLocalServer, QLocalSocket
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication(sys.argv)
+    app.setQuitOnLastWindowClosed(False)
+    app.setApplicationName("GTA Hub")
+    app.setWindowIcon(QIcon(os.path.join(HIER, "Lib", "GTA-Hub.ico")))   # auch für Meldungsfenster
+
+    # --- nur eine Instanz: die laufende gibt ab, wenn sie gerade nichts tut -----------
+    s = QLocalSocket()
+    s.connectToServer(SERVER)
+    if s.waitForConnected(500):
+        s.write(b"uebernehmen still" if VERSTECKT else b"uebernehmen")
+        s.flush()
+        antwort = bytes(s.readAll()) if s.waitForReadyRead(3000) else b""
+        s.disconnectFromServer()
+        if not antwort.startswith(b"ok"):
+            return 0                                     # alte Instanz läuft weiter (zeigt sich)
+        try:
+            alt_pid = int(antwort.split()[1])
+            import psutil
+            p = psutil.Process(alt_pid)
+            try:
+                p.wait(3)
+            except psutil.TimeoutExpired:
+                p.kill()                                 # hängt -> hart beenden
+        except Exception:
+            pass
+
+    if alter_ahk_hub():
+        from Lib.ui import hinweis, palette_dunkel
+        palette_dunkel(app)
+        hinweis(None, "GTA Hub", "Der alte GTA Hub (AutoHotkey) läuft noch.\nErst den beenden (Tray-Symbol -> "
+                                 "Rechtsklick -> Beenden), dann diesen starten.\n\n"
+                                 "The old GTA Hub (AutoHotkey) is still running.\nClose it first, then start this one.",
+                warnung=True)
+        return 0
+
+    daten_uebernehmen()
+    fehler_protokollieren()
+
+    from Lib import gta, pfade, sprache, tasten, winapi
+    from Lib.protokoll import protokoll
+    from Lib.ui import palette_dunkel
+    sprache.laden()
+    from Lib.fenster import Hub
+    from Module import antisave, arenagrind, arenawar, cashflow, gtaeinstellungen, gtastart, gtaton, konten, makros, nacht
+
+    # Ohne DLL bleibt nur der Tastatur-Weg (der Hauptweg: GTA vorne, Eingaben gesperrt)
+    if not os.path.exists(pfade.DLL):
+        cashflow.modus = "tastatur"
+    nacht.aus_im_hintergrund()               # Hub war mitten im Skript weg -> Lüfter/Licht zurück
+    antisave.reste_weg()                     # Firewall-Regel vom letzten Mal -> weg (sonst speichert GTA nie)
+
+    gtastart.nach_gta_ende()                 # offenes Zurückschreiben erledigen, falls GTA schon zu ist
+    gtaeinstellungen.sicherstellen()         # deine GTA-Einstellungen im Hub (Daten\GTA-Einstellungen.xml)
+    arenagrind.form_laden()
+
+    palette_dunkel(app)
+    hub = None
+
+    def neu_starten(versteckt: bool) -> str:
+        """Umschalt+F12: Code prüfen, dann neue Instanz starten – die bittet uns ums Abgeben."""
+        fehler = code_pruefen()
+        if fehler:
+            return fehler
+        args = [sys.executable, os.path.abspath(__file__)] + (["/hintergrund"] if versteckt else [])
+        subprocess.Popen(args, cwd=HIER, creationflags=0x00000008)          # DETACHED_PROCESS
+        return ""
+
+    hub = Hub(app, VERSTECKT, neu_starten)
+
+    server = QLocalServer()
+    QLocalServer.removeServer(SERVER)
+    server.listen(SERVER)
+
+    def anfrage() -> None:
+        c = server.nextPendingConnection()
+        if not c:
+            return
+
+        def lesen():
+            text = bytes(c.readAll()).decode("utf-8", "replace")
+            still = "still" in text
+            beschaeftigt = (cashflow.aktiv() or gtastart.laeuft or makros.laeuft or arenagrind.laeuft()
+                            or cashflow.hochfahren or gtaeinstellungen.geaendert or antisave.aktiv())
+            if beschaeftigt:
+                c.write(b"bleibe")
+                c.flush()
+                if not still:
+                    hub.zeigen()
+                    hub.info(sprache.ue("Der Hub läuft schon – nichts wurde unterbrochen"), 3000)
+                return
+            c.write(f"ok {os.getpid()}".encode())
+            c.flush()
+            c.waitForBytesWritten(1000)
+            hub.schliessen("neue Instanz")
+        erledigt = []
+
+        def einmal():
+            if not erledigt and c.bytesAvailable():
+                erledigt.append(1)
+                lesen()
+        c.readyRead.connect(einmal)
+        einmal()                                         # Daten evtl. schon da
+    server.newConnection.connect(anfrage)
+
+    # --- Tastenkürzel ------------------------------------------------------------------
+    k = tasten.kuerzel
+    k.neu("F2", arenawar.panik, arenawar.laeuft, auch_gesperrt=True)    # Arena War: $F2:: Notaus
+    for taste, nr in (("F1", 1), ("F2", 2), ("F3", 3), ("F5", 4), ("F6", 5)):    # F4 bleibt frei (Alt+F4)
+        k.neu(taste, lambda n=nr: makros.makro(n), makros.bereit)
+    k.maus_m3(lambda: makros.makro(6), makros.m3_gehoert_uns, makros.m3_bereit)   # M3 = Instant Stop
+    k.neu("F11", hub.bote.umschalten.emit, mods=("shift",))
+    k.neu("F12", hub.bote.neu_laden.emit, mods=("shift",))
+    k.neu("F9", antisave.umschalten, lambda: bool(winapi.gta_fenster()) or antisave.aktiv())   # Anti-Save an/aus
+    k.starten()
+
+    # --- Taktgeber (wie im alten Hub) ---------------------------------------------------
+    def alle_5s():
+        gtastart.nach_gta_ende()             # nach GTA-Ende: Einstellungen zurück,
+        gtaeinstellungen.pause_aus()         # Pause aus,
+        cashflow.pad_aufraeumen()            # Controller raus
+        antisave.pruefen()                   # Anti-Save: GTA zu -> aus, lange an -> erinnern
+        konten.pruefen()                     # Konten: Profilordner lernen / Hauptkonto-Einstellungen klonen
+
+    war_aktiv = [False]
+    wach = [False]
+    gesperrt_seit = [0]                      # Sekunden (Takte à 1 s) seit Beginn der Sperre
+
+    def wache():
+        """Hook neu einhängen, wenn GTA aktiv wird – und PC wach halten, solange ein Skript läuft."""
+        hook_wache()
+        # Gesperrt: alle 5 s neu einhängen. Windows hängt einen Low-Level-Hook still aus, wenn er
+        # einmal zu langsam antwortet (MS-Doku LowLevelKeyboardProc) – dann wäre die Sperre offen.
+        gesperrt_seit[0] = gesperrt_seit[0] + 1 if k.gesperrt else 0
+        if gesperrt_seit[0] and gesperrt_seit[0] % 5 == 0:
+            k.neu_einhaengen()
+        soll = cashflow.aktiv() or arenawar.laeuft()
+        if soll != wach[0]:
+            wach[0] = soll
+            winapi.wach_halten(soll)
+            protokoll("PC bleibt wach (Skript läuft)" if soll else "PC darf wieder schlafen")
+
+    def hook_wache():
+        """Makro-Tasten auch dann, wenn GTA nach dem Hub startet (GTAs Hook kommt sonst zuerst dran)."""
+        aktiv = winapi.gta_aktiv()
+        k.gta_vorne_setzen(aktiv)                # Maus-Hook (M3) nur, solange GTA vorne ist
+        if aktiv and not war_aktiv[0]:
+            k.neu_einhaengen()
+            protokoll("Tastatur-Hook neu eingehängt (GTA ist aktiv geworden)")
+        war_aktiv[0] = aktiv
+
+    timer = []
+    for ms, fn in ((5000, alle_5s), (300, gtaton.pruefen), (1000, wache)):
+        t = QTimer(app)
+
+        def lauf(f=fn):
+            try:
+                f()
+            except Exception as e:
+                protokoll(f"Takt {f.__name__}: Fehler {e!r}")
+        t.timeout.connect(lauf)
+        t.start(ms)
+        timer.append(t)
+
+    def aufraeumen():
+        protokoll(f"Hub beendet ({app.property('grund') or 'Windows'})")
+        for t in timer:
+            t.stop()
+        k.beenden()
+        server.close()
+        try:
+            arenawar.beenden()               # Arena War läuft jetzt im Hub mit -> sauber anhalten
+        except Exception:
+            pass
+        winapi.eingaben_sperren(False)
+        winapi.wach_halten(False)
+        gtastart.einstellungen_zurueck()     # falls der Hub mitten im GTA-Start beendet wird
+        gtaton.laut()                        # ohne Hub schaltet niemand GTA wieder laut
+        cashflow.pad_trennen(True)
+        if antisave.aktiv():
+            antisave.aus("Hub beendet")     # sonst speichert GTA nie mehr
+        try:
+            nacht.aus()                      # Lüfter/Licht zurück, falls umgestellt (sonst sofort fertig)
+        except Exception as e:
+            protokoll(f"Nacht zurück: Fehler {e!r}")
+    app.aboutToQuit.connect(aufraeumen)
+
+    protokoll(f"Hub gestartet{' im Hintergrund' if VERSTECKT else ''} (Python, PID {os.getpid()})")
+    gta.frisch()
+    return app.exec()
+
+
+def code_pruefen() -> str:
+    """Alle .py-Dateien übersetzen -> "" = ok, sonst Datei + Fehler."""
+    dateien = [os.path.abspath(__file__)]
+    for ordner in ("Lib", "Module"):
+        for n in sorted(os.listdir(os.path.join(HIER, ordner))):
+            if n.endswith(".py"):
+                dateien.append(os.path.join(HIER, ordner, n))
+    for d in dateien:
+        try:
+            with open(d, encoding="utf-8") as f:
+                compile(f.read(), d, "exec")
+        except SyntaxError as e:
+            return f"{os.path.basename(d)}, Zeile {e.lineno}: {e.msg}"
+        except Exception as e:
+            return f"{os.path.basename(d)}: {e}"
+    return ""
+
+
+if __name__ == "__main__":
+    sys.exit(main())

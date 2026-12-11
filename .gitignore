@@ -1,5 +1,8 @@
-# Persönliche Daten (Protokoll, Spielerliste, settings.xml-Kopie, Arena-INI …)
 Daten/
-
-# Gebaute .exe
+.venv/
+__pycache__/
+*.pyc
 *.exe
+*.lnk
+build/
+dist/
