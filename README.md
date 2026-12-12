@@ -15,7 +15,7 @@ English and German UI: picked from your Windows language, switch at the bottom l
 | **Arena Grind** | Arena War AP farming with 2–3 accounts, runs inside the hub. Saved player list. |
 | **Anti-Save** | GTA can't save (a firewall rule blocks Rockstar's save server) → replay a heist finale. F9 toggles it; while it's on, a small red "ANTI-SAVE ON" overlay stays on top (never takes focus from GTA, can be moved). Steps and heist list are on the page. |
 | **Macros** | F1 snacks, F2 armor, F3 store car, F5/F6 Sparrow, M3 (middle mouse button) GTA instant stop. F4 stays free for Alt+F4. Only active while GTA runs – M3 only while GTA is in front. |
-| **Settings** | Keeps a safe copy of your GTA `settings.xml` and restores it after every hub start. |
+| **Settings** | Keeps a safe copy of your GTA `settings.xml` and restores it after every hub start. Tab **Hub**: window size 860 × 620, 1600 × 900 (default) or 1920 × 1080. |
 
 **GTA settings for all profiles:** whatever you change in one GTA profile (pause menu, key bindings) applies to
 all your other profiles (accounts) as soon as GTA is closed. Only the menu values and the key bindings are

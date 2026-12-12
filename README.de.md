@@ -12,7 +12,7 @@ Gleiche Seiten, gleiche Abläufe, gleiche Wartezeiten wie im alten Hub.
 | **Arena-Grind** | Arena War (AP farmen mit 2–3 Accounts). Läuft jetzt **im Hub mit** statt als eigenes AutoHotkey-v1-Skript. Gespeicherte Spieler verwalten. |
 | **Anti-Save** | GTA kann nicht speichern (Firewall blockt Rockstars Speicher-Server) → Heist-Finale nochmal spielen. Taste F9, Ablauf und Heist-Liste im Reiter. Solange es an ist, zeigt ein kleines rotes Overlay oben „ANTI-SAVE AN“ (nimmt GTA nie den Fokus, verschiebbar). |
 | **Makros** | F1 Snacks, F2 Panzerung, F3 Auto einlagern, F5/F6 Sparrow, M3 (mittlere Maustaste) GTA Instant Stop. F4 bleibt frei (Alt+F4). Nur aktiv, wenn GTA läuft – M3 nur, solange GTA vorne ist. |
-| **Einstellungen** | Deine GTA-`settings.xml`, sicher im Hub gespeichert und nach jedem Hub-Start wiederhergestellt. |
+| **Einstellungen** | Deine GTA-`settings.xml`, sicher im Hub gespeichert und nach jedem Hub-Start wiederhergestellt. Reiter **Hub**: Fenstergröße 860 × 620, 1600 × 900 (Standard) oder 1920 × 1080. |
 
 ## Starten
 

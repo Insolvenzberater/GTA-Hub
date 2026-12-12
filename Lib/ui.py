@@ -1,8 +1,12 @@
 """Bausteine für die Oberfläche: Farben, Schriften, Text-Felder, Knöpfe, Listen, Meldungen.
 
-Wie im alten Hub: Alles ist absolut positioniert (Fenster 860 x 620), Knöpfe sind farbige
-Textflächen. Farben/Text werden nur gesetzt, wenn sie sich ändern (kein Flackern).
+Wie im alten Hub: Alles ist absolut positioniert, Knöpfe sind farbige Textflächen. Farben/Text
+werden nur gesetzt, wenn sie sich ändern (kein Flackern).
+Maßstab: Koordinaten und Schriftgrößen sind Entwurfs-Maße. Wer mit "with massstab(k):" baut, bekommt
+alles k-mal so groß (Hub-Fenster + seine Dialoge); Overlays und Meldungen bauen mit 1.
 """
+from contextlib import contextmanager
+
 from PySide6.QtCore import QRegularExpression, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QCursor, QFont, QFontMetrics, QPalette, QRegularExpressionValidator, QTextOption
 from PySide6.QtWidgets import (QAbstractItemView, QHeaderView, QLabel, QLineEdit, QMessageBox, QPlainTextEdit,
@@ -32,6 +36,28 @@ class F:
     ORANGE, ORANGE_BG, ORANGE_HELL = "FB923C", "4A2A12", "FED7AA"
     BTN_BLAU = "1D4ED8"
     WEISS = "FFFFFF"
+
+
+MASS = 1.0          # gilt für Bausteine, die gerade gebaut werden
+
+
+@contextmanager
+def massstab(k: float):
+    global MASS
+    alt, MASS = MASS, k
+    try:
+        yield
+    finally:
+        MASS = alt
+
+
+def m(v) -> int:
+    """Entwurfs-Maß -> Bildschirm-Pixel (im aktuellen Maßstab)."""
+    return int(round(v * MASS))
+
+
+def _geo(widget, x, y, w, h, k) -> None:
+    widget.setGeometry(int(round(x * k)), int(round(y * k)), max(1, int(round(w * k))), max(1, int(round(h * k))))
 
 
 GEWICHT = {400: QFont.Weight.Normal, 600: QFont.Weight.DemiBold, 700: QFont.Weight.Bold, 800: QFont.Weight.ExtraBold}
@@ -81,10 +107,11 @@ class Text(QLabel):
     def __init__(self, eltern: QWidget, x, y, w, h, text="", groesse=9, gewicht=400, fg=F.TEXT, bg=None,
                  ausrichtung="links", mitte=False, umbruch=False, familie="Segoe UI", kuerzen=False):
         super().__init__(eltern)
-        self.setFont(schrift(groesse, gewicht, familie))
+        self._k = k = MASS
+        self.setFont(schrift(groesse * k, gewicht, familie))
         if h is None:
-            h = zeilenhoehe(self.font())
-        self.setGeometry(int(x), int(y), int(w), int(h))
+            h = zeilenhoehe(self.font()) / k
+        _geo(self, x, y, w, h, k)
         a = {"links": Qt.AlignmentFlag.AlignLeft, "mitte": Qt.AlignmentFlag.AlignHCenter,
              "rechts": Qt.AlignmentFlag.AlignRight}[ausrichtung]
         a |= Qt.AlignmentFlag.AlignVCenter if mitte else Qt.AlignmentFlag.AlignTop
@@ -115,6 +142,10 @@ class Text(QLabel):
     def wert(self) -> str:
         return self._roh
 
+    def hoehe(self) -> int:
+        """Höhe in Entwurfs-Maß (zum Weiterrechnen beim Bauen)."""
+        return int(round(self.height() / self._k))
+
     def mousePressEvent(self, e):
         if e.button() == Qt.MouseButton.LeftButton:
             self.geklickt.emit()
@@ -126,7 +157,7 @@ class Balken(QProgressBar):
 
     def __init__(self, eltern, x, y, w, h):
         super().__init__(eltern)
-        self.setGeometry(int(x), int(y), int(w), int(h))
+        _geo(self, x, y, w, h, MASS)
         self.setRange(0, 100)
         self.setTextVisible(False)
         self._farbe = None
@@ -147,9 +178,9 @@ class Balken(QProgressBar):
 class Feld(QLineEdit):
     def __init__(self, eltern, x, y, w, h, groesse=10, nur_zahlen=False):
         super().__init__(eltern)
-        self.setGeometry(int(x), int(y), int(w), int(h))
-        self.setFont(schrift(groesse))
-        self.setTextMargins(8, 0, 8, 0)
+        _geo(self, x, y, w, h, MASS)
+        self.setFont(schrift(groesse * MASS))
+        self.setTextMargins(m(8), 0, m(8), 0)
         if nur_zahlen:
             self.setValidator(QRegularExpressionValidator(QRegularExpression(r"\d*"), self))
 
@@ -159,14 +190,14 @@ class StringFeld(QPlainTextEdit):
 
     def __init__(self, eltern, x, y, w, h, nur_lesen=True, groesse=8):
         super().__init__(eltern)
-        self.setGeometry(int(x), int(y), int(w), int(h))
-        self.setFont(schrift(groesse, 400, "Consolas"))
+        _geo(self, x, y, w, h, MASS)
+        self.setFont(schrift(groesse * MASS, 400, "Consolas"))
         self.setWordWrapMode(QTextOption.WrapMode.WrapAnywhere)
         self.setReadOnly(nur_lesen)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff if nur_lesen
                                         else Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.setStyleSheet(f"QPlainTextEdit {{ background: #{F.BG2}; color: #{F.VIOLETT_HELL}; border: none; "
-                           f"padding: 4px; }}")
+                           f"padding: {m(4)}px; }}")
         self._roh = None
 
     def setzen(self, text: str) -> None:
@@ -180,8 +211,8 @@ class Liste(QTreeWidget):
 
     def __init__(self, eltern, x, y, w, h, spalten, breiten):
         super().__init__(eltern)
-        self.setGeometry(int(x), int(y), int(w), int(h))
-        self.setFont(schrift(9))
+        _geo(self, x, y, w, h, MASS)
+        self.setFont(schrift(9 * MASS))
         self.setColumnCount(len(spalten))
         self.setHeaderLabels(spalten)
         self.setRootIsDecorated(False)
@@ -191,7 +222,7 @@ class Liste(QTreeWidget):
         self.header().setStretchLastSection(True)
         self.header().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
         for i, b in enumerate(breiten):
-            self.setColumnWidth(i, b)
+            self.setColumnWidth(i, m(b))
 
     def fuellen(self, zeilen) -> None:
         self.setUpdatesEnabled(False)

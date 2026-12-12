@@ -214,6 +214,8 @@ EN = {'Deine GTA-Skripte': 'Your GTA scripts',
  'Skript wählen': 'Choose script',
  'F2 = Panik: GTA + Skript zu': 'F2 = panic: close GTA + script',
  'Arena-Grind – Voraussetzungen': 'Arena Grind – requirements',
+ 'VORAUSSETZUNGEN': 'REQUIREMENTS',
+ 'FINDTEXT-STRING ERSTELLEN': 'CREATING A FINDTEXT STRING',
  '✕ Arena-War-Skript nicht gefunden – unten „Skript wählen“': '✕ Arena War script not found – use “Choose script” '
                                                               'below',
  '✕ AutoHotkey v1 fehlt – das Arena-War-Skript braucht v1': '✕ AutoHotkey v1 missing – the Arena War script needs v1',
@@ -334,8 +336,18 @@ EN = {'Deine GTA-Skripte': 'Your GTA scripts',
  'Wert setzen': 'Set value',
  'Verwerfen': 'Discard',
  'Datei zeigen': 'Show file',
- 'Grundlegend: die wichtigsten Werte  ·  Erweitert: alles aus der settings.xml': 'Basic: the most important values  ·  '
-                                                                                 'Advanced: everything in settings.xml',
+ 'Grundlegend: die wichtigsten Werte  ·  Erweitert: alles aus der settings.xml  ·  Hub: Fenstergröße':
+     'Basic: the most important values  ·  Advanced: everything in settings.xml  ·  Hub: window size',
+ 'FENSTERGRÖSSE': 'WINDOW SIZE',
+ 'Kompakt – wie bis Version 1.0.0': 'Compact – as up to version 1.0.0',
+ 'Standard': 'Default',
+ 'Für große Bildschirme': 'For large screens',
+ 'Der Hub baut sich sofort in der neuen Größe auf, laufende Skripte laufen weiter. Ausgegraut = passt nicht auf '
+ 'deinen Bildschirm.': 'The hub rebuilds itself in the new size right away, running scripts keep running. Greyed out = '
+                       "doesn't fit your screen.",
+ 'Diese Größe passt nicht auf deinen Bildschirm': "This size doesn't fit your screen",
+ 'Größe wechseln geht, sobald der Run bzw. GTA-Start fertig ist': 'You can change the size once the run or GTA start '
+                                                                  'has finished',
  'Diesen Wert gibt es in deiner settings.xml nicht': "This value doesn't exist in your settings.xml",
  'Erst oben eine Einstellung anklicken': 'Click a setting above first',
  'Nur Zahlen, Punkt, Minus oder true/false erlaubt': 'Only numbers, dot, minus or true/false allowed',

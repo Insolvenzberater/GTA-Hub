@@ -155,30 +155,38 @@ def name_gueltig(name: str) -> bool:
     return bool(name) and not re.search(r"[=\[\]\r\n]", name)
 
 
-VORAUSSETZUNGEN = """1. GTA läuft in 1920x1080 – Vollbild auf Full-HD-Monitoren oder randloses Fenster bei höherer Auflösung.
-   (Arena War stellt Auflösung/Fenstermodus beim Start selbst in der settings.xml ein.)
-2. Spielsprache Deutsch oder Englisch.
-3. Cloud-Speicherung im Rockstar Launcher ausschalten.
-4. Job-Lobby auf "Geschlossen".
-5. Alle PCs benutzen denselben Zielmodus.
-6. Richtige Rockstar-Namen + FindText-Strings (nur auf dem Winner/Host-PC).
-7. Spawnpunkt: Villa, Bett rechts.
-
-FindText-String erstellen:
-GTA randlos 1920x1080 -> Social Club (POS1) -> Namen suchen -> "FindText öffnen" ->
-nur den sichtbaren Namen erfassen, eng zuschneiden (ggf. Gray/GrayDiff) ->
-OK -> kompletten String kopieren und ohne Anführungszeichen einfügen."""
-
-VORAUSSETZUNGEN_EN = """1. GTA runs at 1920x1080 – fullscreen on Full HD monitors or borderless window at higher resolutions.
-   (Arena War sets resolution/window mode in settings.xml by itself on start.)
-2. Game language German or English.
-3. Turn off cloud saves in the Rockstar Launcher.
-4. Job lobby set to "Closed".
-5. All PCs use the same target mode.
-6. Correct Rockstar names + FindText strings (only on the Winner/host PC).
-7. Spawn point: villa, bed on the right.
-
-Creating a FindText string:
-GTA borderless 1920x1080 -> Social Club (Home) -> search the name -> "Open FindText" ->
-capture only the visible name, crop tightly (Gray/GrayDiff if needed) ->
-OK -> copy the complete string and paste it without quotes."""
+# Voraussetzungen (Fenster „Voraussetzungen“ im Arena-Grind): (Punkt, Zusatz)
+VORAUSSETZUNGEN = [
+    ("GTA läuft in 1920x1080 – Vollbild auf Full-HD-Monitoren oder randloses Fenster bei höherer Auflösung.",
+     "Arena War stellt Auflösung/Fenstermodus beim Start selbst in der settings.xml ein."),
+    ("Spielsprache Deutsch oder Englisch.", ""),
+    ("Cloud-Speicherung im Rockstar Launcher ausschalten.", ""),
+    ("Job-Lobby auf „Geschlossen“.", ""),
+    ("Alle PCs benutzen denselben Zielmodus.", ""),
+    ("Richtige Rockstar-Namen + FindText-Strings.", "Nur auf dem Winner/Host-PC."),
+    ("Spawnpunkt: Villa, Bett rechts.", ""),
+]
+VORAUSSETZUNGEN_EN = [
+    ("GTA runs at 1920x1080 – fullscreen on Full HD monitors or borderless window at higher resolutions.",
+     "Arena War sets resolution/window mode in settings.xml by itself on start."),
+    ("Game language German or English.", ""),
+    ("Turn off cloud saves in the Rockstar Launcher.", ""),
+    ("Job lobby set to “Closed”.", ""),
+    ("All PCs use the same target mode.", ""),
+    ("Correct Rockstar names + FindText strings.", "Only on the Winner/host PC."),
+    ("Spawn point: villa, bed on the right.", ""),
+]
+FINDTEXT_SCHRITTE = [
+    "GTA randlos in 1920x1080.",
+    "Social Club öffnen (POS1) und den Namen suchen.",
+    "„FindText öffnen“ (Knopf unten).",
+    "Nur den sichtbaren Namen erfassen, eng zuschneiden (ggf. Gray/GrayDiff).",
+    "OK – den kompletten String kopieren und ohne Anführungszeichen einfügen.",
+]
+FINDTEXT_SCHRITTE_EN = [
+    "GTA borderless at 1920x1080.",
+    "Open the Social Club (Home) and search the name.",
+    "“Open FindText” (button below).",
+    "Capture only the visible name, crop tightly (Gray/GrayDiff if needed).",
+    "OK – copy the complete string and paste it without quotes.",
+]

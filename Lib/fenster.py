@@ -1,7 +1,7 @@
 """Das Hub-Fenster, das Mini-Overlay und das Tray-Symbol.
 
-Aufbau wie im alten Hub (860 x 620): links die Navigation, rechts vier Seiten
-(Cashflow, Arena-Grind, Makros, Einstellungen). Alle 500 ms wird die Anzeige aus dem
+Aufbau wie im alten Hub, Größe wählbar (860 x 620, 1600 x 900, 1920 x 1080 – siehe GROESSEN): links Steam-Konto und
+Navigation, rechts die Seiten (Cashflow, Arena-Grind, Makros, Anti-Save, Konten, Einstellungen). Alle 500 ms wird die Anzeige aus dem
 Zustand der Module neu gesetzt. Die Module laufen in eigenen Threads und hängen nicht am
 Fenster – Sprachwechsel baut das Fenster einfach neu.
 """
@@ -18,16 +18,58 @@ from Module import antisave, arenagrind, arenawar, cashflow, gtaeinstellungen, g
 from . import gta, ini, pfade, signale, sprache, winapi, zeit
 from .protokoll import protokoll
 from .sprache import ue
-from .ui import (F, Balken, Feld, InfoTipp, Liste, StringFeld, Text, auswahl, dunkel, frage, hinweis, schrift,
-                 zeilenhoehe)
+from .ui import (F, Balken, Feld, InfoTipp, Liste, StringFeld, Text, auswahl, dunkel, frage, hinweis, m,
+                 massstab, schrift, zeilenhoehe)
 
-BREITE, HOEHE = 860, 620
-BY = HOEHE - 108                      # y der Knopf-Reihe
-CX, CW = 204, BREITE - 204 - 28       # Inhaltsbereich (628 px)
-GAP = 11
-SP = (CW - 2 * GAP) // 3              # 3 Spalten
-X1, X2, X3 = CX, CX + SP + GAP, CX + 2 * (SP + GAP)
-HALB = (CW - 8) // 2
+# Fenstergröße (Einstellungen -> Hub, Wunsch 12.12.): Name -> (Entwurfs-Breite, -Höhe, Maßstab). Auf dem Bildschirm
+# MASSSTAB-mal so groß; gilt fürs Hub-Fenster + seine Dialoge, nicht für Overlays. "klein" = das Fenster bis 1.0.0.
+GROESSEN = {"klein": (860, 620, 1.0), "mittel": (1280, 720, 1.25), "gross": (1280, 720, 1.5)}
+CX, GAP = 204, 11                     # Inhaltsbereich beginnt rechts der Navigation
+
+
+def masse_setzen(name: str) -> None:
+    """Maße für das nächste Bauen setzen (das offene Fenster bleibt, bis es neu gebaut wird)."""
+    global GROESSE, BREITE, HOEHE, MASSSTAB, BY, CW, SP, X1, X2, X3, HALB
+    GROESSE = name if name in GROESSEN else "mittel"
+    BREITE, HOEHE, MASSSTAB = GROESSEN[GROESSE]
+    BY = HOEHE - 108                  # y der Knopf-Reihe
+    CW = BREITE - CX - 28             # Breite Inhaltsbereich
+    SP = (CW - 2 * GAP) // 3          # 3 Spalten
+    X1, X2, X3 = CX, CX + SP + GAP, CX + 2 * (SP + GAP)
+    HALB = (CW - 8) // 2
+
+
+def je(klein, sonst):
+    """Layout-Wert: der alte für 860 x 620, sonst der für den 16:9-Entwurf (1280 x 720)."""
+    return klein if GROESSE == "klein" else sonst
+
+
+def groesse_text(name: str) -> str:
+    b, h, k = GROESSEN[name]
+    return f"{round(b * k)} × {round(h * k)}"
+
+
+def groesse_passt(name: str) -> bool:
+    """Passt das Fenster samt Titelleiste auf den Hauptbildschirm (ohne Taskleiste)?"""
+    b, h, k = GROESSEN[name]
+    geo = QApplication.primaryScreen().availableGeometry()
+    return round(b * k) <= geo.width() and round(h * k) + 40 <= geo.height()
+
+
+def groesse_laden() -> None:
+    """Gespeicherte Größe; passt sie nicht (anderer Bildschirm), die größte, die passt."""
+    name = ini.lesen(sprache.INI, "Hub", "Fenstergroesse", "mittel")
+    reihe = ["gross", "mittel", "klein"]
+    if name not in reihe:
+        name = "mittel"
+    for n in reihe[reihe.index(name):]:
+        if groesse_passt(n) or n == "klein":
+            name = n
+            break
+    masse_setzen(name)
+
+
+masse_setzen("mittel")
 AKZENT = {"cashflow": F.GRUEN, "arena": F.VIOLETT, "makros": F.BLAU, "antisave": F.ROT, "konten": F.GELB,
           "einstellungen": F.ORANGE}
 
@@ -47,7 +89,7 @@ class Seite(QWidget):
 
     def __init__(self, eltern):
         super().__init__(eltern)
-        self.setGeometry(self.OX, 0, BREITE - self.OX, HOEHE)
+        self.setGeometry(m(self.OX), 0, m(BREITE - self.OX), m(HOEHE))
         self.hide()
 
     def text(self, x, y, w, h, text="", **k) -> Text:
@@ -63,7 +105,7 @@ class Seite(QWidget):
     def titel(self, text, unter, akzent) -> None:
         Text(self, 192 - self.OX, 22, 4, 42, "", bg=akzent)
         t = self.text(CX, 18, CW, None, text, groesse=17, gewicht=700, fg=F.TEXT)
-        self.text(CX, 18 + t.height(), CW, None, unter, groesse=9, fg=F.GEDIMMT)
+        self.text(CX, 18 + t.hoehe(), CW, None, unter, groesse=9, fg=F.GEDIMMT)
 
     def fuss(self, text) -> Text:
         return self.text(CX, HOEHE - 34, CW, None, text, groesse=8, fg=F.LEISE)
@@ -80,7 +122,7 @@ class HubFenster(QWidget):
         self.hub = hub
         self.setWindowTitle("GTA Hub")
         self.setWindowIcon(hub.icon)
-        self.setFixedSize(BREITE, HOEHE)
+        self.setFixedSize(int(round(BREITE * MASSSTAB)), int(round(HOEHE * MASSSTAB)))
         self.setStyleSheet(f"HubFenster {{ background: #{F.BG}; }}")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.seite = ""
@@ -90,13 +132,14 @@ class HubFenster(QWidget):
         self.stufen_sicht = None
         self.seiten = {}
         self.nacht_felder = []           # (skript, was, Feld) – Häkchen auf Cashflow + Arena
-        self._seitenleiste()
-        self._seite_cashflow()
-        self._seite_arena()
-        self._seite_makros()
-        self._seite_antisave()
-        self._seite_konten()
-        self._seite_einstellungen()
+        with massstab(MASSSTAB):
+            self._seitenleiste()
+            self._seite_cashflow()
+            self._seite_arena()
+            self._seite_makros()
+            self._seite_antisave()
+            self._seite_konten()
+            self._seite_einstellungen()
         self.seite_zeigen(seite)
 
     # --------------------------------------------------------------------------
@@ -104,7 +147,7 @@ class HubFenster(QWidget):
     # --------------------------------------------------------------------------
     def _seitenleiste(self) -> None:
         t = Text(self, 22, 20, 150, None, "GTA HUB", groesse=14, gewicht=800, fg=F.TEXT)
-        Text(self, 22, 20 + t.height(), 150, None, ue("Deine GTA-Skripte"), groesse=8, fg=F.LEISE)
+        Text(self, 22, 20 + t.hoehe(), 150, None, ue("Deine GTA-Skripte"), groesse=8, fg=F.LEISE)
         # Steam-Konto: oben, gut sichtbar. Klick = Auswahl wie ein Dropdown (Module\\konten.py)
         self.ko_balken = Text(self, 12, 72, 3, 60, "", bg=AKZENT["konten"])
         self.ko_balken.hide()
@@ -118,8 +161,10 @@ class HubFenster(QWidget):
         for w in self.ko_teile:
             w.geklickt.connect(self.hub.konto_menue)
         self.nav = {}
-        for key, text, y in (("cashflow", "Cashflow", 146), ("arena", "Arena-Grind", 186), ("makros", "Makros", 226),
-                             ("antisave", "Anti-Save", 266), ("einstellungen", "Einstellungen", 306)):
+        schritt = je(40, 44)
+        for i, (key, text) in enumerate((("cashflow", "Cashflow"), ("arena", "Arena-Grind"), ("makros", "Makros"),
+                                         ("antisave", "Anti-Save"), ("einstellungen", "Einstellungen"))):
+            y = je(146, 150) + i * schritt
             balken = Text(self, 12, y, 3, 36, "", bg=AKZENT[key])
             balken.hide()
             nt = Text(self, 15, y, 133, 36, "   " + ue(text), groesse=10, gewicht=600, fg=F.GEDIMMT, bg=F.BG, mitte=True)
@@ -140,10 +185,10 @@ class HubFenster(QWidget):
         y = HOEHE - 83                    # Mini-Overlay-Knopf vorerst raus (Wunsch 11.12.) -> Rest rutscht runter
         self.pad_status = Text(self, 22, y, 150, None, "○  Controller", groesse=9, fg=F.GEDIMMT)
         self.pad_status.geklickt.connect(self.hub.controller_klick)
-        y += self.pad_status.height() + 12
+        y += self.pad_status.hoehe() + 12
         self.oben = Text(self, 22, y, 150, None, "○  " + ue("Immer oben"), groesse=9, fg=F.GEDIMMT)
         self.oben.geklickt.connect(self.oben_klick)
-        y += self.oben.height() + 8
+        y += self.oben.hoehe() + 8
         self.sprache_de = Text(self, 22, y, 26, None, "DE", groesse=9, fg=F.GEDIMMT)
         Text(self, 48, y, 14, None, "|", groesse=9, fg=F.AUS, ausrichtung="mitte")
         self.sprache_en = Text(self, 62, y, 26, None, "EN", groesse=9, fg=F.GEDIMMT, ausrichtung="mitte")
@@ -166,40 +211,42 @@ class HubFenster(QWidget):
         s = self.seiten["cashflow"] = Seite(self)
         s.titel("Cashflow", ue("Crew losschicken (Hangar, Lager, Agenten) · Safes abräumen · Anti-AFK"), AKZENT["cashflow"])
         self.status = s.text(CX, 86, CW, None, ue("● Bereit"), groesse=15, gewicht=700, fg=F.GEDIMMT)
-        self.prog = Balken(s, CX - s.OX, 86 + self.status.height() + 10, CW, 6)
+        self.prog = Balken(s, CX - s.OX, 86 + self.status.hoehe() + 10, CW, 6)
 
         self.kacheln = []
 
         def kachel(x, y, label, farbe=F.TEXT):
             lb = s.text(x, y, SP, None, ue(label), groesse=8, gewicht=600, fg=F.LEISE)
-            w = s.text(x, y + lb.height() + 2, SP, None, "–", groesse=14, gewicht=600, fg=farbe)
+            w = s.text(x, y + lb.hoehe() + 2, SP, None, "–", groesse=14, gewicht=600, fg=farbe)
             self.kacheln += [lb, w]
             return w
-        self.k_letzter = kachel(X1, 158, "LETZTER RUN", F.GRUEN)
-        self.k_naechster = kachel(X2, 158, "NÄCHSTER RUN", F.BLAU)
-        self.k_noch = kachel(X3, 158, "NOCH", F.BLAU)
-        self.k_safes = kachel(X1, 228, "SAFES", F.GELB)
-        self.k_afk = kachel(X2, 228, "ANTI-AFK", F.VIOLETT)
-        self.k_anzahl = kachel(X3, 228, "RUNS")
+        y1, y2 = je(158, 170), je(228, 252)
+        self.k_letzter = kachel(X1, y1, "LETZTER RUN", F.GRUEN)
+        self.k_naechster = kachel(X2, y1, "NÄCHSTER RUN", F.BLAU)
+        self.k_noch = kachel(X3, y1, "NOCH", F.BLAU)
+        self.k_safes = kachel(X1, y2, "SAFES", F.GELB)
+        self.k_afk = kachel(X2, y2, "ANTI-AFK", F.VIOLETT)
+        self.k_anzahl = kachel(X3, y2, "RUNS")
 
         # GTA-Start: Stufen-Liste an Stelle der Kacheln
         self.stufen = []
         for i, name in enumerate(gtastart.STUFEN):
-            y = 152 + i * 24
+            y = je(152 + i * 24, 164 + i * 30)
             ic = s.text(CX, y, 20, None, "○", groesse=10, gewicht=700, fg=F.AUS)
             nm = s.text(CX + 22, y, 196, None, ue(name), groesse=10, gewicht=600, fg=F.AUS)
             dt = s.text(CX + 222, y + 1, CW - 222 - 64, None, "", groesse=9, fg=F.GEDIMMT, kuerzen=True)
             zt = s.text(CX + CW - 60, y, 60, None, "", groesse=10, gewicht=600, fg=F.AUS, ausrichtung="rechts")
             self.stufen.append((ic, nm, dt, zt))
 
-        s.label(CX, 312, CW, "START")
-        self.btn_direkt = s.knopf(X1, 330, SP, "▶  Cashflow", F.BG2, F.AUS, 48, 11)
-        self.btn_skip = s.knopf(X2, 330, SP, ue("⏭  Nach Cooldown"), F.BG2, F.AUS, 48, 11)
-        self.btn_gta = s.knopf(X3, 330, SP, "▶  GTA + Cashflow", F.BG2, F.AUS, 48, 11)
+        y, h = je(312, 352), je(48, 52)
+        s.label(CX, y, CW, "START")
+        self.btn_direkt = s.knopf(X1, y + 18, SP, "▶  Cashflow", F.BG2, F.AUS, h, 11)
+        self.btn_skip = s.knopf(X2, y + 18, SP, ue("⏭  Nach Cooldown"), F.BG2, F.AUS, h, 11)
+        self.btn_gta = s.knopf(X3, y + 18, SP, "▶  GTA + Cashflow", F.BG2, F.AUS, h, 11)
         self.btn_direkt.geklickt.connect(lambda: self.hub.start_modus_klick("direkt"))
         self.btn_skip.geklickt.connect(lambda: self.hub.start_modus_klick("skip"))
         self.btn_gta.geklickt.connect(lambda: self.hub.start_modus_klick("gta"))
-        self.start_hinweis = s.text(CX, 392, CW, 40, "", groesse=9, gewicht=600, fg=F.GEDIMMT, umbruch=True)
+        self.start_hinweis = s.text(CX, y + 18 + h + 14, CW, 40, "", groesse=9, gewicht=600, fg=F.GEDIMMT, umbruch=True)
         self._nacht_zeile(s, "cashflow")
 
         self.btn_abbr = s.knopf(CX, BY, HALB, ue("✕  Run abbrechen"), F.BG2, F.AUS)
@@ -246,20 +293,22 @@ class HubFenster(QWidget):
             wahl = s.text(x + kw - 34, 210, 34, 32, "▾", groesse=10, gewicht=700, fg=F.VIOLETT_HELL,
                           bg=F.VIOLETT_BG, ausrichtung="mitte", mitte=True)
             wahl.geklickt.connect(lambda: self.hub.arena_spieler_menue(slot))
-            st = StringFeld(s, x - s.OX, 246, kw, 66)
+            st = StringFeld(s, x - s.OX, 246, kw, je(66, 74))
             return [lb, name, wahl, st]
         self.aw_block_h1 = karte(CX, 1, "HELPER")
         self.aw_block_h2 = karte(CX + kw + 16, 2, ue("WINNER 2  ·  nur bei 3 Spielern"))
 
-        s.label(CX, 336, 300, ue("GESPEICHERTE SPIELER"))
-        neu = s.knopf(CX + CW - 300, 328, 96, ue("+  Neu"), F.VIOLETT_BG, F.VIOLETT_HELL, 26, 9)
-        bearb = s.knopf(CX + CW - 198, 328, 108, ue("Bearbeiten"), F.BTN_NORM, F.TEXT, 26, 9)
-        loesch = s.knopf(CX + CW - 84, 328, 84, ue("Löschen"), F.BTN_NORM, F.TEXT, 26, 9)
+        y = je(336, 352)
+        s.label(CX, y, 300, ue("GESPEICHERTE SPIELER"))
+        neu = s.knopf(CX + CW - 300, y - 8, 96, ue("+  Neu"), F.VIOLETT_BG, F.VIOLETT_HELL, 26, 9)
+        bearb = s.knopf(CX + CW - 198, y - 8, 108, ue("Bearbeiten"), F.BTN_NORM, F.TEXT, 26, 9)
+        loesch = s.knopf(CX + CW - 84, y - 8, 84, ue("Löschen"), F.BTN_NORM, F.TEXT, 26, 9)
         neu.geklickt.connect(lambda: self.hub.spieler_dialog())
         bearb.geklickt.connect(lambda: self.hub.arena_liste_aktion("bearbeiten"))
         loesch.geklickt.connect(lambda: self.hub.arena_liste_aktion("loeschen"))
-        self.aw_liste = Liste(s, CX - s.OX, 360, CW, 112, ["Name", ue("Eingesetzt als"), ue("FindText-String")],
-                              [170, 110, 326])
+        y += 24
+        self.aw_liste = Liste(s, CX - s.OX, y, CW, je(112, BY - 28 - 14 - y),   # groß: bis kurz über „BEIM START“
+                              ["Name", ue("Eingesetzt als"), ue("FindText-String")], je([170, 110, 326], [220, 150, 660]))
         self.aw_liste.itemDoubleClicked.connect(lambda it, _c: self.hub.spieler_dialog(it.text(0)))
         self.aw_liste.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.aw_liste.customContextMenuRequested.connect(self.hub.arena_liste_kontext)
@@ -279,9 +328,7 @@ class HubFenster(QWidget):
         s.text(CX + CW - 176, y, 176, None, ue("F2 = Panik: GTA + Skript zu"), groesse=8, fg=F.LEISE,
                ausrichtung="rechts")
         lk1.geklickt.connect(self.hub.findtext_oeffnen)
-        lk2.geklickt.connect(lambda: hinweis(self, ue("Arena-Grind – Voraussetzungen"),
-                                             arenagrind.VORAUSSETZUNGEN_EN if sprache.aktiv == "en"
-                                             else arenagrind.VORAUSSETZUNGEN))
+        lk2.geklickt.connect(lambda: VoraussetzungenDialog(self.hub).exec())
         lk3.geklickt.connect(arenagrind.ordner_oeffnen)
 
     # --------------------------------------------------------------------------
@@ -294,7 +341,7 @@ class HubFenster(QWidget):
         self.ko_status = s.text(CX, 72, CW, None, "", groesse=13, gewicht=700, fg=F.GEDIMMT)
         self.ko_status2 = s.text(CX, 100, CW, None, "", groesse=9, gewicht=600, fg=F.LEISE)
         self.ko_karten, self.ko_logins = [], ["", "", ""]
-        oben, hoch = 130, 300
+        oben, hoch = je(130, 132), 300
         for i, x in enumerate((X1, X2, X3)):
             bg = s.text(x, oben, SP, hoch, "", bg=F.BG2)
             name = s.text(x + 14, oben + 12, SP - 28, None, "", groesse=13, gewicht=700, fg=F.TEXT, bg=F.BG2,
@@ -440,10 +487,10 @@ class HubFenster(QWidget):
         self.hk_status = s.text(CX, 86, CW, None, ue("● An"), groesse=15, gewicht=700, fg=F.GEDIMMT)
         y = 140
         for taste, text in makros.LISTE:
-            s.text(CX, y, 64, 40, taste, groesse=12, gewicht=700, fg=F.BLAU_HELL, bg=F.BLAU_BG,
+            s.text(CX, y, 64, je(40, 44), taste, groesse=12, gewicht=700, fg=F.BLAU_HELL, bg=F.BLAU_BG,
                    ausrichtung="mitte", mitte=True)
-            s.text(CX + 80, y, CW - 80, 40, ue(text), groesse=11, fg=F.TEXT, mitte=True)
-            y += 46
+            s.text(CX + 80, y, CW - 80, je(40, 44), ue(text), groesse=11, fg=F.TEXT, mitte=True)
+            y += je(46, 52)
         s.text(CX, y + 6, CW, 34, ue("Greift nur, wenn GTA läuft – sonst bleiben die F-Tasten für andere Programme "
                                       "frei. M3 (mittlere Maustaste) nur, solange GTA vorne ist. Pausiert, solange "
                                       "Arena-Grind läuft; während Cashflow kassiert, werden Makros übersprungen."),
@@ -485,7 +532,7 @@ class HubFenster(QWidget):
         s.titel("Anti-Save", ue("GTA kann nicht speichern → Heist-Finale nochmal spielen  ·  F9 = an/aus"),
                 AKZENT["antisave"])
         self.as_status = s.text(CX, 86, CW, None, ue("○ Aus"), groesse=15, gewicht=700, fg=F.GEDIMMT)
-        self.as_info = s.text(CX, 86 + self.as_status.height() + 4, CW, None, "", groesse=9, fg=F.GEDIMMT)
+        self.as_info = s.text(CX, 86 + self.as_status.hoehe() + 4, CW, None, "", groesse=9, fg=F.GEDIMMT)
         y = 142
         s.label(CX, y, CW, ue("SO GEHT'S  ·  Stand Dezember 2026, neuer Ablauf nach dem Patch"))
         y += 18
@@ -493,9 +540,10 @@ class HubFenster(QWidget):
         y += 108
         s.label(CX, y, CW, ue("WELCHE HEISTS"))
         y += 18
-        self.as_liste = Liste(s, CX - s.OX, y, CW, 166, [ue("Heist"), ue("Ablauf"), ue("Hinweis")], [190, 110, 300])
+        self.as_liste = Liste(s, CX - s.OX, y, CW, je(166, 196), [ue("Heist"), ue("Ablauf"), ue("Hinweis")],
+                              je([190, 110, 300], [260, 150, 600]))
         self.as_liste.fuellen([(ue(a), ue(b), ue(c)) for a, b, c in self.AS_HEISTS])
-        y += 172
+        y += je(172, 204)
         s.text(CX, y, CW, BY - y - 8, ue(self.AS_HINWEISE), groesse=8, fg=F.LEISE, umbruch=True)
         self.as_an = s.knopf(CX, BY, HALB, ue("An"), F.BG2, F.LEISE)
         self.as_aus = s.knopf(CX + HALB + 8, BY, HALB, ue("Aus"), F.BG2, F.LEISE)
@@ -518,7 +566,24 @@ class HubFenster(QWidget):
                                  bg=F.BG2, ausrichtung="mitte", mitte=True)
         self.es_tab_grund.geklickt.connect(lambda: self.es_tab_wechsel("grund"))
         self.es_tab_erw.geklickt.connect(lambda: self.es_tab_wechsel("erw"))
+        self.es_tab_hub = s.text(CX + 276, 74, 130, 32, "Hub", groesse=9, gewicht=700, fg=F.GEDIMMT,
+                                 bg=F.BG2, ausrichtung="mitte", mitte=True)
+        self.es_tab_hub.geklickt.connect(lambda: self.es_tab_wechsel("hub"))
         self.es_status = s.text(CX, 118, CW, None, "", groesse=9, gewicht=600, fg=F.GEDIMMT)
+
+        # Reiter „Hub“: Fenstergröße
+        self.es_hub = [s.label(CX, 128, CW, ue("FENSTERGRÖSSE"))]
+        self.es_groesse = []
+        for x, name, unter in ((X1, "klein", "Kompakt – wie bis Version 1.0.0"), (X2, "mittel", "Standard"),
+                               (X3, "gross", "Für große Bildschirme")):
+            k = s.text(x, 146, SP, 44, groesse_text(name), groesse=11, gewicht=700, fg=F.GEDIMMT, bg=F.BG2,
+                       ausrichtung="mitte", mitte=True)
+            k.geklickt.connect(lambda n=name: self.hub.groesse_wechseln(n))
+            self.es_groesse.append((k, name))
+            self.es_hub += [k, s.text(x, 196, SP, None, ue(unter), groesse=8, fg=F.LEISE, ausrichtung="mitte")]
+        self.es_hub.append(s.text(CX, 232, CW, 40, ue("Der Hub baut sich sofort in der neuen Größe auf, laufende "
+                                                      "Skripte laufen weiter. Ausgegraut = passt nicht auf deinen "
+                                                      "Bildschirm."), groesse=8, fg=F.LEISE, umbruch=True))
 
         def g(w):
             self.es_grund.append(w)
@@ -561,20 +626,22 @@ class HubFenster(QWidget):
                                      "1920×1080, randloses Fenster und 30 FPS – danach kommen genau diese Werte zurück."),
                  groesse=8, fg=F.LEISE, umbruch=True))
 
-        self.es_liste = Liste(s, CX - s.OX, 150, CW, 300, [ue("Bereich"), ue("Einstellung"), ue("Wert")], [100, 360, 140])
+        self.es_liste = Liste(s, CX - s.OX, 150, CW, je(300, 380), [ue("Bereich"), ue("Einstellung"), ue("Wert")],
+                              je([100, 360, 140], [140, 560, 300]))
         self.es_liste.itemSelectionChanged.connect(self.es_liste_auswahl)
-        self.es_wert = Feld(s, CX - s.OX, 462, CW - 132, 28)
-        self.es_setzen = s.knopf(CX + CW - 124, 462, 124, ue("Wert setzen"), F.BTN_NORM, F.TEXT, 28)
+        self.es_wert = Feld(s, CX - s.OX, je(462, 542), CW - 132, 28)
+        self.es_setzen = s.knopf(CX + CW - 124, je(462, 542), 124, ue("Wert setzen"), F.BTN_NORM, F.TEXT, 28)
         self.es_setzen.geklickt.connect(self.es_setzen_klick)
         self.es_erw += [self.es_liste, self.es_wert, self.es_setzen]
 
         self.es_speichern = s.knopf(X1, BY, SP, ue("Speichern"), F.BTN_START)
         self.es_verwerfen = s.knopf(X2, BY, SP, ue("Verwerfen"), F.BTN_NORM, F.TEXT)
         es_ordner = s.knopf(X3, BY, SP, ue("Datei zeigen"), F.BTN_NORM, F.TEXT)
+        self.es_xml = [self.es_status, self.es_speichern, self.es_verwerfen, es_ordner]   # nicht im Reiter „Hub“
         self.es_speichern.geklickt.connect(self.es_speichern_klick)
         self.es_verwerfen.geklickt.connect(self.es_verwerfen_klick)
         es_ordner.geklickt.connect(lambda: subprocess.Popen(["explorer.exe", "/select,", gtaeinstellungen.DATEI]))
-        s.fuss(ue("Grundlegend: die wichtigsten Werte  ·  Erweitert: alles aus der settings.xml"))
+        s.fuss(ue("Grundlegend: die wichtigsten Werte  ·  Erweitert: alles aus der settings.xml  ·  Hub: Fenstergröße"))
 
     # --------------------------------------------------------------------------
     # SEITENWECHSEL + EINSTELLUNGEN
@@ -604,6 +671,10 @@ class HubFenster(QWidget):
             w.setVisible(tab == "grund")
         for w in self.es_erw:
             w.setVisible(tab == "erw")
+        for w in self.es_hub:
+            w.setVisible(tab == "hub")
+        for w in self.es_xml:
+            w.setVisible(tab != "hub")
         if tab == "erw":
             self.es_liste_fuellen()
         self.aktualisieren()
@@ -945,9 +1016,12 @@ class HubFenster(QWidget):
             t, f = ue("✓ Gespeichert – genau so steht es auch in GTAs settings.xml"), F.GRUEN
         self.es_status.farbe(f)
         self.es_status.setzen(t)
-        grund = self.es_tab == "grund"
-        self.es_tab_grund.farbe(F.ORANGE_HELL if grund else F.LEISE, F.ORANGE_BG if grund else F.BG2)
-        self.es_tab_erw.farbe(F.ORANGE_HELL if not grund else F.LEISE, F.ORANGE_BG if not grund else F.BG2)
+        for tab, w in (("grund", self.es_tab_grund), ("erw", self.es_tab_erw), ("hub", self.es_tab_hub)):
+            an = self.es_tab == tab
+            w.farbe(F.ORANGE_HELL if an else F.LEISE, F.ORANGE_BG if an else F.BG2)
+        for k, name in self.es_groesse:
+            an = name == GROESSE
+            k.farbe(F.ORANGE_HELL if an else F.LEISE if groesse_passt(name) else F.AUS, F.ORANGE_BG if an else F.BG2)
         for sc, key, wert in self.es_seg:
             b, n = gtaeinstellungen.GRUND[key]
             aktiv = gtaeinstellungen.wert(b, n) == wert
@@ -1128,6 +1202,7 @@ class Hub(QObject):
 
         self.overlay = MiniOverlay()                     # Knopf dafür vorerst raus (Wunsch 11.12.)
         self.as_overlay = AntiSaveOverlay()
+        groesse_laden()
         self.fenster = HubFenster(self)
         self.tray = QSystemTrayIcon(self.icon, self)
         self.tray.setToolTip("GTA Hub")
@@ -1256,20 +1331,42 @@ class Hub(QObject):
             self.info(ue("Sprache wechseln geht, sobald der Run bzw. GTA-Start fertig ist"), 3000)
             return
         sprache.setzen(s)
+        self._fenster_neu_bauen()
+        self.overlay.beschriften()
+        self.tray_menue_bauen()
+        protokoll("Sprache: " + ("English" if s == "en" else "Deutsch"))
+
+    def groesse_wechseln(self, name: str) -> None:
+        """Einstellungen -> Hub: Fenster in der neuen Größe neu aufbauen – Cashflow & Co. laufen weiter."""
+        if name == GROESSE:
+            return
+        if not groesse_passt(name):
+            self.info(ue("Diese Größe passt nicht auf deinen Bildschirm"), 3000)
+            return
+        if cashflow.sequenz_aktiv or cashflow.hochfahren or gtastart.laeuft or makros.laeuft:
+            self.info(ue("Größe wechseln geht, sobald der Run bzw. GTA-Start fertig ist"), 3000)
+            return
+        pfade.daten_anlegen()
+        ini.schreiben(sprache.INI, "Hub", "Fenstergroesse", name)
+        masse_setzen(name)
+        self._fenster_neu_bauen()
+        protokoll("Fenstergröße: " + groesse_text(name))
+
+    def _fenster_neu_bauen(self) -> None:
+        """Gleiche Seite, gleiche Stelle (aber ganz auf dem Bildschirm), „Immer oben“ bleibt."""
         alt = self.fenster
         pos = alt.pos()
         oben = winapi.ist_immer_oben(int(alt.winId()))
         neu = HubFenster(self, alt.seite, alt.es_tab)
         self.fenster = neu
-        neu.move(pos)
+        geo = (QApplication.screenAt(pos + QPoint(20, 20)) or QApplication.primaryScreen()).availableGeometry()
+        neu.move(max(geo.left(), min(pos.x(), geo.right() + 1 - neu.width())),
+                 max(geo.top(), min(pos.y(), geo.bottom() + 1 - neu.height() - 40)))
         alt.hide()
         alt.deleteLater()
         self.zeigen()
         if oben:
             winapi.immer_oben(int(neu.winId()), True)
-        self.overlay.beschriften()
-        self.tray_menue_bauen()
-        protokoll("Sprache: " + ("English" if s == "en" else "Deutsch"))
 
     # --- Cashflow ----------------------------------------------------------------
     def start_modus_klick(self, modus: str) -> None:
@@ -1487,6 +1584,7 @@ class Hub(QObject):
         a = konten.aktiv(alle) if konten.steam_laeuft() else None
         n = konten.naechstes()
         m = QMenu(f)
+        m.setFont(schrift(9 * MASSSTAB))
         m.setMinimumWidth(f.ko_box.width() + 60)
         for k in alle:
             if a and a["login"] == k["login"]:
@@ -1723,29 +1821,33 @@ class SpielerDialog(QDialog):
         self.setStyleSheet(f"QDialog {{ background: #{F.BG}; }}")
         liste = arenagrind.spieler_liste()
         self.liste = liste
+        with massstab(MASSSTAB):
+            self._bauen(hub, alt_name, liste)
+
+    def _bauen(self, hub, alt_name, liste) -> None:
         x, y, w = 22, 18, 540
         t = Text(self, x, y, w, None, ue("ROCKSTAR-NAME  ·  so, wie er im Social Club steht"), groesse=8,
                  gewicht=600, fg=F.LEISE)
-        y += t.height() + 4
+        y += t.hoehe() + 4
         self.ed_name = Feld(self, x, y, w, 30, groesse=11)
         self.ed_name.setText(alt_name)
         y += 30 + 16
         t = Text(self, x, y, w, None, ue("FINDTEXT-STRING  ·  der Name im Social Club, mit FindText erfasst"),
                  groesse=8, gewicht=600, fg=F.LEISE)
-        y += t.height() + 4
+        y += t.hoehe() + 4
         self.ed_str = StringFeld(self, x, y, w, 110, nur_lesen=False, groesse=9)
         self.ed_str.setPlainText(liste.get(alt_name, ""))
         y += 110 + 8
         lk = Text(self, x, y, w, None, ue("FindText öffnen"), groesse=8, gewicht=600, fg=F.VIOLETT)
         lk.geklickt.connect(hub.findtext_oeffnen)
-        y += lk.height() + 16
+        y += lk.hoehe() + 16
         ok = Text(self, x, y, 266, 40, ue("Speichern"), groesse=10, gewicht=700, fg=F.WEISS, bg=F.BTN_START,
                   ausrichtung="mitte", mitte=True)
         ab = Text(self, x + 274, y, 266, 40, ue("Abbrechen"), groesse=10, gewicht=700, fg=F.TEXT, bg=F.BTN_NORM,
                   ausrichtung="mitte", mitte=True)
         ok.geklickt.connect(self.speichern)
         ab.geklickt.connect(self.close)
-        self.setFixedSize(w + 2 * x, y + 40 + 18)
+        self.setFixedSize(m(w + 2 * x), m(y + 40 + 18))
 
     def showEvent(self, e) -> None:
         super().showEvent(e)
@@ -1779,3 +1881,53 @@ class SpielerDialog(QDialog):
         self.hub.fenster.arena_liste_fuellen()
         self.hub.info(ue("Spieler gespeichert") if not self.alt_name else ue("Spieler aktualisiert"))
         self.hub.fenster.aktualisieren()
+
+
+class VoraussetzungenDialog(QDialog):
+    """Arena-Grind – Voraussetzungen: nummerierte Punkte statt eines Textblocks (Wunsch 12.12.: übersichtlicher)."""
+
+    def __init__(self, hub: Hub):
+        super().__init__(hub.fenster)
+        self.setWindowTitle(ue("Arena-Grind – Voraussetzungen"))
+        self.setStyleSheet(f"QDialog {{ background: #{F.BG}; }}")
+        en = sprache.aktiv == "en"
+        with massstab(MASSSTAB):
+            x, y, w = 24, 20, 600
+
+            def punkte(liste, fg, bg) -> int:
+                yy = y
+                zeile1 = zeilenhoehe(schrift(10 * MASSSTAB)) / MASSSTAB
+                for i, (text, zusatz) in enumerate(liste, 1):
+                    Text(self, x, yy, 28, 28, str(i), groesse=10, gewicht=700, fg=fg, bg=bg, ausrichtung="mitte",
+                         mitte=True)
+                    t = Text(self, x + 42, yy + (28 - zeile1) / 2, w - 42, None, text, groesse=10, umbruch=True)
+                    t.resize(t.width(), max(t.height(), t.heightForWidth(t.width())))
+                    unten = yy + (28 - zeile1) / 2 + t.hoehe()
+                    if zusatz:
+                        z = Text(self, x + 42, unten + 2, w - 42, None, zusatz, groesse=8, fg=F.LEISE, umbruch=True)
+                        z.resize(z.width(), max(z.height(), z.heightForWidth(z.width())))
+                        unten += 2 + z.hoehe()
+                    yy = max(yy + 28, unten) + 10
+                return yy
+
+            Text(self, x, y, w, None, ue("VORAUSSETZUNGEN"), groesse=8, gewicht=600, fg=F.LEISE)
+            y += 22
+            y = punkte(arenagrind.VORAUSSETZUNGEN_EN if en else arenagrind.VORAUSSETZUNGEN, F.VIOLETT_HELL, F.VIOLETT_BG)
+            y += 12
+            Text(self, x, y, w, None, ue("FINDTEXT-STRING ERSTELLEN"), groesse=8, gewicht=600, fg=F.LEISE)
+            y += 22
+            y = punkte([(t, "") for t in (arenagrind.FINDTEXT_SCHRITTE_EN if en else arenagrind.FINDTEXT_SCHRITTE)],
+                       F.BLAU_HELL, F.BLAU_BG)
+            y += 10
+            halb = (w - 8) // 2
+            ft = Text(self, x, y, halb, 40, ue("FindText öffnen"), groesse=10, gewicht=700, fg=F.VIOLETT_HELL,
+                      bg=F.VIOLETT_BG, ausrichtung="mitte", mitte=True)
+            ok = Text(self, x + halb + 8, y, halb, 40, "OK", groesse=10, gewicht=700, fg=F.WEISS, bg=F.BTN_START,
+                      ausrichtung="mitte", mitte=True)
+            ft.geklickt.connect(hub.findtext_oeffnen)
+            ok.geklickt.connect(self.accept)
+            self.setFixedSize(m(w + 2 * x), m(y + 40 + 20))
+
+    def showEvent(self, e) -> None:
+        super().showEvent(e)
+        dunkel(self)
