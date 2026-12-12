@@ -1,131 +1,144 @@
-# GTA Hub (Python)
+# GTA Hub
 
-Deine GTA-Skripte in einem Fenster – die Python-Fassung des AutoHotkey-Hubs.
-Gleiche Seiten, gleiche Abläufe, gleiche Wartezeiten wie im alten Hub.
+A Python hub for **GTA V Enhanced** (PC): it keeps your businesses running, starts GTA into an invite-only
+session, grinds Arena War and switches Steam accounts – all from one window.
+English and German UI: picked from your Windows language, switch at the bottom left (**DE | EN**).
 
-| Seite | Was es macht |
+🇩🇪 [Deutsche Anleitung](README.de.md)
+
+## Features
+
+| Page | What it does |
 |---|---|
-| **Steam-Konto** (oben links) | Wer gerade angemeldet ist. Klick = Auswahl wie ein Dropdown: Konto wählen → „Jetzt neu starten“ (GTA zu, Steam umstellen, GTA nur starten – danach steuerst du) oder „Später“ (beim nächsten GTA-Start über den Hub). „Alle Konten ansehen …“ zeigt die Übersicht mit Infos. |
-| **Cashflow** | Crew losschicken (Hangar, Lager, Agenten), Safes abräumen, Anti-AFK – mit der Tastatur, GTA bleibt vorne. Startet GTA bei Bedarf selbst und nach einem Absturz neu (AFK über Nacht). Klein daneben: Controller-Modus (virtueller Xbox-Controller, GTA im Hintergrund). |
-| **Arena-Grind** | Arena War (AP farmen mit 2–3 Accounts). Läuft jetzt **im Hub mit** statt als eigenes AutoHotkey-v1-Skript. Gespeicherte Spieler verwalten. |
-| **Anti-Save** | GTA kann nicht speichern (Firewall blockt Rockstars Speicher-Server) → Heist-Finale nochmal spielen. Taste F9, Ablauf und Heist-Liste im Reiter. Solange es an ist, zeigt ein kleines rotes Overlay oben „ANTI-SAVE AN“ (nimmt GTA nie den Fokus, verschiebbar). |
-| **Makros** | F1 Snacks, F2 Panzerung, F3 Auto einlagern, F5/F6 Sparrow, M3 (mittlere Maustaste) GTA Instant Stop. F4 bleibt frei (Alt+F4). Nur aktiv, wenn GTA läuft – M3 nur, solange GTA vorne ist. |
-| **Einstellungen** | Deine GTA-`settings.xml`, sicher im Hub gespeichert und nach jedem Hub-Start wiederhergestellt. |
+| **Steam account** (top left) | Who is signed in. Click it to pick another account → "Restart now" (closes GTA, switches Steam and only starts GTA – then you take over) or "Later" (at the next GTA start via the hub). "View all accounts …" shows an overview. |
+| **Cashflow** | Sends out your crews (hangar, warehouse, agents), empties the safes and keeps you from being kicked for being AFK – with the keyboard while GTA stays in front, or with a virtual Xbox controller while GTA runs in the background. Starts GTA itself when needed and restarts it after a crash (AFK overnight). |
+| **Arena Grind** | Arena War AP farming with 2–3 accounts, runs inside the hub. Saved player list. |
+| **Anti-Save** | GTA can't save (a firewall rule blocks Rockstar's save server) → replay a heist finale. F9 toggles it; while it's on, a small red "ANTI-SAVE ON" overlay stays on top (never takes focus from GTA, can be moved). Steps and heist list are on the page. |
+| **Macros** | F1 snacks, F2 armor, F3 store car, F5/F6 Sparrow, M3 (middle mouse button) GTA instant stop. F4 stays free for Alt+F4. Only active while GTA runs – M3 only while GTA is in front. |
+| **Settings** | Keeps a safe copy of your GTA `settings.xml` and restores it after every hub start. |
 
-## Starten
+**GTA settings for all profiles:** whatever you change in one GTA profile (pause menu, key bindings) applies to
+all your other profiles (accounts) as soon as GTA is closed. Only the menu values and the key bindings are
+touched – never account data, caches or save games.
 
-`GTA Hub.lnk` doppelklicken – oder:
+## Requirements
 
-```powershell
-.\.venv\Scripts\pythonw.exe .\GTA-Hub.pyw
-```
+- Windows 10/11, GTA V Enhanced on Steam (Epic works for starting GTA, not for switching accounts)
+- Python 3.12
+- For controller mode: the **ViGEmBus** driver – the installer is in `Lib/`, the hub offers to install it
+- **Steam Input must stay ON for GTA** (Steam → GTA V Enhanced → Properties → Controller). Without it the
+  virtual controller doesn't reach the game.
 
-- Der Hub startet sich als Admin neu (BlockInput braucht das) – Windows fragt einmal nach.
-- `/hintergrund` → startet unsichtbar, nur Tray-Symbol (für den Windows-Autostart).
-- Der alte AutoHotkey-Hub darf nicht gleichzeitig laufen – der neue weigert sich dann zu starten.
-- Solange ein Skript läuft, bleibt der PC wach (Bildschirme dürfen ausgehen).
-- Läuft schon ein Hub, übernimmt der neue nur, wenn der alte gerade nichts tut. Sonst zeigt
-  sich der laufende Hub, und nichts wird unterbrochen.
-
-## Tasten
-
-| Taste | Wirkung |
-|---|---|
-| F1 F2 F3 F5 F6 | Makros (nur wenn GTA läuft und die Makros an sind) |
-| M3 (mittlere Maustaste) | GTA Instant Stop: F5, Esc (wie vorher das Logitech-G-Hub-Makro) – nur wenn GTA vorne ist, sonst normaler Mittelklick; übersprungen, solange ein Skript läuft |
-| F2 | Panik, solange Arena-Grind läuft: GTA + Skript zu |
-| F9 | Anti-Save an/aus (Ton hoch = an, runter = aus, tief = Fehler) |
-| Esc 1 s halten | Cashflow pausieren (im Hub „Fortsetzen“), Arena-Grind beenden – solange Maus und Tastatur gesperrt sind |
-| Umschalt+F11 | Hub öffnen bzw. wieder weg und zurück zu GTA |
-| Umschalt+F12 | Hub neu starten (lädt geänderten Code; nicht, während etwas läuft) |
-
-## Eingabe-Sperre
-
-Solange Cashflow (Tastatur) oder Arena-Grind läuft, kommt keine echte Taste und keine Mausbewegung
-an – du kannst das Skript nicht aus Versehen stören. Nur was der Hub selbst schickt, geht durch.
-**Esc 1 Sekunde halten** gibt alles frei: Cashflow pausiert (Ton runter; Umschalt+F11 → „Fortsetzen“
-macht mit der Restzeit weiter, ein abgebrochener Run kommt gleich nochmal), Arena-Grind wird beendet. Strg+Alt+Entf geht immer.
-
-## Nacht-Extras (auf den Seiten Cashflow und Arena-Grind)
-
-| Häkchen | Beim Skript-Start | Beim Stoppen |
-|---|---|---|
-| Lüfter leise | FanControl auf Profil `NACHTMODUS` | zurück auf `userConfig` |
-| Licht aus | Wallpaper Engine zu, SignalRGB an (Profil „alles aus“) | SignalRGB wieder zu |
-
-Jedes Skript hat seine eigenen Häkchen („BEIM START“ über den Start-Knöpfen). Zurückgestellt wird nur,
-was wirklich umgestellt wurde – und erst, wenn kein laufendes Skript es mehr angehakt hat.
-
-## Anti-Save
-
-Windows-Firewall-Regel `GTA-Hub-Anti-Save`: blockt ausgehend `192.81.241.171` (wie das alte
-`Anti_Save.ahk`). Prüft, ob die Regel steht und die Windows-Firewall an ist. Geht von selbst aus,
-wenn GTA oder der Hub zu ist (und beim Hub-Start, falls vom letzten Mal noch an). Erinnert per Ton,
-wenn sie länger als 10 min an ist. Ablauf Stand Dezember 2026 (nach dem Patch) laut VaultOps
-(gtao-heist-toolkit) und r/gtaglitches – steht im Reiter.
-
-## Technik
-
-| Aufgabe | Lösung |
-|---|---|
-| Oberfläche | PySide6 (Qt 6), Tray, Anti-Save-Overlay |
-| Bilderkennung | NumPy + OpenCV `matchTemplate` – rechnet FindText 1:1 nach (gleiche Treffer, gleiche Auswahl) |
-| Eingaben | Win32 `SendInput` per ctypes, markiert, damit der eigene Tastatur-Hook sie ignoriert |
-| Tastenkürzel | eigener Low-Level-Hook (`WH_KEYBOARD_LL`), hängt sich neu ein, sobald GTA vorne ist |
-| Eingabe-Sperre | Low-Level-Hooks für Tastatur + Maus schlucken alles Unmarkierte, dazu `BlockInput` während des Sendens |
-| PC wach halten | `SetThreadExecutionState` |
-| Controller | ViGEmBus + `ViGEmClient.dll` (Steam Input muss **an** bleiben) |
-| GTA stumm im Hintergrund | pycaw (Windows-Audio-Sitzungen, nur GTA) |
-| Wartezeiten | `Lib/zeit.py` bildet AutoHotkeys `Sleep` exakt nach (15,6-ms-Takt) |
-
-## Konten
-
-Das GTA-Konto (Rockstar) hängt fest am Steam-Konto – wechseln heißt Steam umstellen. Wie beim
-TcNo-Kontowechsler: Steam beenden, `AutoLoginUser` (Registry) und `AutoLogin` in
-`config\loginusers.vdf` auf das Konto setzen, Steam neu starten (über den Explorer, also nicht als
-Admin). Kein Passwort – geht nur mit Konten, die Steam mit „Angemeldet bleiben“ gespeichert hat.
-
-- Feld „Steam-Konto“ oben links: Klick öffnet die Auswahl, „Alle Konten ansehen …“ die Übersicht.
-- Anschauen ändert nichts. Gewechselt wird nur nach Bestätigung: „Jetzt neu starten“ schließt alles von
-  GTA (wie die Restart-Routine, es wird nur gewartet, bis es wirklich zu ist), stellt Steam um und startet
-  GTA über Steam – ohne Tasten, ohne Sperre, ohne Hub-Einstellungen. „Später“ wechselt beim nächsten GTA-Start
-  über den Hub (GTA starten, GTA + Cashflow, Neustart nach Absturz, Arena-Grind). Nur Steam, nicht Epic.
-- Steam-Fenster, die beim Start aufgehen (Bibliothek nach der Anmeldung, das volle Fenster, wenn Steam
-  erst für GTA hochfährt), gehen wieder zu wie mit dem X – Steam läuft im Tray weiter. Direkt nach der
-  Anmeldung und sobald das GTA-Fenster da ist (dann noch 30 s aufpassen), nie dazwischen (Rückfragen von
-  Steam zum Start bleiben). Was vorher schon offen war, bleibt offen. Gilt für jeden GTA-Start über den Hub.
-- GTA-Einstellungen gelten für alle Profile: was du in irgendeinem Profil im Spiel änderst (Pausenmenü,
-  Tasten), übernimmt der Hub in alle anderen, sobald GTA zu ist (alle 5 s geprüft, egal wie GTA gestartet
-  wurde, und direkt vor jedem GTA-Start über den Hub). Der gemeinsame Stand steht in
-  `Daten\gta-einstellungen.json`; der allererste kommt vom ★ Hauptkonto. Neue Profile und frisch von GTA
-  angelegte Dateien bekommen nur den Stand. Angefasst werden NUR zwei Dateien:
-  `control\user.xml` (Tasten) ganz. Aus `pc_settings.bin` nur die Werte der echten Menü-Einstellungen,
-  in die eigene Datei des Profils – die Datei enthält auch Zeitstempel und Kennungen des Kontos;
-  sie ganz zu kopieren führt zu „Dein Spielstand konnte nicht von den Rockstar-Cloud-Servern
-  heruntergeladen werden“. Fehlt sie, legt GTA sie selbst an. Originale beim ersten Mal in
-  `Daten\konten-sicherung`. Spielstände, `cfg.dat`, Caches usw. bleiben unberührt; die Grafik gilt eh für alle.
-- ★ Hauptkonto: Steam Input + Startoptionen für GTA (`localconfig.vdf`) gelten für alle Konten – übertragen
-  nur, solange Steam zu ist (beim Wechsel).
-- Welcher GTA-Profilordner zu welchem Konto gehört, merkt sich der Hub, während GTA läuft.
-- Namen, Hauptkonto, Vormerkung, Zähler: `Daten\hub.ini`.
-
-## Ordner
-
-```
-GTA-Hub.pyw     Hauptskript
-Lib/            Bausteine (Fenster, Bilderkennung, Eingaben, Hook, Sprache …)
-Module/         Cashflow, Arena War, Makros, Konten, GTA-Start, GTA-Einstellungen, GTA-Ton
-Daten/          deine Einstellungen + Protokoll (nicht im Repo)
-```
-
-Beim ersten Start übernimmt der Hub einmalig deine Daten aus dem alten AutoHotkey-Hub (`..\GTA-Hub\Daten`)
-(Arena-War-INIs, Spielerliste, GTA-Einstellungen, Sprache). Protokoll: `Daten\hub-protokoll.txt`.
-
-## Neu einrichten
+## Setup
 
 ```powershell
 py -3.12 -m venv .venv
 .\.venv\Scripts\pip.exe install -r requirements.txt
+.\.venv\Scripts\pythonw.exe .\GTA-Hub.pyw
 ```
 
-Das FindText-Werkzeug (Spieler-Strings erfassen) liegt in `Lib\FindTextV1.ahk` und braucht AutoHotkey v1.
+- The hub restarts itself as admin (the input lock needs it) – Windows asks once.
+- `GTA-Hub.pyw /hintergrund` starts it hidden in the tray (for the Windows startup folder).
+- Your data (settings, log, player list, account names) is created in `Daten/` – that folder is never part of
+  the repository.
+- While a script runs, the PC stays awake (screens may still turn off).
+- If a hub is already running, a new one only takes over while the old one is idle – nothing gets interrupted.
+
+## Hotkeys
+
+| Key | Action |
+|---|---|
+| F1 F2 F3 F5 F6 | Macros (only while GTA runs and macros are on) |
+| M3 (middle mouse button) | GTA instant stop (F5, Esc) – only while GTA is in front, otherwise a normal middle click; skipped while a script runs |
+| F2 | Panic while Arena Grind runs: closes GTA + script |
+| F9 | Anti-Save on/off (rising tone = on, falling = off, low = error) |
+| Hold Esc for 1 s | Pause Cashflow ("Resume" in the hub), stop Arena Grind – while mouse and keyboard are locked |
+| Shift+F11 | Open the hub, or hide it and go back to GTA |
+| Shift+F12 | Restart the hub (loads changed code; not while something runs) |
+
+## Input lock
+
+While Cashflow (keyboard) or Arena Grind runs, real keys and mouse movement are blocked, so you can't disturb
+the script by accident – only what the hub sends gets through. **Hold Esc for 1 second** to unlock: Cashflow
+pauses (Shift+F11 → "Resume" continues with the remaining time, an interrupted run is repeated), Arena Grind
+stops. Ctrl+Alt+Del always works.
+
+## Night extras (optional, on the Cashflow and Arena Grind pages)
+
+| Checkbox | When a script starts | When it stops |
+|---|---|---|
+| Quiet fans | FanControl profile `NACHTMODUS` | back to `userConfig` |
+| Lights off | closes Wallpaper Engine, opens SignalRGB (profile "alles aus") | closes SignalRGB |
+
+Each script has its own checkboxes. Only what was actually changed is reset – and only once no running script
+still has it ticked.
+
+## Anti-Save
+
+Windows Firewall rule `GTA-Hub-Anti-Save` blocks outgoing traffic to `192.81.241.171`. The hub checks that the
+rule exists and the firewall is on, turns it off by itself when GTA or the hub closes, and beeps if it has been
+on for more than 10 minutes.
+
+## Steam accounts
+
+Your GTA account is tied to your Steam account, so switching means switching Steam – like the TcNo account
+switcher: close Steam, set `AutoLoginUser` (registry) and `AutoLogin` in `config\loginusers.vdf`, restart Steam
+(via Explorer, so not as admin). No password – this only works with accounts Steam saved with "Remember me".
+
+- Looking changes nothing; it only switches after you confirm.
+- Steam windows that open during the start (library after signing in, the full window when Steam boots for
+  GTA) are closed like with the X once GTA is up – Steam keeps running in the tray. Windows that were already
+  open stay open.
+- ★ Main account: its Steam Input settings and GTA launch options are copied to the other accounts when
+  switching (only while Steam is closed).
+- GTA settings: the shared state is kept in `Daten\gta-einstellungen.json`; the very first one comes from the
+  ★ main account. New profiles and files GTA just created only receive it. Only two files are touched:
+  `control\user.xml` (key bindings) as a whole, and from `pc_settings.bin` only the real menu values, written
+  into each profile's own file. That file also holds per-account timestamps and IDs – copying it whole makes
+  GTA fail with "your save could not be downloaded from the Rockstar cloud servers". Originals are backed up
+  in `Daten\konten-sicherung` the first time.
+
+## How it works
+
+| Task | Solution |
+|---|---|
+| UI | PySide6 (Qt 6), tray, Anti-Save overlay |
+| Image search | NumPy + OpenCV `matchTemplate`, reproducing FindText 1:1 (same hits, same choice) |
+| Input | Win32 `SendInput` via ctypes, tagged so the hub's own keyboard hook ignores it |
+| Hotkeys | own low-level hook (`WH_KEYBOARD_LL`), re-installed as soon as GTA is in front |
+| Input lock | low-level keyboard + mouse hooks swallow everything untagged, plus `BlockInput` while sending |
+| Keep the PC awake | `SetThreadExecutionState` |
+| Controller | ViGEmBus + `ViGEmClient.dll` (Steam Input must stay **on**) |
+| GTA muted in the background | pycaw (Windows audio sessions, GTA only) |
+| Timings | `Lib/zeit.py` reproduces AutoHotkey's `Sleep` exactly (15.6 ms tick) |
+
+## Folders
+
+```
+GTA-Hub.pyw     main script
+Lib/            building blocks (window, image search, input, hook, language …)
+Module/         Cashflow, Arena War, macros, accounts, GTA start, GTA settings, GTA sound
+Daten/          your settings + log (not in the repo)
+```
+
+The FindText tool (to capture player strings for Arena Grind) is `Lib\FindTextV1.ahk` and needs AutoHotkey
+v1. If you used the old AutoHotkey hub, the first start imports its data from `..\GTA-Hub\Daten` once. The
+AutoHotkey version is still available under the tag
+[`autohotkey`](https://github.com/Insolvenzberater/GTA-Hub/tree/autohotkey).
+
+## Disclaimer
+
+Use at your own risk. Automating GTA Online may be against Rockstar's terms of service.
+This project is not affiliated with Rockstar Games or Take-Two Interactive.
+
+## Credits
+
+- [ViGEmBus](https://github.com/nefarius/ViGEmBus) (BSD-3-Clause) and
+  [ViGEmClient](https://github.com/nefarius/ViGEmClient) (MIT) by Nefarius Software Solutions e.U. – virtual controller
+- FindText by FeiYue (AutoHotkey forum) – image search, reproduced in Python
+- [PySide6](https://doc.qt.io/qtforpython-6/), [OpenCV](https://opencv.org/), [NumPy](https://numpy.org/),
+  [psutil](https://github.com/giampaolo/psutil), [pycaw](https://github.com/AndreMiras/pycaw)
+
+## License
+
+[MIT](LICENSE)
