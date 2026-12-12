@@ -58,6 +58,9 @@ def abgleichen() -> bool:
         return False
     if os.path.exists(DATEI) and int(os.path.getmtime(echt)) <= int(os.path.getmtime(DATEI)):
         return False
+    from Module import gtafenster
+    if os.path.exists(DATEI) and gtafenster.afk_fenster(gtafenster.xml_werte(echt)):
+        return False                     # AFK-Fenster 1024×768 (Cashflow) – nie als deine Einstellung
     try:
         pfade.daten_anlegen()
         shutil.copy2(echt, DATEI)

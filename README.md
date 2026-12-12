@@ -11,10 +11,11 @@ English and German UI: picked from your Windows language, switch at the bottom l
 | Page | What it does |
 |---|---|
 | **Steam account** (top left) | Who is signed in. Click it to pick another account → "Restart now" (closes GTA, switches Steam and only starts GTA – then you take over) or "Later" (at the next GTA start via the hub). "View all accounts …" shows an overview. |
-| **Cashflow** | Sends out your crews (hangar, warehouse, agents), empties the safes and keeps you from being kicked for being AFK – with the keyboard while GTA stays in front, or with a virtual Xbox controller while GTA runs in the background. Starts GTA itself when needed and restarts it after a crash (AFK overnight). |
-| **Arena Grind** | Arena War AP farming with 2–3 accounts, runs inside the hub. Saved player list. |
+| **Cashflow** | Sends out your crews (hangar, warehouse, agents), empties the safes and keeps you from being kicked for being AFK (every 45–75 s – with GTA in the background, GTA counts you as AFK after ~90 s) – with the keyboard (GTA only comes to the front for a run or an anti-AFK move, in between it is minimized and muted; with a second monitor, GTA instead switches to a 1024×768 window at 60 FPS when Cashflow starts – by default in the second monitor's top-left corner, or wherever you drag it in *Settings → Hub* (a view of your monitors), and back to borderless fullscreen at 120 FPS when you stop it – your main monitor stays free; the *Fullscreen* / *Window* buttons in the sidebar send the same key sequences whenever you like and grey out whatever GTA already is), or with a virtual Xbox controller while GTA runs in the background. Starts GTA itself when needed and restarts it after a crash (AFK overnight). The blue *After cooldown* button starts once 50 min have passed since the last collection (remembered per Steam account, in UTC) – right away if that was longer ago. |
+| **Arena Grind** | Arena War AP farming with 2–3 accounts, runs inside the hub. Saved player list. GTA only has focus while the hub sends input, in between it stays visible in the background and muted. |
 | **Anti-Save** | GTA can't save (a firewall rule blocks Rockstar's save server) → replay a heist finale. F9 toggles it; while it's on, a small red "ANTI-SAVE ON" overlay stays on top (never takes focus from GTA, can be moved). Steps and heist list are on the page. |
 | **Macros** | F1 snacks, F2 armor, F3 store car, F5/F6 Sparrow, M3 (middle mouse button) GTA instant stop. F4 stays free for Alt+F4. Only active while GTA runs – M3 only while GTA is in front. |
+| **Debug** | Shows every key sequence – picked from the *Key sequences* dropdown: General (Fullscreen/Window), AFK scripts (Cashflow, Arena War), Macros (interaction menu, Instant Stop); each split into sections – with its timings – count, hold and pause per step – and lets you tune them. Two sets, 60 and 120 FPS: macros always use 120, going into the window 120 and back to fullscreen 60, Cashflow the set matching GTA's FPS. Changes apply from the next run and are saved in `Daten\timings.json`; each sequence can be reset to default. Arena War isn't adjustable here yet. |
 | **Settings** | Keeps a safe copy of your GTA `settings.xml` and restores it after every hub start. Tab **Hub**: window size 860 × 620, 1600 × 900 (default) or 1920 × 1080. |
 
 **GTA settings for all profiles:** whatever you change in one GTA profile (pause menu, key bindings) applies to
@@ -58,8 +59,9 @@ py -3.12 -m venv .venv
 
 ## Input lock
 
-While Cashflow (keyboard) or Arena Grind runs, real keys and mouse movement are blocked, so you can't disturb
-the script by accident – only what the hub sends gets through. **Hold Esc for 1 second** to unlock: Cashflow
+While Arena Grind runs, and while Cashflow (keyboard) does a run or an anti-AFK move, real keys and mouse
+movement are blocked, so you can't disturb the script by accident – only what the hub sends gets through.
+During Cashflow's wait between runs, mouse and keyboard are free. **Hold Esc for 1 second** to unlock: Cashflow
 pauses (Shift+F11 → "Resume" continues with the remaining time, an interrupted run is repeated), Arena Grind
 stops. Ctrl+Alt+Del always works.
 

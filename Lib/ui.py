@@ -1,14 +1,11 @@
 """Bausteine für die Oberfläche: Farben, Schriften, Text-Felder, Knöpfe, Listen, Meldungen.
 
-Wie im alten Hub: Alles ist absolut positioniert, Knöpfe sind farbige Textflächen. Farben/Text
-werden nur gesetzt, wenn sie sich ändern (kein Flackern).
-Maßstab: Koordinaten und Schriftgrößen sind Entwurfs-Maße. Wer mit "with massstab(k):" baut, bekommt
-alles k-mal so groß (Hub-Fenster + seine Dialoge); Overlays und Meldungen bauen mit 1.
+Wie im alten Hub: Alles ist absolut positioniert (Fenster 860 x 620), Knöpfe sind farbige
+Textflächen. Farben/Text werden nur gesetzt, wenn sie sich ändern (kein Flackern).
 """
-from contextlib import contextmanager
-
-from PySide6.QtCore import QRegularExpression, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QCursor, QFont, QFontMetrics, QPalette, QRegularExpressionValidator, QTextOption
+from PySide6.QtCore import QRectF, QRegularExpression, Qt, QTimer, Signal
+from PySide6.QtGui import (QColor, QCursor, QFont, QFontMetrics, QPainter, QPalette, QPen, QRegularExpressionValidator,
+                           QTextOption)
 from PySide6.QtWidgets import (QAbstractItemView, QHeaderView, QLabel, QLineEdit, QMessageBox, QPlainTextEdit,
                                QProgressBar, QTreeWidget, QTreeWidgetItem, QWidget)
 
@@ -36,28 +33,6 @@ class F:
     ORANGE, ORANGE_BG, ORANGE_HELL = "FB923C", "4A2A12", "FED7AA"
     BTN_BLAU = "1D4ED8"
     WEISS = "FFFFFF"
-
-
-MASS = 1.0          # gilt für Bausteine, die gerade gebaut werden
-
-
-@contextmanager
-def massstab(k: float):
-    global MASS
-    alt, MASS = MASS, k
-    try:
-        yield
-    finally:
-        MASS = alt
-
-
-def m(v) -> int:
-    """Entwurfs-Maß -> Bildschirm-Pixel (im aktuellen Maßstab)."""
-    return int(round(v * MASS))
-
-
-def _geo(widget, x, y, w, h, k) -> None:
-    widget.setGeometry(int(round(x * k)), int(round(y * k)), max(1, int(round(w * k))), max(1, int(round(h * k))))
 
 
 GEWICHT = {400: QFont.Weight.Normal, 600: QFont.Weight.DemiBold, 700: QFont.Weight.Bold, 800: QFont.Weight.ExtraBold}
@@ -107,11 +82,10 @@ class Text(QLabel):
     def __init__(self, eltern: QWidget, x, y, w, h, text="", groesse=9, gewicht=400, fg=F.TEXT, bg=None,
                  ausrichtung="links", mitte=False, umbruch=False, familie="Segoe UI", kuerzen=False):
         super().__init__(eltern)
-        self._k = k = MASS
-        self.setFont(schrift(groesse * k, gewicht, familie))
+        self.setFont(schrift(groesse, gewicht, familie))
         if h is None:
-            h = zeilenhoehe(self.font()) / k
-        _geo(self, x, y, w, h, k)
+            h = zeilenhoehe(self.font())
+        self.setGeometry(int(x), int(y), int(w), int(h))
         a = {"links": Qt.AlignmentFlag.AlignLeft, "mitte": Qt.AlignmentFlag.AlignHCenter,
              "rechts": Qt.AlignmentFlag.AlignRight}[ausrichtung]
         a |= Qt.AlignmentFlag.AlignVCenter if mitte else Qt.AlignmentFlag.AlignTop
@@ -142,10 +116,6 @@ class Text(QLabel):
     def wert(self) -> str:
         return self._roh
 
-    def hoehe(self) -> int:
-        """Höhe in Entwurfs-Maß (zum Weiterrechnen beim Bauen)."""
-        return int(round(self.height() / self._k))
-
     def mousePressEvent(self, e):
         if e.button() == Qt.MouseButton.LeftButton:
             self.geklickt.emit()
@@ -157,7 +127,7 @@ class Balken(QProgressBar):
 
     def __init__(self, eltern, x, y, w, h):
         super().__init__(eltern)
-        _geo(self, x, y, w, h, MASS)
+        self.setGeometry(int(x), int(y), int(w), int(h))
         self.setRange(0, 100)
         self.setTextVisible(False)
         self._farbe = None
@@ -178,9 +148,9 @@ class Balken(QProgressBar):
 class Feld(QLineEdit):
     def __init__(self, eltern, x, y, w, h, groesse=10, nur_zahlen=False):
         super().__init__(eltern)
-        _geo(self, x, y, w, h, MASS)
-        self.setFont(schrift(groesse * MASS))
-        self.setTextMargins(m(8), 0, m(8), 0)
+        self.setGeometry(int(x), int(y), int(w), int(h))
+        self.setFont(schrift(groesse))
+        self.setTextMargins(8, 0, 8, 0)
         if nur_zahlen:
             self.setValidator(QRegularExpressionValidator(QRegularExpression(r"\d*"), self))
 
@@ -190,14 +160,14 @@ class StringFeld(QPlainTextEdit):
 
     def __init__(self, eltern, x, y, w, h, nur_lesen=True, groesse=8):
         super().__init__(eltern)
-        _geo(self, x, y, w, h, MASS)
-        self.setFont(schrift(groesse * MASS, 400, "Consolas"))
+        self.setGeometry(int(x), int(y), int(w), int(h))
+        self.setFont(schrift(groesse, 400, "Consolas"))
         self.setWordWrapMode(QTextOption.WrapMode.WrapAnywhere)
         self.setReadOnly(nur_lesen)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff if nur_lesen
                                         else Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.setStyleSheet(f"QPlainTextEdit {{ background: #{F.BG2}; color: #{F.VIOLETT_HELL}; border: none; "
-                           f"padding: {m(4)}px; }}")
+                           f"padding: 4px; }}")
         self._roh = None
 
     def setzen(self, text: str) -> None:
@@ -211,8 +181,8 @@ class Liste(QTreeWidget):
 
     def __init__(self, eltern, x, y, w, h, spalten, breiten):
         super().__init__(eltern)
-        _geo(self, x, y, w, h, MASS)
-        self.setFont(schrift(9 * MASS))
+        self.setGeometry(int(x), int(y), int(w), int(h))
+        self.setFont(schrift(9))
         self.setColumnCount(len(spalten))
         self.setHeaderLabels(spalten)
         self.setRootIsDecorated(False)
@@ -222,7 +192,7 @@ class Liste(QTreeWidget):
         self.header().setStretchLastSection(True)
         self.header().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
         for i, b in enumerate(breiten):
-            self.setColumnWidth(i, m(b))
+            self.setColumnWidth(i, b)
 
     def fuellen(self, zeilen) -> None:
         self.setUpdatesEnabled(False)
@@ -321,3 +291,111 @@ def palette_dunkel(app) -> None:
         pal.setColor(rolle, QColor("#" + farbe))
     app.setPalette(pal)
     app.setStyleSheet(GRUND_STIL)
+
+
+class MonitorAnsicht(QWidget):
+    """Deine Monitore verkleinert nebeneinander + ein Rechteck in der Größe des GTA-Fensters, das man
+    mit der Maus auf jeden Monitor ziehen kann (Einstellungen -> Hub, Wunsch 12.12.). Rastet an Monitor-
+    kanten ein. Beim Loslassen: verschoben(x, y) in echten Bildschirm-Koordinaten."""
+    verschoben = Signal(int, int)
+    RAND, RAST = 10, 14                       # px Abstand ringsum / Einrasten (in der Ansicht)
+
+    def __init__(self, eltern: QWidget, x, y, w, h, fb: int, fh: int):
+        super().__init__(eltern)
+        self.setGeometry(int(x), int(y), int(w), int(h))
+        self.setMouseTracking(True)
+        self.fb, self.fh = fb, fh
+        self.mons, self.pos = [], None
+        self._greif = None
+        self.setCursor(Qt.CursorShape.ArrowCursor)
+
+    def setzen(self, mons: list, pos) -> None:
+        self.mons, self.pos = list(mons), pos
+        self.update()
+
+    # --- Umrechnung echt <-> Ansicht ---
+    def _rahmen(self):
+        if not self.mons:
+            return 0, 0, 1, 1
+        x0 = min(m[0] for m in self.mons); y0 = min(m[1] for m in self.mons)
+        x1 = max(m[0] + m[2] for m in self.mons); y1 = max(m[1] + m[3] for m in self.mons)
+        return x0, y0, x1, y1
+
+    def _mass(self):
+        x0, y0, x1, y1 = self._rahmen()
+        f = min((self.width() - 2 * self.RAND) / max(1, x1 - x0), (self.height() - 2 * self.RAND) / max(1, y1 - y0))
+        ox = (self.width() - (x1 - x0) * f) / 2 - x0 * f
+        oy = (self.height() - (y1 - y0) * f) / 2 - y0 * f
+        return f, ox, oy
+
+    def _fenster_rechteck(self):
+        if not self.pos:
+            return None
+        f, ox, oy = self._mass()
+        return QRectF(ox + self.pos[0] * f, oy + self.pos[1] * f, self.fb * f, self.fh * f)
+
+    # --- Zeichnen ---
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        f, ox, oy = self._mass()
+        for i, (x, y, w, h, haupt) in enumerate(self.mons, 1):
+            r = QRectF(ox + x * f, oy + y * f, w * f, h * f).adjusted(1, 1, -1, -1)
+            p.setPen(QPen(QColor("#" + (F.GRAU if haupt else F.AUS)), 1.5))
+            p.setBrush(QColor("#" + F.BG2))
+            p.drawRoundedRect(r, 6, 6)
+            p.setPen(QColor("#" + F.LEISE))
+            p.setFont(schrift(9, 700))
+            p.drawText(r.adjusted(10, 8, -10, -8), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom,
+                       f"{i}{'  · Haupt' if haupt else ''}\n{w} × {h}")
+        fr = self._fenster_rechteck()
+        if fr:
+            p.setPen(QPen(QColor("#" + F.BLAU), 2))
+            p.setBrush(QColor("#" + F.BLAU_BG))
+            p.drawRoundedRect(fr, 3, 3)
+            leiste = QRectF(fr.x(), fr.y(), fr.width(), min(fr.height(), max(8.0, 31 * f)))
+            p.fillRect(leiste.adjusted(1, 1, -1, 0), QColor("#" + F.BTN_BLAU))
+            p.setPen(QColor("#" + F.BLAU_HELL))
+            p.setFont(schrift(8, 700))
+            p.drawText(fr, Qt.AlignmentFlag.AlignCenter, "GTA\n1024 × 768")
+        p.end()
+
+    # --- Ziehen ---
+    def mousePressEvent(self, e):
+        fr = self._fenster_rechteck()
+        if e.button() == Qt.MouseButton.LeftButton and fr and fr.contains(e.position()):
+            self._greif = (e.position().x() - fr.x(), e.position().y() - fr.y())
+            self.setCursor(Qt.CursorShape.ClosedHandCursor)
+
+    def mouseMoveEvent(self, e):
+        fr = self._fenster_rechteck()
+        if self._greif is None:
+            self.setCursor(Qt.CursorShape.OpenHandCursor if fr and fr.contains(e.position())
+                           else Qt.CursorShape.ArrowCursor)
+            return
+        f, ox, oy = self._mass()
+        x = (e.position().x() - self._greif[0] - ox) / f
+        y = (e.position().y() - self._greif[1] - oy) / f
+        self.pos = self._einrasten(x, y, self.RAST / f)
+        self.update()
+
+    def mouseReleaseEvent(self, e):
+        if self._greif is not None:
+            self._greif = None
+            self.setCursor(Qt.CursorShape.OpenHandCursor)
+            if self.pos:
+                self.verschoben.emit(int(self.pos[0]), int(self.pos[1]))
+
+    def _einrasten(self, x: float, y: float, rast: float):
+        """An Monitorkanten einrasten, im Gesamtbereich halten, linke obere Ecke auf einem Monitor."""
+        xs = [m[0] for m in self.mons] + [m[0] + m[2] - self.fb for m in self.mons]
+        ys = [m[1] for m in self.mons] + [m[1] + m[3] - self.fh for m in self.mons]
+        bx = min(xs, key=lambda k: abs(k - x)); x = bx if abs(bx - x) <= rast else x
+        by = min(ys, key=lambda k: abs(k - y)); y = by if abs(by - y) <= rast else y
+        x0, y0, x1, y1 = self._rahmen()
+        x = max(x0, min(x, x1 - self.fb)); y = max(y0, min(y, y1 - self.fh))
+        x, y = round(x), round(y)
+        if not any(m[0] <= x < m[0] + m[2] and m[1] <= y < m[1] + m[3] for m in self.mons):
+            m = min(self.mons, key=lambda m: abs(m[0] + m[2] / 2 - x) + abs(m[1] + m[3] / 2 - y))
+            x = max(m[0], min(x, m[0] + m[2] - 1)); y = max(m[1], min(y, m[1] + m[3] - 1))
+        return x, y

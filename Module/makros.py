@@ -15,7 +15,7 @@ Die Zeiten sind AutoHotkey-Zeiten und werden genauso lang wie im alten Hub:
 """
 import threading
 
-from Lib import eingabe, signale, winapi, zeit
+from Lib import eingabe, signale, timings, winapi, zeit
 from Lib.protokoll import protokoll
 from Lib.sprache import ue
 
@@ -28,11 +28,8 @@ _lock = threading.Lock()
 LISTE = [("F1", "Snack-Menü"), ("F2", "Panzerungs-Menü"), ("F3", "Auto einlagern"),
          ("F5", "Sparrow bestellen"), ("F6", "Sparrow einlagern"), ("M3", "GTA Instant Stop")]
 
-BACK, M, UP, DOWN, ENTER = "vk08sc00E", "vk4Dsc032", "vk26sc148", "vk28sc150", "vk0Dsc01C"
-F5, ESC = "vk74sc03F", "vk1Bsc001"
 # G Hub "GTA Instant Stop" (aufgezeichnete Verzögerungen): F5 runter, 350 ms, F5 hoch, 115 ms,
-# Esc runter, 82 ms, Esc hoch. Echte Millisekunden – keine AutoHotkey-Zeiten.
-INSTANT_STOP = [(F5, False, 350), (F5, True, 115), (ESC, False, 82), (ESC, True, 0)]
+# Esc runter, 82 ms, Esc hoch – jetzt Folge "makro.m3" in Lib\timings.py.
 
 
 def bereit() -> bool:
@@ -94,131 +91,72 @@ def _gta() -> int:
     return winapi.gta_fenster()
 
 
-# --- F1: Snack-Menü ---
-def snack() -> None:
+# Die Folgen und Zeiten stehen in Lib\timings.py (Seite Debug, immer der 120-FPS-Satz):
+#   F1 Snack-Menü:      3x Rücktaste, M, 7x hoch, Enter, 2x runter, Enter
+#   F2 Panzerung:       3x Rücktaste, M, 7x hoch, Enter, runter, Enter, 3x hoch
+#   F3 Auto einlagern:  3x Rücktaste, M, 9x hoch, Enter, 3x hoch, Enter, 3x Rücktaste
+#   F5 Sparrow holen:   3x Rücktaste, M, 8x hoch, Enter, 2x hoch, Enter, runter, Enter
+#   F6 Sparrow weg:     … wie F5 bis Kosatka, 3x runter, Enter, 2x hoch, Enter, 4x Rücktaste
+#                       (getrennt von F5 – nach dem Einlagern hat GTA einen Cooldown)
+
+def _makro(id_: str, reset_zuerst: bool) -> None:
+    """GTA nach vorne (wie WinActivate), Eingaben sperren, Folge abspielen. reset_zuerst: F1 lässt erst
+    alle Tasten los, dann sperrt es (so war es im alten Hub), die anderen umgekehrt."""
     h = _gta()
     if not h:
         return
-    reset_all_keys()
-    winapi.eingaben_sperren(True)
-    eingabe.win_activate(h)
-    tap_key(BACK, 1, 1)
-    tap_key(BACK, 1, 1)
-    tap_key(BACK, 1, 50)
-    tap_key(M, 100, 1)
-    for _ in range(7):
-        tap_key(UP, 1, 1)
-    tap_key(ENTER, 1, 1)
-    tap_key(DOWN, 1, 1)
-    tap_key(DOWN, 1, 1)
-    tap_key(ENTER, 1, 1)
-    winapi.eingaben_sperren(False)
+    if reset_zuerst:
+        reset_all_keys()
+        winapi.eingaben_sperren(True)
+    else:
+        winapi.eingaben_sperren(True)
+        reset_all_keys()
+    try:
+        eingabe.win_activate(h)
+        for name, n, halten, pause in timings.folge("makro." + id_, timings.MAKRO_SATZ):
+            for _ in range(n):
+                if name:
+                    tap_key(timings.TASTEN[name], halten, pause)
+                elif not abbruch:
+                    zeit.ahk_sleep(pause)
+    finally:
+        winapi.eingaben_sperren(False)
 
 
-# --- F2: Panzerungs-Menü ---
-def makro2() -> None:
-    h = _gta()
-    if not h:
-        return
-    winapi.eingaben_sperren(True)
-    reset_all_keys()
-    eingabe.win_activate(h)
-    tap_key(BACK, 1, 1)
-    tap_key(BACK, 1, 1)
-    tap_key(BACK, 1, 50)
-    tap_key(M, 30, 1)
-    for _ in range(7):
-        tap_key(UP, 1, 1)
-    tap_key(ENTER, 1, 1)
-    tap_key(DOWN, 1, 1)
-    tap_key(ENTER, 1, 1)
-    tap_key(UP, 1, 1)
-    tap_key(UP, 1, 1)
-    tap_key(UP, 1, 1)
-    winapi.eingaben_sperren(False)
+def snack() -> None:                     # F1
+    _makro("f1", True)
 
 
-# --- F3: Auto einlagern ---
-def einlagern() -> None:
-    h = _gta()
-    if not h:
-        return
-    winapi.eingaben_sperren(True)
-    reset_all_keys()
-    eingabe.win_activate(h)
-    for _ in range(3):                   # 3x Rücktaste zum Schließen offener Menüs
-        tap_key(BACK, 1, 1)
-    tap_key(M, 30, 1)                    # Menü öffnen & navigieren
-    for _ in range(9):
-        tap_key(UP, 1, 1)
-    tap_key(ENTER, 1, 1)
-    tap_key(UP, 1, 1)
-    tap_key(UP, 1, 1)
-    tap_key(UP, 1, 1)
-    tap_key(ENTER, 1, 1)
-    for _ in range(3):
-        tap_key(BACK, 1, 1)
-    winapi.eingaben_sperren(False)
+def makro2() -> None:                    # F2
+    _makro("f2", False)
 
 
-# --- F5 / F6: Sparrow bestellen bzw. einlagern (getrennt – nach dem Einlagern hat GTA einen
-# Cooldown, direkt neu bestellen geht nicht). Haltezeiten wie F3: M 30 ms, alles andere 1 ms.
-
-def sparrow_bestellen() -> None:
-    """F5: M, 8x hoch, Enter, 2x hoch, Enter, 1x runter, Enter"""
-    if not sparrow_start():
-        return
-    menue_bis_kosatka()
-    tap_key(DOWN, 1, 1)
-    tap_key(ENTER, 1, 1)
-    winapi.eingaben_sperren(False)
+def einlagern() -> None:                 # F3
+    _makro("f3", False)
 
 
-def sparrow_einlagern() -> None:
-    """F6: M, 8x hoch, Enter, 2x hoch, Enter, 3x runter, Enter, 2x hoch, Enter, 4x Rücktaste"""
-    if not sparrow_start():
-        return
-    menue_bis_kosatka()
-    for _ in range(3):
-        tap_key(DOWN, 1, 1)
-    tap_key(ENTER, 1, 1)
-    for _ in range(2):
-        tap_key(UP, 1, 1)
-    tap_key(ENTER, 1, 1)
-    for _ in range(4):                   # Menüs zu – 11.12. Rücktaste statt Rechtsklick (dein Wunsch)
-        tap_key(BACK, 1, 1)
-    winapi.eingaben_sperren(False)
+def sparrow_bestellen() -> None:         # F5
+    _makro("f5", False)
+
+
+def sparrow_einlagern() -> None:         # F6
+    _makro("f6", False)
 
 
 # --- M3: GTA Instant Stop (vorher Logitech G Hub) ---
 def instant_stop() -> None:
-    """Genau wie das G-Hub-Makro: kein Fenster-Aktivieren, keine Sperre, nichts losgelassen."""
-    for taste, hoch, danach in INSTANT_STOP:   # ohne Abbruch dazwischen – sonst bliebe F5 hängen
-        eingabe.send(taste, hoch)
-        zeit.schlafen(danach)
-
-
-def sparrow_start() -> bool:
-    h = _gta()
-    if not h:
-        return False
-    winapi.eingaben_sperren(True)
-    reset_all_keys()
-    eingabe.win_activate(h)
-    for _ in range(3):
-        tap_key(BACK, 1, 1)              # offene Menüs zu
-    return True
-
-
-def menue_bis_kosatka() -> None:
-    """Gemeinsamer Anfang beider Sparrow-Folgen: M, 8x hoch, Enter, 2x hoch, Enter"""
-    tap_key(M, 30, 1)
-    for _ in range(8):
-        tap_key(UP, 1, 1)
-    tap_key(ENTER, 1, 1)
-    for _ in range(2):
-        tap_key(UP, 1, 1)
-    tap_key(ENTER, 1, 1)
+    """Genau wie das G-Hub-Makro: kein Fenster-Aktivieren, keine Sperre, nichts losgelassen. Echte
+    Millisekunden (zeit.schlafen), keine AutoHotkey-Zeiten. Standard: F5 350 ms halten, 115 ms, Esc 82 ms."""
+    for name, n, halten, pause in timings.folge("makro.m3", timings.MAKRO_SATZ):   # ohne Abbruch dazwischen – sonst bliebe F5 hängen
+        for _ in range(n):
+            if not name:
+                zeit.schlafen(pause)
+                continue
+            k = timings.TASTEN[name]
+            eingabe.send(k, False)
+            zeit.schlafen(halten)
+            eingabe.send(k, True)
+            zeit.schlafen(pause)
 
 
 def tap_key(taste: str, halte_zeit: float = 70, warte_zeit: float = 200) -> None:

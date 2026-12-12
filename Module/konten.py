@@ -358,14 +358,31 @@ def wechsel_offen(alle: list = None) -> bool:
     return bool(k) and not (steam_laeuft() and aktiv_id32() == k["id32"])
 
 
-def run_gezaehlt() -> None:
-    """Cashflow: ein Run fertig -> beim angemeldeten Konto mitzählen."""
+def run_gezaehlt(utc: str = "") -> bool:
+    """Cashflow: ein Run fertig -> beim angemeldeten Konto mitzählen und merken, wann (UTC) zuletzt
+    eingesammelt wurde (Cooldown je Charakter). False = kein Konto erkannt."""
     try:
         k = aktiv()
         if k:
             _merken(k["login"], "Runs", k["runs"] + 1)
+            if utc:
+                _merken(k["login"], "LetzterRunUTC", utc)
+            return True
     except Exception as e:
         protokoll(f"Konten: Run nicht gezählt ({e!r})")
+    return False
+
+
+def letzter_run_utc():
+    """UTC-Zeit des letzten Cashflow-Runs beim angemeldeten Konto. "" = keiner gemerkt,
+    None = kein Konto erkannt (dann nimmt Cashflow den Wert ohne Konto)."""
+    try:
+        k = aktiv()
+        if k:
+            return ini.lesen(_ini(), _abschnitt(k["login"]), "LetzterRunUTC", "") or ""
+    except Exception as e:
+        protokoll(f"Konten: letzter Run nicht lesbar ({e!r})")
+    return None
 
 
 def profil_lernen() -> None:

@@ -126,7 +126,7 @@ class Kuerzel:
             user32.PostThreadMessageW(self.thread_id, msg, 0, 0)
 
     # --- Sperre -------------------------------------------------------------------------
-    def sperren(self, grund: str, abbruch) -> None:
+    def sperren(self, grund: str, abbruch, leise: bool = False) -> None:
         """Ab jetzt kommt keine echte Eingabe mehr an (bis alle Gründe entsperrt sind)."""
         with self._sperr_lock:
             neu = not self.sperren_wegen
@@ -135,11 +135,12 @@ class Kuerzel:
                 self._esc_seit, self._abbruch_lief = 0.0, False
                 self.gesperrt = True
         if neu:
-            protokoll(f"Eingaben gesperrt ({grund}) – Esc 1 s halten = Abbruch")
+            if not leise:                                          # Cashflow: bei jedem Run/Anti-AFK
+                protokoll(f"Eingaben gesperrt ({grund}) – Esc 1 s halten = Abbruch")
             self._posten(WM_APP_MAUS_AN)
             self._posten(WM_APP_NEU)                               # als Erster in der Kette
 
-    def entsperren(self, grund: str) -> None:
+    def entsperren(self, grund: str, leise: bool = False) -> None:
         with self._sperr_lock:
             if grund not in self.sperren_wegen:
                 return
@@ -148,7 +149,8 @@ class Kuerzel:
             if frei:
                 self.gesperrt = False
         if frei:
-            protokoll(f"Eingaben wieder frei ({grund})")
+            if not leise:
+                protokoll(f"Eingaben wieder frei ({grund})")
             self._posten(WM_APP_MAUS_AUS)
 
     def _abbruch_ausloesen(self) -> None:

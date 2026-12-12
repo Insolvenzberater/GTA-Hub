@@ -8,10 +8,11 @@ Gleiche Seiten, gleiche Abläufe, gleiche Wartezeiten wie im alten Hub.
 | Seite | Was es macht |
 |---|---|
 | **Steam-Konto** (oben links) | Wer gerade angemeldet ist. Klick = Auswahl wie ein Dropdown: Konto wählen → „Jetzt neu starten“ (GTA zu, Steam umstellen, GTA nur starten – danach steuerst du) oder „Später“ (beim nächsten GTA-Start über den Hub). „Alle Konten ansehen …“ zeigt die Übersicht mit Infos. |
-| **Cashflow** | Crew losschicken (Hangar, Lager, Agenten), Safes abräumen, Anti-AFK – mit der Tastatur, GTA bleibt vorne. Startet GTA bei Bedarf selbst und nach einem Absturz neu (AFK über Nacht). Klein daneben: Controller-Modus (virtueller Xbox-Controller, GTA im Hintergrund). |
-| **Arena-Grind** | Arena War (AP farmen mit 2–3 Accounts). Läuft jetzt **im Hub mit** statt als eigenes AutoHotkey-v1-Skript. Gespeicherte Spieler verwalten. |
+| **Cashflow** | Crew losschicken (Hangar, Lager, Agenten), Safes abräumen, Anti-AFK (alle 45–75 s – im Hintergrund zählt GTA dich schon nach ~90 s als AFK) – mit der Tastatur: GTA kommt nur für einen Run oder die Anti-AFK-Bewegung nach vorne, dazwischen ist es minimiert und stumm. Mit zweitem Monitor geht GTA beim Start stattdessen ins Fenster 1024×768 mit 60 FPS – oben links auf den 2. Monitor oder dahin, wo du es unter Einstellungen → Hub in der Ansicht deiner Monitore hinziehst – und beim Stoppen zurück ins randlose Vollbild mit 120 FPS – der Hauptmonitor bleibt frei. Die Knöpfe „Vollbild“ / „Fenster“ links in der Seitenleiste schicken dieselben Tastenfolgen, wann du willst, und sind ausgegraut, wenn GTA schon so ist. Startet GTA bei Bedarf selbst und nach einem Absturz neu (AFK über Nacht). Der blaue Knopf „Nach Cooldown“ legt los, sobald 50 min seit dem letzten Einsammeln um sind (gemerkt je Steam-Konto, in UTC) – ist das länger her, sofort. Klein daneben: Controller-Modus (virtueller Xbox-Controller, GTA im Hintergrund). |
+| **Arena-Grind** | Arena War (AP farmen mit 2–3 Accounts). Läuft jetzt **im Hub mit** statt als eigenes AutoHotkey-v1-Skript. Gespeicherte Spieler verwalten. GTA hat nur den Fokus, solange der Hub Tasten schickt, dazwischen läuft es sichtbar im Hintergrund und stumm. |
 | **Anti-Save** | GTA kann nicht speichern (Firewall blockt Rockstars Speicher-Server) → Heist-Finale nochmal spielen. Taste F9, Ablauf und Heist-Liste im Reiter. Solange es an ist, zeigt ein kleines rotes Overlay oben „ANTI-SAVE AN“ (nimmt GTA nie den Fokus, verschiebbar). |
 | **Makros** | F1 Snacks, F2 Panzerung, F3 Auto einlagern, F5/F6 Sparrow, M3 (mittlere Maustaste) GTA Instant Stop. F4 bleibt frei (Alt+F4). Nur aktiv, wenn GTA läuft – M3 nur, solange GTA vorne ist. |
+| **Debug** | Zeigt alle Tastenfolgen – oben im Dropdown „Tastenfolgen“ wählbar: Allgemein (Vollbild/Fenster), AFK-Skripte (Cashflow, Arena War), Makros (Interaktionsmenü, Instant Stop); jeweils in Abschnitte gegliedert – mit ihren Timings – Anzahl, Halten und Pause je Schritt – und lässt sie dich anpassen. Zwei Sätze, 60 und 120 FPS: Makros nutzen immer 120, ins Fenster 120 und zurück ins Vollbild 60, Cashflow den Satz, der zu GTAs FPS passt. Änderungen gelten ab dem nächsten Ablauf und liegen in `Daten\timings.json`; jede Folge lässt sich auf Standard zurücksetzen. Arena War ist hier noch nicht einstellbar. |
 | **Einstellungen** | Deine GTA-`settings.xml`, sicher im Hub gespeichert und nach jedem Hub-Start wiederhergestellt. Reiter **Hub**: Fenstergröße 860 × 620, 1600 × 900 (Standard) oder 1920 × 1080. |
 
 ## Starten
@@ -43,8 +44,9 @@ Gleiche Seiten, gleiche Abläufe, gleiche Wartezeiten wie im alten Hub.
 
 ## Eingabe-Sperre
 
-Solange Cashflow (Tastatur) oder Arena-Grind läuft, kommt keine echte Taste und keine Mausbewegung
-an – du kannst das Skript nicht aus Versehen stören. Nur was der Hub selbst schickt, geht durch.
+Solange Arena-Grind läuft und solange Cashflow (Tastatur) einen Run oder die Anti-AFK-Bewegung macht, kommt
+keine echte Taste und keine Mausbewegung an – du kannst das Skript nicht aus Versehen stören. Nur was der Hub
+selbst schickt, geht durch. In der Wartezeit zwischen den Cashflow-Runs sind Maus und Tastatur frei.
 **Esc 1 Sekunde halten** gibt alles frei: Cashflow pausiert (Ton runter; Umschalt+F11 → „Fortsetzen“
 macht mit der Restzeit weiter, ein abgebrochener Run kommt gleich nochmal), Arena-Grind wird beendet. Strg+Alt+Entf geht immer.
 

@@ -145,9 +145,10 @@ def main() -> int:
     from Lib.ui import palette_dunkel
     sprache.laden()
     from Lib.fenster import Hub
-    from Module import antisave, arenagrind, arenawar, cashflow, gtaeinstellungen, gtastart, gtaton, konten, makros, nacht
+    from Module import (antisave, arenagrind, arenawar, cashflow, gtaeinstellungen, gtafenster, gtastart, gtaton,
+                        konten, makros, nacht)
 
-    # Ohne DLL bleibt nur der Tastatur-Weg (der Hauptweg: GTA vorne, Eingaben gesperrt)
+    # Ohne DLL bleibt nur der Tastatur-Weg (der Hauptweg: für Run/Anti-AFK GTA vorne, Eingaben gesperrt)
     if not os.path.exists(pfade.DLL):
         cashflow.modus = "tastatur"
     nacht.aus_im_hintergrund()               # Hub war mitten im Skript weg -> Lüfter/Licht zurück
@@ -221,6 +222,7 @@ def main() -> int:
     def alle_5s():
         gtastart.nach_gta_ende()             # nach GTA-Ende: Einstellungen zurück,
         gtaeinstellungen.pause_aus()         # Pause aus,
+        gtafenster.aufraeumen()              # AFK-Fenster 1024x768 nach GTA-Ende nicht stehen lassen,
         cashflow.pad_aufraeumen()            # Controller raus
         antisave.pruefen()                   # Anti-Save: GTA zu -> aus, lange an -> erinnern
         konten.pruefen()                     # Konten: Profilordner lernen / Hauptkonto-Einstellungen klonen

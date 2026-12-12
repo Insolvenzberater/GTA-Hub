@@ -1,0 +1,442 @@
+"""GTA-Fenster für Cashflow (Wunsch 12.12.): beim Start GTA in den Fenstermodus 1024×768 / 60 FPS und
+oben links auf den 2. Monitor – dann ist der Hauptmonitor frei. Beim Stopp zurück.
+
+Umgestellt wird über GTAs Pausenmenü mit deinen Tastenfolgen (Lib\\timings.py, Seite Debug). Die
+Folgen springen relativ (weiter/zurück), deshalb drückt der Hub sie nur aus dem Zustand, von dem aus
+du sie aufgeschrieben hast: randloses Vollbild in der größten Auflösung mit 120 FPS. Sonst:
+  - GTA ist schon ein Fenster (z. B. von Hand umgestellt) -> nur auf den 2. Monitor schieben
+  - GTA ist ein randloses Fenster, das auf den 2. Monitor passt (vom Hub gestartet, 1920×1080)
+    -> nur schieben
+  - alles andere -> bleibt, wie es ist (steht im Protokoll)
+Beim Stopp kommt das Fenster an seinen alten Platz; hat der Hub umgestellt, auch zurück ins
+randlose Vollbild mit 120 FPS.
+
+60 FPS (Regel 12.12.: alle Skripte außer Arena War mindestens 60 FPS): Bei 30 FPS reagieren die Menüs
+zu träge und unzuverlässig. GTA rechnet auch minimiert/ohne Fokus mit voller Bildrate (gemessen) –
+120 wäre doppelt so viel Strom wie 60.
+
+Während das Fenster im Fenstermodus ist, liegt ein Marker (gtastart.MARKER): So übernimmt der Hub
+1024×768 nicht als deine Einstellung, und geht GTA zu (Absturz), schreibt er deine settings.xml
+zurück (gtastart.nach_gta_ende).
+"""
+import ctypes
+import os
+import re
+import time
+from ctypes import wintypes
+
+from Lib import eingabe, gta, pfade, timings, winapi, zeit
+from Lib.protokoll import protokoll
+
+KEY = timings.TASTEN
+HALTEN = 50                      # ms je Tastendruck (Leertaste/Enter beim Übernehmen)
+
+# Die Tastenfolgen und ihre Zeiten stehen in Lib\timings.py (Seite „Debug“, je 60/120 FPS einstellbar):
+#   fenster.anfang  – Rücktaste (Menüs zu), warten bis Esc wieder geht, Esc, 3x Q (Reiter Einstellungen),
+#                     warten (Reiter lädt ~1 s), Enter (von der Reiterleiste in die Liste – W/S kommen dort
+#                     nicht an), 6x S bis Grafik, Enter, 3x S bis Bildschirmtyp
+#   fenster.rein    – 2x D Fenstermodus, S, D kleinste Auflösung (1024×768), S, 5x D FPS 120 -> 60
+#   fenster.raus    – 2x A randloses Vollbild, S, 5x A FPS 60 -> 120
+# Nach der Leertaste fragt GTA beim ersten Übernehmen in einem frisch geöffneten Esc-Menü erst „Achtung,
+# es kann zu Verbindungsabbrüchen kommen …“ (Enter) – erst danach stellt es um und fragt ~0,5 s später
+# „Einstellungen beibehalten?“ (Enter). Der Hub prüft, ob schon umgestellt ist (Nutzer 12.12.).
+UMSTELLEN_MAX = 10                         # s: so lange darf GTA nach dem Hinweis zum Umstellen brauchen
+MARKER_TEXT = "Cashflow: GTA im Fenstermodus"
+# Sichtbare Größe des Fensters 1024×768 (mit Titelleiste, ohne Windows' unsichtbaren Rand) – am 12.12.
+# gemessen: Fensterrechteck 1040×807, davon links/rechts/unten je 7 px unsichtbar
+FENSTER_B, FENSTER_H = 1026, 800
+
+# --- Zustand ---
+hwnd = 0                         # das verschobene GTA-Fenster
+alt_pos = None                   # (x, y) vorher
+umgestellt = False               # per Tastenfolge in den Fenstermodus gebracht
+laeuft = ""                      # "rein" / "raus" während einer Folge (Anzeige im Hub)
+abbruch = False
+
+
+def verschoben() -> bool:
+    """Liegt GTA gerade (von uns) auf dem 2. Monitor?"""
+    return bool(hwnd) and hwnd == winapi.gta_fenster()
+
+
+# ------------------------------------------------------------------------------
+# Monitore + Fenster
+# ------------------------------------------------------------------------------
+
+class _MI(ctypes.Structure):
+    _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT), ("rcWork", wintypes.RECT),
+                ("dwFlags", wintypes.DWORD)]
+
+
+def monitore() -> list:
+    """[(x, y, b, h, haupt)] aller Monitore."""
+    liste = []
+    proc = ctypes.WINFUNCTYPE(ctypes.c_int, wintypes.HMONITOR, wintypes.HDC, ctypes.POINTER(wintypes.RECT),
+                              wintypes.LPARAM)
+
+    def cb(hm, _dc, _r, _lp):
+        mi = _MI()
+        mi.cbSize = ctypes.sizeof(_MI)
+        if winapi.user32.GetMonitorInfoW(hm, ctypes.byref(mi)):
+            r = mi.rcMonitor
+            liste.append((r.left, r.top, r.right - r.left, r.bottom - r.top, bool(mi.dwFlags & 1)))
+        return 1
+    winapi.user32.EnumDisplayMonitors(None, None, proc(cb), 0)
+    return liste
+
+
+def zweiter_monitor():
+    return next((m for m in monitore() if not m[4]), None)
+
+
+def haupt_monitor():
+    return next((m for m in monitore() if m[4]), None)
+
+
+def art(h) -> str:
+    """"fenster" (mit Titelleiste), "vollbild" (randlos über den ganzen Monitor), "randlos" (randlos,
+    kleiner als der Monitor) oder "" (unbekannt)."""
+    r = winapi.fenster_rechteck(h)
+    if not r:
+        return ""
+    if winapi.user32.GetWindowLongPtrW(h, -16) & 0x00C00000 == 0x00C00000:     # WS_CAPTION
+        return "fenster"
+    for x, y, b, hh, _ in monitore():
+        if r == (x, y, b, hh):
+            return "vollbild"
+    return "randlos"
+
+
+def _passt(h, mon) -> bool:
+    r = winapi.innen_rechteck(h)
+    return bool(r) and r[2] <= mon[2] and r[3] <= mon[3]
+
+
+def _sichtbarer_rand(h):
+    """Unsichtbarer Rahmen links/oben (Windows 10/11) – damit der sichtbare Rand genau in der Ecke sitzt."""
+    r = winapi.fenster_rechteck(h)
+    v = wintypes.RECT()
+    if not r or winapi.dwmapi.DwmGetWindowAttribute(h, 9, ctypes.byref(v), ctypes.sizeof(v)) != 0:
+        return 0, 0                                       # 9 = DWMWA_EXTENDED_FRAME_BOUNDS
+    return v.left - r[0], v.top - r[1]
+
+
+def gespeichert():
+    """Wunschplatz aus Einstellungen -> Hub (oben links des sichtbaren Fensters) oder None."""
+    from Lib import ini
+    datei = pfade.daten("hub.ini")
+    try:
+        return int(ini.lesen(datei, "Hub", "GTAFensterX", "x")), int(ini.lesen(datei, "Hub", "GTAFensterY", "x"))
+    except ValueError:
+        return None
+
+
+def speichern(pos) -> None:
+    from Lib import ini
+    datei = pfade.daten("hub.ini")
+    ini.schreiben(datei, "Hub", "GTAFensterX", "" if pos is None else int(pos[0]))
+    ini.schreiben(datei, "Hub", "GTAFensterY", "" if pos is None else int(pos[1]))
+
+
+def standard_ziel(mons=None):
+    """Ohne Wunschplatz: oben links auf dem 2. Monitor."""
+    m = next((m for m in (mons if mons is not None else monitore()) if not m[4]), None)
+    return (m[0], m[1]) if m else None
+
+
+def ziel():
+    """Wohin das Fenster kommt: dein Wunschplatz, solange seine linke obere Ecke auf einem angeschlossenen
+    Monitor liegt, sonst oben links auf dem 2. Monitor. None = nirgends (dann bleibt GTA, wie es ist)."""
+    mons = monitore()
+    p = gespeichert()
+    if p and any(m[0] <= p[0] < m[0] + m[2] and m[1] <= p[1] < m[1] + m[3] for m in mons):
+        return p
+    return standard_ziel(mons)
+
+
+def schieben(h, x: int, y: int) -> None:
+    winapi.user32.SetWindowPos(h, None, x, y, 0, 0, 0x4015)   # ASYNC|NOACTIVATE|NOZORDER|NOSIZE
+
+
+# ------------------------------------------------------------------------------
+# settings.xml
+# ------------------------------------------------------------------------------
+
+WERTE = ("Windowed", "ScreenWidth", "ScreenHeight", "FrameLimit", "RefreshRate")
+
+
+def xml_werte(datei: str = "") -> dict:
+    try:
+        with open(datei or pfade.SETTINGS, encoding="utf-8", errors="replace") as f:
+            text = f.read()
+    except OSError:
+        return {}
+    return dict(re.findall(r'<(' + "|".join(WERTE) + r') value="([^"]*)"', text))
+
+
+def afk_fenster(werte: dict) -> bool:
+    """Steht da der AFK-Fenstermodus (Fenster, 1024×768)? Der ist nie deine normale Einstellung."""
+    return (werte.get("Windowed"), werte.get("ScreenWidth"), werte.get("ScreenHeight")) == ("1", "1024", "768")
+
+
+def aufraeumen() -> None:
+    """Alle 5 s im Hub: GTA ist zu, in settings.xml steht aber noch der AFK-Fenstermodus (z. B. von Hand
+    umgestellt oder der Hub war zwischendurch weg) -> Bildschirmtyp, Auflösung und FPS aus deiner
+    Hub-Kopie zurück. Mit Marker erledigt das schon gtastart.nach_gta_ende."""
+    from Module import gtaeinstellungen, gtastart
+    if gta.gta_da() or gtastart.laeuft or os.path.exists(gtastart.MARKER):
+        return
+    jetzt = xml_werte()
+    if not afk_fenster(jetzt):
+        return
+    kopie = xml_werte(gtaeinstellungen.DATEI)
+    if afk_fenster(kopie) or not all(kopie.get(w) for w in WERTE):
+        return
+    for w in WERTE:
+        gtastart.xml_wert(w, kopie[w])
+    protokoll(f"GTA-Fenster: GTA ist zu, settings.xml stand noch auf Fenster 1024x768 -> deine Werte zurück "
+              f"({kopie['ScreenWidth']}x{kopie['ScreenHeight']}, Bildschirmtyp {kopie['Windowed']}, "
+              f"{kopie['FrameLimit']} FPS)")
+
+
+def _marker_setzen() -> None:
+    from Module import gtaeinstellungen, gtastart
+    gtaeinstellungen.abgleichen()            # erst deine jetzigen Einstellungen in die Hub-Kopie
+    pfade.daten_anlegen()
+    with open(gtastart.MARKER, "w", encoding="utf-8") as f:
+        f.write(f"{MARKER_TEXT} (1024x768, 60 FPS) – deine Einstellungen kommen zurück, sobald GTA zu ist: "
+                + time.strftime("%Y%m%d%H%M%S"))
+
+
+def _marker_weg() -> None:
+    """Nur unseren Marker – einen vom Hub-Start oder von „im Hub gespeichert“ nicht anfassen."""
+    from Module import gtastart
+    try:
+        with open(gtastart.MARKER, encoding="utf-8") as f:
+            unserer = f.read().startswith(MARKER_TEXT)
+        if unserer:                           # erst nach dem Schließen (Windows löscht offene Dateien nicht)
+            os.remove(gtastart.MARKER)
+    except OSError:
+        pass
+
+
+# ------------------------------------------------------------------------------
+# Folgen
+# ------------------------------------------------------------------------------
+
+def _folge(folge: list, weiter) -> bool:
+    """Tastenfolge an GTA. weiter() = darf es weitergehen? GTA muss vorne sein (BlockInput hält der
+    Aufrufer). False = abgebrochen."""
+    for name, mal, halten, pause in folge:   # [Taste, Anzahl, Halten, Pause]; Taste "" = nur warten
+        for _ in range(mal):
+            if abbruch or not weiter() or not winapi.gta_aktiv():
+                return False
+            if not name:
+                zeit.ahk_sleep(pause)
+                continue
+            k = KEY[name]
+            eingabe.send_event(k, False)
+            zeit.ahk_sleep(halten)
+            eingabe.send_event(k, True)
+            zeit.ahk_sleep(pause)
+    return True
+
+
+def _warte_art(fertig, sekunden: float = UMSTELLEN_MAX) -> str:
+    """Nach der Leertaste: bis GTA umgestellt hat (fertig(art) wahr). -> die Art am Ende."""
+    ende = zeit.jetzt() + sekunden * 1000
+    while True:
+        h = winapi.gta_fenster()
+        a = art(h) if h else ""
+        if fertig(a) or zeit.jetzt() >= ende:
+            return a
+        zeit.ahk_sleep(250)
+
+
+def umstellen(richtung: str, fertig, weiter) -> str:
+    """richtung "rein" (Fenster) / "raus" (Vollbild): Menü-Folge bis vor das Übernehmen, Leertaste, ggf.
+    Hinweis bestätigen, warten bis GTA umgestellt hat, dann erst Enter („beibehalten“). Stellt GTA nicht
+    um, nur raus mit Esc – ohne Enter, das im Grafikmenü sonst etwas anderes auslösen könnte.
+    Zeiten: rein = 120-FPS-Satz (startet im Vollbild mit 120), raus = 60-FPS-Satz (startet im Fenster mit 60).
+    -> Art am Ende ("" = abgebrochen)."""
+    satz = timings.FENSTER_SATZ[richtung]
+    folge = timings.folge("fenster.anfang", satz) + timings.folge("fenster." + richtung, satz)
+    if not _folge(folge + [["Space", 1, HALTEN, 0]], weiter):
+        return ""
+    zeit.ahk_sleep(timings.wert("fenster.warnung", satz))
+    h = winapi.gta_fenster()
+    if not fertig(art(h) if h else ""):       # noch nicht umgestellt -> der Hinweis steht: bestätigen
+        _folge([["Enter", 1, HALTEN, 0]], weiter)
+    a = _warte_art(fertig)
+    if not fertig(a):
+        protokoll(f"GTA-Fenster: nach der Leertaste {UMSTELLEN_MAX} s nicht umgestellt (Fenster: {a or '?'}, "
+                  f"settings.xml {xml_werte()}) – Menü verlassen")
+        _folge(timings.folge("fenster.verwerfen", satz), lambda: True)
+        return a
+    zeit.ahk_sleep(timings.wert("fenster.nach_umstellen", satz))
+    if not winapi.gta_aktiv():                # das neu gebaute Fenster wieder nach vorne
+        winapi.aktivieren(winapi.gta_fenster())
+        zeit.ahk_sleep(500)
+    _folge(timings.folge("fenster.behalten", satz), lambda: True)
+    return a
+
+
+def _ist_fenster(a: str) -> bool:
+    return a in ("fenster", "randlos")
+
+
+def _ist_vollbild(a: str) -> bool:
+    return a == "vollbild"
+
+
+def einrichten(weiter=lambda: True) -> bool:
+    """Cashflow-Start (GTA vorne, Eingaben gesperrt): ggf. Fenstermodus, dann auf den 2. Monitor.
+    True = GTA liegt jetzt auf dem 2. Monitor."""
+    global hwnd, alt_pos, umgestellt, laeuft, abbruch
+    from Module import gtastart
+    hwnd, alt_pos, umgestellt, abbruch = 0, None, False, False
+    zp = ziel()
+    h = winapi.gta_fenster()
+    if not zp or not h:
+        if not zp:
+            protokoll("GTA-Fenster: kein 2. Monitor und kein Platz eingestellt – GTA bleibt, wie es ist")
+        return False
+    m = next((m for m in monitore() if m[0] <= zp[0] < m[0] + m[2] and m[1] <= zp[1] < m[1] + m[3]), None)
+    # Platz ab deiner Ecke bis zum Rand dieses Monitors (für ein randloses Fenster vom Hub-Start, 1920×1080)
+    mon = (zp[0], zp[1], m[0] + m[2] - zp[0], m[1] + m[3] - zp[1]) if m else (zp[0], zp[1], FENSTER_B, FENSTER_H)
+    a = art(h)
+    r = winapi.fenster_rechteck(h)
+    x = xml_werte()
+    if _ist_basis(h, x):
+        protokoll("GTA-Fenster: randloses Vollbild -> Fenstermodus 1024x768, 60 FPS (Pausenmenü)")
+        _marker_setzen()
+        laeuft = "rein"
+        try:
+            a = umstellen("rein", _ist_fenster, weiter)
+        finally:
+            laeuft = ""
+        h = winapi.gta_fenster() or h
+        umgestellt = _ist_fenster(a)
+        if not umgestellt:
+            if not afk_fenster(xml_werte()):
+                _marker_weg()                 # nichts umgestellt -> nichts zurückzuschreiben
+            protokoll("GTA-Fenster: Fenstermodus hat nicht geklappt – GTA bleibt, wie es ist")
+            return False
+    elif a == "fenster" or (a == "randlos" and _passt(h, mon)):
+        protokoll(f"GTA-Fenster: schon {'ein Fenster' if a == 'fenster' else 'randlos und klein genug'} -> nur verschieben")
+    else:
+        protokoll(f"GTA-Fenster: Zustand nicht bekannt ({a or '?'}, settings.xml {x}) – GTA bleibt, wie es ist")
+        return False
+    alt_pos = (r[0], r[1]) if r and not umgestellt else None   # umgestellt: vorher war es Vollbild
+    dx, dy = _sichtbarer_rand(h)
+    schieben(h, zp[0] - dx, zp[1] - dy)
+    hwnd = h
+    protokoll(f"GTA-Fenster: an deinen Platz ({zp[0]}, {zp[1]})")
+    return True
+
+
+def zuruecksetzen(weiter=lambda: True) -> bool:
+    """Cashflow-Stopp (GTA vorne, Eingaben gesperrt): Fenster zurück an den alten Platz und – wenn der
+    Hub umgestellt hat – zurück ins randlose Vollbild mit 120 FPS. True = erledigt, False = nichts
+    verschoben oder das Zurückstellen hat nicht geklappt."""
+    global hwnd, umgestellt, laeuft, abbruch
+    if not verschoben():
+        hwnd, umgestellt = 0, False
+        return False
+    h = hwnd
+    hm = haupt_monitor()
+    if alt_pos:
+        schieben(h, *alt_pos)
+    elif hm:                                  # war Vollbild: aufs Hauptmonitor, dann umstellen
+        dx, dy = _sichtbarer_rand(h)
+        schieben(h, hm[0] - dx, hm[1] - dy)
+    ok = True
+    if umgestellt and _ist_fenster(art(h)):
+        zeit.ahk_sleep(500)                   # Fenster ist rübergeschoben (SetWindowPos läuft asynchron)
+        protokoll("GTA-Fenster: zurück ins randlose Vollbild, 120 FPS (Pausenmenü)")
+        laeuft = "raus"
+        try:
+            a = umstellen("raus", _ist_vollbild, weiter)
+        finally:
+            laeuft = ""
+        x = xml_werte()
+        if _ist_vollbild(a) and x.get("Windowed") == "3" and x.get("FrameLimit") == "120":
+            _marker_weg()
+            protokoll("GTA-Fenster: wieder randloses Vollbild")
+        else:
+            ok = False
+            protokoll("GTA-Fenster: zurück ins Vollbild hat nicht geklappt – bitte im Spiel umstellen "
+                      "(deine Einstellungen kommen spätestens zurück, sobald GTA zu ist)")
+    hwnd, umgestellt, abbruch = 0, False, False
+    return ok
+
+
+# ------------------------------------------------------------------------------
+# Von Hand: Knöpfe „Vollbild“ / „Fenster“ in der Seitenleiste (Wunsch 12.12.)
+# ------------------------------------------------------------------------------
+
+def _ist_basis(h, x: dict) -> bool:
+    """Dein Normalzustand, von dem aus fenster.rein stimmt: randloses Vollbild, volle Auflösung, 120 FPS."""
+    from Module import gtastart
+    hm = haupt_monitor()
+    return (art(h) == "vollbild" and x.get("Windowed") == "3" and x.get("FrameLimit") == "120" and hm is not None
+            and (x.get("ScreenWidth"), x.get("ScreenHeight")) == (str(hm[2]), str(hm[3]))
+            and not os.path.exists(gtastart.MARKER))
+
+
+def _ist_afk_fenster(h, x: dict) -> bool:
+    """Der Zustand nach fenster.rein, von dem aus fenster.raus stimmt: Fenster 1024×768, 60 FPS."""
+    return _ist_fenster(art(h)) and afk_fenster(x) and x.get("FrameLimit") == "60"
+
+
+def von_hand(wohin: str, weiter=lambda: True) -> str:
+    """wohin "fenster" oder "vollbild". GTA vorne, Eingaben gesperrt (macht der Aufrufer).
+    -> "" = geklappt, sonst der Grund (für die Meldung im Hub)."""
+    global laeuft, abbruch, hwnd, umgestellt
+    abbruch = False
+    h = winapi.gta_fenster()
+    if not h:
+        return "GTA läuft nicht"
+    x = xml_werte()
+    if wohin == "fenster":
+        if _ist_afk_fenster(h, x):
+            return "GTA ist schon im Fenster 1024×768"
+        if not _ist_basis(h, x):
+            return "Das geht nur aus dem randlosen Vollbild mit 120 FPS (sonst passen die Tasten nicht)"
+        protokoll("GTA-Fenster (Knopf): randloses Vollbild -> Fenster 1024x768, 60 FPS")
+        _marker_setzen()
+        laeuft = "rein"
+        try:
+            a = umstellen("rein", _ist_fenster, weiter)
+        finally:
+            laeuft = ""
+        if _ist_fenster(a):
+            zp = ziel()                       # an deinen Platz (Einstellungen -> Hub)
+            if zp:
+                h = winapi.gta_fenster() or h
+                dx, dy = _sichtbarer_rand(h)
+                schieben(h, zp[0] - dx, zp[1] - dy)
+            return ""
+        if not afk_fenster(xml_werte()):
+            _marker_weg()
+        return "GTA hat nicht umgestellt – steht im Protokoll"
+    if art(h) == "vollbild":
+        return "GTA ist schon im Vollbild"
+    if not _ist_afk_fenster(h, x):
+        return "Das geht nur aus dem Fenster 1024×768 mit 60 FPS (sonst passen die Tasten nicht)"
+    hm = haupt_monitor()
+    if hm:                                    # Vollbild landet auf dem Monitor, auf dem das Fenster liegt
+        dx, dy = _sichtbarer_rand(h)
+        schieben(h, hm[0] - dx, hm[1] - dy)
+        zeit.ahk_sleep(500)
+    protokoll("GTA-Fenster (Knopf): Fenster -> randloses Vollbild, 120 FPS")
+    laeuft = "raus"
+    try:
+        a = umstellen("raus", _ist_vollbild, weiter)
+    finally:
+        laeuft = ""
+    if _ist_vollbild(a):
+        _marker_weg()
+        hwnd, umgestellt = 0, False
+        return ""
+    return "GTA hat nicht umgestellt – steht im Protokoll"

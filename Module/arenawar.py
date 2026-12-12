@@ -13,6 +13,9 @@ Neu im Hub:
     wenn auf der Arena-Seite angehakt (Module\\nacht.py) – und beim Beenden wieder zurück, nicht nur bei F2.
   - Solange Arena War läuft, sind Maus und Tastatur gesperrt (Lib\\tasten.py).
     Esc 1 s halten = Arena War beenden, F2 = Notaus wie bisher.
+  - GTA ist nur für die Eingaben vorne, dazwischen hat der Desktop den Fokus – wie Raustabben:
+    GTA bleibt sichtbar (Bilderkennung), läuft weiter und ist im Hintergrund stumm (Wunsch 12.12.).
+    Kommt GTA dafür erst nach vorne, wartet der Hub wie Cashflow, bis es vorne ist, + 500 ms.
 Tasten wie im Original mit SendInput (ohne Pause zwischen den Tasten), ResetAllKeys,
 Mausklicks in GTA_Click und das Tippen der Namen wie SendEvent (mit Tastenpause 10 ms).
 
@@ -303,6 +306,7 @@ def _hauptstart() -> None:
                     rsleep(70)
                     send(ENTER, True)
                     block(False)
+                    gta_passiv()
                     break
             if finde_lang(M.Team, M.Team_DE):         # Team-Auswahl ist da
                 break
@@ -333,6 +337,7 @@ def _hauptstart() -> None:
         rsleep(70)
         send(ENTER, True)
         block(False)
+        gta_passiv()
 
         if not mode:                                  # nur Helper: Strg+W halten (Wheelie -> sterben)
             park_mouse()
@@ -354,6 +359,7 @@ def _hauptstart() -> None:
                     break
             send(W, True)
             send(CTRL, True)
+            gta_passiv()
         park_mouse()
         rsleep(200)
         while True:
@@ -366,6 +372,7 @@ def _hauptstart() -> None:
                 rsleep(70)
                 send(SPACE, True)
                 block(False)
+                gta_passiv()
                 break
             if finde_lang(M.VS, M.VS_DE):
                 break
@@ -392,6 +399,7 @@ def _hauptstart() -> None:
                     rsleep(200)
                     klick(True)
         block(False)
+        gta_passiv()
 
 
 # ==============================================================================
@@ -526,6 +534,7 @@ def restart_gta(is_winner: int) -> int:
             _spieler_einladen(name_of_helper, helper_name_sc, mit_pause_danach=False)
 
     block(False)
+    gta_passiv()
     return 1
 
 
@@ -707,7 +716,18 @@ def win_activate_gta() -> None:
     _pruefen()
     h = winapi.finde_fenster(winapi.GTA_ENHANCED)
     if h:
+        vorne = winapi.ist_aktiv(h)
         eingabe.win_activate(h)
+        if not vorne:                                 # 12.12.: GTA war im Hintergrund (gta_passiv) ->
+            winapi.warte_aktiv(h, 5)                  # wie Cashflows focus_gta warten, bis es vorne ist,
+            _sleep(500)                               # + 500 ms, sonst gehen die ersten Tasten verloren.
+                                                      # War GTA schon vorne: wie im Original, ohne Pause.
+
+
+def gta_passiv() -> None:
+    """Gerade keine Eingaben: GTA nicht mehr vorne (Desktop) – läuft sichtbar und stumm weiter."""
+    _pruefen()
+    winapi.gta_passiv()
 
 
 def _win_wait_gta(sekunden: float) -> bool:

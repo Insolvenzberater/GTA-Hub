@@ -32,8 +32,33 @@ EN = {'Deine GTA-Skripte': 'Your GTA scripts',
  '■  Stoppen': '■  Stop',
  '●  Läuft': '●  Running',
  '●  GTA fährt hoch': '●  GTA starting up',
- 'Alle {1} min ein Run  ·  Safes jeden {2}. Run  ·  Anti-AFK alle {3}–{4} s': 'A run every {1} min  ·  safes every {2} '
-                                                                              'runs  ·  anti-AFK every {3}–{4} s',
+ 'GTA zurück ins randlose Vollbild mit 120 FPS (deine Tastenfolge)': 'GTA back to borderless fullscreen at 120 FPS (your key sequence)',
+ 'GTA ins Fenster 1024×768 mit 60 FPS (deine Tastenfolge)': 'GTA into a 1024×768 window at 60 FPS (your key sequence)',
+ 'GTA wird gerade umgestellt …': 'GTA is being switched …',
+ 'Geht nicht, solange ein Skript läuft': 'Not possible while a script is running',
+ 'GTA ist schon im Vollbild': 'GTA is already in fullscreen',
+ 'GTA ist schon im Fenster': 'GTA is already in a window',
+ 'GTA ist schon im Fenster 1024×768': 'GTA is already in the 1024×768 window',
+ 'GTA kam nicht nach vorne': 'GTA did not come to the front',
+ 'Das geht nur aus dem randlosen Vollbild mit 120 FPS (sonst passen die Tasten nicht)': "This only works from borderless fullscreen at 120 FPS (otherwise the keys don't match)",
+ 'Das geht nur aus dem Fenster 1024×768 mit 60 FPS (sonst passen die Tasten nicht)': "This only works from the 1024×768 window at 60 FPS (otherwise the keys don't match)",
+ 'GTA hat nicht umgestellt – steht im Protokoll': 'GTA did not switch – see the log',
+ 'GTA wird umgestellt – Maus und Tastatur kurz gesperrt (Esc 1 s halten = abbrechen)': 'Switching GTA – mouse and keyboard briefly locked (hold Esc 1 s = cancel)',
+ 'GTA-FENSTER BEIM CASHFLOW': 'GTA WINDOW DURING CASHFLOW',
+ 'Zurücksetzen': 'Reset',
+ 'Hierhin schiebt der Hub GTA beim Cashflow-Start (Fenster 1024×768). Ziehen = neuer Platz, wird sofort gespeichert.': 'The hub moves GTA here when Cashflow starts (1024×768 window). Drag = new spot, saved right away.',
+ 'Standard: oben links auf dem 2. Monitor. Zieh das Fenster dahin, wo du es haben willst – wird sofort gespeichert.': 'Default: top left of the 2nd monitor. Drag the window wherever you want it – saved right away.',
+ 'Nur ein Monitor: ohne eingestellten Platz bleibt GTA beim Cashflow, wie es ist. Zieh das Fenster dahin, wo du es haben willst – wird sofort gespeichert.': 'Only one monitor: without a set spot GTA stays as it is during Cashflow. Drag the window wherever you want it – saved right away.',
+ 'Platz gespeichert': 'Spot saved',
+ 'Zurückgesetzt – Standard: oben links auf dem 2. Monitor': 'Reset – default: top left of the 2nd monitor',
+ '⧉ GTA geht ins Fenster auf den 2. Monitor …': '⧉ Moving GTA into a window on the 2nd monitor …',
+ '⧉ GTA geht zurück ins Vollbild …': '⧉ GTA is going back to fullscreen …',
+ 'Maus und Tastatur sind kurz gesperrt – GTA geht zurück ins Vollbild. Esc 1 Sekunde halten = abbrechen.': 'Mouse and keyboard are briefly locked – GTA is going back to fullscreen. Hold Esc for 1 second = cancel.',
+ 'Alle {1} min ein Run  ·  Safes jeden {2}. Run  ·  Anti-AFK alle {3}–{4} s (GTA im Hintergrund: AFK nach 90 s)':
+     'A run every {1} min  ·  safes every {2} runs  ·  anti-AFK every {3}–{4} s (GTA in the background: AFK after 90 s)',
+ 'Maus und Tastatur sind frei – gesperrt nur während eines Runs und kurz beim Anti-AFK. Dazwischen ist GTA '
+ 'minimiert und stumm.': 'Mouse and keyboard are free – locked only during a run and briefly for the anti-AFK '
+                         'move. In between, GTA is minimized and muted.',
  'Läuft im Hintergrund – reinschauen geht, nur bitte nichts in GTA drücken.': 'Running in the background – you can '
                                                                               "look in, just don't press anything in "
                                                                               'GTA.',
@@ -51,26 +76,8 @@ EN = {'Deine GTA-Skripte': 'Your GTA scripts',
                                                                                                        'gets going.',
  'GTA lädt gerade – Cashflow geht, sobald das GTA-Fenster da ist.': 'GTA is loading – Cashflow works as soon as the '
                                                                     'GTA window is there.',
- '„Cashflow“ kassiert sofort.  „Nach Cooldown“ wartet erst {1} min – für wenn du die Crew gerade selbst losgeschickt hast.': '“Cashflow” '
-                                                                                                                             'collects '
-                                                                                                                             'right '
-                                                                                                                             'away.  '
-                                                                                                                             '“After '
-                                                                                                                             'cooldown” '
-                                                                                                                             'waits '
-                                                                                                                             '{1} '
-                                                                                                                             'min '
-                                                                                                                             'first '
-                                                                                                                             '– '
-                                                                                                                             'for '
-                                                                                                                             'when '
-                                                                                                                             'you '
-                                                                                                                             'just '
-                                                                                                                             'sent '
-                                                                                                                             'the '
-                                                                                                                             'crews '
-                                                                                                                             'out '
-                                                                                                                             'yourself.',
+ '„Cashflow“ kassiert sofort.  „Nach Cooldown“ wartet, bis {1} min seit dem letzten Einsammeln um sind – die Zeit läuft auch, wenn du nicht spielst. Sind sie schon um, legt er gleich los.':
+     "“Cashflow” collects right away.  “After cooldown” waits until {1} min have passed since the last collection – the clock keeps running while you're not playing. If they already have, it starts right away.",
  '● Kassiert …  {1} %': '● Collecting …  {1} %',
  '✓ Kassiert  ·  nächster Run in {1}': '✓ Collected  ·  next run in {1}',
  '✓ Kassiert': '✓ Collected',
@@ -82,7 +89,7 @@ EN = {'Deine GTA-Skripte': 'Your GTA scripts',
  '● GTA fährt hoch …  {1}': '● GTA starting up …  {1}',
  '  ·  Stufe {1}/{2}': '  ·  step {1}/{2}',
  '✕ GTA-Start fehlgeschlagen': '✕ GTA start failed',
- '⏭ Übersprungen  ·  erster Run in {1}': '⏭ Skipped  ·  first run in {1}',
+ '⏭ Cooldown läuft  ·  erster Run in {1}': '⏭ Cooldown running  ·  first run in {1}',
  "⏳ Gleich geht's los  ·  Run in {1}": '⏳ Starting soon  ·  run in {1}',
  "⏳ Gleich geht's los": '⏳ Starting soon',
  '⏳ Cooldown  ·  nächster Run in {1}': '⏳ Cooldown  ·  next run in {1}',
@@ -305,7 +312,7 @@ EN = {'Deine GTA-Skripte': 'Your GTA scripts',
  'PAUSE IM HINTERGRUND': 'PAUSE IN BACKGROUND',
  'RAYTRACING': 'RAY TRACING',
  'Immer aus – im Hintergrund stumm': 'Always off – muted in background',
- 'Alles andere steht unter „Erweitert“. Beim GTA-Start setzt der Hub kurz 1920×1080, randloses Fenster und 30 FPS – danach kommen genau diese Werte zurück.': 'Everything '
+ 'Alles andere steht unter „Erweitert“. Beim GTA-Start setzt der Hub kurz 1920×1080, randloses Fenster und 60 FPS – danach kommen genau diese Werte zurück.': 'Everything '
                                                                                                                                                               'else '
                                                                                                                                                               'is '
                                                                                                                                                               'under '
@@ -321,7 +328,7 @@ EN = {'Deine GTA-Skripte': 'Your GTA scripts',
                                                                                                                                                               'borderless '
                                                                                                                                                               'window '
                                                                                                                                                               'and '
-                                                                                                                                                              '30 '
+                                                                                                                                                              '60 '
                                                                                                                                                               'FPS '
                                                                                                                                                               '– '
                                                                                                                                                               'afterwards '
@@ -453,8 +460,8 @@ EN.update({
         "Lights off: on – SignalRGB starts on script start (all off), closes again on stop",
     "Licht aus: aus – SignalRGB bleibt, wie es ist": "Lights off: off – SignalRGB stays as it is",
     "Erst Cashflow stoppen": "Stop Cashflow first",
-    "Cashflow nutzt wieder die Tastatur – GTA vorne, Eingaben gesperrt":
-        "Cashflow uses the keyboard again – GTA in front, input locked",
+    "Cashflow nutzt wieder die Tastatur – für Run und Anti-AFK kommt GTA nach vorne, Eingaben solange gesperrt":
+        "Cashflow uses the keyboard again – GTA comes to the front for runs and anti-AFK, input locked meanwhile",
     "Cashflow nutzt jetzt den virtuellen Controller – GTA im Hintergrund, nichts gesperrt. "
     "Klappt nur, solange GTA vorne ist oder Steam den Controller bei GTA lässt.":
         "Cashflow now uses the virtual controller – GTA in the background, nothing locked. "
@@ -644,4 +651,107 @@ EN.update({
         "GTA is already starting – the account is used at the next start",
     "Steam führt GTA nach 60 s noch als laufend": "Steam still lists GTA as running after 60 s",
     "GTA startet über Steam …": "GTA is starting via Steam …",
+    # Seite Debug (12.12.)
+    'Debug': 'Debug',
+    'Tastenfolgen und Timings – Änderungen gelten sofort beim nächsten Ablauf': 'Key sequences and timings – changes apply from the next run',
+    'Vollbild/Fenster': 'Fullscreen/Window',
+    'Arena War': 'Arena War',
+    'Folge': 'Sequence',
+    'Taste': 'Key',
+    'Anzahl': 'Count',
+    'Halten (ms)': 'Hold (ms)',
+    'Pause (ms)': 'Pause (ms)',
+    'warten': 'wait',
+    'Übernehmen': 'Apply',
+    'Folge zurücksetzen': 'Reset sequence',
+    'Alles zurücksetzen ({1} FPS)': 'Reset all ({1} FPS)',
+    'Alles zurücksetzen': 'Reset all',
+    'Alle Timings für {1} FPS auf Standard zurücksetzen?\n(Der andere Satz bleibt.)': 'Reset all timings for {1} FPS to default?\n(The other set stays.)',
+    'Arena War ist noch nicht einstellbar: Dort hängen die Zeiten an der Bilderkennung und an Abzweigungen (über 60 Stellen im Ablauf, 1:1 aus deinem Arena-War-Skript). Sag Bescheid, wenn du das auch willst – dann ziehe ich sie nach und nach hierher.': "Arena War can't be tuned here yet: its timings are tied to image recognition and branches (over 60 places in the flow, ported 1:1 from the Arena War script).",
+    'Benutzt wird automatisch der Satz, der zu GTAs FPS passt  ·  Makros: AutoHotkey-Zeiten (1 ms ≈ 15,6 ms)  ·  ✎ = von dir geändert': "The set matching GTA's FPS is used automatically  ·  Macros: AutoHotkey times (1 ms ≈ 15.6 ms)  ·  ✎ = changed by you",
+    'Noch nichts geändert – es gibt noch keine Datei': 'Nothing changed yet – there is no file yet',
+    'Diese Folge ist schon auf Standard': 'This sequence is already at default',
+    'Erst oben einen Schritt anklicken': 'Click a step above first',
+    'Erst oben eine Folge oder einen Schritt anklicken': 'Click a sequence or step above first',
+    'einen Schritt darunter anklicken': 'click a step below it',
+    'Nur ganze Zahlen (Millisekunden)': 'Whole numbers only (milliseconds)',
+    'Pause fehlt oder ist zu groß (höchstens 120000 ms)': 'Pause missing or too large (max 120000 ms)',
+    'Höchstens 50 Mal': 'At most 50 times',
+    'Übernommen – gilt ab dem nächsten Ablauf': 'Applied – takes effect from the next run',
+    'GTA läuft mit {1} FPS → benutzt wird der {1}-FPS-Satz': 'GTA runs at {1} FPS → the {1} FPS set is used',
+    'GTA ist zu – beim nächsten Start: {1} FPS (laut settings.xml)': 'GTA is closed – next start: {1} FPS (per settings.xml)',
+    'Vollbild/Fenster: Menü bis Bildschirmtyp': 'Fullscreen/Window: menu to screen type',
+    'Fenster: Bildschirmtyp, Auflösung, FPS 120 → 60': 'Window: screen type, resolution, FPS 120 → 60',
+    'Vollbild: Bildschirmtyp, FPS 60 → 120': 'Fullscreen: screen type, FPS 60 → 120',
+    'Nach der Leertaste bis zum Hinweis „Verbindungsabbrüche“': 'After Space until the “connection loss” warning',
+    'Nach dem Umstellen bis „Einstellungen beibehalten?“': 'After switching until “Keep settings?”',
+    'Beibehalten + raus aus dem Menü': 'Keep + leave the menu',
+    'Nicht umgestellt: raus aus dem Menü': 'Not switched: leave the menu',
+    'Vor jedem Run: Menüs zu': 'Before every run: close menus',
+    'Run: Hangar, Lager 1–5, Agenten': 'Run: hangar, warehouses 1–5, agents',
+    'Safes leeren (jeder 5. Run)': 'Empty safes (every 5th run)',
+    'Anti-AFK (Tastatur)': 'Anti-AFK (keyboard)',
+    'Nach dem Holen von GTA bis zur ersten Taste (Run)': 'After bringing GTA in until the first key (run)',
+    '… zusätzlich, wenn GTA minimiert war': '… extra if GTA was minimized',
+    'Nach dem Holen von GTA bis zur ersten Taste (Anti-AFK)': 'After bringing GTA in until the first key (anti-AFK)',
+    'F1 Snack-Menü': 'F1 snack menu',
+    'F2 Panzerungs-Menü': 'F2 armor menu',
+    'F3 Auto einlagern': 'F3 store vehicle',
+    'F5 Sparrow bestellen': 'F5 request Sparrow',
+    'F6 Sparrow einlagern': 'F6 store Sparrow',
+    'M3 GTA Instant Stop (echte ms)': 'M3 GTA Instant Stop (real ms)',
+    '1. Menü öffnen bis Bildschirmtyp': '1. Open the menu down to screen type',
+    '2. Fenstermodus, kleinste Auflösung, FPS 120 → 60': '2. Windowed, smallest resolution, FPS 120 → 60',
+    '2. Randloses Vollbild, FPS 60 → 120': '2. Borderless fullscreen, FPS 60 → 120',
+    '3. Leertaste → warten bis Hinweis „Verbindungsabbrüche“ (dann Enter)': '3. Space → wait for the “connection loss” warning (then Enter)',
+    '4. GTA hat umgestellt → warten bis „Einstellungen beibehalten?“': '4. GTA has switched → wait for “Keep settings?”',
+    '5. Beibehalten und raus aus dem Menü': '5. Keep and leave the menu',
+    'Nur falls GTA nicht umstellt: raus aus dem Menü': "Only if GTA doesn't switch: leave the menu",
+    'Ins Fenster 1024×768': 'Into the 1024×768 window',
+    'Zurück ins Vollbild': 'Back to fullscreen',
+    'startet im randlosen Vollbild – GTA läuft mit 120 FPS': 'starts in borderless fullscreen – GTA runs at 120 FPS',
+    'startet im Fenster – GTA läuft mit 60 FPS': 'starts in the window – GTA runs at 60 FPS',
+    'Fester Satz: ins Fenster 120 FPS, zurück 60 FPS': 'Fixed set: into the window 120 FPS, back 60 FPS',
+    'Makros laufen immer mit deinen 120 FPS – du spielst dabei selbst': "Macros always run at your 120 FPS – you're playing yourself",
+    'Alles hier zurücksetzen': 'Reset everything here',
+    'Alle Timings unter „{1}“ auf Standard zurücksetzen?': 'Reset all timings under “{1}” to default?',
+    'Hier ist schon alles auf Standard': 'Everything here is already at default',
+    '✎ = von dir geändert  ·  Makros: AutoHotkey-Zeiten (1 ms ≈ 15,6 ms)': '✎ = changed by you  ·  Macros: AutoHotkey times (1 ms ≈ 15.6 ms)',
+    'Allgemein': 'General',
+    'AFK-Skripte': 'AFK scripts',
+    'F1 bis F3': 'F1 to F3',
+    'F5 und F6': 'F5 and F6',
+    'GTA nach vorne holen, offene Menüs schließen': 'bring GTA to the front, close open menus',
+    'Handy → Vinewood-Club-App → Personal': 'Phone → Vinewood Club app → staff',
+    'Handy → Vinewood-Club-App → Safes': 'Phone → Vinewood Club app → safes',
+    'Interaktionsmenü': 'Interaction menu',
+    'Kosatka-Sparrow': 'Kosatka Sparrow',
+    'Maus': 'Mouse',
+    'M3 GTA Instant Stop': 'M3 GTA Instant Stop',
+    'Menüs zu, vor und zurück laufen': 'close menus, walk forward and back',
+    'Offene Menüs schließen': 'Close open menus',
+    'Personal bestellen': 'Request staff',
+    'Safes leeren': 'Empty safes',
+    'Vorbereitung': 'Preparation',
+    'Warten nach dem Holen von GTA': 'Wait after bringing GTA in',
+    'jeder 5. Run: 7 Safes': 'every 5th run: 7 safes',
+    'jeder Run: Hangar, Lagerhaus 1–5, Kautionsbüro': 'every run: hangar, warehouses 1–5, bail office',
+    'mittlere Taste – echte Millisekunden, keine AutoHotkey-Zeiten': 'middle button – real milliseconds, not AutoHotkey times',
+    'startet im Fenster mit 60 FPS': 'starts in the window at 60 FPS',
+    'startet im randlosen Vollbild mit 120 FPS': 'starts in borderless fullscreen at 120 FPS',
+    'zwischen den Runs alle 45–75 s': 'between runs every 45–75 s',
+    'Arena War läuft mit eigenen 30 FPS (Bilderkennung)': 'Arena War runs at its own 30 FPS (image recognition)',
+    'Vollbild / Fenster': 'Fullscreen / window',
+    'F-Tasten und Maus': 'F keys and mouse',
+    'TASTENFOLGEN': 'KEY SEQUENCES',
+    'Inventar': 'Inventory',
+    'F1 und F2': 'F1 and F2',
+    'Fahrzeuge': 'Vehicles',
+    'F3, F5 und F6': 'F3, F5 and F6',
+    'Instant Stop': 'Instant Stop',
+    'mittlere Maustaste – echte Millisekunden, keine AutoHotkey-Zeiten': 'middle mouse button – real milliseconds, not AutoHotkey times',
+    'GTA läuft mit {1} FPS': 'GTA runs at {1} FPS',
+    '{1}-FPS-Satz – gilt, wenn GTA mit {1} FPS läuft (startet der Hub GTA: 60 FPS)': '{1} FPS set – applies when GTA runs at {1} FPS (when the hub starts GTA: 60 FPS)',
+    '{1}-FPS-Satz – wird gerade benutzt ({2})': '{1} FPS set – in use right now ({2})',
+    '{1}-FPS-Satz – gerade nicht benutzt ({2})': '{1} FPS set – not in use right now ({2})',
 })

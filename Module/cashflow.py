@@ -1,10 +1,12 @@
 """Cashflow – Crew losschicken (Hangar, Lager, Agenten) & Safes abräumen.
 
 Zwei Modi:
-  tastatur   = Hauptweg (wie früher): GTA bleibt die ganze Zeit vorne, deine Maus und Tastatur
-               sind gesperrt, solange Cashflow läuft (Lib\\tasten.py). Esc 1 s halten = Pause,
-               im Hub "Fortsetzen" macht weiter (beim GTA-Start: Stopp).
-               Während der Hub Tasten schickt, sperrt er zusätzlich per BlockInput.
+  tastatur   = Hauptweg: Für jeden Run und jede Anti-AFK-Bewegung kommt GTA nach vorne, deine Maus
+               und Tastatur sind solange gesperrt (Lib\\tasten.py + BlockInput). Esc 1 s halten = Pause,
+               im Hub "Fortsetzen" macht weiter (beim GTA-Start: Stopp). Dazwischen (die Wartezeit
+               bis zum nächsten Run) ist alles frei und GTA minimiert: der Fokus geht zurück ans Fenster
+               von vorher, sonst an den Desktop. GTA läuft weiter, im Hintergrund stumm
+               (Module\\gtaton.py). Wunsch 12.12.: wie Raustabben, Tastatur nur kurz gesperrt.
   controller = Nebenweg: virtueller Xbox-Controller, GTA bleibt im Hintergrund, nichts
                gesperrt. Kommt nur an, solange Steam den Controller bei GTA lässt.
 Tasten-Zuordnung Controller: Up/Down/Right = Steuerkreuz, Enter = A, BackSpace = B,
@@ -21,41 +23,47 @@ Ablauf wie AutoHotkeys Timer: Run und Anti-AFK laufen in eigenen Threads und wei
 import random
 import threading
 import time
+from datetime import datetime, timezone
 
-from Lib import eingabe, gta, ini, pfade, tasten, timer, vigem, winapi, zeit
+from Lib import eingabe, gta, ini, pfade, tasten, timer, timings, vigem, winapi, zeit
 from Lib.protokoll import protokoll
 from Lib.sprache import ue
 
 # --- TIMINGS ---
 INTERVALL = 50 * 60 * 1000       # alle 50 Minuten
 SAFE_ALLE = 5                    # jeden 5. Durchgang Safes leeren
-AFK_MIN = 45000                  # Anti-AFK frühestens nach 45 s
-AFK_MAX = 75000                  # ... spätestens nach 75 s
-# Anti-AFK: 1 s vor, 1 s zurück, 2 s Pause, 1 s links, 1 s rechts (endet am Startpunkt).
-# Ein 0,1-s-Antippen hat GTA nicht als Aktivität gezählt -> Kick (06.12.). Die Zeiten sind die
-# aus dem Skript deines Kollegen – gilt jetzt für Controller (Stick) UND Tastatur (W/S/A/D).
+# Anti-AFK-Abstand (zufällig dazwischen). Hart unter 90 s: Ist GTA im Hintergrund (minimiert oder ohne
+# Fokus), zählt es dich schon nach ~90 s als AFK (12.12. – daher kamen auch die früheren Kicks).
+# Dazu kommen bis zu ~2,5 s, bis die Tasten nach dem Zurückholen ankommen -> 75 s lässt genug Luft.
+AFK_MIN = 45000
+AFK_MAX = 75000
+AFK_GRENZE = 90000
+assert AFK_MAX + 5000 < AFK_GRENZE
+# Laufen im Run (Controller "w"): 1 s. Ein 0,1-s-Antippen hat GTA nicht als Aktivität gezählt -> Kick (06.12.)
 AFK_BEWEGUNG = 1000
-AFK_PAUSE = 2000
+# Anti-AFK: 0,5 s vor, 0,5 s zurück (endet am Startpunkt) – Test vom 12.12.: reicht das? Dann ist GTA nur
+# kurz vorne. Vorher (Zeiten aus dem Skript deines Kollegen): 1 s vor, 1 s zurück, 2 s Pause, 1 s links,
+# 1 s rechts. Kickt GTA wieder, hierher zurück. Gilt für Controller (Stick) UND Tastatur (W/S).
+AFK_SCHRITT = 500
 NEUSTARTS_MAX = 3                # GTA weg -> so oft hintereinander neu starten, dann aufgeben
-# Pause nach normalen Menü-Tasten. GTA baut jedes Menü langsam auf: Nach hoch/runter muss der
-# Eintrag ~1,5 s markiert sein, bevor A ankommt (06.12., vorher 1 s -> Drücker verloren)
-WARTE_MENU = 1500
-# Pause nach "Personal beantragen" (05.12. von dir gemessen)
-WARTE_HANGAR = 3000
-WARTE_LAGER = 6000
-WARTE_AGENT = 2000
-WARTE_SAFE = 6000                # Pause nach jedem Safe (06.12.: max. 6 s)
+# Alle Pausen der Runs/Safes/Anti-AFK stehen in Lib\timings.py (Seite Debug, je 60/120 FPS). Standard:
+#   Menü-Tasten 1,5 s (nach hoch/runter muss der Eintrag ~1,5 s markiert sein, bevor A ankommt – 06.12.),
+#   Hangar 3 s, Lager 6 s, Agent 2 s (05.12. von dir gemessen), Safe 7 s (12.12.: 6 s waren zu kurz),
+#   GTA geholt -> 0,5 s bis zur ersten Taste (+1,5 s, wenn minimiert), Anti-AFK nur 0,1 s
 PAD_HALTEN = 100                 # Controller-Tasten mind. so lange halten
 NACH_LADEN = 10000               # nach dem GTA-Start: erster Run erst 10 s nach "online"
 
 KEY = {"Up": "vk26sc148", "Down": "vk28sc150", "Right": "vk27sc14D", "Enter": "vk0Dsc01C",
        "BackSpace": "vk08sc00E", "w": "vk57sc011", "s": "vk53sc01F", "a": "vk41sc01E", "d": "vk44sc020"}
-AFK_TASTEN = [("w", AFK_BEWEGUNG), ("s", AFK_BEWEGUNG), ("", AFK_PAUSE), ("a", AFK_BEWEGUNG), ("d", AFK_BEWEGUNG)]
+# Anti-AFK (Tastatur): Folge "cashflow.afk" in Lib\timings.py – erst 3x Rücktaste (ein offenes Esc-/
+# Interaktionsmenü geht zu, sonst landen W/S darin, Wunsch 12.12.), dann W und S je 0,5 s
 INI = pfade.daten("hub.ini")
 PADTASTE = {"Up": "Up", "Down": "Down", "Right": "Right", "Enter": "A", "BackSpace": "B", "w": "Stick_Vor"}
 
 # --- ZUSTAND ---
 modus = "controller" if ini.lesen(INI, "Cashflow", "Modus", "tastatur") == "controller" else "tastatur"
+_vorher = 0                      # Fenster, das vor dem Run/Anti-AFK vorne war (bekommt den Fokus zurück)
+fenster_aktiv = False            # GTA kommt gerade ins Fenster auf den 2. Monitor (Module\\gtafenster.py)
 gestartet = False
 sequenz_aktiv = False
 afk_aktiv = False
@@ -64,7 +72,7 @@ zaehler = SAFE_ALLE              # erster Durchgang leert Safes
 status = "bereit"                # bereit|laeuft|fertig|abgebrochen|gestoppt|kein_gta|pad_fehler|gta_start|start_fehler
 hochfahren = False               # GTA wird gerade gestartet
 mit_gta_start = False
-erster_run_skip = False          # Crew schon selbst losgeschickt -> erst den Cooldown abwarten
+erster_run_skip = False          # blauer Knopf: erst Run, wenn 50 min seit dem letzten Einsammeln um sind
 skip_wartet = False
 warte_dauer = 1
 start_beginn = 0.0
@@ -73,6 +81,7 @@ naechster_lauf = 0.0
 naechster_afk = 0.0
 letzter_lauf = 0.0               # time.time() des letzten Runs (0 = noch keiner)
 letzter_mit_safe = False
+_letzter_geladen = False         # letzter_lauf schon aus hub.ini (je Konto) gelesen?
 gesamt = 0
 schritt_nr = 0
 schritt_gesamt = 1
@@ -120,10 +129,27 @@ def start() -> bool:
     return ok
 
 
-def _sperren() -> None:
-    """Tastatur-Modus: ab jetzt kommt keine echte Eingabe mehr an. Esc 1 s halten = pausieren()."""
+def _sperren(leise: bool = False) -> None:
+    """Tastatur-Modus: keine echte Eingabe kommt an – beim GTA-Start und während Run/Anti-AFK,
+    dazwischen frei (Wunsch 12.12.). Esc 1 s halten = pausieren()."""
     if modus == "tastatur":
-        tasten.kuerzel.sperren("cashflow", pausieren)
+        tasten.kuerzel.sperren("cashflow", pausieren, leise)
+
+
+def _nach_eingaben() -> None:
+    """Run/Anti-AFK fertig (Tastatur): Sperre weg, GTA minimiert (wie Raustabben) – der Fokus geht zurück
+    ans Fenster von vorher, sonst an den Desktop. GTA läuft weiter, im Hintergrund stumm. Liegt GTA im
+    Fenster auf dem 2. Monitor (gtafenster), bleibt es dort sichtbar – nur der Fokus geht zurück.
+    Pausiert oder gestoppt: GTA bleibt, wie es ist (dann gehört es dir)."""
+    global _vorher
+    zurueck, _vorher = _vorher, 0
+    tasten.kuerzel.entsperren("cashflow", leise=True)
+    if gestartet and not pausiert and not hochfahren:
+        from Module import gtafenster
+        if gtafenster.verschoben():
+            winapi.gta_passiv(zurueck)       # liegt auf dem 2. Monitor -> nur den Fokus zurückgeben
+        else:
+            winapi.gta_wegpacken(zurueck)
 
 
 def pausieren() -> None:
@@ -155,7 +181,7 @@ def pausieren() -> None:
 
 
 def fortsetzen() -> bool:
-    """Im Hub "Fortsetzen": Sperre wieder an, Restzeit läuft weiter, GTA wieder nach vorne."""
+    """Im Hub "Fortsetzen": Restzeit läuft weiter (gesperrt wird erst wieder beim Run/Anti-AFK)."""
     global pausiert, naechster_lauf, warte_dauer
     with _lock:
         if not pausiert or not gestartet or sequenz_aktiv:   # abgebrochener Run räumt noch auf
@@ -168,9 +194,6 @@ def fortsetzen() -> bool:
         timer.starten("Cashflow-Run", rest, durchgang)
         plan_anti_afk()
     protokoll("Cashflow fortgesetzt")
-    _sperren()
-    if modus == "tastatur" and _rest_run:
-        threading.Thread(target=focus_gta, name="GTA nach vorne", daemon=True).start()
     return True
 
 
@@ -194,28 +217,134 @@ def _nacht_pruefen() -> None:
     nacht.an("cashflow")
 
 
+def _utc_text(t: float) -> str:
+    return datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _utc_zeit(text: str) -> float:
+    try:
+        return datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def letzter_laden() -> float:
+    """Wann (UTC) zuletzt eingesammelt wurde – je Steam-Konto (Cooldown hängt am Charakter), ohne
+    erkanntes Konto der Wert unter [Cashflow]. 0 = unbekannt."""
+    global letzter_lauf, _letzter_geladen
+    from Module import konten
+    text = konten.letzter_run_utc()
+    if text is None:
+        text = ini.lesen(INI, "Cashflow", "LetzterRunUTC", "")
+    letzter_lauf = _utc_zeit(text)
+    _letzter_geladen = True
+    return letzter_lauf
+
+
+def _letzter_merken(t: float) -> None:
+    """Run fertig: Zeit (UTC) merken – beim Konto, sonst unter [Cashflow]."""
+    from Module import konten
+    text = _utc_text(t)
+    if not konten.run_gezaehlt(text):                  # zählt auch die Runs je Konto (Reiter Konten)
+        pfade.daten_anlegen()
+        ini.schreiben(INI, "Cashflow", "LetzterRunUTC", text)
+
+
+def bis_cooldown_um() -> float:
+    """ms, bis 50 min seit dem letzten Einsammeln um sind (0 = schon um). None = unbekannt."""
+    t = letzter_laden()
+    if not t:
+        return None
+    return min(INTERVALL, max(0.0, INTERVALL - (time.time() - t) * 1000))   # Uhr verstellt: höchstens 50 min
+
+
 def loslegen(erster_run_in: float) -> bool:
     global skip_wartet, gestartet, status, naechster_lauf, warte_dauer
     if modus == "controller" and not pad_verbinden():
         return False
-    # Ersten Run überspringen: Crew wurde schon von Hand losgeschickt -> erst der normale
-    # Cooldown, dann der erste Run. Anti-AFK läuft in der Zeit ganz normal.
+    # Blauer Knopf („Nach Cooldown“): erster Run erst, wenn 50 min seit dem letzten Einsammeln (UTC,
+    # gemerkt je Konto) um sind – die Zeit läuft auch, wenn du nicht spielst (12.12.). Schon um: sofort.
+    # Nichts gemerkt: wie bisher erst nach dem vollen Cooldown. Anti-AFK läuft in der Zeit normal.
     skip = erster_run_skip
     if skip:
-        erster_run_in = INTERVALL
+        rest = bis_cooldown_um()
+        erster_run_in = INTERVALL if rest is None else max(1, rest)
+        if rest is not None:
+            protokoll(f"Cashflow: zuletzt eingesammelt {_utc_text(letzter_lauf)} -> "
+                      + ("Cooldown schon um" if rest <= 1 else f"noch {round(rest / 60000)} min Cooldown"))
+        skip = erster_run_in > 1
     skip_wartet = skip
     gestartet = True
     status = "bereit"
-    _sperren()
+    tasten.kuerzel.entsperren("cashflow")    # nach dem GTA-Start: bis zum ersten Run frei (12.12.)
+    _fenster_rein_starten()                  # GTA ins Fenster auf den 2. Monitor (der erste Run wartet)
     plan_anti_afk()
     naechster_lauf = zeit.jetzt() + erster_run_in
     warte_dauer = erster_run_in
     timer.starten("Cashflow-Run", erster_run_in, durchgang)
     wann = f"{round(erster_run_in / 60000)} min" if erster_run_in >= 60000 else f"{round(erster_run_in / 1000)} s"
     protokoll(f"Cashflow gestartet ({modus}{', nach GTA-Start' if mit_gta_start else ''}"
-              f"{', erster Run übersprungen' if skip else ''}), erster Run in {wann}"
+              f"{', blauer Knopf' if erster_run_skip else ''}), erster Run in {wann}"
               f"  [GTA {'hat Fokus' if winapi.gta_aktiv() else 'im Hintergrund'}]")
     return True
+
+
+def _fenster_rein_starten() -> None:
+    global fenster_aktiv
+    from Module import gtafenster
+    if modus != "tastatur" or not gtafenster.ziel():
+        return
+    fenster_aktiv = True                     # sofort: ein Run/Anti-AFK wartet, bis das Fenster steht
+    threading.Thread(target=_fenster_rein, name="GTA-Fenster", daemon=True).start()
+
+
+def _fenster_rein() -> None:
+    """Cashflow-Start (Tastatur): GTA in den Fenstermodus auf den 2. Monitor (Wunsch 12.12.)."""
+    global fenster_aktiv
+    from Module import gtafenster
+    try:
+        _sperren(leise=True)
+        if gestartet and not pausiert and focus_gta():
+            winapi.eingaben_sperren(True)
+            gtafenster.einrichten(lambda: gestartet and not pausiert)
+    except Exception as e:
+        protokoll(f"Cashflow: GTA-Fenster nicht eingerichtet ({e!r})")
+    finally:
+        winapi.eingaben_sperren(False)
+        fenster_aktiv = False
+        _nach_eingaben()
+
+
+def _fenster_zurueck() -> None:
+    """Cashflow gestoppt: GTA zurück an seinen Platz bzw. ins randlose Vollbild. Wartet, bis ein
+    laufender Run/Anti-AFK/Fenster-Einrichten fertig ist. Eigene Sperre (Esc 1 s = abbrechen)."""
+    global _vorher
+    from Module import gtafenster
+    ende = zeit.jetzt() + 60000
+    while (sequenz_aktiv or afk_aktiv or fenster_aktiv) and zeit.jetzt() < ende:
+        zeit.schlafen(200)
+    if aktiv() or not gtafenster.verschoben():
+        return                               # schon wieder gestartet / GTA weg
+    tasten.kuerzel.sperren("gtafenster", lambda: setattr(gtafenster, "abbruch", True))
+    try:
+        if focus_gta():
+            winapi.eingaben_sperren(True)
+            gtafenster.zuruecksetzen(lambda: not aktiv())
+    except Exception as e:
+        protokoll(f"Cashflow: GTA-Fenster nicht zurückgesetzt ({e!r})")
+    finally:
+        winapi.eingaben_sperren(False)
+        tasten.kuerzel.entsperren("gtafenster")
+        _vorher = 0
+        signale_aktualisieren()
+
+
+def signale_aktualisieren() -> None:
+    try:
+        from Lib import signale
+        signale.aktualisieren()
+    except Exception:
+        pass
 
 
 def kaltstart() -> bool:
@@ -322,6 +451,9 @@ def stopp() -> None:
         if not afk_aktiv:                # sonst trennt die Anti-AFK-Bewegung selbst
             pad_trennen()
     _beendet()
+    from Module import gtafenster
+    if fenster_aktiv or gtafenster.verschoben():
+        threading.Thread(target=_fenster_zurueck, name="GTA-Fenster zurück", daemon=True).start()
 
 
 def set_modus(m: str) -> bool:
@@ -341,29 +473,19 @@ def set_modus(m: str) -> bool:
 # HAUPTSEQUENZ
 # ==============================================================================
 
-def _schritte() -> list:
-    M, H, L, A = WARTE_MENU, WARTE_HANGAR, WARTE_LAGER, WARTE_AGENT
-    # Jedes Enter, das wirklich etwas BESTELLT, bekommt seine eigene Pause (H/L/A).
-    # Das kurze "w" tippt Vorwärtslaufen an (gegen AFK).
-    s = [
-        # Handy -> Vinewood-Club-App -> Personal-Menü (Hangar / Lagerhaus / Kautionsbüro)
-        ("Up", 20, M), ("Right", 20, M), ("Enter", 20, M), ("Up", 20, M), ("Enter", 20, M),
-        # Hangar bestellen (wenn grau: passiert nichts)
-        ("Enter", 20, H),
-        # Lagerhaus öffnen + Lager 1 bestellen
-        ("Down", 20, M), ("w", 50, 100), ("Enter", 20, M), ("Enter", 20, L),
-    ]
-    for _ in range(4):                   # Lager 2 bis 5
-        s += [("Down", 20, M), ("w", 50, 100), ("Enter", 20, L)]
-    s += [
-        # zurück -> Kautionsbüro öffnen
-        ("BackSpace", 20, M), ("Down", 20, M), ("w", 50, 100), ("Enter", 20, M),
-        # Agent 1 bestellen, runter, Agent 2 bestellen
-        ("Enter", 20, A), ("Down", 20, M), ("w", 50, 100), ("Enter", 20, A),
-        # Menüs schließen
-        ("BackSpace", 20, M), ("BackSpace", 20, M), ("BackSpace", 20, M), ("BackSpace", 20, 20),
-    ]
-    return s
+def _schritte(id_: str = "cashflow.run") -> list:
+    """Die Folge als einzelne Tastendrücke (Taste, Halten, Pause) – Zeiten aus Lib\\timings.py (Seite Debug,
+    Satz passend zu GTAs FPS). Jedes Enter, das wirklich etwas BESTELLT, hat seine eigene Pause
+    (Hangar/Lager/Agent); das kurze "w" tippt Vorwärtslaufen an (gegen AFK). Taste "" = nur warten."""
+    return [(name, halten, pause) for name, n, halten, pause in timings.folge(id_) for _ in range(n)]
+
+
+def _abspielen(schritte: list) -> None:
+    for name, halten, pause in schritte:
+        if name:
+            taste(name, halten, pause)
+        else:
+            warte(pause)
 
 
 def durchgang() -> None:
@@ -372,8 +494,8 @@ def durchgang() -> None:
     with _lock:
         if pausiert:                     # Timer lief gerade ab, als pausiert wurde
             return
-        # Läuft gerade die Anti-AFK-Bewegung (Stick gehalten)? -> in 8 s nochmal
-        if afk_aktiv:
+        # Läuft gerade die Anti-AFK-Bewegung (Stick gehalten) oder kommt GTA ins Fenster? -> in 8 s nochmal
+        if afk_aktiv or fenster_aktiv:
             naechster_lauf = zeit.jetzt() + 8000
             warte_dauer = 8000
             timer.starten("Cashflow-Run", 8000, durchgang)
@@ -401,38 +523,27 @@ def durchgang() -> None:
     abbruch = False
     status = "laeuft"
     schritt_nr = 0
-    schritt_gesamt = 5 + len(schritte) + (30 if safe_dran else 0)
+    anfang = _schritte("cashflow.anfang")
+    safes = _schritte("cashflow.safes") if safe_dran else []
+    schritt_gesamt = max(1, sum(1 for x in anfang + schritte + safes if x[0]))
     safe_geleert = False
-    M = WARTE_MENU
     protokoll(f"Cashflow: Run startet{' (mit Safes)' if safe_dran else ''}  "
               f"[GTA {'hat Fokus' if winapi.gta_aktiv() else 'im Hintergrund'}]")
     try:
         if tastatur:
+            _sperren(leise=True)             # nur für den Run (12.12.: dazwischen frei)
             focus_gta()
             winapi.eingaben_sperren(True)    # den ganzen Run (nur dieser Thread darf jetzt senden)
-        for _ in range(5):
-            taste("BackSpace", 20, 50)
-        for s in schritte:
-            taste(*s)
+        _abspielen(anfang)                   # offene Menüs zu
+        _abspielen(schritte)
         # --- SAFES LEEREN (jeder 5. Durchgang) ---
-        # Nachtclub, Spielhalle, Agentur, Schrotthandel, Kautionsbüro, Textilfabrik, Waschanlage …
-        # 10.12.: es blieb immer 1 Safe übrig – die Waschanlage ist grau, lässt sich aber trotzdem
-        # leeren -> 7x runter statt 6x (gibt es keinen weiteren, trifft das Enter einen leeren Safe)
+        # 7 Safes: Nachtclub, Spielhalle, Agentur, Schrotthandel, Kautionsbüro, Textilfabrik, Waschanlage.
+        # 12.12.: Dass einer übrig blieb, lag an den zu kurzen 6 s je Safe, nicht an der Anzahl ->
+        # wieder 6x runter (der 8. Eintrag vom 10.12. ist raus), dafür 7 s je Safe
+        # Am Ende ganz raus (Safe-Liste -> App -> Handy -> zu), jedes Mal mit Ladezeit –
+        # bleibt ein Menü offen, hängt der nächste Run
         if not abbruch and safe_dran:
-            warte(2000)
-            taste("Up", 20, M)
-            taste("Right", 20, M)
-            taste("Enter", 20, M)
-            taste("Enter", 20, M)
-            taste("Enter", 20, WARTE_SAFE)
-            for _ in range(7):
-                taste("Down", 20, M)
-                taste("w", 50, 100)
-                taste("Enter", 20, WARTE_SAFE)
-            # Ganz raus (Safe-Liste -> App -> Handy -> zu), jedes Mal mit Ladezeit –
-            # bleibt ein Menü offen, hängt der nächste Run
-            for _ in range(4):
-                taste("BackSpace", 20, M)
+            _abspielen(safes)
             if not abbruch:
                 zaehler = 0
                 safe_geleert = True
@@ -450,14 +561,17 @@ def durchgang() -> None:
             letzter_lauf = time.time()
             letzter_mit_safe = safe_geleert
             gesamt += 1
-            from Module import konten
-            konten.run_gezaehlt()            # Runs je Steam-Konto (Reiter Konten)
+            try:
+                _letzter_merken(letzter_lauf)    # UTC je Konto für den blauen Knopf + Runs je Konto
+            except Exception as e:
+                protokoll(f"Cashflow: letzten Run nicht gemerkt ({e!r})")
+        if tastatur:                         # vor sequenz_aktiv = False: sonst könnte ein Anti-AFK
+            winapi.eingaben_sperren(False)   # dazwischen anfangen und wir nähmen ihm die Sperre weg
+            _nach_eingaben()                 # Sperre weg, GTA in den Hintergrund
         sequenz_aktiv = False
         abbruch = False
         ende = status + (" – " + pad_fehler if status == "pad_fehler" else "")
         protokoll("Cashflow: Run " + ende)
-        if tastatur:
-            winapi.eingaben_sperren(False)   # GTA bleibt vorne – die Sperre (Hook) bleibt
         if not gestartet:
             pad_trennen()
 
@@ -498,7 +612,7 @@ def anti_afk() -> None:
         return
     plan_anti_afk()
     with _lock:
-        if sequenz_aktiv:
+        if sequenz_aktiv or fenster_aktiv:
             return
         weg = not _gta() and not gta.gta_da()
         if not _gta() and not weg:
@@ -512,12 +626,17 @@ def anti_afk() -> None:
         return
     _nacht_pruefen()
     if modus == "controller":
-        B = AFK_BEWEGUNG
-        # [x, y, Dauer] – vor, zurück, Pause, links, rechts (endet wieder am Startpunkt)
-        ablauf = [(0, 32767, B), (0, -32768, B), (0, 0, AFK_PAUSE), (-32768, 0, B), (32767, 0, B)]
+        B = AFK_SCHRITT
+        # [x, y, Dauer] – vor, zurück (endet wieder am Startpunkt)
+        ablauf = [(0, 32767, B), (0, -32768, B)]
         protokoll("Cashflow: Anti-AFK-Bewegung")
         p = pad
         try:
+            for _ in range(3):               # offene Menüs zu (B = Rücktaste), sonst landet der Stick darin
+                if not gestartet or pausiert or not pad or sequenz_aktiv:
+                    break
+                p.tap("B", PAD_HALTEN)
+                zeit.ahk_sleep(50)
             for x, y, d in ablauf:
                 if not gestartet or pausiert or not pad or sequenz_aktiv:
                     break
@@ -534,25 +653,27 @@ def anti_afk() -> None:
             if not gestartet:
                 pad_trennen()
         return
-    # Tastatur: GTA nach vorne (falls nicht), W/S/A/D wie oben, solange gesperrt per BlockInput
+    # Tastatur: gesperrt + GTA nach vorne, W/S wie oben (BlockInput), danach wieder frei + minimiert
     protokoll("Cashflow: Anti-AFK-Bewegung")
     try:
-        if not focus_gta():
+        _sperren(leise=True)
+        if not focus_gta(schnell=True):
             return
         winapi.eingaben_sperren(True)
-        for name, dauer in AFK_TASTEN:
+        for name, halten, pause in _schritte("cashflow.afk"):
             if not gestartet or pausiert or sequenz_aktiv or not _gta():
                 break
-            if not name:
-                zeit.ahk_sleep(dauer)
-                continue
-            if not winapi.gta_aktiv() and not focus_gta():
-                break
-            eingabe.send_event(KEY[name], False)
-            zeit.ahk_sleep(dauer)
-            eingabe.send_event(KEY[name], True)
+            if name:
+                if not winapi.gta_aktiv() and not focus_gta(schnell=True):
+                    break
+                eingabe.send_event(KEY[name], False)
+                zeit.ahk_sleep(halten)
+                eingabe.send_event(KEY[name], True)
+            if pause:
+                zeit.ahk_sleep(pause)
     finally:
         winapi.eingaben_sperren(False)
+        _nach_eingaben()
         afk_aktiv = False
 
 
@@ -603,15 +724,26 @@ def warte(ms: float) -> None:
         zeit.ahk_sleep(min(100, ende - zeit.jetzt()))
 
 
-def focus_gta() -> bool:
+def focus_gta(schnell: bool = False) -> bool:
+    """GTA nach vorne. schnell (Anti-AFK): danach kurz warten (cashflow.afk_rein), sonst cashflow.fokus (+ …_minimiert)."""
+    global _vorher
     h = _gta()
     if not h:
         return False
     if not winapi.ist_aktiv(h):
-        eingabe.win_activate(h)
+        if not _vorher:
+            _vorher = winapi.vordergrund()   # bekommt nach dem Run/Anti-AFK den Fokus zurück
+        war_minimiert = winapi.minimiert(h)
+        eingabe.win_activate(h)              # holt GTA auch aus dem Minimieren zurück
         if not eingabe.win_wait_active(h, 5):
             return False
-        zeit.ahk_sleep(500)
+        if schnell:
+            zeit.ahk_sleep(timings.wert("cashflow.afk_rein"))
+            eingabe.reset_all_keys()
+            return True
+        zeit.ahk_sleep(timings.wert("cashflow.fokus"))
+        if war_minimiert:                    # 12.12.: minimiert zeichnet GTA nichts – nach dem Zurückholen
+            zeit.ahk_sleep(timings.wert("cashflow.fokus_minimiert"))   # länger, bis es Bilder macht und Tasten nimmt
     eingabe.reset_all_keys()
     return True
 
@@ -676,6 +808,11 @@ def status_info() -> tuple:
     d = zeit.dauer(rest)
     if pausiert and gestartet:
         return ue("⏸ Pausiert  ·  Maus und Tastatur sind frei"), "FBBF24", 0, ue("⏸ Pausiert")
+    from Module import gtafenster
+    if fenster_aktiv and gestartet:
+        return ue("⧉ GTA geht ins Fenster auf den 2. Monitor …"), "60A5FA", 0, None
+    if gtafenster.laeuft == "raus":
+        return ue("⧉ GTA geht zurück ins Vollbild …"), "60A5FA", 0, None
     if status == "laeuft":
         pct = round(schritt_nr / schritt_gesamt * 100)
         return ue("● Kassiert …  {1} %", pct), "FBBF24", pct, None
@@ -701,7 +838,7 @@ def status_info() -> tuple:
         return ue("✕ GTA-Start fehlgeschlagen"), "F87171", 0, None
     if wartet and status == "bereit":
         if skip_wartet:
-            return ue("⏭ Übersprungen  ·  erster Run in {1}", d), "60A5FA", pct, "⏭ Cooldown"
+            return ue("⏭ Cooldown läuft  ·  erster Run in {1}", d), "60A5FA", pct, "⏭ Cooldown"
         if warte_dauer < INTERVALL:
             return ue("⏳ Gleich geht's los  ·  Run in {1}", d), "60A5FA", pct, ue("⏳ Gleich geht's los")
         return ue("⏳ Cooldown  ·  nächster Run in {1}", d), "60A5FA", pct, "⏳ Cooldown"
@@ -710,11 +847,18 @@ def status_info() -> tuple:
 
 def werte() -> dict:
     w = {}
+    if not _letzter_geladen:
+        try:
+            letzter_laden()
+        except Exception as e:
+            protokoll(f"Cashflow: letzten Run nicht gelesen ({e!r})")
+            globals()["_letzter_geladen"] = True
     if not letzter_lauf:
         w["letzter"] = "–"
     else:
-        w["letzter"] = ue("{1} Uhr", time.strftime("%H:%M", time.localtime(letzter_lauf))) + \
-            (" + Safes" if letzter_mit_safe else "")
+        lt = time.localtime(letzter_lauf)
+        tag = "" if time.strftime("%d.%m.", lt) == time.strftime("%d.%m.") else time.strftime("%d.%m. ", lt)
+        w["letzter"] = ue("{1} Uhr", tag + time.strftime("%H:%M", lt)) + (" + Safes" if letzter_mit_safe else "")
     if hochfahren:
         w["naechster"], w["noch"] = ue("nach GTA-Start"), "–"
     elif pausiert and gestartet:

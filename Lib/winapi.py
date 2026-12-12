@@ -22,12 +22,15 @@ WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, HWND, LPARAM)
 # --- Signaturen (Zeiger-Rückgaben MÜSSEN gesetzt sein, sonst 64-Bit-Fehler) ---
 user32.EnumWindows.argtypes = [WNDENUMPROC, LPARAM]
 user32.GetForegroundWindow.restype = HWND
+user32.GetShellWindow.restype = HWND
 user32.GetWindowThreadProcessId.argtypes = [HWND, ctypes.POINTER(wintypes.DWORD)]
 user32.GetWindowThreadProcessId.restype = wintypes.DWORD
 user32.IsWindowVisible.argtypes = [HWND]
 user32.IsWindow.argtypes = [HWND]
 user32.IsIconic.argtypes = [HWND]
 user32.ShowWindow.argtypes = [HWND, ctypes.c_int]
+user32.ShowWindowAsync.argtypes = [HWND, ctypes.c_int]
+user32.GetMonitorInfoW.argtypes = [wintypes.HMONITOR, ctypes.c_void_p]
 user32.SetForegroundWindow.argtypes = [HWND]
 user32.BringWindowToTop.argtypes = [HWND]
 user32.AttachThreadInput.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.BOOL]
@@ -239,6 +242,42 @@ def aktivieren(hwnd) -> bool:
         user32.keybd_event(0x12, 0, 2, MARKE)
         user32.SetForegroundWindow(hwnd)
     return vordergrund() == hwnd
+
+
+def gta_passiv(zurueck: int = 0) -> bool:
+    """GTA nicht mehr vorne – wie Raustabben (Wunsch 12.12.): Fokus an zurueck (das Fenster von vorher,
+    wenn es das noch sichtbar gibt), sonst an den Desktop. Kein Minimieren: GTA bleibt sichtbar
+    (Bilderkennung von Arena War) und läuft weiter (Pause im Hintergrund ist aus), nur stumm."""
+    g = gta_fenster()
+    if not g or vordergrund() != g:
+        return False
+    ok = zurueck and zurueck != g and existiert(zurueck) and user32.IsWindowVisible(zurueck) and not minimiert(zurueck)
+    ziel = zurueck if ok else user32.GetShellWindow()
+    if not ziel:
+        return False
+    eigen = kernel32.GetCurrentThreadId()
+    threads = {user32.GetWindowThreadProcessId(g, None), user32.GetWindowThreadProcessId(ziel, None)}
+    verbunden = [t for t in threads if t and t != eigen and user32.AttachThreadInput(eigen, t, True)]
+    try:
+        user32.SetForegroundWindow(ziel)                  # ohne Alt-Tipp: der ginge an GTA
+    finally:
+        for t in verbunden:
+            user32.AttachThreadInput(eigen, t, False)
+    return vordergrund() != g
+
+
+def gta_wegpacken(zurueck: int = 0) -> bool:
+    """Cashflow zwischen den Eingaben (12.12.: nur den Fokus wegnehmen reichte nicht – randlos im Vollbild
+    blieb GTA einfach sichtbar): erst den Fokus ans Fenster von vorher (sonst Desktop), dann GTA minimieren.
+    Async, damit ein beschäftigtes GTA den Hub nicht aufhält. aktivieren() holt es wieder zurück."""
+    g = gta_fenster()
+    if not g or minimiert(g):
+        return False
+    if vordergrund() == g:
+        gta_passiv(zurueck)
+    # Noch vorne: SW_MINIMIZE (Windows gibt den Fokus ans nächste Fenster), sonst ohne Fokuswechsel
+    user32.ShowWindowAsync(g, 6 if vordergrund() == g else 7)   # SW_MINIMIZE / SW_SHOWMINNOACTIVE
+    return True
 
 
 def warte_aktiv(hwnd, sekunden: float) -> bool:

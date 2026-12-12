@@ -4,7 +4,7 @@ Nur für Cashflow, wenn GTA zu ist. Läuft GTA (Fenster oder Prozess), ist der K
 
 Gekürzt aus deinem Arena-War-Skript (restartGTA, Weg des Winners):
   alles schließen, was zu GTA gehört (Launcher, Social Club, Reste) -> warten, bis Steam GTA
-  nicht mehr als laufend führt -> settings.xml (1920x1080, randlos, 30 FPS, keine Pause bei
+  nicht mehr als laufend führt -> settings.xml (1920x1080, randlos, 60 FPS, keine Pause bei
   Fokusverlust) -> über Steam/Epic starten -> Hauptmenü (ggf. "Überspringen") -> Story laden ->
   Pause-Menü -> Online -> warten, bis man online ist. Dort ist Schluss: man bleibt in der Lobby.
 
@@ -537,7 +537,7 @@ def einstellungen_setzen() -> None:
     xml_wert("ScreenHeight", "1080")
     xml_wert("Windowed", "2")
     xml_wert("PauseOnFocusLoss", "0")                  # Story läuft im Hintergrund weiter
-    xml_wert("FrameLimit", "30")
+    xml_wert("FrameLimit", "60")                       # mind. 60 FPS (12.12.): bei 30 sind Menüs zu träge
 
 
 def xml_wert(tag: str, w: str, datei: str = "") -> bool:
