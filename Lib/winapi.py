@@ -413,7 +413,9 @@ _NAMEN = {
     "home": (0x24, 0x147), "tab": (0x09, 0x0F),
     "shift": (0xA0, 0x2A), "ctrl": (0xA2, 0x1D), "alt": (0xA4, 0x38), "lwin": (0x5B, 0x15B), "rwin": (0x5C, 0x15C),
 }
-_MAUS = {"lbutton": (0x0002, 0x0004), "rbutton": (0x0008, 0x0010), "mbutton": (0x0020, 0x0040)}
+_MAUS = {"lbutton": (0x0002, 0x0004), "rbutton": (0x0008, 0x0010), "mbutton": (0x0020, 0x0040),
+         "xbutton1": (0x0080, 0x0100), "xbutton2": (0x0080, 0x0100)}     # Maustaste 4 / 5 (Daumentasten)
+_MAUS_DATEN = {"xbutton1": 1, "xbutton2": 2}                           # XBUTTON1 / XBUTTON2
 
 
 def taste_code(name: str):
@@ -454,7 +456,7 @@ def taste(name: str, hoch: bool) -> None:
     if low in _MAUS:
         flags = _MAUS[low][1 if hoch else 0]
         i = _INPUT(type=0)
-        i.u.mi = _MOUSEINPUT(0, 0, 0, flags, 0, MARKE)
+        i.u.mi = _MOUSEINPUT(0, 0, _MAUS_DATEN.get(low, 0), flags, 0, MARKE)
         _senden([i])
         return
     vk, sc = taste_code(name)

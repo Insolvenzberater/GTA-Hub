@@ -29,7 +29,7 @@ from Lib import eingabe, gta, pfade, timings, winapi, zeit
 from Lib.protokoll import protokoll
 
 KEY = timings.TASTEN
-HALTEN = 50                      # ms je Tastendruck (Leertaste/Enter beim Übernehmen)
+HALTEN = 65                      # ms je Tastendruck (Leertaste/Enter beim Übernehmen; vorher 50 AHK)
 
 # Die Tastenfolgen und ihre Zeiten stehen in Lib\timings.py (Seite „Debug“, je 60/120 FPS einstellbar):
 #   fenster.anfang  – Rücktaste (Menüs zu), warten bis Esc wieder geht, Esc, 3x Q (Reiter Einstellungen),
@@ -40,7 +40,7 @@ HALTEN = 50                      # ms je Tastendruck (Leertaste/Enter beim Über
 # Nach der Leertaste fragt GTA beim ersten Übernehmen in einem frisch geöffneten Esc-Menü erst „Achtung,
 # es kann zu Verbindungsabbrüchen kommen …“ (Enter) – erst danach stellt es um und fragt ~0,5 s später
 # „Einstellungen beibehalten?“ (Enter). Der Hub prüft, ob schon umgestellt ist (Nutzer 12.12.).
-UMSTELLEN_MAX = 10                         # s: so lange darf GTA nach dem Hinweis zum Umstellen brauchen
+# Wie oft geprüft wird und wie lange GTA zum Umstellen brauchen darf: Systemzeiten fenster.sys_takt / sys_limit
 MARKER_TEXT = "Cashflow: GTA im Fenstermodus"
 # Sichtbare Größe des Fensters 1024×768 (mit Titelleiste, ohne Windows' unsichtbaren Rand) – am 12.12.
 # gemessen: Fensterrechteck 1040×807, davon links/rechts/unten je 7 px unsichtbar
@@ -232,25 +232,26 @@ def _folge(folge: list, weiter) -> bool:
             if abbruch or not weiter() or not winapi.gta_aktiv():
                 return False
             if not name:
-                zeit.ahk_sleep(pause)
+                zeit.schlafen(pause)
                 continue
             k = KEY[name]
-            eingabe.send_event(k, False)
-            zeit.ahk_sleep(halten)
-            eingabe.send_event(k, True)
-            zeit.ahk_sleep(pause)
+            eingabe.send(k, False)
+            zeit.schlafen(halten)
+            eingabe.send(k, True)
+            zeit.schlafen(pause)
     return True
 
 
-def _warte_art(fertig, sekunden: float = UMSTELLEN_MAX) -> str:
+def _warte_art(fertig, satz: str) -> str:
     """Nach der Leertaste: bis GTA umgestellt hat (fertig(art) wahr). -> die Art am Ende."""
-    ende = zeit.jetzt() + sekunden * 1000
+    ende = zeit.jetzt() + timings.wert("fenster.sys_limit", satz)
+    takt = max(20, timings.wert("fenster.sys_takt", satz))
     while True:
         h = winapi.gta_fenster()
         a = art(h) if h else ""
         if fertig(a) or zeit.jetzt() >= ende:
             return a
-        zeit.ahk_sleep(250)
+        zeit.schlafen(takt)
 
 
 def umstellen(richtung: str, fertig, weiter) -> str:
@@ -263,20 +264,20 @@ def umstellen(richtung: str, fertig, weiter) -> str:
     folge = timings.folge("fenster.anfang", satz) + timings.folge("fenster." + richtung, satz)
     if not _folge(folge + [["Space", 1, HALTEN, 0]], weiter):
         return ""
-    zeit.ahk_sleep(timings.wert("fenster.warnung", satz))
+    zeit.schlafen(timings.wert("fenster.warnung", satz))
     h = winapi.gta_fenster()
     if not fertig(art(h) if h else ""):       # noch nicht umgestellt -> der Hinweis steht: bestätigen
         _folge([["Enter", 1, HALTEN, 0]], weiter)
-    a = _warte_art(fertig)
+    a = _warte_art(fertig, satz)
     if not fertig(a):
-        protokoll(f"GTA-Fenster: nach der Leertaste {UMSTELLEN_MAX} s nicht umgestellt (Fenster: {a or '?'}, "
+        protokoll(f"GTA-Fenster: nach der Leertaste {timings.wert('fenster.sys_limit', satz) / 1000:g} s nicht umgestellt (Fenster: {a or '?'}, "
                   f"settings.xml {xml_werte()}) – Menü verlassen")
         _folge(timings.folge("fenster.verwerfen", satz), lambda: True)
         return a
-    zeit.ahk_sleep(timings.wert("fenster.nach_umstellen", satz))
+    zeit.schlafen(timings.wert("fenster.nach_umstellen", satz))
     if not winapi.gta_aktiv():                # das neu gebaute Fenster wieder nach vorne
         winapi.aktivieren(winapi.gta_fenster())
-        zeit.ahk_sleep(500)
+        zeit.schlafen(timings.wert("fenster.sys_zurueck", satz))
     _folge(timings.folge("fenster.behalten", satz), lambda: True)
     return a
 
@@ -352,7 +353,7 @@ def zuruecksetzen(weiter=lambda: True) -> bool:
         schieben(h, hm[0] - dx, hm[1] - dy)
     ok = True
     if umgestellt and _ist_fenster(art(h)):
-        zeit.ahk_sleep(500)                   # Fenster ist rübergeschoben (SetWindowPos läuft asynchron)
+        zeit.schlafen(timings.wert("fenster.sys_schieben", timings.FENSTER_SATZ["raus"]))   # SetWindowPos ist asynchron
         protokoll("GTA-Fenster: zurück ins randlose Vollbild, 120 FPS (Pausenmenü)")
         laeuft = "raus"
         try:
@@ -428,7 +429,7 @@ def von_hand(wohin: str, weiter=lambda: True) -> str:
     if hm:                                    # Vollbild landet auf dem Monitor, auf dem das Fenster liegt
         dx, dy = _sichtbarer_rand(h)
         schieben(h, hm[0] - dx, hm[1] - dy)
-        zeit.ahk_sleep(500)
+        zeit.schlafen(timings.wert("fenster.sys_schieben", timings.FENSTER_SATZ["raus"]))
     protokoll("GTA-Fenster (Knopf): Fenster -> randloses Vollbild, 120 FPS")
     laeuft = "raus"
     try:

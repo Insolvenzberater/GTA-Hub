@@ -12,9 +12,11 @@ import time
 
 from PySide6.QtCore import QObject, QPoint, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QIcon
-from PySide6.QtWidgets import QApplication, QDialog, QInputDialog, QMenu, QSystemTrayIcon, QWidget
+from PySide6.QtWidgets import (QApplication, QDialog, QInputDialog, QMenu, QStyledItemDelegate, QStyleOptionViewItem,
+                               QSystemTrayIcon, QWidget)
 
-from Module import antisave, arenagrind, arenawar, cashflow, gtaeinstellungen, gtafenster, gtastart, konten, makros, nacht
+from Module import (antisave, arenagrind, arenawar, cashflow, gtaeinstellungen, gtafenster, gtastart, gtaton, konten,
+                    makros, nacht)
 from . import gta, ini, pfade, signale, sprache, timings, winapi, zeit
 from .protokoll import protokoll
 from .sprache import ue
@@ -91,6 +93,363 @@ class Bote(QObject):
     aktualisieren = Signal()
     umschalten = Signal()
     neu_laden = Signal()
+
+
+# Zahlenfelder der Seite Debug: frei = hell mit Rahmen (lädt zum Eintippen ein), gesperrt = flach und gestrichelt
+DB_FELD_STIL = (f"QLineEdit {{ background: #2A2A33; color: #{F.WEISS}; border: 1px solid #{F.AUS}; border-radius: 5px;"
+                f" font-weight: 600; }}"
+                f"QLineEdit:hover {{ border: 1px solid #{F.BLAU}; }}"
+                f"QLineEdit:focus {{ border: 2px solid #{F.BLAU}; background: #{F.BLAU_BG}; }}"
+                f"QLineEdit:disabled {{ background: transparent; color: #{F.AUS}; border: 1px dashed #{F.AKTIV}; }}")
+
+
+DB_HAKEN_BG = "1F5A32"            # angekreuzte Zeilen (Seite Debug)
+DB_OHNE_SUMME = {"fenster.verwerfen", "cashflow.fokus_minimiert", "fenster.sys_takt", "fenster.sys_limit",
+                 "cashflow.sys_lesen", "cashflow.sys_leer",
+                 "fenster.sys_zurueck", "fenster.sys_aktivieren", "fenster.sys_fokus", "fenster.sys_ankommen"}  # nur manchmal
+
+
+def holen_zeiten(id_: str, satz: str) -> tuple:
+    """Systemzeiten, mit denen GTA nach vorne geholt wird – je nach Bereich der Folge:
+    (nach dem Aktivieren, nachdem es vorne ist, bis es Tasten nimmt)."""
+    w = timings.wert
+    if id_.startswith("cashflow."):
+        return w("cashflow.sys_aktivieren", satz), w("cashflow.sys_fokus", satz), w("cashflow.fokus", satz)
+    if id_.startswith("makro."):
+        return w("makro.sys_aktivieren", timings.MAKRO_SATZ), 0, 0
+    return w("fenster.sys_aktivieren", satz), w("fenster.sys_fokus", satz), w("fenster.sys_ankommen", satz)
+
+
+class SchrittBalken(QWidget):
+    """Ladebalken der Seite Debug: grüne Füllung, schwarze Striche an den Übergängen von einem Schritt zum
+    nächsten. Die Füllung blitzt auf, wenn sie einen Strich erreicht – am hellsten genau auf dem Strich."""
+    VOR_MS, NACH_MS = 450, 250       # so lange vor dem Strich langsam heller, danach wieder ab
+
+    def __init__(self, eltern, x, y, w, h):
+        super().__init__(eltern)
+        self.setGeometry(int(x), int(y), int(w), int(h))
+        self.anteil = 0.0
+        self.marken = []              # Anteile 0..1, an denen ein neuer Schritt beginnt
+        self.system = []              # (von, bis) als Anteile: feste Systemzeiten (türkis)
+        self.gesamt = 1.0             # ms für den ganzen Balken
+
+    def setzen(self, anteil: float, marken: list, gesamt: float = 1.0, system: list = ()) -> None:
+        self.anteil = max(0.0, min(1.0, anteil))
+        self.marken = marken
+        self.gesamt = max(1.0, gesamt)
+        self.system = list(system)
+        self.update()
+
+    def helligkeit(self) -> float:
+        """0..1 – weich ansteigend bis genau auf den Strich (1), danach weich abfallend. Die Welle reicht
+        höchstens bis zur Hälfte des Abstands zum Nachbarstrich, damit sie nie dauernd an ist."""
+        import math
+        t = self.anteil * self.gesamt
+        ms = [m * self.gesamt for m in self.marken]
+        best = 0.0
+        for i, m in enumerate(ms):
+            vor = min(self.VOR_MS, (m - ms[i - 1]) * 0.6 if i else self.VOR_MS)
+            nach = min(self.NACH_MS, (ms[i + 1] - m) * 0.4 if i + 1 < len(ms) else self.NACH_MS)
+            d = t - m
+            if -vor < d <= 0:
+                x = 1 + d / vor
+            elif 0 < d < nach:
+                x = 1 - d / nach
+            else:
+                continue
+            best = max(best, 0.5 - 0.5 * math.cos(math.pi * x))     # weich (Kosinus), kein Sprung
+        return best
+
+    def paintEvent(self, _e) -> None:
+        from PySide6.QtGui import QColor, QPainter, QPainterPath
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        w, h = self.width(), self.height()
+        rahmen = QPainterPath()
+        rahmen.addRoundedRect(0, 0, w, h, h / 2, h / 2)
+        p.setClipPath(rahmen)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.fillRect(0, 0, w, h, QColor("#" + F.LINIE))
+        for von, bis in self.system:              # Systemzeit, noch nicht erreicht: dunkles Türkis
+            p.fillRect(int(w * von), 0, max(1, int(w * (bis - von))), h, QColor("#" + F.TUERKIS_BG))
+        b = self.helligkeit()                     # grün -> hellgrün, am hellsten auf dem Strich
+        g0, g1 = (0x4A, 0xDE, 0x80), (0xA7, 0xF3, 0xC0)
+        voll = int(w * self.anteil)
+        p.fillRect(0, 0, voll, h, QColor(*(int(a + (z - a) * b) for a, z in zip(g0, g1))))
+        for von, bis in self.system:              # Systemzeit, erreicht: Türkis
+            x0, x1 = int(w * von), min(voll, int(w * bis))
+            if x1 > x0:
+                p.fillRect(x0, 0, x1 - x0, h, QColor("#" + F.TUERKIS))
+        p.setBrush(QColor(0, 0, 0, 200))
+        letzte = -9
+        for m in self.marken:                     # Striche, nicht dichter als alle 3 px
+            x = int(w * m)
+            if 1 < x < w - 2 and x - letzte >= 3:
+                p.fillRect(x - 1, 0, 2, h, QColor(0, 0, 0, 200))
+                letzte = x
+        p.end()
+
+
+DB_BAUM = Qt.ItemDataRole.UserRole + 1     # Führungslinie: "start" (offene Folge) / "mitte" / "ende" (Kinder)
+DB_BAUM_FARBE = Qt.ItemDataRole.UserRole + 4
+DB_EINRUECKEN = Qt.ItemDataRole.UserRole + 3  # Systemzeile unter einer Folge: Text hinter die Führungslinie
+DB_GRUPPE = Qt.ItemDataRole.UserRole + 5   # blauer Balken: (Titel, Zusatz) – selbst gezeichnet
+DB_ZU = Qt.ItemDataRole.UserRole + 6       # blauer Balken eingeklappt?
+DB_KOPF = Qt.ItemDataRole.UserRole + 7     # Folge-Zeile ("kopf") / Einzelwert ("wert"): Verlauf + Nummern-Plakette
+DB_SUMME = Qt.ItemDataRole.UserRole + 2    # blauer Balken: Gesamtzeit (rechts, unter „Pause“)
+DB_PFEIL_X = (21, 46)                      # Klickbereich des ▾/▸ einer Folge (hinter dem Kästchen)
+
+
+class DebugListe(Liste):
+    """Liste der Seite Debug: Unterordnung als durchgehende, abgerundete Führungslinie unter dem ▾ der
+    Folge – gezeichnet über die ganze Zeilenhöhe, damit nichts abgeschnitten aussieht."""
+
+    def drawRow(self, maler, option, index) -> None:
+        """Unterordnung als glatte Schiene links unter dem ▾: gerade, ohne Kappen und Abzweige, läuft am
+        letzten Kind sanft aus."""
+        from PySide6.QtCore import QRectF
+        from PySide6.QtGui import QColor, QLinearGradient
+        super().drawRow(maler, option, index)
+        if index.siblingAtColumn(0).data(DB_KOPF):
+            self.kopf_titel(maler, option, index.siblingAtColumn(0))
+        baum = index.siblingAtColumn(0).data(DB_BAUM)
+        if baum not in ("mitte", "ende"):
+            return
+        r = option.rect
+        x = self.header().sectionViewportPosition(0) + 26.0
+        farbe = QColor(index.siblingAtColumn(0).data(DB_BAUM_FARBE) or "#6B7280")
+        maler.save()
+        if baum == "ende":                                 # auslaufen statt abgeschnitten
+            v = QLinearGradient(0, r.top(), 0, r.bottom() + 1)
+            v.setColorAt(0.0, farbe)
+            leer = QColor(farbe)
+            leer.setAlpha(0)
+            v.setColorAt(1.0, leer)
+            maler.fillRect(QRectF(x, r.top(), 2.0, r.height() + 1), v)
+        else:
+            maler.fillRect(QRectF(x, r.top(), 2.0, r.height() + 1), farbe)
+        maler.restore()
+
+
+    def kopf_titel(self, maler, option, index) -> None:
+        """Folge-Zeile: ▾/▸, Nummer als blaue Plakette, Titel fett – bis vor die Spalte „Taste“."""
+        import re
+        from PySide6.QtCore import QRectF
+        from PySide6.QtGui import QColor, QFont, QPainter
+        r = option.rect
+        x0 = self.header().sectionViewportPosition(0)
+        ende = self.header().sectionViewportPosition(2) - 8
+        text = index.data(Qt.ItemDataRole.DisplayRole) or ""
+        maler.save()
+        maler.setRenderHint(QPainter.RenderHint.Antialiasing)
+        fett = QFont(self.font())
+        fett.setBold(True)
+        maler.setFont(fett)
+        maler.setPen(QColor("#FFFFFF"))
+        pfeil = text[:1] if text[:1] in ("▾", "▸") else ""
+        if pfeil:
+            maler.drawText(QRectF(x0 + 21, r.top(), 13, r.height()), int(Qt.AlignmentFlag.AlignCenter), pfeil)
+            text = text[1:].lstrip()
+        x = x0 + 40
+        m = re.match(r"^(\d+)\.\s+(.*)$", text)
+        if m:
+            nr, text = m.group(1), m.group(2)
+            fm_ = maler.fontMetrics()
+            h = min(r.height() - 6, fm_.height() + 2)
+            w = max(h, fm_.horizontalAdvance(nr) + 12)
+            pl = QRectF(x, r.center().y() - h / 2 + 0.5, w, h)
+            maler.setPen(Qt.PenStyle.NoPen)
+            maler.setBrush(QColor("#2563EB"))
+            maler.drawRoundedRect(pl, h / 2, h / 2)
+            maler.setPen(QColor("#FFFFFF"))
+            maler.drawText(pl, int(Qt.AlignmentFlag.AlignCenter), nr)
+            x += w + 9
+        vg = index.data(Qt.ItemDataRole.ForegroundRole)
+        maler.setPen(vg.color() if vg is not None else QColor("#" + F.TEXT))
+        breite = int(ende - x)
+        maler.drawText(QRectF(x, r.top(), breite, r.height()), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
+                       maler.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, breite))
+        maler.restore()
+
+
+class AuswahlRahmen(QStyledItemDelegate):
+    """Liste der Seite Debug: Die gewählte Zeile behält ihre Farben (grün = angekreuzt, orange = warten)
+    und bekommt nur einen blauen Rahmen oben und unten. Dazu dezente Baumlinien von der Folge zu ihren
+    Schritten und die Gesamtzeit im blauen Balken."""
+
+    def boss(self, maler, option, index, gruppe) -> None:
+        """Blauer Balken einer Untergruppe: kräftiger Verlauf, helle Kante links, Titel groß in Versalien,
+        Zusatz leiser daneben, Gesamtzeit als Plakette rechts."""
+        from PySide6.QtCore import QRectF
+        from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter
+        titel, zusatz = gruppe
+        r = QRectF(option.rect).adjusted(0, 2, -1, -2)
+        maler.save()
+        maler.setRenderHint(QPainter.RenderHint.Antialiasing)
+        verlauf = QLinearGradient(r.topLeft(), r.topRight())
+        verlauf.setColorAt(0.0, QColor("#2563EB"))
+        verlauf.setColorAt(0.45, QColor("#1E3A8A"))
+        verlauf.setColorAt(1.0, QColor(23, 37, 84, 110))
+        maler.setPen(Qt.PenStyle.NoPen)
+        maler.setBrush(verlauf)
+        maler.drawRoundedRect(r, 6, 6)
+        maler.setBrush(QColor("#BFDBFE"))                         # Kante links
+        maler.drawRoundedRect(QRectF(r.left(), r.top(), 4, r.height()), 2, 2)
+        basis = QFont(maler.font())
+        gross = QFont(basis)
+        gross.setBold(True)
+        if basis.pointSizeF() > 0:
+            gross.setPointSizeF(basis.pointSizeF() * 1.22)
+        gross.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 0.8)
+        mitte = int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        maler.setPen(QColor("#FFFFFF"))
+        maler.setFont(gross)
+        x = r.left() + 14
+        maler.drawText(QRectF(x, r.top(), 16, r.height()), mitte, "▸" if index.data(DB_ZU) else "▾")
+        x += 20
+        t = titel.upper()
+        maler.drawText(QRectF(x, r.top(), r.width(), r.height()), mitte, t)
+        x += maler.fontMetrics().horizontalAdvance(t) + 16
+        kopf = self.parent().header()
+        px = kopf.sectionViewportPosition(5)
+        klein = QFont(basis)
+        maler.setFont(klein)
+        maler.setPen(QColor(191, 219, 254, 190))
+        if zusatz and px - x > 40:
+            maler.drawText(QRectF(x, r.top(), px - x - 12, r.height()), mitte,
+                           maler.fontMetrics().elidedText(zusatz, Qt.TextElideMode.ElideRight, int(px - x - 12)))
+        summe = index.data(DB_SUMME)
+        if summe:                                                 # Plakette mit der Gesamtzeit
+            fett = QFont(basis)
+            fett.setBold(True)
+            maler.setFont(fett)
+            w = maler.fontMetrics().horizontalAdvance(summe) + 22
+            h = min(r.height() - 8, maler.fontMetrics().height() + 8)
+            pl = QRectF(px, r.center().y() - h / 2, w, h)
+            maler.setPen(Qt.PenStyle.NoPen)
+            maler.setBrush(QColor(255, 255, 255, 34))
+            maler.drawRoundedRect(pl, h / 2, h / 2)
+            maler.setPen(QColor("#FFFFFF"))
+            maler.drawText(pl, int(Qt.AlignmentFlag.AlignCenter), summe)
+        maler.restore()
+
+    def kopf(self, maler, option, index, art: str) -> None:
+        """Folge-Zeile (1., 2., …) bzw. Einzelwert: Verlauf über die ganze Zeile (aus ihrer Grundfarbe, also
+        grün, wenn angekreuzt), farbige Kante links, Nummer als blaue Plakette, Gesamtzeit als Plakette."""
+        import re
+        from PySide6.QtCore import QRectF
+        from PySide6.QtGui import QBrush, QColor, QFont, QLinearGradient, QPainter
+        from PySide6.QtWidgets import QStyle
+        liste = self.parent()
+        stil = liste.style()
+        r = option.rect
+        grund = index.siblingAtColumn(0).data(Qt.ItemDataRole.BackgroundRole)
+        basis = grund.color() if grund is not None else QColor("#" + F.AKTIV)
+        angekreuzt = basis.name().lower() == "#" + DB_HAKEN_BG.lower()
+        verlauf = QLinearGradient(0, 0, max(1, liste.viewport().width()), 0)
+        verlauf.setColorAt(0.0, basis.lighter(165 if angekreuzt else 175))
+        verlauf.setColorAt(0.5, basis)
+        rechts = QColor(basis)
+        rechts.setAlpha(110)
+        verlauf.setColorAt(1.0, rechts)
+        maler.fillRect(r, verlauf)
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        opt.backgroundBrush = QBrush()
+        opt.state &= ~QStyle.StateFlag.State_Selected
+        opt.state &= ~QStyle.StateFlag.State_HasFocus
+        mitte = int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        maler.save()
+        maler.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if index.column() == 0:
+            kante = F.GRUEN if angekreuzt else (F.ORANGE if art == "wert" else F.BLAU)
+            maler.fillRect(QRectF(r.left(), r.top() + 1, 3, r.height() - 2), QColor("#" + kante))
+            opt.text = ""
+            stil.drawControl(QStyle.ControlElement.CE_ItemViewItem, opt, maler, liste)   # nur das Kästchen
+        elif index.column() == 1:
+            pass                                              # frei: dort läuft der Titel weiter
+        elif index.column() == 5 and art == "kopf" and opt.text:   # Gesamtzeit der Folge als Plakette
+            fett = QFont(opt.font)
+            fett.setBold(True)
+            maler.setFont(fett)
+            fm_ = maler.fontMetrics()
+            h = min(r.height() - 6, fm_.height() + 4)
+            w = fm_.horizontalAdvance(opt.text) + 18
+            pl = QRectF(r.left() + 2, r.center().y() - h / 2, w, h)
+            maler.setPen(Qt.PenStyle.NoPen)
+            maler.setBrush(QColor(255, 255, 255, 30))
+            maler.drawRoundedRect(pl, h / 2, h / 2)
+            maler.setPen(QColor("#FFFFFF"))
+            maler.drawText(pl, int(Qt.AlignmentFlag.AlignCenter), opt.text)
+        else:
+            stil.drawControl(QStyle.ControlElement.CE_ItemViewItem, opt, maler, liste)
+        maler.restore()
+
+    def paint(self, maler, option, index) -> None:
+        from PySide6.QtGui import QColor, QPen
+        from PySide6.QtWidgets import QStyle
+        gruppe = index.data(DB_GRUPPE)
+        if gruppe:
+            if index.column() == 0:
+                self.boss(maler, option, index, gruppe)
+            return
+        gewaehlt = bool(option.state & QStyle.StateFlag.State_Selected)
+        art = index.siblingAtColumn(0).data(DB_KOPF)
+        if art:
+            self.kopf(maler, option, index, art)
+            if gewaehlt:
+                self.rahmen(maler, option)
+            return
+        opt = QStyleOptionViewItem(option)
+        opt.state &= ~QStyle.StateFlag.State_Selected
+        opt.state &= ~QStyle.StateFlag.State_HasFocus
+        if index.column() == 0 and index.data(DB_EINRUECKEN):     # Systemzeile unter einer Folge
+            grund = index.data(Qt.ItemDataRole.BackgroundRole)
+            if grund is not None:
+                maler.fillRect(option.rect, grund)
+            opt.rect = option.rect.adjusted(44, 0, 0, 0)
+        super().paint(maler, opt, index)
+        if gewaehlt:
+            self.rahmen(maler, option)
+
+    @staticmethod
+    def rahmen(maler, option) -> None:
+        """Gewählte Zeile: nur blaue Linie oben und unten – die Farben der Zeile bleiben sichtbar."""
+        from PySide6.QtGui import QColor, QPen
+        maler.save()
+        maler.setPen(QPen(QColor("#" + F.BLAU), 2))
+        r = option.rect
+        maler.drawLine(r.left(), r.top() + 1, r.right(), r.top() + 1)
+        maler.drawLine(r.left(), r.bottom(), r.right(), r.bottom())
+        maler.restore()
+
+
+class KlappFilter(QObject):
+    """Klicks in der Debug-Liste: blauer Balken = ganze Gruppe auf/zu, ▾/▸ einer Folge (oder Doppelklick)
+    = ihre Schritte auf/zu."""
+
+    def __init__(self, liste, rueckruf):
+        super().__init__(liste)
+        self.liste, self.rueckruf = liste, rueckruf
+
+    def eventFilter(self, obj, e) -> bool:
+        from PySide6.QtCore import QEvent
+        t = e.type()
+        if t not in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonDblClick):
+            return False
+        if e.button() != Qt.MouseButton.LeftButton:
+            return False
+        pos = e.position().toPoint()
+        it = self.liste.itemAt(pos)
+        if not it:
+            return False
+        dx = pos.x() - self.liste.visualItemRect(it).left()
+        return bool(self.rueckruf(self.liste.indexOfTopLevelItem(it), dx, t == QEvent.Type.MouseButtonDblClick))
+
+
+def tname(n: str) -> str:
+    """Tastenname für die Anzeige: Buchstaben immer groß (S statt s)."""
+    return n.upper() if len(n) == 1 else ue(n)
 
 
 _dropdown_zu = {}                        # Dropdown -> wann es zuletzt zugegangen ist
@@ -214,12 +573,19 @@ class HubFenster(QWidget):
                             fg=F.AUS, bg=F.BG2, ausrichtung="mitte", mitte=True)
         self.gta_fen.setToolTip(ue("GTA ins Fenster 1024×768 mit 60 FPS (deine Tastenfolge)"))
         self.gta_fen.geklickt.connect(lambda: self.hub.gta_modus_klick("fenster"))
-        self.gta_an = Text(self, 16, HOEHE - 196, 152, 32, ue("▶  GTA starten"), groesse=9, gewicht=700,
+        self.gta_an = Text(self, 16, HOEHE - 196, 112, 32, ue("▶  GTA starten"), groesse=9, gewicht=700,
                            fg=F.AUS, bg=F.BG2, ausrichtung="mitte", mitte=True)
         self.gta_an.geklickt.connect(self.hub.gta_starten_klick)
-        self.gta_zu = Text(self, 16, HOEHE - 156, 152, 32, ue("⏻  GTA schließen"), groesse=9, gewicht=700,
+        self.gta_min = Text(self, 132, HOEHE - 196, 36, 32, "🗕", groesse=11, fg=F.AUS, bg=F.BG2,  # über 🔊
+                            ausrichtung="mitte", mitte=True)
+        self.gta_min.setToolTip(ue("GTA minimieren"))
+        self.gta_min.geklickt.connect(self.hub.gta_minimieren_klick)
+        self.gta_zu = Text(self, 16, HOEHE - 156, 112, 32, ue("⏻  GTA schließen"), groesse=9, gewicht=700,
                            fg=F.AUS, bg=F.BG2, ausrichtung="mitte", mitte=True)
         self.gta_zu.geklickt.connect(self.hub.gta_schliessen_klick)
+        self.gta_ton = Text(self, 132, HOEHE - 156, 36, 32, "🔊", groesse=11, fg=F.GEDIMMT, bg=F.BG2,
+                            ausrichtung="mitte", mitte=True)
+        self.gta_ton.geklickt.connect(self.hub.gta_ton_klick)
 
         y = HOEHE - 83                    # Mini-Overlay-Knopf vorerst raus (Wunsch 11.12.) -> Rest rutscht runter
         self.pad_status = Text(self, 22, y, 150, None, "○  Controller", groesse=9, fg=F.GEDIMMT)
@@ -280,13 +646,29 @@ class HubFenster(QWidget):
 
         y, h = je(312, 500, 664), 48
         s.label(CX, y, CW, "START")
-        self.btn_direkt = s.knopf(X1, y + 18, SP, "▶  Cashflow", F.BG2, F.AUS, h, 11)
-        self.btn_skip = s.knopf(X2, y + 18, SP, ue("⏭  Nach Cooldown"), F.BG2, F.AUS, h, 11)
-        self.btn_gta = s.knopf(X3, y + 18, SP, "▶  GTA + Cashflow", F.BG2, F.AUS, h, 11)
-        self.btn_direkt.geklickt.connect(lambda: self.hub.start_modus_klick("direkt"))
-        self.btn_skip.geklickt.connect(lambda: self.hub.start_modus_klick("skip"))
-        self.btn_gta.geklickt.connect(lambda: self.hub.start_modus_klick("gta"))
+        # AFK = dauerhaft (startet GTA mit, wenn es zu ist) · Einmal = ein Run, dann frei + Erinnerung ·
+        # ✋ = selbst eingesammelt, nur die Zeit merken · Fenster = beim AFK ins Fenster (Strom sparen)
+        sw = je(44, 64)
+        self.btn_afk = s.knopf(X1, y + 18, SP, ue("▶  AFK-Cashflow"), F.BG2, F.AUS, h, 11)
+        self.btn_einmal = s.knopf(X2, y + 18, SP - sw - 6, ue("💸  Einmal einsammeln"), F.BG2, F.AUS, h, je(10, 11))
+        self.btn_selbst = s.knopf(X2 + SP - sw, y + 18, sw, "✋", F.VIOLETT_BG, F.VIOLETT_HELL, h, 14)
+        self.btn_selbst.setToolTip(ue("Selbst eingesammelt – nur die Zeit merken und erinnern, wenn wieder fällig"))
+        self.btn_fenster_afk = s.knopf(X3, y + 18, SP, "", F.BG2, F.AUS, h, je(9, 10))
+        self.btn_afk.geklickt.connect(lambda: self.hub.start_modus_klick("afk"))
+        self.btn_einmal.geklickt.connect(lambda: self.hub.start_modus_klick("einmal"))
+        self.btn_selbst.geklickt.connect(lambda: self.hub.start_modus_klick("selbst"))
+        self.btn_fenster_afk.geklickt.connect(self.hub.fenster_afk_klick)
         self.start_hinweis = s.text(CX, y + 18 + h + 14, GW, 40, "", groesse=9, gewicht=600, fg=F.GEDIMMT, umbruch=True)
+        # Von Hand (12.12.): nur Personal bestellen bzw. nur die Safes leeren – sofort, zusätzlich zu den Routinen
+        ym, hm = y + 18 + h + 14 + je(44, 52, 60), je(32, 40, 44)
+        s.label(CX, ym + (hm - 12) // 2, 90, ue("VON HAND"))
+        bm = (SP * 2 + (X2 - X1 - SP) - 90) // 2 - 3
+        self.btn_personal = s.knopf(CX + 90, ym, bm, ue("🧑‍💼  Personal bestellen"), F.BG2, F.AUS, hm, je(9, 10))
+        self.btn_safes = s.knopf(CX + 90 + bm + 6, ym, bm, ue("💰  Safes leeren"), F.BG2, F.AUS, hm, je(9, 10))
+        self.btn_personal.setToolTip(ue("Nur Personal bestellen (Hangar, Lager, Kautionsbüro) – sofort, ohne Safes"))
+        self.btn_safes.setToolTip(ue("Nur die 7 Safes leeren – sofort, leere überspringt der Hub"))
+        self.btn_personal.geklickt.connect(lambda: self.hub.manuell_klick("personal"))
+        self.btn_safes.geklickt.connect(lambda: self.hub.manuell_klick("safes"))
         self._nacht_zeile(s, "cashflow")
 
         self.btn_abbr = s.knopf(CX, BY, HALB, ue("✕  Run abbrechen"), F.BG2, F.AUS)
@@ -752,51 +1134,128 @@ class HubFenster(QWidget):
             k.geklickt.connect(lambda z=satz: self.db_satz_wechsel(z))
             self.db_satz_k[satz] = k
         ix = fx + 2 * je(76, 118) + 8
-        self.db_info = s.text(ix, ty - 7, CX + CW - ix, 46, "", groesse=8, fg=F.LEISE, mitte=True, umbruch=True)
+        kw_sys = je(118, 170)
+        kw_alle = je(92, 124)
+        iw = CX + CW - ix - kw_sys - kw_alle - 18
+        self.db_info = s.text(ix, ty - 7, max(1, iw), 46, "", groesse=8, fg=F.LEISE, mitte=True, umbruch=True)
+        self.db_info_zeigen = iw >= 120            # im kleinen Fenster zu eng -> steht im Tooltip der FPS-Knöpfe
+        self.db_alle_k = s.text(CX + CW - kw_sys - 8 - kw_alle, ty, kw_alle, 32, "", groesse=9, gewicht=600, bg=F.BG2,
+                                ausrichtung="mitte", mitte=True)
+        self.db_alle_k.setToolTip(ue("Alle Gruppen und Folgen zu- bzw. aufklappen"))
+        self.db_alle_k.geklickt.connect(self.db_alle_klick)
+        self.db_system_an = ini.lesen(pfade.daten("hub.ini"), "Debug", "Systemzeiten", "1") != "0"
+        self.db_system_k = s.text(CX + CW - kw_sys, ty, kw_sys, 32, "", groesse=9, gewicht=600, bg=F.BG2,
+                                  ausrichtung="mitte", mitte=True)
+        self.db_system_k.setToolTip(ue("Feste Systemzeiten (türkis) in der Liste zeigen oder verstecken"))
+        self.db_system_k.geklickt.connect(self.db_system_klick)
         ly = ky + 58
-        ey = BY - 52                               # Bearbeiten-Zeile über den Knöpfen
-        self.db_liste = Liste(s, CX - s.OX, ly, CW, ey - 12 - ly,
+        uy = HOEHE - je(54, 72)                    # untere Zeile (Fußzeile gibt es hier nicht)
+        ey = uy - 52                               # Bearbeiten-Zeile darüber
+        self.db_liste = DebugListe(s, CX - s.OX, ly, CW, ey - 12 - ly,
                               [ue("Folge"), "#", ue("Taste"), ue("Anzahl"), ue("Halten (ms)"), ue("Pause (ms)")],
                               je([230, 34, 86, 60, 86, 70], [440, 50, 150, 110, 130, 120]))
         self.db_liste.itemSelectionChanged.connect(self.db_auswahl)
+        self.db_haken = set()                      # angekreuzt: (id, Satz, Schritt-Index | None) – bleibt beim Umschalten
+        self.db_liste.itemChanged.connect(self.db_haken_geaendert)
         self.db_liste.setUniformRowHeights(False)          # Abstandszeilen zwischen den Folgen sind niedriger
+        # Gewählte Zeile: nur blauer Rahmen oben/unten – Grün (angekreuzt) und die Farben bleiben sichtbar
+        self.db_liste.setItemDelegate(AuswahlRahmen(self.db_liste))
+        self.db_offen = self.db_offen_laden()      # aufgeklappt: ("g", Bereich, Titel) / ("k", id, Satz) – gemerkt;
+        #                                            alles andere ist zu (Wunsch 12.12.: standardmäßig alles zu)
+        self.db_liste.viewport().installEventFilter(KlappFilter(self.db_liste, self.db_klick))
         self.db_arena = s.text(CX, ly + 10, GW, 80, ue(
             "Arena War ist noch nicht einstellbar: Dort hängen die Zeiten an der Bilderkennung und an Abzweigungen "
             "(über 60 Stellen im Ablauf, 1:1 aus deinem Arena-War-Skript). Sag Bescheid, wenn du das auch willst – "
             "dann ziehe ich sie nach und nach hierher."), groesse=9, fg=F.GEDIMMT, umbruch=True)
-        fw = je(90, 120)
-        self.db_felder, db_labels = [], []
-        x = CX
-        for text in ("Anzahl", "Halten (ms)", "Pause (ms)"):
-            db_labels.append(s.label(x, ey - 2, fw, ue(text).upper()))
-            f = Feld(s, x - s.OX, ey + 14, fw, 28, nur_zahlen=True)
-            f.returnPressed.connect(self.db_uebernehmen)
-            self.db_felder.append(f)
-            x += fw + 8
-        self.db_setzen = s.knopf(x, ey + 14, je(110, 140), ue("Übernehmen"), F.BTN_NORM, F.TEXT, 28)
-        self.db_setzen.geklickt.connect(self.db_uebernehmen)
-        self.db_auswahl_text = s.text(x + je(118, 150), ey + 14, CX + CW - x - je(118, 150), 28, "", groesse=8,
-                                      fg=F.LEISE, mitte=True, kuerzen=True)
-        self.db_folge_zurueck = s.knopf(X1, BY, SP, ue("Folge zurücksetzen"), F.BTN_NORM, F.TEXT)
-        self.db_alle_zurueck = s.knopf(X2, BY, SP, ue("Alles hier zurücksetzen"), F.BTN_NORM, F.TEXT)
-        db_datei = s.knopf(X3, BY, SP, ue("Datei zeigen"), F.BTN_NORM, F.TEXT)
-        self.db_folge_zurueck.geklickt.connect(self.db_folge_zuruecksetzen)
-        self.db_alle_zurueck.geklickt.connect(self.db_alle_zuruecksetzen)
-        db_datei.geklickt.connect(lambda: subprocess.Popen(["explorer.exe", "/select,", timings.DATEI])
-                                  if os.path.exists(timings.DATEI) else self.hub.info(ue("Noch nichts geändert – "
-                                                                                         "es gibt noch keine Datei")))
-        self.db_bearbeiten = self.db_felder + db_labels + [self.db_setzen, self.db_auswahl_text, self.db_folge_zurueck]
-        s.fuss(ue("✎ = von dir geändert  ·  Makros: AutoHotkey-Zeiten (1 ms ≈ 15,6 ms)"))
+        self.db_liste.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.db_liste.customContextMenuRequested.connect(self.db_kontext)
+        self.db_feld_ziel = None                  # Zeile, zu der die Werte in den Feldern gehören
+        self.db_msg = ("", "", 0.0)               # Meldung in der Statuszeile: (Text, Art, bis)
+        # Bearbeiten-Zeile: Taste ▾ | −10 −1 [Anzahl] +1 +10 | … Halten … | … Pause … | Wie oft | Senden
+        # Die drei Feld-Gruppen teilen sich den Platz zwischen Taste und „Wie oft“ (Wunsch 12.12.)
+        db_labels = []
+        kw = je(78, 130)
+        db_labels.append(s.label(CX, ey - 2, kw, ue("TASTE")))
+        self.db_taste_box = s.text(CX, ey + 14, kw, 28, "", groesse=je(8, 10), gewicht=700, fg=F.BLAU,
+                                   bg=F.BG2, ausrichtung="mitte", mitte=True, kuerzen=True)
+        self.db_taste_pfeil = s.text(CX + kw - 20, ey + 14, 16, 28, "▾", groesse=9, fg=F.GEDIMMT, bg=F.BG2,
+                                     mitte=True)
+        for w in (self.db_taste_box, self.db_taste_pfeil):
+            w.geklickt.connect(self.db_tasten_menue)
+        pw, lw = je(112, 230), je(30, 60)       # Senden + wie oft (Wiederholen)
+        lx = CX + CW - pw - 6 - lw
+        luecke, tw = je(12, 28), je(16, 34)
+        x0 = CX + kw + luecke
+        gw = (lx - luecke - x0 - 2 * luecke) // 3             # Breite je Gruppe
+        fw = gw - 4 * (tw + 2)
+        self.db_felder, self.db_taster = [], []
+        for fi, text in enumerate(("Anzahl", "Halten (ms)", "Pause (ms)")):   # −10 −1 [Feld] +1 +10
+            x = x0 + fi * (gw + luecke)
+            db_labels.append(s.label(x, ey - 2, gw, ue(text).upper()))
+            tx = x
+            for d in (-10, -1, None, 1, 10):
+                if d is None:
+                    f = Feld(s, tx - s.OX, ey + 14, fw, 28, groesse=je(8, 10), nur_zahlen=True)
+                    f.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                    f.setStyleSheet(DB_FELD_STIL)
+                    f.setPlaceholderText("–")
+                    f.returnPressed.connect(self.db_uebernehmen)
+                    f.editingFinished.connect(lambda: self.db_uebernehmen(leise=True))
+                    self.db_felder.append(f)
+                    tx += fw + 2
+                    continue
+                k = s.knopf(tx, ey + 14, tw, f"{d:+d}".replace("-", "−"), F.BTN_NORM, F.TEXT, 28, groesse=je(6, 8))
+                k.geklickt.connect(lambda i=fi, dd=d: self.db_tippen(i, dd))
+                self.db_taster.append((fi, d, k))
+                tx += tw + 2
+        self.db_play = s.knopf(CX + CW - pw, ey + 14, pw, ue("▶ Angekreuzte senden"), F.BTN_START, F.WEISS, 28,
+                               groesse=je(8, 10))
+        self.db_play.geklickt.connect(self.db_play_klick)
+        db_labels.append(s.label(lx, ey - 2, lw + pw, ue("WIE OFT")))
+        self.db_loop = Feld(s, lx - s.OX, ey + 14, lw, 28, groesse=je(8, 10), nur_zahlen=True)
+        self.db_loop.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.db_loop.setStyleSheet(DB_FELD_STIL)
+        self.db_loop.setText("1")
+        self.db_loop.setToolTip(ue("So oft hintereinander senden (1–100)"))
+        self.db_loop.returnPressed.connect(self.db_play_klick)
+        self.db_loop.textChanged.connect(lambda _t: self.aktualisieren())
+        # Untere Zeile: Schritte bearbeiten + Fortschritt + farbige Statuszeile
+        bx, bh = CX, 38
+        self.db_struktur_k = {}
+        for op, text, bw in (("neu", "＋ Schritt", je(92, 150)), ("weg", "Löschen", je(76, 120)),
+                             ("hoch", "▲", je(36, 56)), ("runter", "▼", je(36, 56))):
+            k = s.knopf(bx, uy, bw, ue(text), F.BTN_NORM, F.TEXT, bh, groesse=je(9, 10))
+            k.geklickt.connect(lambda o=op: self.db_struktur(o))
+            self.db_struktur_k[op] = k
+            bx += bw + 8
+        sx = bx + 4
+        self.db_status_bg = s.text(sx, uy, CX + CW - sx, bh, "", bg=F.BG2)
+        self.db_fort_w = je(110, 260)
+        self.db_fort = SchrittBalken(s, sx + 14 - s.OX, uy + bh // 2 - 6, self.db_fort_w, 12)
+        self.db_fort.hide()
+        self.db_status_x = (sx, CX + CW - sx)
+        self.db_status = s.text(sx, uy, CX + CW - sx, bh, "", groesse=je(9, 10), gewicht=600,
+                                fg=F.GEDIMMT, bg=F.BG2, mitte=True, kuerzen=True)
+        self.db_test_uhr = QTimer(self)                      # Fortschritt flüssig, auch in langen Pausen
+        self.db_test_uhr.setInterval(30)
+        self.db_test_uhr.timeout.connect(self.aktualisieren)
+        self.db_bearbeiten = (self.db_felder + db_labels + [k for _i, _d, k in self.db_taster] +
+                              [self.db_loop, self.db_play, self.db_taste_box, self.db_taste_pfeil, self.db_status,
+                               self.db_status_bg] + list(self.db_struktur_k.values()))
 
     # Abschnitte je Reiter: (Titel, Satz, Untertitel, [(id, Name)]). Wo GTAs FPS feststehen, ist der Satz fest.
     def db_gruppen(self) -> list:
         """Untergruppen der Liste: (Überschrift, Satz, Zusatz, [(id, Name)])."""
         if self.db_bereich == "allgemein":
             def schritte(richtung, umstellen):
-                return [("fenster.anfang", "1. Menü öffnen bis Bildschirmtyp"),
+                return [("fenster.sys_aktivieren", "vor"), ("fenster.sys_fokus", "vor"), ("fenster.sys_ankommen", "vor")] + (
+                        [("fenster.sys_schieben", "vor")] if richtung == "raus" else []) + [
+                        ("fenster.anfang", "1. Menü öffnen bis Bildschirmtyp"),
                         ("fenster." + richtung, "2. " + umstellen),
                         ("fenster.warnung", "3. Leertaste → warten bis Hinweis „Verbindungsabbrüche“ (dann Enter)"),
+                        ("fenster.sys_takt", "nach"), ("fenster.sys_limit", "nach"),
                         ("fenster.nach_umstellen", "4. GTA hat umgestellt → warten bis „Einstellungen beibehalten?“"),
+                        ("fenster.sys_zurueck", "nach"),
                         ("fenster.behalten", "5. Beibehalten und raus aus dem Menü"),
                         ("fenster.verwerfen", "Nur falls GTA nicht umstellt: raus aus dem Menü")]
             return [("Ins Fenster 1024×768", timings.FENSTER_SATZ["rein"], "startet im randlosen Vollbild mit 120 FPS",
@@ -806,21 +1265,26 @@ class HubFenster(QWidget):
         if self.db_bereich == "cashflow":
             z = self.db_satz
             return [("Vorbereitung", z, "GTA nach vorne holen, offene Menüs schließen",
-                     [("cashflow.fokus", "Warten nach dem Holen von GTA"),
+                     [("cashflow.sys_aktivieren", "vor"), ("cashflow.sys_fokus", "vor"),
+                      ("cashflow.fokus", "Warten nach dem Holen von GTA"),
                       ("cashflow.fokus_minimiert", "… zusätzlich, wenn GTA minimiert war"),
                       ("cashflow.anfang", "Offene Menüs schließen")]),
                     ("Personal bestellen", z, "jeder Run: Hangar, Lagerhaus 1–5, Kautionsbüro",
                      [("cashflow.run", "Handy → Vinewood-Club-App → Personal")]),
                     ("Safes leeren", z, "jeder 5. Run: 7 Safes",
-                     [("cashflow.safes", "Handy → Vinewood-Club-App → Safes")]),
+                     [("cashflow.safes", "Handy → Vinewood-Club-App → Safes"),
+                      ("cashflow.sys_lesen", "nach"), ("cashflow.sys_leer", "nach")]),
                     ("Anti-AFK", z, "zwischen den Runs alle 45–75 s",
-                     [("cashflow.afk_rein", "Warten nach dem Holen von GTA"),
+                     [("cashflow.sys_aktivieren", "vor"), ("cashflow.sys_fokus", "vor"),
+                      ("cashflow.afk_rein", "Warten nach dem Holen von GTA"),
                       ("cashflow.afk", "Menüs zu, vor und zurück laufen")])]
         if self.db_bereich.startswith("makros:"):          # Reiter aus timings.MAKRO_REITER
             n = {e[0]: e[1] for e in timings.BEREICHE["makros"]}
             for key, _name, gruppen in timings.MAKRO_REITER:
                 if "makros:" + key == self.db_bereich:
-                    return [(titel, timings.MAKRO_SATZ, zusatz, [(i, n[i]) for i in ids]) for titel, zusatz, ids in gruppen]
+                    return [(titel, timings.MAKRO_SATZ, zusatz,
+                             [e for i in ids for e in ([("makro.sys_aktivieren", "vor")] if i != "makro.m3" else []) + [(i, n[i])]])
+                            for titel, zusatz, ids in gruppen]
         return []
 
     def db_satz_fest(self) -> str:
@@ -835,7 +1299,7 @@ class HubFenster(QWidget):
 
     def db_satz_wechsel(self, satz: str) -> None:
         if self.db_satz_fest():
-            self.hub.info(self.db_satz_fest(), 2500)
+            self.db_meldung(self.db_satz_fest(), "info", 2500)
             return
         self.db_satz = satz
         self.db_fuellen()
@@ -875,37 +1339,90 @@ class HubFenster(QWidget):
         self.db_arena.setVisible(arena)
         zeilen, self.db_zeilen = [], []          # db_zeilen: (Art, id, Index, Satz)
 
-        def zeile(art, werte, id_="", idx=None, satz=""):
+        self.db_eltern = []                      # je Zeile: Zeile der Folge, an der sie hängt (oder None)
+
+        def zeile(art, werte, id_="", idx=None, satz="", eltern=None):
             zeilen.append(werte)
             self.db_zeilen.append((art, id_, idx, satz))
+            self.db_eltern.append(eltern)
 
+        def system(id_, satz, eltern):
+            mark = "  ✎" if timings.geaendert(id_, satz) else ""
+            zeile("system", ("⚙  " + self.db_name(id_) + mark, "", ue("System"), "", "", timings.holen(id_, satz)),
+                  id_, None, satz, eltern)
+
+        self.db_summen = {}                       # Zeile des blauen Balkens -> Gesamtzeit in ms
+        self.db_gruppen_text = {}                 # Zeile des blauen Balkens -> (Titel, Zusatz)
         for gi, (titel, satz, unter, eintraege) in enumerate(self.db_gruppen()):
             if titel:
                 if gi:
-                    zeile("abstand", ("",) * 6)
-                zeile("gruppe", (f"{ue(titel)}   ·   {ue(unter)}", "", "", "", "", ""))
-            for ei, (id_, name) in enumerate(eintraege):
+                    zeile("gabstand", ("",) * 6)
+                zeile("gruppe", (ue(titel), "", "", "", "", ""), titel, None, satz)
+                self.db_gruppen_text[len(zeilen) - 1] = (ue(titel), ue(unter))
+                self.db_summen[len(zeilen) - 1] = sum(
+                    (lambda w: w if isinstance(w, int) else timings.dauer(w))(timings.holen(i, satz))
+                    for i, _n in eintraege if i not in DB_OHNE_SUMME)
+            # Systemzeiten (türkis, fest) hängen im Baum an der Folge, zu der sie gehören:
+            # „vor“ = erstes Kind des nächsten Eintrags, „nach“ = letztes Kind des vorigen
+            vorher, kopf_zeile, erster = [], None, True
+            for id_, name in eintraege:
+                if timings.ist_system(id_):
+                    if name == "nach" and kopf_zeile is not None:
+                        system(id_, satz, kopf_zeile)
+                    else:
+                        vorher.append(id_)
+                    continue
                 w = timings.holen(id_, satz)
                 mark = "  ✎" if timings.geaendert(id_, satz) else ""
-                if ei or titel:
+                if not erster or titel:
                     zeile("abstand", ("",) * 6)
+                erster = False
+                kopf_zeile = len(zeilen)
                 if isinstance(w, int):
                     zeile("wert", (ue(name) + mark, "", ue("warten"), "", "", w), id_, None, satz)
-                    continue
-                zeile("kopf", (ue(name) + mark, "", "", "", "", f"≈ {timings.dauer(w) / 1000:.1f} s"), id_, None, satz)
-                for i, (taste, n, h, pz) in enumerate(w, 1):
-                    zeile("schritt", ("", i, taste or ue("warten"), n if taste else "", h if taste else "", pz),
-                          id_, i - 1, satz)
+                else:
+                    zeile("kopf", (ue(name) + mark, "", ue("{1} Schritt", len(w)) if len(w) == 1 else ue("{1} Schritte", len(w)), "", "",
+                                   f"≈ {timings.dauer(w) / 1000:.1f} s"), id_, None, satz)
+                for sid in vorher:
+                    system(sid, satz, kopf_zeile)
+                vorher = []
+                if isinstance(w, list):
+                    for i, (taste, n, h, pz) in enumerate(w, 1):
+                        zeile("schritt", ("", i, tname(taste) if taste else ue("warten"), n if taste else "",
+                                          h if taste else "", pz), id_, i - 1, satz, kopf_zeile)
+        self.db_liste.blockSignals(True)            # Kästchen setzen ist keine Änderung durch dich
         self.db_liste.fuellen(zeilen)
         fett = self.db_liste.font()
         fett.setBold(True)
         farben = {"gruppe": (F.BLAU_BG, F.BLAU_HELL), "kopf": (F.AKTIV, F.TEXT), "wert": (F.AKTIV, F.TEXT)}
         for i, (art, id_, idx, satz) in enumerate(self.db_zeilen):
             it = self.db_liste.topLevelItem(i)
-            if art == "abstand":
+            if art in ("abstand", "gabstand"):
                 it.setFlags(Qt.ItemFlag.NoItemFlags)
                 for c in range(6):
-                    it.setSizeHint(c, QSize(0, 8))
+                    it.setSizeHint(c, QSize(0, 14 if art == "gabstand" else 8))
+            elif art == "system":                  # Systemzeit: türkis, wählbar und änderbar (nur die Zeit)
+                it.setFlags(Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsEnabled)
+                it.setToolTip(0, ue(timings.SYSTEM_INFO.get(id_, "")))
+                for c in range(6):
+                    it.setBackground(c, QBrush(QColor("#" + F.TUERKIS_BG)))
+                    it.setForeground(c, QBrush(QColor("#" + F.TUERKIS)))
+                it.setFont(2, fett)
+                if timings.geaendert(id_, satz):
+                    it.setForeground(0, QBrush(QColor("#" + F.VIOLETT_HELL)))
+                if self.db_eltern[i] is not None:  # hängt an einer Folge: Text hinter die Führungslinie
+                    it.setData(0, DB_EINRUECKEN, True)
+            elif art == "schritt":                 # Schritt: Kästchen neben der Nummer, einzeln testbar
+                it.setFlags(it.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+                warten = not timings.holen(id_, satz)[idx][0]
+                farbe = QBrush(QColor("#" + (F.ORANGE if warten else F.BLAU)))
+                it.setForeground(1, QBrush(QColor("#" + F.LEISE)))
+                it.setForeground(2, farbe)
+                it.setFont(2, fett)
+                if warten:                         # Warten: orange und ganz leicht hinterlegt
+                    for c in range(6):
+                        it.setBackground(c, QBrush(QColor("#" + F.BG2)))
+                    it.setForeground(5, farbe)
             elif art in farben:
                 bg, fg = farben[art]
                 for c in range(6):
@@ -915,13 +1432,153 @@ class HubFenster(QWidget):
                 if art == "gruppe":
                     it.setFlags(Qt.ItemFlag.NoItemFlags)
                     it.setFirstColumnSpanned(True)
+                    it.setData(0, DB_SUMME, f"≈ {self.db_summen.get(i, 0) / 1000:.1f} s")
+                    it.setData(0, DB_GRUPPE, self.db_gruppen_text.get(i))
+                    for c in range(6):
+                        it.setSizeHint(c, QSize(0, je(30, 38)))
+                else:                              # Folge (= alle Schritte) / Wartezeit: ankreuzen zum Testen
+                    it.setFlags(it.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+                    it.setData(0, DB_KOPF, art)
+                    for c in range(6):
+                        it.setSizeHint(c, QSize(0, je(25, 30)))
+                    it.setForeground(2, QBrush(QColor("#" + (F.ORANGE if art == "wert" else F.LEISE))))
+                    if art == "wert":
+                        it.setForeground(5, QBrush(QColor("#" + F.ORANGE)))
+                    if timings.geaendert(id_, satz):          # von dir geändert: Name violett
+                        it.setForeground(0, QBrush(QColor("#" + F.VIOLETT_HELL)))
+            if art in ("gruppe", "kopf", "wert"):
+                it.setData(0, Qt.ItemDataRole.UserRole, it.text(0))      # Text ohne ▾/▸
+        if halten:                                 # die Zeile, die wieder gewählt wird, nicht eingeklappt lassen
+            vorher = set(self.db_offen)
+            self.db_offen.add(("k", halten[0], halten[2]))
+            for i, (art, id_, idx, satz) in enumerate(self.db_zeilen):
+                if (id_, idx, satz) == halten:
+                    gk = self.db_gruppe_von(i)
+                    if gk:
+                        self.db_offen.add(gk)
+            if self.db_offen != vorher:
+                self.db_offen_speichern()
+        self.db_klappen_anzeigen()
+        for i, (art, id_, idx, satz) in enumerate(self.db_zeilen):
             if halten and (id_, idx, satz) == halten:
-                self.db_liste.setCurrentItem(it)
+                self.db_liste.setCurrentItem(self.db_liste.topLevelItem(i))
+        self.db_liste.blockSignals(False)
+        self.db_haken_anzeigen()
         if not halten:
             self.db_liste.scrollToTop()
             for f in self.db_felder:
                 f.clear()
-            self.db_auswahl_text.setzen("")
+            self.db_feld_ziel = None
+        self.aktualisieren()
+
+    def db_gruppe_von(self, zeile: int):
+        """Schlüssel des blauen Balkens, unter dem die Zeile steht (oder None)."""
+        for j in range(zeile, -1, -1):
+            art, titel, _i, satz = self.db_zeilen[j]
+            if art == "gruppe":
+                return ("g", self.db_bereich, titel)
+        return None
+
+    def db_klappen_anzeigen(self) -> None:
+        """Eingeklappte Gruppen/Folgen und (Kästchen) Systemzeiten ausblenden, ▾/▸ nur wo es sichtbare
+        Kinder gibt, Führungslinie passend zu dem, was zu sehen ist."""
+        sys_an = self.db_system_an
+        kinder = {}
+        for i, e in enumerate(self.db_eltern):
+            if e is not None and (sys_an or self.db_zeilen[i][0] != "system"):
+                kinder.setdefault(e, []).append(i)
+        self.db_kinder = kinder
+        gruppe_zu = False
+        for i, (art, id_, idx, satz) in enumerate(self.db_zeilen):
+            it = self.db_liste.topLevelItem(i)
+            if art == "gruppe":
+                gruppe_zu = ("g", self.db_bereich, id_) not in self.db_offen
+                it.setText(0, ("▸  " if gruppe_zu else "▾  ") + it.data(0, Qt.ItemDataRole.UserRole))
+                it.setData(0, DB_ZU, gruppe_zu)
+                it.setHidden(False)
+                continue
+            if art == "gabstand":
+                it.setHidden(False)
+                continue
+            zu = ("k", id_, satz) not in self.db_offen
+            if art in ("kopf", "wert"):
+                basis = it.data(0, Qt.ItemDataRole.UserRole)
+                it.setText(0, (("▸  " if zu else "▾  ") + basis) if i in kinder else basis)
+            e = self.db_eltern[i]
+            eltern_zu = e is not None and ("k", self.db_zeilen[e][1], self.db_zeilen[e][3]) not in self.db_offen
+            versteckt = gruppe_zu or eltern_zu or (art == "system" and not sys_an)
+            it.setHidden(versteckt)
+            if versteckt and it.isSelected():
+                self.db_liste.clearSelection()
+            baum = None
+            if not versteckt and e is not None:
+                baum = "ende" if kinder[e][-1] == i else "mitte"
+            elif not versteckt and i in kinder and not zu:
+                baum = "start"
+            it.setData(0, DB_BAUM, baum)
+            it.setData(0, DB_BAUM_FARBE, "#22D3EE" if art == "system" else None)
+
+    def db_system_klick(self) -> None:
+        self.db_system_an = not self.db_system_an
+        pfade.daten_anlegen()
+        ini.schreiben(pfade.daten("hub.ini"), "Debug", "Systemzeiten", "1" if self.db_system_an else "0")
+        self.db_liste.blockSignals(True)
+        self.db_klappen_anzeigen()
+        self.db_liste.blockSignals(False)
+        self.aktualisieren()
+
+    def db_klick(self, zeile: int, dx: int, doppel: bool) -> bool:
+        """Klick in der Liste -> True, wenn er nur auf-/zugeklappt hat (dann nicht weiterreichen)."""
+        if not 0 <= zeile < len(self.db_zeilen):
+            return False
+        art, id_, _idx, satz = self.db_zeilen[zeile]
+        if art == "gruppe":
+            schluessel = ("g", self.db_bereich, id_)
+        elif art in ("kopf", "wert") and zeile in self.db_kinder and (doppel or DB_PFEIL_X[0] <= dx <= DB_PFEIL_X[1]):
+            schluessel = ("k", id_, satz)
+        else:
+            return False
+        self.db_offen ^= {schluessel}
+        self.db_offen_speichern()
+        self.db_liste.blockSignals(True)
+        self.db_klappen_anzeigen()
+        self.db_liste.blockSignals(False)
+        self.aktualisieren()
+        return True
+
+    @staticmethod
+    def db_offen_laden() -> set:
+        import json
+        try:
+            return {tuple(k) for k in json.loads(ini.lesen(pfade.daten("hub.ini"), "Debug", "Offen", "[]") or "[]")
+                    if isinstance(k, list) and len(k) == 3}
+        except (ValueError, TypeError):
+            return set()
+
+    def db_offen_speichern(self) -> None:
+        import json
+        pfade.daten_anlegen()
+        ini.schreiben(pfade.daten("hub.ini"), "Debug", "Offen", json.dumps(sorted(self.db_offen)))
+
+    def db_alle_zu(self) -> bool:
+        """Sind alle blauen Balken der aktuellen Ansicht zu?"""
+        g = [("g", self.db_bereich, z[1]) for z in getattr(self, "db_zeilen", []) if z[0] == "gruppe"]
+        return bool(g) and all(k not in self.db_offen for k in g)
+
+    def db_alle_klick(self) -> None:
+        """Alles zu (Balken + Folgen, nur die Balken bleiben) bzw. alles wieder auf."""
+        hier = {("g", self.db_bereich, z[1]) for z in self.db_zeilen if z[0] == "gruppe"}
+        hier |= {("k", self.db_zeilen[i][1], self.db_zeilen[i][3]) for i in self.db_kinder}
+        if self.db_alle_zu():
+            self.db_offen |= hier
+        else:
+            self.db_offen -= hier
+            self.db_liste.clearSelection()
+        self.db_offen_speichern()
+        self.db_liste.blockSignals(True)
+        self.db_klappen_anzeigen()
+        self.db_liste.blockSignals(False)
+        self.db_liste.scrollToTop()
         self.aktualisieren()
 
     def db_gewaehlt(self):
@@ -931,95 +1588,275 @@ class HubFenster(QWidget):
             return None
         i = self.db_liste.indexOfTopLevelItem(it)
         g = self.db_zeilen[i] if 0 <= i < len(self.db_zeilen) else None
-        return g if g and g[0] in ("kopf", "schritt", "wert") else None
+        return g if g and g[0] in ("kopf", "schritt", "wert", "system") else None
 
     def db_name(self, id_: str) -> str:
+        if timings.ist_system(id_):                    # Systemzeit: ein Wort (Aktivieren, Fokus, Prüftakt …)
+            return ue(timings._EINTRAG[id_][1])
         for _t, _s, _u, eintraege in self.db_gruppen():
             for i, n in eintraege:
                 if i == id_:
                     return ue(n)
         return id_
 
-    def db_auswahl(self) -> None:
-        g = self.db_gewaehlt()
-        for f in self.db_felder:
-            f.clear()
-        if not g:
-            self.db_auswahl_text.setzen("")
-            self.aktualisieren()
-            return
-        art, id_, idx, satz = g
-        w = timings.holen(id_, satz)
-        if art == "wert":
-            self.db_felder[2].setText(str(w))
-            self.db_auswahl_text.setzen(self.db_name(id_))
-        elif art == "schritt":
-            taste, n, h, pz = w[idx]
-            if taste:
-                self.db_felder[0].setText(str(n))
-                self.db_felder[1].setText(str(h))
-            self.db_felder[2].setText(str(pz))
-            self.db_auswahl_text.setzen(f"{self.db_name(id_)} · {idx + 1}: {taste or ue('warten')}")
-        else:
-            self.db_auswahl_text.setzen(self.db_name(id_) + " – " + ue("einen Schritt darunter anklicken"))
+    def db_meldung(self, text: str, art: str = "info", ms: int = 4000) -> None:
+        """Farbige Meldung in der Statuszeile unten (statt Hinweis am Mauszeiger)."""
+        self.db_msg = (text, art, zeit.jetzt() + ms)
+        QTimer.singleShot(ms + 50, self.aktualisieren)
         self.aktualisieren()
 
-    def db_uebernehmen(self) -> None:
+    def db_auswahl(self) -> None:
         g = self.db_gewaehlt()
-        if not g or g[0] == "kopf":
-            self.hub.info(ue("Erst oben einen Schritt anklicken"))
+        if self.db_feld_ziel and self.db_feld_ziel != g:   # noch nicht übernommene Eingabe nicht verlieren
+            self.db_uebernehmen(leise=True, danach=g[1:] if g else None)
+            g = self.db_gewaehlt()
+        for f in self.db_felder:
+            f.clear()
+        self.db_feld_ziel = g if g and g[0] != "kopf" else None
+        if g and g[0] != "kopf":
+            art, id_, idx, satz = g
+            w = timings.holen(id_, satz)
+            if art in ("wert", "system"):
+                self.db_felder[2].setText(str(w))
+            else:
+                taste, n, h, pz = w[idx]
+                if taste:
+                    self.db_felder[0].setText(str(n))
+                    self.db_felder[1].setText(str(h))
+                self.db_felder[2].setText(str(pz))
+        self.aktualisieren()
+
+    def db_tippen(self, feld: int, d: int) -> None:
+        """Taster −10/−1/+1/+10: Wert im Feld ändern und sofort übernehmen."""
+        f = self.db_felder[feld]
+        if not f.isEnabled():
+            self.db_meldung(ue("Erst oben einen Schritt anklicken") if not self.db_gewaehlt()
+                            else ue("Das gibt es bei diesem Schritt nicht"), "warn")
+            return
+        try:
+            v = int(f.text() or 0)
+        except ValueError:
+            v = 0
+        v = max(1 if feld == 0 else 0, min(50 if feld == 0 else 120000, v + d))
+        f.setText(str(v))
+        self.db_uebernehmen(leise=True)
+
+    def db_uebernehmen(self, leise: bool = False, danach: tuple = None) -> None:
+        """Werte aus den Feldern in die Zeile db_feld_ziel schreiben (nur wenn geändert)."""
+        g = self.db_feld_ziel
+        if not g:
+            if not leise:
+                self.db_meldung(ue("Erst oben einen Schritt anklicken"), "warn")
             return
         art, id_, idx, satz = g
         try:
             werte = [int(f.text()) if f.text().strip() else None for f in self.db_felder]
         except ValueError:
-            self.hub.info(ue("Nur ganze Zahlen (Millisekunden)"))
+            self.db_meldung(ue("Nur ganze Zahlen (Millisekunden)"), "fehler")
             return
-        if werte[2] is None or werte[2] > 120000 or any(v is not None and v > 120000 for v in werte[:2]):
-            self.hub.info(ue("Pause fehlt oder ist zu groß (höchstens 120000 ms)"))
+        if werte[2] is None or any(v is not None and v > 120000 for v in werte):
+            self.db_meldung(ue("Pause fehlt oder ist zu groß (höchstens 120000 ms)"), "fehler")
             return
-        if art == "wert":
+        w = timings.holen(id_, satz)
+        if art in ("wert", "system"):
+            if werte[2] == w:
+                return
             timings.setzen(id_, satz, werte[2])
+            neu_text = f"{werte[2]} ms"
         else:
-            taste, n, h, _pz = timings.holen(id_, satz)[idx]
+            taste, n, h, pz = w[idx]
             anzahl = werte[0] if (taste and werte[0]) else n
             halten = werte[1] if (taste and werte[1] is not None) else h
             if anzahl > 50:
-                self.hub.info(ue("Höchstens 50 Mal"))
+                self.db_meldung(ue("Höchstens 50 Mal"), "fehler")
+                return
+            if [anzahl, halten, werte[2]] == [n, h, pz]:
                 return
             timings.schritt_setzen(id_, satz, idx, anzahl, halten, werte[2])
+            neu_text = ue("Schritt {1}", idx + 1)
         protokoll(f"Debug: Timing {id_} ({satz} FPS) geändert")
-        self.hub.info(ue("Übernommen – gilt ab dem nächsten Ablauf"), 2000)
-        self.db_fuellen(halten=(id_, idx, satz))
+        if not leise:
+            self.db_meldung(ue("Gespeichert: {1} – gilt ab dem nächsten Ablauf", neu_text), "ok", 2500)
+        self.db_fuellen(halten=danach or (id_, idx, satz))
 
-    def db_folge_zuruecksetzen(self) -> None:
+    def db_tasten_menue(self) -> None:
+        """Taste des gewählten Schritts wählen (oder „warten“)."""
         g = self.db_gewaehlt()
-        if not g:
-            self.hub.info(ue("Erst oben eine Folge oder einen Schritt anklicken"))
+        if not g or g[0] != "schritt":
+            self.db_meldung(ue("Erst oben einen Schritt anklicken"), "warn")
             return
-        _art, id_, _idx, satz = g
-        if not timings.geaendert(id_, satz):
-            self.hub.info(ue("Diese Folge ist schon auf Standard"))
+        if dropdown_zu_gerade("taste"):
             return
-        timings.zuruecksetzen(id_, satz)
-        protokoll(f"Debug: Timing {id_} ({satz} FPS) zurückgesetzt")
-        self.db_fuellen(halten=(id_, None, satz))
+        jetzt = timings.holen(g[1], g[3])[g[2]][0]
+        m = QMenu(self)
+        m.setMinimumWidth(self.db_taste_box.width())
+        m.addAction(("●   " if not jetzt else "     ") + ue("warten")).triggered.connect(
+            lambda: self.db_taste_setzen(""))
+        m.addSeparator()
+        for gruppe, namen in timings.TASTEN_GRUPPEN:
+            u = m.addMenu(("●  " if jetzt in namen else "    ") + ue(gruppe))
+            for n in namen:
+                u.addAction(("●   " if n == jetzt else "     ") + tname(n)).triggered.connect(
+                    lambda _=False, t=n: self.db_taste_setzen(t))
+        dropdown_zeigen("taste", m, self.db_taste_box)
 
-    def db_alle_zuruecksetzen(self) -> None:
-        """Alles auf diesem Reiter (so wie er gerade angezeigt wird) auf Standard."""
-        paare = {(id_, satz) for _t, satz, _u, eintraege in self.db_gruppen() for id_, _n in eintraege}
-        geaendert = [(i, z) for i, z in paare if timings.geaendert(i, z)]
-        if not geaendert:
-            self.hub.info(ue("Hier ist schon alles auf Standard"))
+    def db_taste_setzen(self, name: str) -> None:
+        g = self.db_gewaehlt()
+        if not g or g[0] != "schritt":
             return
-        reiter = ue(self.db_reiter_name(self.db_bereich)[1])
-        if not frage(self, ue("Alles zurücksetzen"), ue("Alle Timings unter „{1}“ auf Standard zurücksetzen?", reiter),
-                     warnung=True, nein_vorwahl=True):
+        _art, id_, idx, satz = g
+        f = timings.holen(id_, satz)
+        alt = f[idx]
+        if name:
+            f[idx] = [name, alt[1] if alt[0] else 1, alt[2] if alt[0] else 65, alt[3]]
+        else:
+            f[idx] = ["", 1, 0, alt[3]]
+        timings.setzen(id_, satz, f)
+        protokoll(f"Debug: {id_} ({satz} FPS) Schritt {idx + 1}: Taste {alt[0] or 'warten'} -> {name or 'warten'}")
+        self.db_feld_ziel = None
+        self.db_fuellen(halten=(id_, idx, satz))
+        self.db_auswahl()
+        self.db_meldung(ue("Schritt {1} ist jetzt: {2}", idx + 1, tname(name) if name else ue("warten")), "ok", 2500)
+
+    def db_struktur(self, op: str) -> None:
+        """＋ Schritt (unter dem gewählten / ans Ende der Folge), Löschen, ▲, ▼."""
+        g = self.db_gewaehlt()
+        if not g or g[0] not in ("schritt", "kopf") or (g[0] == "kopf" and op != "neu"):
+            self.db_meldung(ue("Erst oben einen Schritt anklicken") if op != "neu"
+                            else ue("Erst oben eine Folge oder einen Schritt anklicken"), "warn")
             return
-        for i, z in geaendert:
-            timings.zuruecksetzen(i, z)
-        protokoll(f"Debug: alle Timings unter {self.db_bereich} zurückgesetzt")
-        self.db_fuellen()
+        art, id_, idx, satz = g
+        f = timings.holen(id_, satz)
+        alt_haken = {k[2] for k in self.db_haken if k[0] == id_ and k[1] == satz and k[2] is not None}
+        self.db_haken -= {(id_, satz, i) for i in alt_haken}
+        if op == "neu":
+            pos = idx + 1 if art == "schritt" else len(f)
+            vorlage = f[idx] if art == "schritt" else (f[-1] if f else ["Enter", 1, 65, 420])
+            f.insert(pos, list(vorlage))
+            neu_haken = {i + 1 if i >= pos else i for i in alt_haken}
+            sel, text = pos, ue("Schritt {1} eingefügt – Taste unten links wählen", pos + 1)
+        elif op == "weg":
+            del f[idx]
+            neu_haken = {i - 1 if i > idx else i for i in alt_haken if i != idx}
+            sel = min(idx, len(f) - 1) if f else None
+            text = ue("Schritt {1} gelöscht", idx + 1)
+        else:
+            j = idx - 1 if op == "hoch" else idx + 1
+            if not 0 <= j < len(f):
+                self.db_meldung(ue("Geht nicht weiter"), "warn", 1500)
+                self.db_haken |= {(id_, satz, i) for i in alt_haken}
+                return
+            f[idx], f[j] = f[j], f[idx]
+            neu_haken = {j if i == idx else idx if i == j else i for i in alt_haken}
+            sel, text = j, ue("Schritt verschoben: {1} → {2}", idx + 1, j + 1)
+        self.db_haken |= {(id_, satz, i) for i in neu_haken}
+        timings.setzen(id_, satz, f)
+        protokoll(f"Debug: {id_} ({satz} FPS) {op} Schritt {idx + 1 if idx is not None else len(f)}")
+        self.db_feld_ziel = None
+        self.db_fuellen(halten=(id_, sel, satz))
+        self.db_auswahl()
+        self.db_meldung(text, "ok", 3000)
+
+    def db_kontext(self, pos) -> None:
+        """Rechtsklick auf eine Folge: auf Standard zurücksetzen."""
+        it = self.db_liste.itemAt(pos)
+        i = self.db_liste.indexOfTopLevelItem(it) if it else -1
+        if not 0 <= i < len(self.db_zeilen) or self.db_zeilen[i][0] not in ("kopf", "schritt", "wert", "system"):
+            return
+        _art, id_, _idx, satz = self.db_zeilen[i]
+        m = QMenu(self)
+        a = m.addAction(ue("„{1}“ auf Standard zurücksetzen", self.db_name(id_)))
+        a.setEnabled(timings.geaendert(id_, satz))
+        a.triggered.connect(lambda: self.db_folge_zuruecksetzen(id_, satz))
+        m.exec(self.db_liste.viewport().mapToGlobal(pos))
+
+    def db_folge_zuruecksetzen(self, id_: str, satz: str) -> None:
+        timings.zuruecksetzen(id_, satz)
+        self.db_haken -= {k for k in self.db_haken if k[0] == id_ and k[1] == satz}
+        protokoll(f"Debug: Timing {id_} ({satz} FPS) zurückgesetzt")
+        self.db_feld_ziel = None
+        self.db_fuellen(halten=(id_, None, satz))
+        self.db_meldung(ue("„{1}“ ist wieder auf Standard", self.db_name(id_)), "ok", 3000)
+
+    def db_schritte_von(self, id_: str, satz: str) -> list:
+        w = timings.holen(id_, satz)
+        return list(range(len(w))) if isinstance(w, list) else []
+
+    def db_haken_anzeigen(self) -> None:
+        """Kästchen aus db_haken setzen: Schritt = einzeln (Spalte #), Folge = alle / einige / keine Schritte."""
+        from PySide6.QtGui import QBrush, QColor
+        an, aus, halb = Qt.CheckState.Checked, Qt.CheckState.Unchecked, Qt.CheckState.PartiallyChecked
+        gruen = QBrush(QColor("#" + DB_HAKEN_BG))
+        self.db_liste.blockSignals(True)
+        for i, (art, id_, idx, satz) in enumerate(self.db_zeilen):
+            it = self.db_liste.topLevelItem(i)
+            if art == "schritt":
+                ja = (id_, satz, idx) in self.db_haken
+                it.setCheckState(1, an if ja else aus)
+                warten = not timings.holen(id_, satz)[idx][0]
+                grund = gruen if ja else (QBrush(QColor("#" + F.BG2)) if warten else QBrush())
+            elif art == "wert":
+                ja = (id_, satz, None) in self.db_haken
+                it.setCheckState(0, an if ja else aus)
+                grund = gruen if ja else QBrush(QColor("#" + F.AKTIV))
+            elif art == "kopf":
+                alle = self.db_schritte_von(id_, satz)
+                n = sum(1 for j in alle if (id_, satz, j) in self.db_haken)
+                it.setCheckState(0, an if alle and n == len(alle) else halb if n else aus)
+                grund = gruen if alle and n == len(alle) else QBrush(QColor("#" + F.AKTIV))
+            else:
+                continue
+            for c in range(6):                        # angekreuzt = grün hinterlegt
+                it.setBackground(c, grund)
+        self.db_liste.blockSignals(False)
+
+    def db_haken_geaendert(self, it, spalte) -> None:
+        i = self.db_liste.indexOfTopLevelItem(it)
+        if not 0 <= i < len(self.db_zeilen):
+            return
+        art, id_, idx, satz = self.db_zeilen[i]
+        if art == "schritt" and spalte == 1:
+            schluessel = [(id_, satz, idx)]
+            an = it.checkState(1) == Qt.CheckState.Checked
+        elif art == "kopf" and spalte == 0:             # Folge an/aus = alle ihre Schritte
+            schluessel = [(id_, satz, j) for j in self.db_schritte_von(id_, satz)]
+            an = it.checkState(0) == Qt.CheckState.Checked
+        elif art == "wert" and spalte == 0:
+            schluessel = [(id_, satz, None)]
+            an = it.checkState(0) == Qt.CheckState.Checked
+        else:
+            return
+        for k in schluessel:
+            (self.db_haken.add if an else self.db_haken.discard)(k)
+        QTimer.singleShot(0, self.db_haken_anzeigen)    # Folge-Kästchen (alle/einige) nachziehen
+        self.aktualisieren()
+
+    def db_angekreuzt(self) -> list:
+        """Angekreuztes in der Reihenfolge der Liste (nur diese Ansicht): [(id, Satz, [Schritt-Indizes] | None)]
+        – None = Wartezeit (ein Wert)."""
+        aus = []
+        for art, id_, _i, satz in self.db_zeilen:
+            if art == "wert" and (id_, satz, None) in self.db_haken:
+                aus.append((id_, satz, None))
+            elif art == "kopf":
+                idx = [j for j in self.db_schritte_von(id_, satz) if (id_, satz, j) in self.db_haken]
+                if idx:
+                    aus.append((id_, satz, idx))
+        return aus
+
+    def db_play_klick(self) -> None:
+        folgen = self.db_angekreuzt()
+        if not folgen:
+            self.db_meldung(ue("Erst Folgen oder Schritte ankreuzen"), "warn")
+            return
+        try:
+            mal = max(1, min(100, int(self.db_loop.text() or 1)))
+        except ValueError:
+            mal = 1
+        self.db_loop.setText(str(mal))
+        fehler = self.hub.folgen_testen(folgen, mal)
+        if fehler:
+            self.db_meldung(fehler, "fehler")
 
     def _akt_debug(self) -> None:
         fest = self.db_satz_fest()
@@ -1034,6 +1871,14 @@ class HubFenster(QWidget):
                 k.farbe(F.TEXT if an else F.LEISE, F.BTN_NORM if an else F.BG2)
         g, n = self.db_reiter_name(self.db_bereich)
         self.db_wahl.setzen(f"{ue(g)}  ›  {ue(n)}")
+        an = self.db_system_an
+        self.db_system_k.setzen(("☑  " if an else "☐  ") + ue("Systemzeiten"))
+        self.db_system_k.farbe(F.TUERKIS if an else F.LEISE, F.TUERKIS_BG if an else F.BG2)
+        self.db_system_k.setVisible(self.db_bereich != "arena")
+        zu = self.db_alle_zu()
+        self.db_alle_k.setzen(("▾  " + ue("Alle auf")) if zu else ("▸  " + ue("Alle zu")))
+        self.db_alle_k.farbe(F.BLAU_HELL, F.BLAU_BG)
+        self.db_alle_k.setVisible(self.db_bereich != "arena")
         if fest:
             t = fest
         else:                                    # Cashflow: zum gewählten Satz sagen, ob er gerade gilt
@@ -1045,15 +1890,114 @@ class HubFenster(QWidget):
             else:                                # zu: startet der Hub GTA, läuft es mit 60 (selbst: deine FPS)
                 t = ue("{1}-FPS-Satz – gilt, wenn GTA mit {1} FPS läuft (startet der Hub GTA: 60 FPS)", self.db_satz)
         self.db_info.setzen(t)
+        self.db_info.setVisible(self.db_info_zeigen)
+        for k in self.db_satz_k.values():
+            k.setToolTip("" if self.db_info_zeigen else t)
         g = self.db_gewaehlt() if not self.db_liste.isHidden() else None
-        for w in self.db_bearbeiten + [self.db_alle_zurueck]:
+        for w in self.db_bearbeiten:
             w.setVisible(self.db_bereich != "arena")
         kann = bool(g) and g[0] != "kopf"
-        self.db_setzen.farbe(F.TEXT if kann else F.AUS, F.BTN_NORM if kann else F.BG2)
-        taste = bool(g) and g[0] == "schritt" and bool(timings.holen(g[1], g[3])[g[2]][0])
+        schritt = bool(g) and g[0] == "schritt"
+        f_akt = timings.holen(g[1], g[3]) if schritt else []
+        taste = schritt and bool(f_akt[g[2]][0])
+        if schritt:                                   # Tasten-Feld: Taste des Schritts (blau) / warten (orange)
+            self.db_taste_box.setzen(tname(f_akt[g[2]][0]) if taste else ue("warten"))
+            self.db_taste_box.farbe(F.BLAU if taste else F.ORANGE, F.BG2)
+        elif g and g[0] == "system":                  # Systemzeit: nur die Zeit ist änderbar
+            self.db_taste_box.setzen(ue("System"))
+            self.db_taste_box.farbe(F.TUERKIS, F.BG2)
+        else:
+            self.db_taste_box.setzen("–")
+            self.db_taste_box.farbe(F.AUS, F.BG2)
+        for op, k in self.db_struktur_k.items():
+            geht = (schritt or (op == "neu" and bool(g) and g[0] == "kopf")) and not (
+                op == "hoch" and schritt and g[2] == 0) and not (op == "runter" and schritt and g[2] == len(f_akt) - 1)
+            farbe = {"neu": (F.GRUEN, F.GRUEN_BG), "weg": (F.ROT, F.ROT_BG)}.get(op, (F.BLAU_HELL, F.BLAU_BG))
+            k.farbe(farbe[0] if geht else F.AUS, farbe[1] if geht else F.BG2)
         for f in self.db_felder[:2]:
             f.setEnabled(taste)                       # nur echte Tasten haben Anzahl/Halten
         self.db_felder[2].setEnabled(kann)
+        n = sum(len(x[2]) if x[2] is not None else 1 for x in self.db_angekreuzt())
+        laeuft = self.hub.db_test_laeuft
+        runde = self.hub.db_test_runde
+        if je(True, False):                        # kleines Fenster: kurzer Text
+            self.db_play.setzen((ue("■ {1} …", runde) if runde else ue("■ Läuft …")) if laeuft
+                                else ue("▶ Senden ({1})", n))
+        else:
+            self.db_play.setzen((ue("■ {1} … (Esc 1 s)", runde) if runde else ue("■ Läuft … (Esc 1 s)")) if laeuft
+                                else ue("▶ Angekreuzte senden ({1})", n))
+        for fi, d, k in self.db_taster:           # − rot, + grün; grau, wo das Feld nicht geht
+            geht = self.db_felder[fi].isEnabled()
+            if not geht:                              # gesperrt: flach, kaum sichtbar
+                k.farbe(F.BTN_NORM, F.BG)
+            else:
+                k.farbe(F.ROT if d < 0 else F.GRUEN, F.ROT_BG if d < 0 else F.GRUEN_BG)
+        an = n and not laeuft
+        self.db_play.farbe(F.WEISS if an else F.AUS, F.BTN_START if an else F.BG2)
+        # Statuszeile: läuft gerade etwas > letzte Meldung > was ansteht
+        if self.hub.db_test_ende:
+            t, art = self.hub.db_test_ende
+            self.hub.db_test_ende = None
+            self.db_msg = (t, art, zeit.jetzt() + 5000)
+            QTimer.singleShot(5050, self.aktualisieren)
+        farben = {"ok": F.GRUEN, "info": F.BLAU, "warn": F.GELB, "fehler": F.ROT, "laeuft": F.GRUEN,
+                  "system": F.TUERKIS, "": F.GEDIMMT}
+        if laeuft and self.hub.db_test_jetzt and self.hub.db_test_jetzt[1] == "system":
+            t = "▶ " + ue("System: GTA nach vorne holen") + "   " + ue("(Esc 1 s = abbrechen)")
+            art = "system"
+        elif laeuft and self.hub.db_test_jetzt:
+            runde, id_, i, taste_n = self.hub.db_test_jetzt
+            t = (f"▶ {runde}  ·  " if runde else "▶ ") + ue("{1} · Schritt {2}: {3}", self.db_name(id_), i + 1,
+                                                           tname(taste_n) if taste_n else ue("warten"))
+            t += "   " + ue("(Esc 1 s = abbrechen)")
+            art = "laeuft"
+        elif self.db_msg[0] and zeit.jetzt() < self.db_msg[2]:
+            t, art = self.db_msg[0], self.db_msg[1]
+        else:
+            t, art = self.db_hinweis(g, f_akt, n), ""
+        self.db_status.setzen("   " + t)
+        self.db_status.farbe(farben.get(art, F.GEDIMMT), F.BG2)
+        sx, sw = self.db_status_x                  # beim Senden: Ladebalken links, Text rechts daneben
+        if laeuft:
+            gesamt = max(1.0, self.hub.db_test_gesamt)
+            self.db_fort.setzen((zeit.jetzt() - self.hub.db_test_start) / gesamt, self.hub.db_test_marken, gesamt,
+                                self.hub.db_test_system)
+            self.db_fort.setVisible(self.db_bereich != "arena")
+            versatz = self.db_fort_w + 20
+            self.db_status.setGeometry(int(sx - Seite.OX + versatz), self.db_status.y(), int(sw - versatz),
+                                       self.db_status.height())
+            if not self.db_test_uhr.isActive():
+                self.db_test_uhr.start()
+        else:
+            self.db_fort.hide()
+            self.db_status.setGeometry(int(sx - Seite.OX), self.db_status.y(), int(sw), self.db_status.height())
+            self.db_test_uhr.stop()
+
+    def db_hinweis(self, g, f_akt, n: int) -> str:
+        """Was ansteht – grau in der Statuszeile, wenn gerade keine Meldung da ist."""
+        if g and g[0] == "schritt":
+            taste, anz, h, pz = f_akt[g[2]]
+            if taste:
+                return ue("Schritt {1}: {2} · {3}× · halten {4} ms · Pause {5} ms", g[2] + 1, tname(taste), anz, h, pz)
+            return ue("Schritt {1}: warten {2} ms", g[2] + 1, pz)
+        if g and g[0] == "wert":
+            return ue("{1}: warten {2} ms", self.db_name(g[1]), timings.holen(g[1], g[3]))
+        if g and g[0] == "system":
+            return ue("System {1}: {2} ms – {3}", ue(self.db_name(g[1])), timings.holen(g[1], g[3]),
+                      ue(timings.SYSTEM_INFO.get(g[1], "")))
+        if g and g[0] == "kopf":
+            return ue("{1} – Schritt anklicken zum Ändern, ＋ Schritt hängt einen an", self.db_name(g[1]))
+        if n:
+            try:
+                mal = max(1, min(100, int(self.db_loop.text() or 1)))
+            except ValueError:
+                mal = 1
+            ms = 0
+            for id_, satz, auswahl in self.db_angekreuzt():
+                w = timings.holen(id_, satz)
+                ms += w if isinstance(w, int) else sum(st[1] * (st[2] + st[3]) for j, st in enumerate(w) if j in auswahl)
+            return ue("Bereit: {1} angekreuzt · {2}× · ≈ {3} s", n, mal, f"{mal * ms / 1000:.1f}")
+        return ue("Schritt anklicken = ändern  ·  Kästchen = testen")
 
     # --------------------------------------------------------------------------
     # SEITENWECHSEL + EINSTELLUNGEN
@@ -1225,6 +2169,14 @@ class HubFenster(QWidget):
         laeuft = gta.gta_da()
         self.gta_an.farbe(F.AUS if laeuft else F.WEISS, F.BG2 if laeuft else F.BTN_START)
         self.gta_zu.farbe(F.WEISS if laeuft else F.AUS, F.BTN_STOPP if laeuft else F.BG2)
+        mini = self.hub.gta_minimieren_geht() == ""
+        self.gta_min.farbe(F.TEXT if mini else F.AUS, F.BTN_NORM if mini else F.BG2)
+        stumm = gtaton.von_hand
+        self.gta_ton.setzen("🔇" if stumm else "🔊")
+        self.gta_ton.farbe(F.ROT if stumm else F.GEDIMMT, F.ROT_BG if stumm else F.BTN_NORM)
+        self.gta_ton.setToolTip(ue("GTA ist stumm (nur GTA, im Windows-Lautstärkemixer) – klicken: Ton wieder an")
+                                if stumm else ue("GTA stumm schalten – nur GTA, im Windows-Lautstärkemixer "
+                                                 "(im Hintergrund ist GTA ohnehin stumm)"))
         voll, fen = self.hub.gta_modus_moeglich()
         self.gta_voll.farbe(F.BLAU_HELL if voll else F.AUS, F.BLAU_BG if voll else F.BG2)
         self.gta_fen.farbe(F.BLAU_HELL if fen else F.AUS, F.BLAU_BG if fen else F.BG2)
@@ -1270,21 +2222,28 @@ class HubFenster(QWidget):
 
         hoch, lauf, seq = cashflow.hochfahren, cashflow.aktiv(), cashflow.sequenz_aktiv
         gta_da, fenster, cd = gta.gta_da(), winapi.gta_fenster(), cashflow.INTERVALL // 60000
-        direkt_geht = not lauf and fenster
-        gta_geht = not lauf and not gta_da
-        mit_start, mit_skip = cashflow.mit_gta_start, cashflow.erster_run_skip
-        l_direkt = lauf and not mit_start and not mit_skip
-        l_skip = lauf and not mit_start and mit_skip
-        l_start = lauf and mit_start
-        self.btn_direkt.farbe(F.WEISS if direkt_geht else F.GRUEN if l_direkt else F.AUS,
-                              F.BTN_START if direkt_geht else F.BG2)
-        self.btn_skip.farbe(F.WEISS if direkt_geht else F.BLAU if l_skip else F.AUS,
-                            F.BTN_BLAU if direkt_geht else F.BG2)
-        self.btn_gta.farbe(F.WEISS if gta_geht else (F.GELB if hoch else F.GRUEN) if l_start else F.AUS,
-                           F.BTN_START if gta_geht else F.BG2)
-        self.btn_direkt.setzen(ue("●  Läuft") if l_direkt else "▶  Cashflow")
-        self.btn_skip.setzen(ue("●  Läuft") if l_skip else ue("⏭  Nach Cooldown"))
-        self.btn_gta.setzen(ue("●  GTA fährt hoch") if hoch else ue("●  Läuft") if l_start else "▶  GTA + Cashflow")
+        afk_geht = not lauf and (fenster or not gta_da)
+        einmal_geht = not lauf and fenster
+        l_einmal = lauf and cashflow.einmal and not cashflow.manuell
+        l_afk = lauf and not cashflow.einmal
+        for k, art, txt, lauftxt in ((self.btn_personal, "personal", "🧑‍💼  Personal bestellen", "●  Bestellt …"),
+                                     (self.btn_safes, "safes", "💰  Safes leeren", "●  Leert …")):
+            l_k = lauf and cashflow.manuell == art
+            k.farbe(F.TEXT if einmal_geht else F.GELB if l_k else F.AUS, F.BTN_NORM if einmal_geht else F.BG2)
+            k.setzen(ue(lauftxt) if l_k else ue(txt))
+        self.btn_afk.farbe(F.WEISS if afk_geht else (F.GELB if hoch else F.GRUEN) if l_afk else F.AUS,
+                           F.BTN_START if afk_geht else F.BG2)
+        self.btn_afk.setzen(ue("●  GTA fährt hoch") if hoch else ue("●  AFK läuft") if l_afk else
+                            ue("▶  GTA + AFK-Cashflow") if not gta_da else ue("▶  AFK-Cashflow"))
+        self.btn_einmal.farbe(F.WEISS if einmal_geht else F.BLAU if l_einmal else F.AUS,
+                              F.BTN_BLAU if einmal_geht else F.BG2)
+        self.btn_einmal.setzen(ue("●  Sammelt ein …") if l_einmal else ue("💸  Einmal einsammeln"))
+        self.btn_selbst.farbe(F.VIOLETT_HELL if not lauf else F.AUS, F.VIOLETT_BG if not lauf else F.BG2)
+        f_geht = cashflow.modus == "tastatur" and not lauf and bool(gtafenster.ziel())
+        an = cashflow.fenster_beim_afk
+        self.btn_fenster_afk.setzen(ue("🖥  Fenster beim AFK: {1}", ue("an") if an else ue("aus")))
+        self.btn_fenster_afk.farbe((F.GRUEN if an else F.LEISE) if f_geht else F.AUS,
+                                   (F.GRUEN_BG if an else F.BTN_NORM) if f_geht else F.BG2)
 
         fehl = cashflow.status == "start_fehler" and gtastart.stufe_nr
         sicht = bool(hoch or fehl)
@@ -1321,13 +2280,14 @@ class HubFenster(QWidget):
         elif lauf:
             h = ""
         elif not gta_da:
-            h = ue("GTA ist zu: „GTA + Cashflow“ startet GTA, geht bis in eine Lobby und legt dann los. "
-                   "Stürzt GTA später ab, startet der Hub es neu.")
+            h = ue("GTA ist zu: „GTA + AFK-Cashflow“ startet GTA, geht bis in eine Lobby und legt dann los. "
+                   "Stürzt GTA später ab, startet der Hub es neu.  ✋ = selbst eingesammelt (merkt nur die Zeit).")
         elif not fenster:
             h = ue("GTA lädt gerade – Cashflow geht, sobald das GTA-Fenster da ist.")
         else:
-            h = ue("„Cashflow“ kassiert sofort.  „Nach Cooldown“ wartet, bis {1} min seit dem letzten Einsammeln "
-                   "um sind – die Zeit läuft auch, wenn du nicht spielst. Sind sie schon um, legt er gleich los.", cd)
+            h = ue("Beide Starts sammeln ein, sobald {1} min seit dem letzten Einsammeln um sind (sonst sofort).  "
+                   "AFK läuft weiter, Einmal gibt danach frei und erinnert mit Sound, wenn wieder fällig.  "
+                   "✋ = selbst eingesammelt (merkt nur die Zeit).", cd)
         self.start_hinweis.farbe(hf)
         self.start_hinweis.setzen(h)
         if pause:
@@ -1628,6 +2588,14 @@ class Hub(QObject):
         self.vorher = None                      # Fenster-Zustand vor einem GTA-Start (Tastatur)
         self.letzter_gta_start = 0.0
         self.gta_modus_laeuft = False     # Knopf Vollbild/Fenster: Tastenfolge läuft
+        self.db_test_laeuft = False       # Seite Debug: angekreuzte Folgen werden an GTA geschickt
+        self.db_test_abbruch = False
+        self.db_test_runde = ""           # "2/5" während einer Wiederholung
+        self.db_test_jetzt = None         # (Runde, id, Schritt, Taste) – was gerade an GTA geht
+        self.db_test_ende = None          # (Text, Art) – Ergebnis für die Statuszeile der Seite Debug
+        self.db_test_start, self.db_test_gesamt = 0.0, 1.0    # für den Ladebalken (ms)
+        self.db_test_marken = []          # Anteile, an denen ein neuer Schritt beginnen sollte
+        self.db_test_system = []          # (von, bis) Anteile mit fester Systemzeit (GTA nach vorne holen)
         self._treiber = (0.0, False)
         self.icon = QIcon(pfade.ICON) if os.path.exists(pfade.ICON) else QIcon()
         self.tipp = InfoTipp()
@@ -1651,6 +2619,7 @@ class Hub(QObject):
         self.tray.activated.connect(self._tray_klick)
         self.tray_menue_bauen()
         self.tray.show()
+        cashflow.erinnerung_laden()               # gestellte „wieder fällig“-Erinnerung wieder aufnehmen
         if not versteckt:
             self.zeigen()
 
@@ -1815,18 +2784,38 @@ class Hub(QObject):
 
     # --- Cashflow ----------------------------------------------------------------
     def start_modus_klick(self, modus: str) -> None:
-        """direkt = sofort · skip = sobald 50 min seit dem letzten Einsammeln um sind · gta = GTA starten, dann Cashflow"""
+        """afk = dauerhaft (GTA zu: erst GTA starten) · einmal = ein Run, dann frei + Erinnerung ·
+        selbst = nur die Zeit merken. Gesammelt wird erst, wenn 50 min seit dem letzten Einsammeln um sind."""
         if cashflow.aktiv():
             return
-        if modus != "gta" and not winapi.gta_fenster():
+        if modus == "selbst":
+            cashflow.selbst_gemacht()
+            self.info(ue("✋ Gemerkt – ich erinnere dich um {1} Uhr",
+                         time.strftime("%H:%M", time.localtime(cashflow.erinnerung))), 3000)
+            self.fenster.aktualisieren()
+            return
+        if not winapi.gta_fenster() and (modus == "einmal" or gta.gta_da()):
             self.info(ue("GTA lädt gerade noch – warte, bis das GTA-Fenster da ist") if gta.gta_da()
-                      else ue("GTA ist zu – dafür ist „GTA + Cashflow“ da"))
+                      else ue("GTA ist zu – „Einmal einsammeln“ braucht ein laufendes GTA"))
             return
-        if modus == "gta" and gta.gta_da():
-            self.info(ue("GTA läuft schon – nimm „Cashflow“ oder „Nach Cooldown“"))
+        if modus == "einmal":
+            rest = cashflow.bis_cooldown_um()
+            if rest and rest > 60000:                  # noch nicht fällig: nur erinnern, nichts drücken
+                cashflow.erinnerung_stellen(cashflow.letzter_lauf + cashflow.INTERVALL / 1000)
+                self.info(ue("Noch nicht fällig (noch {1}) – ich erinnere dich um {2} Uhr", zeit.dauer(rest),
+                             time.strftime("%H:%M", time.localtime(cashflow.erinnerung))), 3500)
+                self.fenster.aktualisieren()
+                return
+        self.cashflow_starten(einmal=modus == "einmal")
+
+    def fenster_afk_klick(self) -> None:
+        if cashflow.aktiv():
             return
-        cashflow.erster_run_skip = modus == "skip"
-        self.cashflow_starten()
+        if cashflow.modus != "tastatur" or not gtafenster.ziel():
+            self.info(ue("Geht nur mit Tastatur und einem Platz fürs Fenster (Einstellungen → Hub)"))
+            return
+        cashflow.fenster_setzen(not cashflow.fenster_beim_afk)
+        self.fenster.aktualisieren()
 
     def cashflow_abbr_klick(self) -> None:
         """Linker Knopf unten: pausiert -> Fortsetzen, sonst laufenden Run abbrechen."""
@@ -1837,7 +2826,17 @@ class Hub(QObject):
             cashflow.abbrechen()
         self.fenster.aktualisieren()
 
-    def cashflow_starten(self) -> None:
+    def manuell_klick(self, art: str) -> None:
+        """Knöpfe „Personal bestellen“ / „Safes leeren“: nur dieser Teil, sofort, dann frei (12.12.)."""
+        if cashflow.aktiv():
+            return
+        if not winapi.gta_fenster():
+            self.info(ue("GTA lädt gerade noch – warte, bis das GTA-Fenster da ist") if gta.gta_da()
+                      else ue("GTA ist zu – dafür muss GTA laufen"))
+            return
+        self.cashflow_starten(nur=art)
+
+    def cashflow_starten(self, einmal: bool = False, nur: str = "") -> None:
         if arenagrind.laeuft():
             self.info(ue("Arena-Grind läuft gerade – erst beenden"))
             return
@@ -1846,7 +2845,7 @@ class Hub(QObject):
             return
         if cashflow.modus == "tastatur":                 # GTA bleibt vorne – nichts vom Hub darüber
             self.platz_machen()
-        if not cashflow.start() and cashflow.status == "pad_fehler":
+        if not cashflow.start(nur_einmal=einmal, nur=nur) and cashflow.status == "pad_fehler":
             self.controller_hilfe()
         self.fenster.aktualisieren()
 
@@ -2002,8 +3001,8 @@ class Hub(QObject):
     def gta_modus_moeglich(self) -> tuple:
         """-> (Vollbild geht, Fenster geht) – erkannt am GTA-Fenster selbst (Rahmen/Größe)."""
         h = winapi.gta_fenster()
-        if not h or self.gta_modus_laeuft or cashflow.aktiv() or arenagrind.laeuft() or makros.laeuft \
-                or gtastart.laeuft or winapi.minimiert(h):
+        if not h or self.gta_modus_laeuft or self.db_test_laeuft or cashflow.aktiv() or arenagrind.laeuft() \
+                or makros.laeuft or gtastart.laeuft or winapi.minimiert(h):
             return False, False
         a = gtafenster.art(h)
         return a in ("fenster", "randlos"), a == "vollbild"
@@ -2030,10 +3029,11 @@ class Hub(QObject):
             try:
                 h = winapi.gta_fenster()
                 if h and not winapi.ist_aktiv(h):
-                    eingabe.win_activate(h)
-                    if not eingabe.win_wait_active(h, 5):
+                    akt, fok, ank = holen_zeiten("fenster.", timings.FENSTER_SATZ["rein" if ziel == "fenster" else "raus"])
+                    eingabe.win_activate(h, akt)
+                    if not eingabe.win_wait_active(h, 5, fok):
                         grund = "GTA kam nicht nach vorne"
-                    zeit.ahk_sleep(500)          # wie Cashflow nach dem Holen
+                    zeit.schlafen(ank)
                 if not grund:
                     eingabe.reset_all_keys()
                     winapi.eingaben_sperren(True)
@@ -2050,6 +3050,128 @@ class Hub(QObject):
             signale.aktualisieren()
         threading.Thread(target=lauf, name="GTA umschalten", daemon=True).start()
         self.info(ue("GTA wird umgestellt – Maus und Tastatur kurz gesperrt (Esc 1 s halten = abbrechen)"), 4000)
+
+    # --- Seite Debug: angekreuzte Folgen testen ----------------------------------
+    def folgen_testen(self, folgen: list, mal: int = 1) -> str:
+        """Angekreuztes [(id, Satz, Schritte | None)] der Reihe nach an GTA – genau mit den Zeiten aus der Liste.
+        Wie die Knöpfe Vollbild/Fenster: GTA nach vorne, Maus/Tastatur gesperrt, Esc 1 s = Abbruch."""
+        if self.db_test_laeuft or self.gta_modus_laeuft:
+            return ue("Läuft schon …")
+        h = winapi.gta_fenster()
+        if not h:
+            return ue("GTA läuft nicht")
+        if cashflow.aktiv() or arenagrind.laeuft() or makros.laeuft or gtastart.laeuft or gtafenster.laeuft:
+            return ue("Geht nicht, solange ein Skript läuft")
+        dauern = []                                   # erwartete Dauer je Schritt (eine Runde)
+        for id_, satz, auswahl in folgen:
+            w = timings.holen(id_, satz)
+            if isinstance(w, int):
+                dauern.append(w + (2 * gtafenster.HALTEN if id_ == "fenster.warnung" else 0))
+            else:
+                dauern += [st[1] * (st[2] + st[3]) for j, st in enumerate(w) if auswahl is None or j in auswahl]
+        holen = holen_zeiten(folgen[0][0], folgen[0][1]) if folgen else (0, 0, 0)
+        vorlauf = sum(holen) if not winapi.ist_aktiv(h) else 0             # GTA nach vorne holen (System)
+        gesamt = max(1, sum(dauern) * mal + vorlauf)
+        marken, t = [], vorlauf
+        for _ in range(mal):
+            for d in dauern:
+                marken.append(t / gesamt)
+                t += d
+        self.db_test_gesamt, self.db_test_marken = gesamt, marken[1:] if not vorlauf else marken
+        self.db_test_system = [(0.0, vorlauf / gesamt)] if vorlauf else []
+        self.db_test_start = zeit.jetzt()
+        self.db_test_laeuft, self.db_test_abbruch, self.db_test_jetzt = True, False, None
+        self.fenster.aktualisieren()
+        protokoll(f"Debug: teste {mal}x " + ", ".join(f"{i} ({z}){'' if x is None else ' Schritte ' + ','.join(str(j + 1) for j in x)}"
+                                              for i, z, x in folgen))
+
+        def warte(ms: float) -> bool:
+            ende = zeit.jetzt() + ms
+            while zeit.jetzt() < ende:
+                if self.db_test_abbruch:
+                    return False
+                zeit.schlafen(min(50, ende - zeit.jetzt()))
+            return True
+
+        def lauf():
+            from Lib import eingabe, tasten
+            grund = ""
+            tasten.kuerzel.sperren("debugtest", lambda: setattr(self, "db_test_abbruch", True))
+            try:
+                if not winapi.ist_aktiv(h):     # System: Aktivieren + bis vorne + Fokus + Ankommen (je Bereich)
+                    self.db_test_jetzt = ("", "system", None, "")
+                    signale.aktualisieren()
+                    eingabe.win_activate(h, holen[0])
+                    if not eingabe.win_wait_active(h, 5, holen[1]):
+                        grund = "GTA kam nicht nach vorne"
+                    zeit.schlafen(holen[2])
+                if not grund:
+                    eingabe.reset_all_keys()
+                    winapi.eingaben_sperren(True)
+                for runde in range(mal):
+                    if grund:
+                        break
+                    if mal > 1:
+                        self.db_test_runde = f"{runde + 1}/{mal}"
+                        signale.aktualisieren()
+                    for id_, satz, auswahl in folgen:
+                        if grund:
+                            break
+                        w = timings.holen(id_, satz)
+                        if auswahl is not None and isinstance(w, list):     # nur die angekreuzten Schritte
+                            w = [w[j] for j in auswahl if j < len(w)]
+                        if id_ == "fenster.warnung":     # wie im echten Ablauf: Leertaste, warten, Hinweis bestätigen
+                            vorher = gtafenster.art(h)
+                            w = [["Space", 1, gtafenster.HALTEN, w]]
+                            nachher = [["Enter", 1, gtafenster.HALTEN, 0]]
+                        else:
+                            vorher, nachher = None, []
+                        if isinstance(w, int):
+                            if not warte(w):
+                                grund = "Abgebrochen"
+                            continue
+                        for si, (taste, n, halten, pause) in enumerate(w):
+                            self.db_test_jetzt = (self.db_test_runde, id_,
+                                                  auswahl[si] if auswahl is not None and si < len(auswahl) else si, taste)
+                            signale.aktualisieren()
+                            for _ in range(n):
+                                if self.db_test_abbruch:
+                                    grund = "Abgebrochen"
+                                elif not winapi.gta_aktiv():
+                                    grund = "GTA ist nicht mehr vorne – abgebrochen"
+                                if grund:
+                                    break
+                                if taste:
+                                    k = timings.TASTEN[taste]
+                                    eingabe.send(k, False)
+                                    warte(halten)
+                                    eingabe.send(k, True)
+                                if not warte(pause):
+                                    grund = "Abgebrochen"
+                            if grund:
+                                break
+                        if nachher and not grund:          # noch nicht umgestellt -> der Hinweis steht: Enter
+                            hh = winapi.gta_fenster()
+                            if hh and gtafenster.art(hh) == vorher and winapi.gta_aktiv():
+                                k = timings.TASTEN["Enter"]
+                                eingabe.send(k, False)
+                                warte(gtafenster.HALTEN)
+                                eingabe.send(k, True)
+            except Exception as e:
+                grund = repr(e)
+                protokoll(f"Debug: Test-Fehler {e!r}")
+            finally:
+                winapi.eingaben_sperren(False)
+                tasten.kuerzel.entsperren("debugtest")
+                self.db_test_laeuft = False
+                self.db_test_runde = ""
+                self.db_test_jetzt = None
+            protokoll(f"Debug: Test {'fertig' if not grund else 'beendet: ' + grund}")
+            self.db_test_ende = (ue(grund), "fehler" if grund != "Abgebrochen" else "warn") if grund else (
+                ue("Fertig: {1}× gesendet", mal), "ok")
+            signale.aktualisieren()
+        threading.Thread(target=lauf, name="Debug-Test", daemon=True).start()
+        return ""
 
     # --- Platz des GTA-Fensters (Einstellungen -> Hub) ---------------------------
     def gta_platz_setzen(self, x: int, y: int) -> None:
@@ -2187,6 +3309,32 @@ class Hub(QObject):
                 signale.info(ue("GTA nicht gestartet – {1}", konten.fehler), 6000)
             signale.aktualisieren()
         threading.Thread(target=lauf, name="Konto jetzt", daemon=True).start()
+
+    def gta_minimieren_geht(self) -> str:
+        """"" = GTA lässt sich jetzt minimieren, sonst warum nicht."""
+        h = winapi.gta_fenster()
+        if not h:
+            return ue("GTA läuft nicht")
+        if winapi.minimiert(h):
+            return ue("GTA ist schon minimiert")
+        if (cashflow.sequenz_aktiv or arenagrind.laeuft() or makros.laeuft or gtastart.laeuft or gtafenster.laeuft
+                or getattr(self, "gta_modus_laeuft", False) or getattr(self, "db_test_laeuft", False)):
+            return ue("Geht nicht, solange ein Skript Tasten schickt")
+        return ""
+
+    def gta_minimieren_klick(self) -> None:
+        grund = self.gta_minimieren_geht()
+        if grund:
+            self.info(grund, 2000)
+            return
+        winapi.minimieren(winapi.gta_fenster())
+        protokoll("GTA von Hand minimiert (Knopf)")
+        self.fenster.aktualisieren()
+
+    def gta_ton_klick(self) -> None:
+        stumm = gtaton.umschalten()
+        self.info(ue("🔇 GTA stumm") if stumm else ue("🔊 GTA-Ton wieder an"), 1500)
+        self.fenster.aktualisieren()
 
     def gta_schliessen_klick(self) -> None:
         if not gta.gta_da():

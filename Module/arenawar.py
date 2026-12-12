@@ -148,7 +148,7 @@ def panik() -> None:
     for n in ("LauncherLauncher.exe", "Launcher.exe", "RockstarService.exe", "RockstarErrorHandler.exe",
               "SocialClubHelper.exe"):
         _prozess_schliessen(n)
-    zeit.ahk_sleep(zeit.zufall(2000))
+    zeit.schlafen(zeit.zufall(2000))
     restore_original_gta_settings()
     tasten.kuerzel.entsperren("arena")                # falls der Thread noch hängt
     from Module import nacht
@@ -673,7 +673,7 @@ def set_fan_control_profile(profil: str, frei: bool = False) -> None:
 
 def _sleep(ms: float, pruefen: bool = True) -> None:
     """Wie AutoHotkeys Sleep(ms) – gleiche echte Dauer (Lib\\zeit.py)."""
-    ende = zeit.jetzt() + zeit.ahk(ms)
+    ende = zeit.jetzt() + ms
     while True:
         if pruefen:
             _pruefen()
@@ -736,7 +736,7 @@ def _win_wait_gta(sekunden: float) -> bool:
         if zeit.jetzt() > bis:
             return False
         _sleep(50)
-    zeit.ahk_sleep(eingabe.WIN_DELAY)
+    zeit.schlafen(eingabe.WIN_DELAY)
     return True
 
 
@@ -813,7 +813,7 @@ def _fenster_schliessen(klasse: str, exe: str = "") -> None:
     for h in winapi.fenster_liste():
         if winapi.fenster_klasse(h) == klasse and (not exe or winapi.prozess_name(winapi.fenster_pid(h)) == exe.lower()):
             winapi.schliessen(h)
-            zeit.ahk_sleep(eingabe.WIN_DELAY)
+            zeit.schlafen(eingabe.WIN_DELAY)
             return
 
 

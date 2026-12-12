@@ -411,7 +411,7 @@ def taste(k: str, halten: float, warten: float) -> None:
             raise Stopp(f"Controller-Fehler: {e}")
     else:
         eingabe.send(TASTE[k], False)
-        zeit.ahk_sleep(zeit.zufall(halten))
+        zeit.schlafen(zeit.zufall(halten))
         eingabe.send(TASTE[k], True)
     rsleep(warten)
 

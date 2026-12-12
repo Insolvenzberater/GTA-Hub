@@ -1,0 +1,177 @@
+"""Texterkennung (OCR) – die in Windows eingebaute Windows.Media.Ocr, ohne Download.
+
+Ein kleiner PowerShell-Helfer (Lib\\ocr.ps1) läuft unsichtbar im Hintergrund (kein Fenster, auch nicht
+über GTA) und liest Bilder, die der Hub ihm als PNG gibt. Start einmal ~1 s, danach 5–30 ms je Bild.
+
+Wofür (Wunsch 12.12.): Cashflow-Safes. In der Vinewood-Club-App steht unter der Safe-Liste
+„Dein Tresor (Schrotthandel) ist leer.“ – dann muss der Hub dort nicht Enter drücken und 7 s warten.
+FindText ging dafür nicht (Menü halb durchsichtig, Größe je nach Auflösung); OCR liest den Text
+unabhängig von Größe und Lage. Vorher wird nur die fast weiße Schrift behalten (Weißfilter), so stört
+ein heller Hintergrund hinter dem abgedunkelten Feld kaum.
+"""
+import difflib
+import os
+import queue
+import re
+import subprocess
+import threading
+
+import cv2
+import numpy as np
+
+from . import pfade
+from .protokoll import protokoll
+
+SKRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ocr.ps1")
+START_MAX = 10.0                 # s: so lange darf der Helfer zum Starten brauchen
+_proc = None
+_antworten: "queue.Queue[str]" = queue.Queue()
+_lock = threading.Lock()
+_kaputt = ""                     # Grund, falls OCR hier nicht geht (dann nie wieder versuchen)
+
+
+def _lesen_thread(p) -> None:
+    for zeile in p.stdout:
+        _antworten.put(zeile.rstrip("\r\n"))
+    _antworten.put("ENDE")
+
+
+def starten() -> bool:
+    """Helfer starten (falls noch nicht). False = OCR geht hier nicht (steht im Protokoll)."""
+    global _proc, _kaputt
+    with _lock:
+        if _proc and _proc.poll() is None:
+            return True
+        if _kaputt:
+            return False
+        try:
+            _proc = subprocess.Popen(
+                ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", SKRIPT],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+                encoding="utf-8", errors="replace", bufsize=1, creationflags=subprocess.CREATE_NO_WINDOW)
+        except OSError as e:
+            _kaputt = f"PowerShell startet nicht ({e})"
+            protokoll("OCR: " + _kaputt)
+            return False
+        while not _antworten.empty():
+            _antworten.get_nowait()
+        threading.Thread(target=_lesen_thread, args=(_proc,), daemon=True).start()
+        try:
+            a = _antworten.get(timeout=START_MAX)
+        except queue.Empty:
+            a = "FEHLER kein Start in 10 s"
+        if a != "BEREIT":
+            _kaputt = a.removeprefix("FEHLER ").strip() or "unbekannt"
+            protokoll("OCR geht nicht: " + _kaputt)
+            _stoppen()
+            return False
+        protokoll("OCR bereit (Windows-Texterkennung)")
+        return True
+
+
+def geht() -> bool:
+    """False, wenn die Texterkennung hier nicht geht (dann versucht der Hub es nicht weiter)."""
+    return not _kaputt
+
+
+def _stoppen() -> None:
+    global _proc
+    p, _proc = _proc, None
+    if not p:
+        return
+    try:
+        p.stdin.write("ENDE\n")
+        p.stdin.flush()
+        p.wait(1.5)
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        p.kill()
+
+
+def stoppen() -> None:
+    with _lock:
+        _stoppen()
+
+
+def text(bild: np.ndarray, timeout: float = 2.0):
+    """Text in einem Bild (BGR/BGRA/Grau). -> str (Zeilen mit " | ") oder None, wenn es nicht ging."""
+    if not starten():
+        return None
+    datei = os.path.normpath(pfade.daten("ocr.png"))      # Windows-OCR mag keine „/“ im Pfad
+    with _lock:
+        if not _proc or _proc.poll() is not None:
+            return None
+        try:
+            pfade.daten_anlegen()
+            if not cv2.imwrite(datei, bild):
+                return None
+            while not _antworten.empty():
+                _antworten.get_nowait()
+            _proc.stdin.write(datei + "\n")
+            _proc.stdin.flush()
+            a = _antworten.get(timeout=timeout)
+        except (OSError, ValueError, queue.Empty):
+            return None
+    return a[3:] if a.startswith("OK ") else None
+
+
+# ------------------------------------------------------------------------------
+# Safes der Vinewood-Club-App
+# ------------------------------------------------------------------------------
+
+def menue_ausschnitt(bgra: np.ndarray) -> np.ndarray:
+    """Linke obere Ecke des GTA-Bilds, in der das Handy-/App-Menü steht (mit Reserve)."""
+    h, w = bgra.shape[:2]
+    return bgra[: int(h * 0.62), : int(w * 0.42)]
+
+
+def vorbereiten(bgra: np.ndarray) -> list:
+    """Bilder für die OCR: 1. nur die fast weiße Schrift (schwarz auf weiß), 2. das Bild selbst.
+    Kleine Fenster (z. B. 1024×768) werden vergrößert – die OCR liest Schrift ab ~20 px Höhe sicher."""
+    bgr = bgra[:, :, :3] if bgra.ndim == 3 and bgra.shape[2] == 4 else bgra
+    h = bgr.shape[0]
+    if h < 700:                                # Ausschnitt aus einem kleinen Fenster
+        f = 1400 / max(1, h) * 0.62
+        bgr = cv2.resize(bgr, None, fx=f, fy=f, interpolation=cv2.INTER_CUBIC)
+    weiss = (bgr.min(axis=2) > 200).astype(np.uint8)
+    return [np.ascontiguousarray(255 - weiss * 255), np.ascontiguousarray(bgr)]
+
+
+_TRESOR = re.compile(r"tresor\s*\(\s*([^()|]{3,40}?)\s*\)(.{0,25})", re.IGNORECASE)
+_LEER = re.compile(r"\b[lI1|i]ee?r\b", re.IGNORECASE)
+
+
+def tresor_lesen(t: str):
+    """OCR-Text -> (Safe-Name, leer?) oder None, wenn keine Tresor-Zeile drinsteht."""
+    if not t:
+        return None
+    flach = re.sub(r"\s*\|\s*", " ", t)        # „… ist | leer.“ über zwei Zeilen
+    m = _TRESOR.search(flach)
+    if not m:
+        return None
+    rest = m.group(2)
+    return m.group(1).strip(), bool(_LEER.search(rest))
+
+
+def gleicher_name(a: str, b: str) -> bool:
+    """Lesefehler verzeihen (z. B. „WaschanIage“ statt „Waschanlage“)."""
+    def n(s):
+        return re.sub(r"[^a-zäöüß]", "", s.lower().replace("i", "l"))
+    return difflib.SequenceMatcher(None, n(a), n(b)).ratio() >= 0.8
+
+
+letzter_text = ""                # zuletzt gelesen (fürs Protokoll, wenn nichts erkannt wurde)
+
+
+def safe(bgra: np.ndarray):
+    """GTA-Bild -> (Safe-Name, leer?) oder None. Weißfilter zuerst, sonst das Bild selbst
+    (im kleinen Fenster liest das Bild selbst oft besser – die dünne Schrift ist dort nicht mehr reinweiß)."""
+    global letzter_text
+    texte = []
+    for b in vorbereiten(menue_ausschnitt(bgra)):
+        t = text(b)
+        texte.append(t or "")
+        e = tresor_lesen(t)
+        if e:
+            return e
+    letzter_text = " // ".join(texte)
+    return None

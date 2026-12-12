@@ -11,7 +11,7 @@ Eine Folge ist eine Liste von Schritten [Taste, Anzahl, Halten ms, Pause ms]. Ta
 Zeiten von vorher); in Daten\\timings.json liegen nur deine Änderungen. Geändert wirkt sofort: jede
 Folge holt sich ihre Zeiten beim Start neu.
 
-Makros: AutoHotkey-Zeiten wie im alten Hub (1 ms Sleep ≈ 15,6 ms echt, siehe Lib\\zeit.py).
+Alle Zeiten sind echte Millisekunden: Halten = Taste runter bis hoch, Pause = Taste hoch bis zur nächsten.
 """
 import copy
 import json
@@ -27,6 +27,27 @@ SAETZE = ("60", "120")
 TASTEN = {"Esc": "vk1Bsc001", "q": "vk51sc010", "w": "vk57sc011", "a": "vk41sc01E", "s": "vk53sc01F",
           "d": "vk44sc020", "Enter": "vk0Dsc01C", "Space": "vk20sc039", "BackSpace": "vk08sc00E",
           "Up": "vk26sc148", "Down": "vk28sc150", "Right": "vk27sc14D", "M": "vk4Dsc032", "F5": "vk74sc03F"}
+# Weitere Tasten für die Seite Debug (Buchstaben/Zahlen ohne Scan-Code: Windows nimmt den deines Layouts)
+for _c in "abcdefghijklmnopqrstuvwxyz":
+    TASTEN.setdefault(_c, "vk%02X" % ord(_c.upper()))
+TASTEN["m"] = TASTEN["M"]
+for _i in range(10):
+    TASTEN[str(_i)] = "vk%02X" % (0x30 + _i)
+for _i, _sc in enumerate((0x3B, 0x3C, 0x3D, 0x3E, 0x3F, 0x40, 0x41, 0x42, 0x43, 0x44, 0x57, 0x58)):
+    TASTEN.setdefault(f"F{_i + 1}", "vk%02Xsc%03X" % (0x70 + _i, _sc))
+TASTEN.update({"Tab": "vk09sc00F", "Left": "vk25sc14B", "Shift": "vkA0sc02A", "Ctrl": "vkA2sc01D",
+               "Alt": "vkA4sc038", "Linksklick": "lbutton", "Rechtsklick": "rbutton", "Mittelklick": "mbutton",
+               "Maustaste 4": "xbutton1", "Maustaste 5": "xbutton2"})
+# Auswahl im Tasten-Menü der Seite Debug
+TASTEN_GRUPPEN = (
+    ("Menü", ("Enter", "BackSpace", "Esc", "Space", "Tab")),
+    ("Pfeile", ("Up", "Down", "Left", "Right")),
+    ("Buchstaben", tuple("abcdefghijklmnopqrstuvwxyz")),
+    ("Zahlen", tuple("0123456789")),
+    ("F-Tasten", tuple(f"F{_i}" for _i in range(1, 13))),
+    ("Sondertasten", ("Shift", "Ctrl", "Alt")),
+    ("Maus", ("Linksklick", "Rechtsklick", "Mittelklick", "Maustaste 4", "Maustaste 5")),
+)
 
 
 def _w(ms):                    # nur warten
@@ -34,31 +55,33 @@ def _w(ms):                    # nur warten
 
 
 # ------------------------------------------------------------------------------
-# Standardwerte (= die Zeiten im Code bis 12.12.)
-# ------------------------------------------------------------------------------
-_H = 50                        # Fenster/Vollbild: Haltezeit je Taste
-_NAV, _VOR_OK = 400, 300
+# Standardwerte in echten ms. Bis 12.12. standen hier AutoHotkey-Zeiten (Sleep in 15,6-ms-Schritten
+# plus 15,6 ms Tastenpause nach jedem Runter/Hoch). Umgerechnet auf die Dauer, die GTA wirklich bekam,
+# auf 5 ms gerundet; Werte ab 1 s blieben (Unterschied unter 16 ms).
+_H = 65                        # Fenster/Vollbild: Haltezeit je Taste (vorher 50 AHK)
+_NAV, _VOR_OK = 420, 295       # vorher 400 / 300 AHK
 _M, _HG, _L, _A, _SAFE = 1500, 3000, 6000, 2000, 7000      # Cashflow: Menü, Hangar, Lager, Agent, Safe
+_CH = 30                       # Cashflow: Haltezeit je Taste (vorher 20 AHK)
 
 
 def _cashflow_run():
-    s = [["Up", 1, 20, _M], ["Right", 1, 20, _M], ["Enter", 1, 20, _M], ["Up", 1, 20, _M], ["Enter", 1, 20, _M],
-         ["Enter", 1, 20, _HG],
-         ["Down", 1, 20, _M], ["w", 1, 50, 100], ["Enter", 1, 20, _M], ["Enter", 1, 20, _L]]
+    s = [["Up", 1, _CH, _M], ["Right", 1, _CH, _M], ["Enter", 1, _CH, _M], ["Up", 1, _CH, _M], ["Enter", 1, _CH, _M],
+         ["Enter", 1, _CH, _HG],
+         ["Down", 1, _CH, _M], ["w", 1, 65, 115], ["Enter", 1, _CH, _M], ["Enter", 1, _CH, _L]]
     for _ in range(4):
-        s += [["Down", 1, 20, _M], ["w", 1, 50, 100], ["Enter", 1, 20, _L]]
-    s += [["BackSpace", 1, 20, _M], ["Down", 1, 20, _M], ["w", 1, 50, 100], ["Enter", 1, 20, _M],
-          ["Enter", 1, 20, _A], ["Down", 1, 20, _M], ["w", 1, 50, 100], ["Enter", 1, 20, _A],
-          ["BackSpace", 1, 20, _M], ["BackSpace", 1, 20, _M], ["BackSpace", 1, 20, _M], ["BackSpace", 1, 20, 20]]
+        s += [["Down", 1, _CH, _M], ["w", 1, 65, 115], ["Enter", 1, _CH, _L]]
+    s += [["BackSpace", 1, _CH, _M], ["Down", 1, _CH, _M], ["w", 1, 65, 115], ["Enter", 1, _CH, _M],
+          ["Enter", 1, _CH, _A], ["Down", 1, _CH, _M], ["w", 1, 65, 115], ["Enter", 1, _CH, _A],
+          ["BackSpace", 1, _CH, _M], ["BackSpace", 1, _CH, _M], ["BackSpace", 1, _CH, _M], ["BackSpace", 1, _CH, 35]]
     return s
 
 
 def _cashflow_safes():
-    s = [_w(2000), ["Up", 1, 20, _M], ["Right", 1, 20, _M], ["Enter", 1, 20, _M], ["Enter", 1, 20, _M],
-         ["Enter", 1, 20, _SAFE]]
+    s = [_w(2000), ["Up", 1, _CH, _M], ["Right", 1, _CH, _M], ["Enter", 1, _CH, _M], ["Enter", 1, _CH, _M],
+         ["Enter", 1, _CH, _SAFE]]
     for _ in range(6):
-        s += [["Down", 1, 20, _M], ["w", 1, 50, 100], ["Enter", 1, 20, _SAFE]]
-    s += [["BackSpace", 4, 20, _M]]
+        s += [["Down", 1, _CH, _M], ["w", 1, 65, 115], ["Enter", 1, _CH, _SAFE]]
+    s += [["BackSpace", 4, _CH, _M]]
     return s
 
 
@@ -66,8 +89,8 @@ def _cashflow_safes():
 BEREICHE = {
     "allgemein": [
         ("fenster.anfang", "Vollbild/Fenster: Menü bis Bildschirmtyp", "folge", [
-            ["BackSpace", 5, _H, 100], _w(3000), ["Esc", 1, _H, 2000], ["q", 3, _H, 600], _w(1200),
-            ["Enter", 1, _H, 800], ["s", 6, _H, _NAV], _w(_VOR_OK), ["Enter", 1, _H, 1200], ["s", 3, _H, _NAV]]),
+            ["BackSpace", 5, _H, 125], _w(3000), ["Esc", 1, _H, 2000], ["q", 3, _H, 625], _w(1200),
+            ["Enter", 1, _H, 815], ["s", 6, _H, _NAV], _w(_VOR_OK), ["Enter", 1, _H, 1200], ["s", 3, _H, _NAV]]),
         ("fenster.rein", "Fenster: Bildschirmtyp, Auflösung, FPS 120 → 60", "folge", [
             ["d", 2, _H, _NAV], ["s", 1, _H, _NAV], ["d", 1, _H, _NAV], ["s", 1, _H, _NAV], ["d", 5, _H, _NAV],
             _w(_VOR_OK)]),
@@ -75,40 +98,73 @@ BEREICHE = {
             ["a", 2, _H, _NAV], ["s", 1, _H, _NAV], ["a", 5, _H, _NAV], _w(_VOR_OK)]),
         ("fenster.warnung", "Nach der Leertaste bis zum Hinweis „Verbindungsabbrüche“", "wert", 1500),
         ("fenster.nach_umstellen", "Nach dem Umstellen bis „Einstellungen beibehalten?“", "wert", 1500),
-        ("fenster.behalten", "Beibehalten + raus aus dem Menü", "folge", [["Enter", 1, _H, 1200], ["Esc", 3, _H, 700]]),
-        ("fenster.verwerfen", "Nicht umgestellt: raus aus dem Menü", "folge", [["Esc", 3, _H, 700]]),
+        ("fenster.behalten", "Beibehalten + raus aus dem Menü", "folge", [["Enter", 1, _H, 1200], ["Esc", 3, _H, 720]]),
+        ("fenster.verwerfen", "Nicht umgestellt: raus aus dem Menü", "folge", [["Esc", 3, _H, 720]]),
+        # Systemzeiten (türkis auf der Seite Debug): Fenster-Befehle und Warten, keine Tasten
+        ("fenster.sys_aktivieren", "Aktivieren", "wert", 110),
+        ("fenster.sys_fokus", "Fokus", "wert", 110),
+        ("fenster.sys_ankommen", "Ankommen", "wert", 500),
+        ("fenster.sys_schieben", "Verschieben", "wert", 500),
+        ("fenster.sys_takt", "Prüftakt", "wert", 250),
+        ("fenster.sys_limit", "Zeitlimit", "wert", 10000),
+        ("fenster.sys_zurueck", "Zurückholen", "wert", 500),
     ],
     "cashflow": [
-        ("cashflow.anfang", "Vor jedem Run: Menüs zu", "folge", [["BackSpace", 5, 20, 50]]),
+        ("cashflow.anfang", "Vor jedem Run: Menüs zu", "folge", [["BackSpace", 5, _CH, 65]]),
         ("cashflow.run", "Run: Hangar, Lager 1–5, Agenten", "folge", _cashflow_run()),
         ("cashflow.safes", "Safes leeren (jeder 5. Run)", "folge", _cashflow_safes()),
-        ("cashflow.afk", "Anti-AFK (Tastatur)", "folge", [["BackSpace", 3, 20, 50], _w(100), ["w", 1, 500, 0],
-                                                           ["s", 1, 500, 0]]),
+        ("cashflow.afk", "Anti-AFK (Tastatur)", "folge", [["BackSpace", 3, _CH, 65], _w(110), ["w", 1, 515, 15],
+                                                           ["s", 1, 515, 15]]),
         ("cashflow.fokus", "Nach dem Holen von GTA bis zur ersten Taste (Run)", "wert", 500),
         ("cashflow.fokus_minimiert", "… zusätzlich, wenn GTA minimiert war", "wert", 1500),
-        ("cashflow.afk_rein", "Nach dem Holen von GTA bis zur ersten Taste (Anti-AFK)", "wert", 100),
+        ("cashflow.afk_rein", "Nach dem Holen von GTA bis zur ersten Taste (Anti-AFK)", "wert", 110),
+        ("cashflow.sys_aktivieren", "Aktivieren", "wert", 110),
+        ("cashflow.sys_lesen", "Lesen", "wert", 1500),
+        ("cashflow.sys_leer", "Leer", "wert", 300),
+        ("cashflow.sys_fokus", "Fokus", "wert", 110),
     ],
     "makros": [
-        ("makro.f1", "F1 Snack-Menü", "folge", [["BackSpace", 2, 1, 1], ["BackSpace", 1, 1, 50], ["M", 1, 100, 1],
-                                                 ["Up", 7, 1, 1], ["Enter", 1, 1, 1], ["Down", 2, 1, 1],
-                                                 ["Enter", 1, 1, 1]]),
-        ("makro.f2", "F2 Panzerungs-Menü", "folge", [["BackSpace", 2, 1, 1], ["BackSpace", 1, 1, 50], ["M", 1, 30, 1],
-                                                      ["Up", 7, 1, 1], ["Enter", 1, 1, 1], ["Down", 1, 1, 1],
-                                                      ["Enter", 1, 1, 1], ["Up", 3, 1, 1]]),
-        ("makro.f3", "F3 Auto einlagern", "folge", [["BackSpace", 3, 1, 1], ["M", 1, 30, 1], ["Up", 9, 1, 1],
-                                                     ["Enter", 1, 1, 1], ["Up", 3, 1, 1], ["Enter", 1, 1, 1],
-                                                     ["BackSpace", 3, 1, 1]]),
-        ("makro.f5", "F5 Sparrow bestellen", "folge", [["BackSpace", 3, 1, 1], ["M", 1, 30, 1], ["Up", 8, 1, 1],
-                                                        ["Enter", 1, 1, 1], ["Up", 2, 1, 1], ["Enter", 1, 1, 1],
-                                                        ["Down", 1, 1, 1], ["Enter", 1, 1, 1]]),
-        ("makro.f6", "F6 Sparrow einlagern", "folge", [["BackSpace", 3, 1, 1], ["M", 1, 30, 1], ["Up", 8, 1, 1],
-                                                        ["Enter", 1, 1, 1], ["Up", 2, 1, 1], ["Enter", 1, 1, 1],
-                                                        ["Down", 3, 1, 1], ["Enter", 1, 1, 1], ["Up", 2, 1, 1],
-                                                        ["Enter", 1, 1, 1], ["BackSpace", 4, 1, 1]]),
-        ("makro.m3", "M3 GTA Instant Stop (echte ms)", "folge", [["F5", 1, 350, 115], ["Esc", 1, 82, 0]]),
+        ("makro.f1", "F1 Snack-Menü", "folge", [["BackSpace", 2, 30, 30], ["BackSpace", 1, 30, 65], ["M", 1, 125, 30],
+                                                 ["Up", 7, 30, 30], ["Enter", 1, 30, 30], ["Down", 2, 30, 30],
+                                                 ["Enter", 1, 30, 30]]),
+        ("makro.f2", "F2 Panzerungs-Menü", "folge", [["BackSpace", 2, 30, 30], ["BackSpace", 1, 30, 65], ["M", 1, 45, 30],
+                                                      ["Up", 7, 30, 30], ["Enter", 1, 30, 30], ["Down", 1, 30, 30],
+                                                      ["Enter", 1, 30, 30], ["Up", 3, 30, 30]]),
+        ("makro.f3", "F3 Auto einlagern", "folge", [["BackSpace", 3, 30, 30], ["M", 1, 45, 30], ["Up", 9, 30, 30],
+                                                     ["Enter", 1, 30, 30], ["Up", 3, 30, 30], ["Enter", 1, 30, 30],
+                                                     ["BackSpace", 3, 30, 30]]),
+        ("makro.f5", "F5 Sparrow bestellen", "folge", [["BackSpace", 3, 30, 30], ["M", 1, 45, 30], ["Up", 8, 30, 30],
+                                                        ["Enter", 1, 30, 30], ["Up", 2, 30, 30], ["Enter", 1, 30, 30],
+                                                        ["Down", 1, 30, 30], ["Enter", 1, 30, 30]]),
+        ("makro.f6", "F6 Sparrow einlagern", "folge", [["BackSpace", 3, 30, 30], ["M", 1, 45, 30], ["Up", 8, 30, 30],
+                                                        ["Enter", 1, 30, 30], ["Up", 2, 30, 30], ["Enter", 1, 30, 30],
+                                                        ["Down", 3, 30, 30], ["Enter", 1, 30, 30], ["Up", 2, 30, 30],
+                                                        ["Enter", 1, 30, 30], ["BackSpace", 4, 30, 30]]),
+        ("makro.m3", "M3 GTA Instant Stop", "folge", [["F5", 1, 350, 115], ["Esc", 1, 82, 0]]),
+        ("makro.sys_aktivieren", "Aktivieren", "wert", 110),
     ],
 }
 _EINTRAG = {e[0]: e for liste in BEREICHE.values() for e in liste}
+
+# Was eine Systemzeit genau ist (Seite Debug: Tooltip und Statuszeile). Erkennbar an ".sys_" in der id.
+SYSTEM_INFO = {
+    "fenster.sys_aktivieren": "Nach dem Aktivieren von GTA – nur wenn GTA nicht schon vorne ist",
+    "fenster.sys_fokus": "Nachdem GTA wirklich vorne ist – nur wenn es nicht schon vorne war",
+    "fenster.sys_ankommen": "Bis GTA nach dem Holen Tasten annimmt – nur wenn es nicht schon vorne war",
+    "fenster.sys_schieben": "Nach dem Schieben des Fensters auf den Hauptmonitor",
+    "fenster.sys_takt": "So oft schaut der Hub, ob GTA umgestellt hat",
+    "fenster.sys_limit": "So lange darf GTA zum Umstellen brauchen, sonst raus mit Esc",
+    "fenster.sys_zurueck": "Nur falls GTA dabei den Fokus verliert: nach dem Zurückholen",
+    "cashflow.sys_aktivieren": "Nach dem Aktivieren von GTA (holt es auch aus dem Minimieren)",
+    "cashflow.sys_fokus": "Nachdem GTA wirklich vorne ist",
+    "cashflow.sys_lesen": "Safes: so lange liest der Hub (Windows-Texterkennung), bis der Text zum neuen Safe gehört",
+    "cashflow.sys_leer": "Safes: steht „ist leer“ da, statt Enter + langer Pause nur so lange warten",
+    "makro.sys_aktivieren": "Nach dem Aktivieren von GTA, vor der ersten Taste",
+}
+
+
+def ist_system(id_: str) -> bool:
+    return ".sys_" in id_
 MAKRO_SATZ = "120"                       # Makros: immer bei deinen 120 FPS
 
 # Makros auf der Seite Debug: je Eintrag ein Punkt unter „Makros“ im Dropdown, darin Untergruppen.
@@ -120,7 +176,7 @@ MAKRO_REITER = (
         ("Inventar", "F1 und F2", ("makro.f1", "makro.f2")),
         ("Fahrzeuge", "F3, F5 und F6", ("makro.f3", "makro.f5", "makro.f6")))),
     ("instantstop", "Instant Stop", (
-        ("Instant Stop", "mittlere Maustaste – echte Millisekunden, keine AutoHotkey-Zeiten", ("makro.m3",)),)),
+        ("Instant Stop", "mittlere Maustaste", ("makro.m3",)),)),
 )
 FENSTER_SATZ = {"rein": "120", "raus": "60"}   # ins Fenster startet bei 120, zurück bei 60
 

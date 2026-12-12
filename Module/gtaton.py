@@ -6,6 +6,9 @@ Hintergrund weiter Ton ab. Deshalb, für jedes GTA (egal ob vom Hub oder von dir
   GTA vorne       -> wieder laut
 Nur GTA selbst – deine anderen Programme und die Windows-Lautstärke bleiben, wie sie sind.
 
+Dazu der Knopf 🔇 in der Seitenleiste (Wunsch 12.12.): GTA immer stumm, auch vorne – gemerkt in
+hub.ini [GTA] Stumm. Beim Beenden des Hubs trotzdem laut (sonst bliebe GTA für immer stumm).
+
 Windows merkt sich "stumm" pro Programm, auch über einen GTA-Neustart hinweg. Daher
 Daten\\gta-stumm.txt: Solange sie da ist, hat der Hub GTA stumm geschaltet und macht es wieder
 laut, sobald GTA vorne ist – auch nach einem Absturz. Beim Beenden des Hubs und vor dem
@@ -17,7 +20,7 @@ import time
 
 import comtypes
 
-from Lib import gta, pfade, winapi, zeit
+from Lib import gta, ini, pfade, winapi, zeit
 from Lib.protokoll import protokoll
 
 FLAG = pfade.daten("gta-stumm.txt")
@@ -27,6 +30,7 @@ NOCH_KEIN_TON = 1000          # GTA hat noch keinen Tonkanal: jede Sekunde schau
 
 _zuletzt = 0.0
 _gemeldet_pid = 0
+von_hand = ini.lesen(pfade.daten("hub.ini"), "GTA", "Stumm", "0") == "1"   # Knopf 🔇: immer stumm
 _lock = threading.Lock()
 
 
@@ -36,7 +40,7 @@ def pruefen() -> None:
     pid = gta_pid()
     if not pid:
         return
-    if not winapi.gta_aktiv():
+    if von_hand or not winapi.gta_aktiv():
         stumm = os.path.exists(FLAG)
         if zeit.jetzt() - _zuletzt < (NACHLEGEN if stumm else NOCH_KEIN_TON):
             return
@@ -49,7 +53,7 @@ def pruefen() -> None:
                 f.write("GTA vom Hub stumm geschaltet: " + time.strftime("%Y%m%d%H%M%S"))
         except OSError:
             pass
-        if pid != _gemeldet_pid:
+        if pid != _gemeldet_pid and not von_hand:
             _gemeldet_pid = pid
             protokoll("GTA im Hintergrund -> Ton aus (vorne wieder an)")
     else:
@@ -67,6 +71,19 @@ def laut() -> None:
         except OSError:
             pass
     _zuletzt = 0.0
+
+
+def umschalten() -> bool:
+    """Knopf 🔇: GTA immer stumm an/aus. -> neuer Zustand."""
+    global von_hand, _zuletzt
+    von_hand = not von_hand
+    pfade.daten_anlegen()
+    ini.schreiben(pfade.daten("hub.ini"), "GTA", "Stumm", "1" if von_hand else "0")
+    protokoll("GTA-Ton von Hand: " + ("stumm" if von_hand else "wieder an"))
+    _zuletzt = 0.0                   # gleich beim nächsten Prüfen (300 ms) umsetzen
+    if not von_hand and winapi.gta_aktiv():
+        laut()
+    return von_hand
 
 
 def gta_pid() -> int:

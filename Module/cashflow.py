@@ -25,7 +25,7 @@ import threading
 import time
 from datetime import datetime, timezone
 
-from Lib import eingabe, gta, ini, pfade, tasten, timer, timings, vigem, winapi, zeit
+from Lib import bild, eingabe, gta, ini, ocr, pfade, tasten, timer, timings, vigem, winapi, zeit
 from Lib.protokoll import protokoll
 from Lib.sprache import ue
 
@@ -53,8 +53,7 @@ NEUSTARTS_MAX = 3                # GTA weg -> so oft hintereinander neu starten,
 PAD_HALTEN = 100                 # Controller-Tasten mind. so lange halten
 NACH_LADEN = 10000               # nach dem GTA-Start: erster Run erst 10 s nach "online"
 
-KEY = {"Up": "vk26sc148", "Down": "vk28sc150", "Right": "vk27sc14D", "Enter": "vk0Dsc01C",
-       "BackSpace": "vk08sc00E", "w": "vk57sc011", "s": "vk53sc01F", "a": "vk41sc01E", "d": "vk44sc020"}
+KEY = timings.TASTEN               # gleiche Codes wie bisher, dazu alle Tasten der Seite Debug
 # Anti-AFK (Tastatur): Folge "cashflow.afk" in Lib\timings.py – erst 3x Rücktaste (ein offenes Esc-/
 # Interaktionsmenü geht zu, sonst landen W/S darin, Wunsch 12.12.), dann W und S je 0,5 s
 INI = pfade.daten("hub.ini")
@@ -72,8 +71,12 @@ zaehler = SAFE_ALLE              # erster Durchgang leert Safes
 status = "bereit"                # bereit|laeuft|fertig|abgebrochen|gestoppt|kein_gta|pad_fehler|gta_start|start_fehler
 hochfahren = False               # GTA wird gerade gestartet
 mit_gta_start = False
-erster_run_skip = False          # blauer Knopf: erst Run, wenn 50 min seit dem letzten Einsammeln um sind
-skip_wartet = False
+einmal = False                   # „Einmal einsammeln“: ein Run, dann frei + Erinnerung, wenn wieder fällig
+manuell = ""                     # Knöpfe „Personal bestellen“ / „Safes leeren“ (12.12.): "personal" | "safes"
+_manuell_faellig = False         # Personal von Hand: war der Cooldown um? (nur dann Zeit merken)
+fenster_beim_afk = ini.lesen(INI, "Cashflow", "FensterAFK", "1") != "0"   # AFK: GTA ins Fenster (Strom sparen)
+erinnerung = 0.0                 # time.time(), wann die Erinnerung „wieder fällig“ kommt (0 = keine)
+skip_wartet = False              # erster Run wartet auf den Cooldown (letztes Einsammeln < 50 min her)
 warte_dauer = 1
 start_beginn = 0.0
 start_fehler = ""
@@ -109,12 +112,23 @@ def _gta() -> int:
 # STEUERUNG
 # ==============================================================================
 
-def start() -> bool:
-    """Fall 1: GTA läuft -> nur Cashflow. Fall 2: GTA ist zu -> erst GTA bis in eine Lobby."""
-    global mit_gta_start, status, neustarts, _nacht_offen
+def start(nur_einmal: bool = False, nur: str = "") -> bool:
+    """Fall 1: GTA läuft -> nur Cashflow. Fall 2: GTA ist zu -> erst GTA bis in eine Lobby (nur AFK).
+    nur_einmal: ein Run, dann frei (GTA muss laufen).
+    nur ("personal" | "safes", Knöpfe von Hand): nur diesen Teil, SOFORT (ohne auf den Cooldown zu warten), dann frei.
+    Personal merkt die Zeit nur, wenn der Cooldown wirklich um war (sonst lehnt GTA ab); Safes merken nie eine Zeit."""
+    global mit_gta_start, status, neustarts, _nacht_offen, einmal, manuell, _manuell_faellig
     if aktiv():
         return True
     neustarts = 0
+    manuell = nur if nur in ("personal", "safes") else ""
+    einmal = nur_einmal or bool(manuell)
+    rest = bis_cooldown_um()
+    _manuell_faellig = rest is None or rest <= 1000
+    if einmal and not _gta():
+        status = "kein_gta"
+        einmal = False
+        return False
     if not gta.gta_da():
         mit_gta_start = True
         ok = kaltstart()
@@ -123,7 +137,7 @@ def start() -> bool:
         return False
     else:
         mit_gta_start = False
-        ok = loslegen(1)                 # erster Run sofort
+        ok = loslegen(1)                 # erster Run, sobald der Cooldown um ist (unbekannt: sofort)
     if ok:
         _nacht_offen = True
     return ok
@@ -144,7 +158,7 @@ def _nach_eingaben() -> None:
     global _vorher
     zurueck, _vorher = _vorher, 0
     tasten.kuerzel.entsperren("cashflow", leise=True)
-    if gestartet and not pausiert and not hochfahren:
+    if gestartet and not pausiert and not hochfahren and not einmal:   # Einmal: GTA bleibt vorne (deins)
         from Module import gtafenster
         if gtafenster.verschoben():
             winapi.gta_passiv(zurueck)       # liegt auf dem 2. Monitor -> nur den Fokus zurückgeben
@@ -258,35 +272,117 @@ def bis_cooldown_um() -> float:
     return min(INTERVALL, max(0.0, INTERVALL - (time.time() - t) * 1000))   # Uhr verstellt: höchstens 50 min
 
 
-def loslegen(erster_run_in: float) -> bool:
+def loslegen(mindestens: float) -> bool:
+    """Erster Run frühestens nach mindestens ms – und erst, wenn 50 min seit dem letzten Einsammeln um
+    sind (UTC, je Konto; die Zeit läuft auch, wenn du nicht spielst). Nichts gemerkt: gleich (12.12.)."""
     global skip_wartet, gestartet, status, naechster_lauf, warte_dauer
     if modus == "controller" and not pad_verbinden():
         return False
-    # Blauer Knopf („Nach Cooldown“): erster Run erst, wenn 50 min seit dem letzten Einsammeln (UTC,
-    # gemerkt je Konto) um sind – die Zeit läuft auch, wenn du nicht spielst (12.12.). Schon um: sofort.
-    # Nichts gemerkt: wie bisher erst nach dem vollen Cooldown. Anti-AFK läuft in der Zeit normal.
-    skip = erster_run_skip
-    if skip:
-        rest = bis_cooldown_um()
-        erster_run_in = INTERVALL if rest is None else max(1, rest)
-        if rest is not None:
-            protokoll(f"Cashflow: zuletzt eingesammelt {_utc_text(letzter_lauf)} -> "
-                      + ("Cooldown schon um" if rest <= 1 else f"noch {round(rest / 60000)} min Cooldown"))
-        skip = erster_run_in > 1
-    skip_wartet = skip
+    rest = bis_cooldown_um()
+    erster_run_in = mindestens if manuell else max(mindestens, rest or 0)
+    if manuell:
+        protokoll(f"Cashflow: von Hand – nur {'Personal bestellen' if manuell == 'personal' else 'Safes leeren'}")
+    elif rest is not None:
+        protokoll(f"Cashflow: zuletzt eingesammelt {_utc_text(letzter_lauf)} -> "
+                  + ("Cooldown schon um" if rest <= 1 else f"noch {round(rest / 60000)} min Cooldown"))
+    skip_wartet = erster_run_in > mindestens
     gestartet = True
     status = "bereit"
     tasten.kuerzel.entsperren("cashflow")    # nach dem GTA-Start: bis zum ersten Run frei (12.12.)
-    _fenster_rein_starten()                  # GTA ins Fenster auf den 2. Monitor (der erste Run wartet)
-    plan_anti_afk()
+    if not einmal:
+        erinnerung_aus()                     # AFK sammelt selbst – keine Erinnerung nötig
+        if fenster_beim_afk:
+            _fenster_rein_starten()          # GTA ins Fenster auf den 2. Monitor (der erste Run wartet)
+        plan_anti_afk()
     naechster_lauf = zeit.jetzt() + erster_run_in
     warte_dauer = erster_run_in
     timer.starten("Cashflow-Run", erster_run_in, durchgang)
     wann = f"{round(erster_run_in / 60000)} min" if erster_run_in >= 60000 else f"{round(erster_run_in / 1000)} s"
-    protokoll(f"Cashflow gestartet ({modus}{', nach GTA-Start' if mit_gta_start else ''}"
-              f"{', blauer Knopf' if erster_run_skip else ''}), erster Run in {wann}"
+    protokoll(f"Cashflow gestartet ({modus}{', einmal' if einmal else ', AFK'}"
+              f"{', Fenster' if not einmal and fenster_beim_afk else ''}"
+              f"{', nach GTA-Start' if mit_gta_start else ''}), erster Run in {wann}"
               f"  [GTA {'hat Fokus' if winapi.gta_aktiv() else 'im Hintergrund'}]")
     return True
+
+
+def fenster_setzen(an: bool) -> None:
+    global fenster_beim_afk
+    fenster_beim_afk = an
+    pfade.daten_anlegen()
+    ini.schreiben(INI, "Cashflow", "FensterAFK", "1" if an else "0")
+
+
+# --- Erinnerung „wieder fällig“ (Einmal einsammeln / selbst gemacht) ----------------------------------
+
+def erinnerung_stellen(wann: float) -> None:
+    """Um wann (time.time()) melden, dass wieder eingesammelt werden kann – Tray-Nachricht + Geld-Sound."""
+    global erinnerung
+    erinnerung = wann
+    pfade.daten_anlegen()
+    ini.schreiben(INI, "Cashflow", "ErinnerungUTC", _utc_text(wann))
+    timer.starten("Cashflow-Erinnerung", max(0.0, (wann - time.time()) * 1000), _erinnern)
+    protokoll(f"Cashflow: Erinnerung um {time.strftime('%H:%M', time.localtime(wann))}")
+
+
+def erinnerung_aus() -> None:
+    global erinnerung
+    if erinnerung or ini.lesen(INI, "Cashflow", "ErinnerungUTC", ""):
+        ini.schreiben(INI, "Cashflow", "ErinnerungUTC", "")
+    erinnerung = 0.0
+    timer.stoppen("Cashflow-Erinnerung")
+
+
+def erinnerung_laden() -> None:
+    """Beim Hub-Start: gestellte Erinnerung wieder aufnehmen (schon vorbei = still verwerfen)."""
+    t = _utc_zeit(ini.lesen(INI, "Cashflow", "ErinnerungUTC", ""))
+    if t > time.time():
+        erinnerung_stellen(t)
+    elif t:
+        erinnerung_aus()
+
+
+def _erinnern() -> None:
+    global erinnerung
+    erinnerung = 0.0
+    ini.schreiben(INI, "Cashflow", "ErinnerungUTC", "")
+    if aktiv():                          # AFK läuft schon und sammelt selbst
+        return
+    from Lib import signale
+    protokoll("Cashflow: Erinnerung – wieder fällig")
+    signale.meldung(ue("💸 Cashflow ist fällig"), ue("Die {1} min sind um – deine Crew kann wieder los.",
+                                                    INTERVALL // 60000))
+    try:
+        from Lib import klang
+        klang.geld()
+    except Exception as e:
+        protokoll(f"Cashflow: Sound ging nicht ({e!r})")
+    signale.aktualisieren()
+
+
+def selbst_gemacht() -> None:
+    """„Selbst gemacht“: nur die Zeit merken (wie nach einem Run) und die Erinnerung stellen."""
+    global letzter_lauf, letzter_mit_safe
+    letzter_lauf, letzter_mit_safe = time.time(), False
+    _letzter_merken(letzter_lauf)
+    protokoll("Cashflow: selbst eingesammelt – Zeit gemerkt")
+    erinnerung_stellen(letzter_lauf + INTERVALL / 1000)
+
+
+def einmal_fertig() -> None:
+    """Einmal-Run ist durch: alles freigeben, Erinnerung auf „wieder fällig“ stellen."""
+    global gestartet, einmal, naechster_lauf, naechster_afk, manuell
+    timer.stoppen("Cashflow-Run")
+    timer.stoppen("Cashflow-AFK")
+    war, manuell = manuell, ""
+    gestartet, einmal = False, False
+    naechster_lauf = naechster_afk = 0.0
+    pad_trennen()
+    _beendet()
+    if letzter_lauf and war != "safes":
+        erinnerung_stellen(letzter_lauf + INTERVALL / 1000)
+    protokoll("Cashflow: " + ({"personal": "Personal bestellt", "safes": "Safes geleert"}.get(war)
+                               or "einmal eingesammelt") + " – frei")
+    signale_aktualisieren()
 
 
 def _fenster_rein_starten() -> None:
@@ -429,9 +525,10 @@ def abbrechen() -> None:
 
 def stopp() -> None:
     """Alles anhalten."""
-    global hochfahren, status, gestartet, naechster_lauf, naechster_afk, abbruch, pausiert
+    global hochfahren, status, gestartet, naechster_lauf, naechster_afk, abbruch, pausiert, einmal, manuell
     from Module import gtastart
     pausiert = False
+    einmal, manuell = False, ""
     if aktiv():
         protokoll("Cashflow gestoppt" + (" (während GTA-Start)" if hochfahren else ""))
     if hochfahren:
@@ -488,6 +585,61 @@ def _abspielen(schritte: list) -> None:
             warte(pause)
 
 
+SAFE_ENTER_MIN = 3000            # Enter mit so langer Pause = hier wird ein Safe geleert
+
+
+def _safe_pruefen(vorher):
+    """Vor dem Enter eines Safes (Wunsch 12.12.): per Windows-OCR die Beschreibung unter der Liste lesen,
+    bis sie zu einem NEUEN Safe gehört (anderer Name als beim vorigen – sonst lädt das Menü noch).
+    -> (Name, leer?) oder None = unsicher -> wie immer Enter + volle Wartezeit."""
+    h = _gta()
+    ende = zeit.jetzt() + timings.wert("cashflow.sys_lesen")
+    while not abbruch:
+        b = bild.fenster(h) if h else None
+        if b is None:
+            return None
+        e = ocr.safe(b.bgra)
+        if e and (vorher is None or not ocr.gleicher_name(e[0], vorher)):
+            return e
+        if zeit.jetzt() >= ende:
+            return None
+        zeit.schlafen(150)
+    return None
+
+
+def _safes_abspielen(schritte: list) -> None:
+    """Wie _abspielen – nur: Steht beim Safe „Dein Tresor (…) ist leer.“, kein Enter und statt der langen
+    Pause (7 s) nur cashflow.sys_leer. Im Zweifel (nichts gelesen) wie immer, ein voller Safe wird nie
+    übersprungen."""
+    global schritt_nr
+    vorher, gespart, gelesen = None, 0, True
+    for name, halten, pause in schritte:
+        if abbruch:
+            return
+        if name == "Enter" and pause >= SAFE_ENTER_MIN and gelesen:
+            e = _safe_pruefen(vorher)
+            if e:
+                vorher = e[0]
+                if e[1]:
+                    protokoll(f"Cashflow: Safe {e[0]} ist leer – kein Enter, weiter")
+                    schritt_nr += 1
+                    kurz = timings.wert("cashflow.sys_leer")
+                    gespart += max(0, pause - kurz)
+                    warte(kurz)
+                    continue
+                protokoll(f"Cashflow: Safe {e[0]} – einsammeln")
+            elif not abbruch:
+                protokoll("Cashflow: Safe nicht gelesen – wie immer"
+                          + (f" (OCR: {ocr.letzter_text[:160]})" if ocr.letzter_text else ""))
+                gelesen = ocr.geht()             # OCR geht hier gar nicht -> für die übrigen Safes nicht weiter versuchen
+        if name:
+            taste(name, halten, pause)
+        else:
+            warte(pause)
+    if gespart:
+        protokoll(f"Cashflow: Safes {gespart / 1000:.0f} s schneller (leere übersprungen)")
+
+
 def durchgang() -> None:
     global naechster_lauf, warte_dauer, skip_wartet, status, sequenz_aktiv, abbruch
     global schritt_nr, schritt_gesamt, zaehler, letzter_lauf, letzter_mit_safe, gesamt, neustarts
@@ -500,11 +652,12 @@ def durchgang() -> None:
             warte_dauer = 8000
             timer.starten("Cashflow-Run", 8000, durchgang)
             return
-        # Nächsten Durchgang sofort einplanen (auch wenn dieser hier ausfällt)
-        naechster_lauf = zeit.jetzt() + INTERVALL
-        warte_dauer = INTERVALL
+        # Nächsten Durchgang sofort einplanen (auch wenn dieser hier ausfällt) – nicht bei „Einmal“
         skip_wartet = False
-        timer.starten("Cashflow-Run", INTERVALL, durchgang)
+        if not einmal:
+            naechster_lauf = zeit.jetzt() + INTERVALL
+            warte_dauer = INTERVALL
+            timer.starten("Cashflow-Run", INTERVALL, durchgang)
         if sequenz_aktiv:
             return
         weg = not _gta() and not gta.gta_da()
@@ -512,8 +665,8 @@ def durchgang() -> None:
             status = "kein_gta"
             return
         tastatur = modus == "tastatur"
-        schritte = _schritte()
-        safe_dran = zaehler >= SAFE_ALLE
+        schritte = [] if manuell == "safes" else _schritte()
+        safe_dran = manuell == "safes" or (not manuell and zaehler >= SAFE_ALLE)
         if not weg:
             sequenz_aktiv = True
     if weg:                              # GTA abgestürzt/zu -> neu starten (AFK über Nacht)
@@ -543,11 +696,11 @@ def durchgang() -> None:
         # Am Ende ganz raus (Safe-Liste -> App -> Handy -> zu), jedes Mal mit Ladezeit –
         # bleibt ein Menü offen, hängt der nächste Run
         if not abbruch and safe_dran:
-            _abspielen(safes)
+            _safes_abspielen(safes)
             if not abbruch:
                 zaehler = 0
                 safe_geleert = True
-        if not abbruch and zaehler < SAFE_ALLE:
+        if not abbruch and zaehler < SAFE_ALLE and manuell != "safes":   # Safes von Hand: kein Personal-Run
             zaehler += 1
         if not abbruch:
             neustarts = 0
@@ -558,13 +711,17 @@ def durchgang() -> None:
                 status = "abgebrochen" if gestartet else "gestoppt"
         else:
             status = "fertig"
-            letzter_lauf = time.time()
-            letzter_mit_safe = safe_geleert
             gesamt += 1
-            try:
-                _letzter_merken(letzter_lauf)    # UTC je Konto für den blauen Knopf + Runs je Konto
-            except Exception as e:
-                protokoll(f"Cashflow: letzten Run nicht gemerkt ({e!r})")
+            if manuell == "safes" or (manuell == "personal" and not _manuell_faellig):
+                protokoll("Cashflow: von Hand – Zeit nicht neu gemerkt"
+                          + (" (Cooldown lief noch)" if manuell == "personal" else ""))
+            else:
+                letzter_lauf = time.time()
+                letzter_mit_safe = safe_geleert
+                try:
+                    _letzter_merken(letzter_lauf)    # UTC je Konto (Cooldown) + Runs je Konto
+                except Exception as e:
+                    protokoll(f"Cashflow: letzten Run nicht gemerkt ({e!r})")
         if tastatur:                         # vor sequenz_aktiv = False: sonst könnte ein Anti-AFK
             winapi.eingaben_sperren(False)   # dazwischen anfangen und wir nähmen ihm die Sperre weg
             _nach_eingaben()                 # Sperre weg, GTA in den Hintergrund
@@ -574,6 +731,8 @@ def durchgang() -> None:
         protokoll("Cashflow: Run " + ende)
         if not gestartet:
             pad_trennen()
+        elif einmal and status == "fertig":
+            einmal_fertig()
 
 
 def menues_schliessen(tastatur: bool) -> None:
@@ -583,7 +742,7 @@ def menues_schliessen(tastatur: bool) -> None:
             if not winapi.gta_aktiv():
                 break
             eingabe.send_event(KEY["BackSpace"], False)
-            zeit.ahk_sleep(20)
+            zeit.schlafen(20)
             eingabe.send_event(KEY["BackSpace"], True)
         else:
             if not pad:
@@ -592,7 +751,7 @@ def menues_schliessen(tastatur: bool) -> None:
                 pad.tap("B", PAD_HALTEN)
             except Exception:
                 break
-        zeit.ahk_sleep(200)
+        zeit.schlafen(200)
 
 
 # ==============================================================================
@@ -636,7 +795,7 @@ def anti_afk() -> None:
                 if not gestartet or pausiert or not pad or sequenz_aktiv:
                     break
                 p.tap("B", PAD_HALTEN)
-                zeit.ahk_sleep(50)
+                zeit.schlafen(50)
             for x, y, d in ablauf:
                 if not gestartet or pausiert or not pad or sequenz_aktiv:
                     break
@@ -666,11 +825,11 @@ def anti_afk() -> None:
             if name:
                 if not winapi.gta_aktiv() and not focus_gta(schnell=True):
                     break
-                eingabe.send_event(KEY[name], False)
-                zeit.ahk_sleep(halten)
-                eingabe.send_event(KEY[name], True)
+                eingabe.send(KEY[name], False)
+                zeit.schlafen(halten)
+                eingabe.send(KEY[name], True)
             if pause:
-                zeit.ahk_sleep(pause)
+                zeit.schlafen(pause)
     finally:
         winapi.eingaben_sperren(False)
         _nach_eingaben()
@@ -696,7 +855,8 @@ def taste(name: str, halten: float, warten: float) -> None:
                 w_vor = not w_vor
                 pad.stick(0, 32767 if w_vor else -32768, AFK_BEWEGUNG)
             else:
-                pad.tap(PADTASTE[name], max(halten, PAD_HALTEN))
+                if name in PADTASTE:     # Tasten ohne Controller-Gegenstück (aus der Seite Debug) überspringen
+                    pad.tap(PADTASTE[name], max(halten, PAD_HALTEN))
         except Exception as e:
             pad_fehler = str(e)
             status = "pad_fehler"
@@ -707,9 +867,9 @@ def taste(name: str, halten: float, warten: float) -> None:
             abbruch = True
             return
         k = KEY[name]                    # BlockInput hält durchgang() den ganzen Run über
-        eingabe.send_event(k, False)
-        zeit.ahk_sleep(halten)
-        eingabe.send_event(k, True)
+        eingabe.send(k, False)
+        zeit.schlafen(halten)
+        eingabe.send(k, True)
     if sequenz_aktiv:
         schritt_nr += 1
     warte(warten)
@@ -721,7 +881,7 @@ def warte(ms: float) -> None:
     while zeit.jetzt() < ende:
         if abbruch:
             return
-        zeit.ahk_sleep(min(100, ende - zeit.jetzt()))
+        zeit.schlafen(min(100, ende - zeit.jetzt()))
 
 
 def focus_gta(schnell: bool = False) -> bool:
@@ -734,16 +894,16 @@ def focus_gta(schnell: bool = False) -> bool:
         if not _vorher:
             _vorher = winapi.vordergrund()   # bekommt nach dem Run/Anti-AFK den Fokus zurück
         war_minimiert = winapi.minimiert(h)
-        eingabe.win_activate(h)              # holt GTA auch aus dem Minimieren zurück
-        if not eingabe.win_wait_active(h, 5):
+        eingabe.win_activate(h, timings.wert("cashflow.sys_aktivieren"))   # holt GTA auch aus dem Minimieren
+        if not eingabe.win_wait_active(h, 5, timings.wert("cashflow.sys_fokus")):
             return False
         if schnell:
-            zeit.ahk_sleep(timings.wert("cashflow.afk_rein"))
+            zeit.schlafen(timings.wert("cashflow.afk_rein"))
             eingabe.reset_all_keys()
             return True
-        zeit.ahk_sleep(timings.wert("cashflow.fokus"))
+        zeit.schlafen(timings.wert("cashflow.fokus"))
         if war_minimiert:                    # 12.12.: minimiert zeichnet GTA nichts – nach dem Zurückholen
-            zeit.ahk_sleep(timings.wert("cashflow.fokus_minimiert"))   # länger, bis es Bilder macht und Tasten nimmt
+            zeit.schlafen(timings.wert("cashflow.fokus_minimiert"))   # länger, bis es Bilder macht und Tasten nimmt
     eingabe.reset_all_keys()
     return True
 
@@ -757,7 +917,7 @@ def pad_verbinden() -> bool:
         pad_fehler = ""
         if pad.wartezeit >= 1000:
             protokoll(f"Controller eingesteckt – Windows brauchte {pad.wartezeit / 1000:.1f} s")
-        zeit.ahk_sleep(500)              # GTA kurz Zeit geben, den Controller zu sehen
+        zeit.schlafen(500)              # GTA kurz Zeit geben, den Controller zu sehen
         return True
     except Exception as e:
         pad = None
@@ -865,7 +1025,14 @@ def werte() -> dict:
         w["naechster"] = ue("pausiert")
         w["noch"] = zeit.dauer(_rest_run) if _rest_run and not sequenz_aktiv else "–"
     elif not gestartet or not naechster_lauf:
-        w["naechster"], w["noch"] = "–", "–"
+        if letzter_lauf:                 # nichts läuft: wann wieder fällig (50 min nach dem letzten Einsammeln)
+            faellig = letzter_lauf + INTERVALL / 1000
+            rest = (faellig - time.time()) * 1000
+            w["naechster"] = (ue("fällig {1} Uhr", time.strftime("%H:%M", time.localtime(faellig))) if rest > 0
+                              else ue("jetzt fällig"))
+            w["noch"] = zeit.dauer(rest) if rest > 0 else "–"
+        else:
+            w["naechster"], w["noch"] = "–", "–"
     elif sequenz_aktiv:
         w["naechster"] = ue("läuft gerade")
         w["noch"] = ue("{1} / {2} Schritte", schritt_nr, schritt_gesamt)

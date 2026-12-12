@@ -32,6 +32,8 @@ class F:
     VIOLETT, VIOLETT_BG, VIOLETT_HELL = "A78BFA", "33295A", "DDD6FE"
     ORANGE, ORANGE_BG, ORANGE_HELL = "FB923C", "4A2A12", "FED7AA"
     BTN_BLAU = "1D4ED8"
+    GRUEN_BG, ROT_BG = "1A3324", "3B1D21"     # dezent hinterlegt (Seite Debug)
+    TUERKIS, TUERKIS_BG = "22D3EE", "0F2A31"  # feste Systemzeiten (Seite Debug)
     WEISS = "FFFFFF"
 
 

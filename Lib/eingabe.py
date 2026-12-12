@@ -1,12 +1,12 @@
 """Tasten senden wie AutoHotkey.
 
 send()        = AutoHotkeys Send/SendInput: Taste sofort, ohne Pause.
-send_event()  = AutoHotkeys SendEvent: nach jeder Taste die Standard-Tastenpause (SetKeyDelay 10,
-                in Wahrheit ~15,6 ms – siehe zeit.ahk). Die Makros wurden mit SendEvent abgestimmt.
+send_event()  = AutoHotkeys SendEvent: nach jeder Taste eine kurze Tastenpause (KEY_DELAY).
+Die Tastenfolgen aus Lib\\timings.py nehmen send(): Halten/Pause dort sind die ganze Zeit.
 """
 from . import winapi, zeit
 
-KEY_DELAY = 10
+KEY_DELAY = 16                   # ms – so lang war AutoHotkeys SetKeyDelay 10 wirklich
 
 _MAUS_VK = {1: "lbutton", 2: "rbutton", 4: "mbutton"}
 
@@ -17,7 +17,7 @@ def send(name: str, hoch: bool) -> None:
 
 def send_event(name: str, hoch: bool, delay: float = KEY_DELAY) -> None:
     winapi.taste(name, hoch)
-    zeit.ahk_sleep(delay)
+    zeit.schlafen(delay)
 
 
 def reset_all_keys(mit_win: bool = False) -> None:
@@ -32,29 +32,31 @@ def reset_all_keys(mit_win: bool = False) -> None:
     for n in ("shift", "ctrl", "alt") + (("lwin", "rwin") if mit_win else ()):
         send_event(n, True)
     if not mit_win:
-        zeit.ahk_sleep(2 * KEY_DELAY)    # Dauer wie vorher mit den zwei Maus-Tasten (Timing 1:1)
+        zeit.schlafen(2 * KEY_DELAY)    # Dauer wie vorher mit den zwei Maus-Tasten
 
 
-# AutoHotkey wartet nach jedem Fenster-Befehl (WinActivate, WinMinimize, WinWait…) SetWinDelay
-# = 100 ms (echt ~109 ms). Der alte Hub hat das nie geändert – also hier genauso.
-WIN_DELAY = 100
+# Nach jedem Fenster-Befehl (aktivieren, minimieren, warten) kurz warten – wie AutoHotkeys
+# SetWinDelay 100, das in Wahrheit ~110 ms dauerte.
+WIN_DELAY = 110
 
 
-def win_activate(hwnd) -> bool:
+def win_activate(hwnd, nach: int = None) -> bool:
+    """nach = Wartezeit danach (Systemzeit „Aktivieren“ von der Seite Debug), sonst WIN_DELAY."""
     ok = winapi.aktivieren(hwnd)
-    zeit.ahk_sleep(WIN_DELAY)
+    zeit.schlafen(WIN_DELAY if nach is None else nach)
     return ok
 
 
 def win_minimize(hwnd) -> None:
     winapi.minimieren(hwnd)
-    zeit.ahk_sleep(WIN_DELAY)
+    zeit.schlafen(WIN_DELAY)
 
 
-def win_wait_active(hwnd, sekunden: float) -> bool:
+def win_wait_active(hwnd, sekunden: float, nach: int = None) -> bool:
+    """nach = Wartezeit danach (Systemzeit „Fokus“ von der Seite Debug), sonst WIN_DELAY."""
     ok = winapi.warte_aktiv(hwnd, sekunden)
     if ok:
-        zeit.ahk_sleep(WIN_DELAY)
+        zeit.schlafen(WIN_DELAY if nach is None else nach)
     return ok
 
 
@@ -71,7 +73,7 @@ def send_event_zeichen(ch: str, delay: float = KEY_DELAY, druck: float = -1) -> 
     r = winapi.user32.VkKeyScanW(ch)
     if r == -1 or (r & 0xFF) == 0xFF or (r & 0x600):        # keine Taste / nur mit AltGr
         winapi.text_tippen(ch)
-        zeit.ahk_sleep(delay)
+        zeit.schlafen(delay)
         return
     vk = f"vk{r & 0xFF:x}"
     shift = bool(r & 0x100)
@@ -79,7 +81,7 @@ def send_event_zeichen(ch: str, delay: float = KEY_DELAY, druck: float = -1) -> 
         send_event("shift", False, delay)
     winapi.taste(vk, False)
     if druck >= 0:
-        zeit.ahk_sleep(druck)
+        zeit.schlafen(druck)
     send_event(vk, True, delay)
     if shift:
         send_event("shift", True, delay)

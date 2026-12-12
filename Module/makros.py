@@ -5,10 +5,9 @@ F5/F6: Sparrow bestellen / einlagern (F4 bleibt frei für Alt+F4), Timings wie F
 M3:    mittlere Maustaste = "GTA Instant Stop" – vorher ein Logitech-G-Hub-Makro, jetzt hier
        (Tasten und Zeiten 1:1 aus G Hub). Nur, solange GTA vorne ist (Lib\\tasten.py).
 
-Die Zeiten sind AutoHotkey-Zeiten und werden genauso lang wie im alten Hub:
-  TapKey = SendEvent Down (+ Tastenpause 10) -> Sleep halten -> SendEvent Up (+ 10) -> Sleep warten
-  Sleep 1 und die Tastenpause 10 dauern bei AutoHotkey echt ~15,6 ms (siehe Lib\\zeit.py).
-  WinActivate wartet danach 100 ms (SetWinDelay).
+Die Zeiten stehen in Lib\\timings.py, in echten Millisekunden: Halten = Taste runter bis hoch,
+Pause = hoch bis zur nächsten Taste. (Die alten AutoHotkey-Werte 1/1 dauerten in Wahrheit je ~31 ms
+– so stehen sie jetzt auch da.)
 
 - pausiert automatisch, solange Arena War läuft (das hat eigene F2-Taste)
 - wird übersprungen, solange Cashflow gerade kassiert
@@ -112,13 +111,13 @@ def _makro(id_: str, reset_zuerst: bool) -> None:
         winapi.eingaben_sperren(True)
         reset_all_keys()
     try:
-        eingabe.win_activate(h)
+        eingabe.win_activate(h, timings.wert("makro.sys_aktivieren", timings.MAKRO_SATZ))
         for name, n, halten, pause in timings.folge("makro." + id_, timings.MAKRO_SATZ):
             for _ in range(n):
                 if name:
                     tap_key(timings.TASTEN[name], halten, pause)
                 elif not abbruch:
-                    zeit.ahk_sleep(pause)
+                    zeit.schlafen(pause)
     finally:
         winapi.eingaben_sperren(False)
 
@@ -160,13 +159,13 @@ def instant_stop() -> None:
 
 
 def tap_key(taste: str, halte_zeit: float = 70, warte_zeit: float = 200) -> None:
-    """Identisch zu GTAHotkeys.ahk – nur mit Abbruch-Prüfung davor."""
+    """Taste halten_zeit ms drücken, dann warte_zeit ms warten (echte ms)."""
     if abbruch:
         return
-    eingabe.send_event(taste, False)
-    zeit.ahk_sleep(halte_zeit)
-    eingabe.send_event(taste, True)
-    zeit.ahk_sleep(warte_zeit)
+    eingabe.send(taste, False)
+    zeit.schlafen(halte_zeit)
+    eingabe.send(taste, True)
+    zeit.schlafen(warte_zeit)
 
 
 def reset_all_keys() -> None:

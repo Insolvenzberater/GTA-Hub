@@ -124,14 +124,14 @@ class Pad:
             self.update()
 
     def tap(self, name: str, halten: float = 100) -> None:
-        """Knopf kurz drücken. name = Knopf aus BTN oder 'Stick_Vor'. halten = AHK-ms."""
+        """Knopf kurz drücken. name = Knopf aus BTN oder 'Stick_Vor'. halten = ms."""
         with self.lock:
             if name == "Stick_Vor":
                 self.report.sThumbLY = 32767
             else:
                 self.report.wButtons = BTN[name]
             self.update()
-        zeit.ahk_sleep(halten)
+        zeit.schlafen(halten)
         self.reset()
 
     def stick(self, x: int, y: int, halten: float) -> None:
@@ -140,7 +140,7 @@ class Pad:
             self.report.sThumbLX = x
             self.report.sThumbLY = y
             self.update()
-        zeit.ahk_sleep(halten)
+        zeit.schlafen(halten)
         self.reset()
 
     def close(self) -> None:

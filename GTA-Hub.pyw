@@ -281,6 +281,11 @@ def main() -> int:
         winapi.wach_halten(False)
         gtastart.einstellungen_zurueck()     # falls der Hub mitten im GTA-Start beendet wird
         gtaton.laut()                        # ohne Hub schaltet niemand GTA wieder laut
+        try:
+            from Lib import ocr
+            ocr.stoppen()                    # Texterkennungs-Helfer (PowerShell) mit beenden
+        except Exception:
+            pass
         cashflow.pad_trennen(True)
         if antisave.aktiv():
             antisave.aus("Hub beendet")     # sonst speichert GTA nie mehr
