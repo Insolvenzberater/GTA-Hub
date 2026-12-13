@@ -29,6 +29,10 @@ Steam-Fenster: was beim Start neu aufgeht (Bibliothek nach der Anmeldung, Steam 
 Fenster, wenn es für den GTA-Start erst hochfährt), geht wieder zu wie mit dem X – Steam läuft im
 Tray weiter (so von Valve gewollt). Direkt nach der Anmeldung und sobald das GTA-Fenster da ist; nie
 dazwischen (da kann Steam Rückfragen zum Start zeigen). Fenster, die vorher schon offen waren, bleiben.
+Profil leeren (nach Anti-Save, F9 aus -> „GTA schließen“): ist GTA ganz zu, wird der Profilordner des
+angemeldeten Kontos ganz gelöscht – nie der des ★ Hauptkontos. Hinein kommen nur die Einstellungen des
+Hauptkontos: die Menü-Werte als neue, kleine pc_settings.bin (nur Einstellungen, nichts Kontoeigenes) und seine
+Tastenbelegung. Das frische Profil ist danach nur Empfänger, bis GTA einmal darin geschrieben hat.
 Welcher GTA-Profilordner zu welchem Konto gehört, lernt der Hub, während GTA läuft (alle 5 s) –
 nie geraten (Steams "zuletzt gespielt" passt dafür nicht genau genug, 11.12. geprüft).
 Namen, Hauptkonto, Vormerkung, Zähler: Daten\\hub.ini (nie im Repo).
@@ -38,6 +42,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import struct
 import subprocess
 import threading
@@ -70,6 +75,8 @@ ANMELDEN_MAX = 120        # s – Steam-Start + Anmeldung (lädt beim Start manc
 NACH_ANMELDUNG = 5        # s – Vorsicht: Steam lädt danach noch die Bibliothek, erst dann GTA
 GTA_FENSTER_MAX = 180     # s – so lange nach dem Start auf das GTA-Fenster warten (lädt meist < 1 min)
 NACH_GTA_FENSTER = 30     # s – danach noch aufpassen: Steam öffnet manchmal erst spät sein Fenster
+STEAM_WEG_TAKT = 0.25     # s – so oft nach Steam-Fenstern sehen (Fenster aufzählen kostet < 1 ms): sichtbar höchstens ¼ s
+SPIEL_GESTARTET = ("playgtav.exe", "launcher.exe")   # neu da = Steam hat GTA gestartet, seine Rückfragen sind vorbei
 STEAM_FENSTER_EXE = ("steamwebhelper.exe", "steam.exe")    # Steam-Fenster: Klasse SDL_app (11.12. geprüft)
 
 fehler = ""
@@ -418,6 +425,134 @@ def profil_lernen() -> None:
 # GTA-EINSTELLUNGEN FÜR ALLE PROFILE – was du irgendwo änderst, gilt überall
 # ==============================================================================
 
+# ==============================================================================
+# PROFIL LEEREN (nach Anti-Save) – nie das Hauptkonto
+# ==============================================================================
+
+_PROFIL_NAME = re.compile(r"^[0-9A-Fa-f]{8}$")      # GTA-Profilordner heißen wie die Rockstar-ID (8 Hex-Zeichen)
+
+
+def leeren_moeglich(k) -> str:
+    """'' = Profil von k darf geleert werden, sonst der Grund (für die Rückfrage)."""
+    if not k:
+        return ue("kein Steam-Konto angemeldet")
+    if k["haupt"]:
+        return ue("{1} ist das ★ Hauptkonto – sein Profil bleibt", k["name"])
+    if not _PROFIL_NAME.match(k.get("profil") or ""):
+        return ue("GTA-Profilordner von {1} noch unbekannt", k["name"])
+    return ""
+
+
+def _haupt_einstellungen():
+    """Einstellungen des ★ Hauptkontos aus seinem Profil -> (Menü-Werte, Tasten); fehlt etwas: gemeinsamer Stand."""
+    h = next((k for k in konten() if k["haupt"]), None)
+    werte = tasten = None
+    if h and _PROFIL_NAME.match(h["profil"] or ""):
+        ordner = os.path.join(_profile_ordner(), h["profil"])
+        werte = _werte(os.path.join(ordner, "pc_settings.bin"))
+        tasten = _tasten(os.path.join(ordner, TASTEN_DATEI))
+        if werte is not None:
+            return werte, tasten
+    s = _stand_lesen()
+    if s:
+        return ({int(n): int(v) for n, v in s["werte"].items()},
+                base64.b64decode(s["tasten"]) if s.get("tasten") else None)
+    return {}, None
+
+
+def _schreibbar(pfad: str) -> None:
+    """Schreibschutz-Attribut weg (Windows setzt es gern auf Ordner unter Dokumente)."""
+    try:
+        os.chmod(pfad, stat.S_IWRITE | stat.S_IREAD | (stat.S_IEXEC if os.path.isdir(pfad) else 0))
+    except OSError:
+        pass
+
+
+def _weg(pfad: str) -> None:
+    """Datei bzw. Ordner samt Inhalt löschen, auch schreibgeschützte."""
+    if os.path.isdir(pfad) and not os.path.islink(pfad):
+        for e in os.listdir(pfad):
+            _weg(os.path.join(pfad, e))
+        _schreibbar(pfad)
+        os.rmdir(pfad)
+    else:
+        _schreibbar(pfad)
+        os.remove(pfad)
+
+
+def profil_leeren(k: dict) -> str:
+    """GTA ganz zu: im Profilordner von k bleiben nur die Einstellungen des Hauptkontos (pc_settings.bin nur mit
+    Menü-Werten + control\\user.xml), alles andere wird gelöscht. Reihenfolge, damit nie etwas halb ist: erst die
+    beiden Dateien ersetzen (je daneben schreiben, dann tauschen), das Profil als „frisch“ merken (gibt nichts
+    weiter), dann der Rest. Der Ordner selbst und control\\ bleiben (oft schreibgeschützt).
+    -> '' = erledigt, sonst der Grund."""
+    grund = leeren_moeglich(k)
+    if grund:
+        return grund
+    if gta.gta_da():
+        return ue("GTA läuft noch")
+    name = k["profil"]
+    ordner = os.path.join(_profile_ordner(), name)
+    neu, rest = [], []
+    try:
+        werte, tasten = _haupt_einstellungen()
+        werte = {n: w for n, w in werte.items() if n in EINSTELLUNGEN}
+        os.makedirs(ordner, exist_ok=True)
+        behalten = set()
+        if werte:
+            z = os.path.join(ordner, "pc_settings.bin")
+            if os.path.exists(z):
+                _schreibbar(z)
+            with open(z + ".hub-neu", "wb") as f:      # nur Menü-Werte – nichts Kontoeigenes, kein Cloud-Stand
+                f.write(b"".join(struct.pack("<II", n, werte[n]) for n in sorted(werte)))
+            os.replace(z + ".hub-neu", z)
+            neu.append("pc_settings.bin")
+            behalten.add(os.path.normcase(z))
+        if tasten is not None:
+            z = os.path.join(ordner, TASTEN_DATEI)
+            os.makedirs(os.path.dirname(z), exist_ok=True)
+            if os.path.exists(z):
+                _schreibbar(z)
+            with open(z + ".hub-neu", "wb") as f:
+                f.write(tasten)
+            os.replace(z + ".hub-neu", z)
+            neu.append(TASTEN_DATEI)
+            behalten.add(os.path.normcase(z))
+        stand = _stand_lesen()
+        if stand:                                      # bis GTA einmal darin schreibt: nur Empfänger
+            pc = os.path.join(ordner, "pc_settings.bin")
+            stand.setdefault("frisch", {})[name] = os.path.getmtime(pc) if os.path.exists(pc) else 0
+            for schl in ("bekannt_werte", "bekannt_tasten"):
+                stand[schl] = [n for n in stand.get(schl, []) if n != name]
+            _stand_schreiben(stand)
+        steuerung = os.path.normcase(os.path.join(ordner, os.path.dirname(TASTEN_DATEI)))
+        for wurzel, dirs, dateien in os.walk(ordner, topdown=True):
+            for d in list(dirs):
+                p = os.path.join(wurzel, d)
+                if os.path.normcase(p) != steuerung:   # control\ bleibt, nur sein Inhalt wird geprüft
+                    dirs.remove(d)
+                    try:
+                        _weg(p)
+                    except OSError as e:
+                        rest.append(f"{os.path.relpath(p, ordner)} ({e.strerror or e})")
+            for d in dateien:
+                p = os.path.join(wurzel, d)
+                if os.path.normcase(p) not in behalten:
+                    try:
+                        _weg(p)
+                    except OSError as e:
+                        rest.append(f"{os.path.relpath(p, ordner)} ({e.strerror or e})")
+    except OSError as e:
+        protokoll(f"Konten: GTA-Profil von {k['name']} nicht geleert ({e!r})")
+        return ue("Profil ließ sich nicht leeren: {1}", str(e))
+    if rest:
+        protokoll(f"Konten: GTA-Profil von {k['name']} nur teilweise geleert – blieb: {', '.join(rest)}")
+        return ue("Profil nur teilweise geleert: {1}", ", ".join(rest))
+    protokoll(f"Konten: GTA-Profil von {k['name']} geleert – neu nur mit den Einstellungen des Hauptkontos"
+              f" ({', '.join(neu) or 'GTA legt alles neu an'})")
+    return ""
+
+
 def _paare(pfad: str):
     """pc_settings.bin -> [[nummer, wert], …] (je 8 Byte: uint32, uint32), None = kein gültiges Format."""
     with open(pfad, "rb") as f:
@@ -508,6 +643,7 @@ def gta_einstellungen_abgleichen() -> list:
         werte = {int(k): v for k, v in alt["werte"].items()}
         tasten = base64.b64decode(alt["tasten"]) if alt.get("tasten") else None
         bek_w, bek_t = set(alt.get("bekannt_werte", [])), set(alt.get("bekannt_tasten", []))
+        frisch = dict(alt.get("frisch") or {})
     else:                                              # erstes Mal: Stand vom ★ Hauptkonto, sonst zuletzt gespielt
         h = haupt()
         start = ini.lesen(_ini(), _abschnitt(h), "Profilordner", "") if h else ""
@@ -517,6 +653,7 @@ def gta_einstellungen_abgleichen() -> list:
                 return []
             start = max(mit, key=lambda n: zeit(n, "pc_settings.bin"))
         werte, tasten, bek_w, bek_t = dict(werte_jetzt[start]), tasten_jetzt[start], {start}, {start}
+        frisch = {}
         protokoll(f"Konten: GTA-Einstellungen – Ausgangsstand aus Profil {start}")
     # 1) Änderungen des Spielers: abgeglichene Profile, die vom ALTEN Stand abweichen (älteste zuerst ->
     #    neueste gewinnt je Wert; verglichen wird immer mit dem alten Stand, nicht mit dem schon geänderten)
@@ -526,13 +663,14 @@ def gta_einstellungen_abgleichen() -> list:
         w = werte_jetzt[n]
         if w is None:
             bek_w.discard(n)                           # weg/kaputt: wird von GTA neu angelegt -> nur Empfänger
-        elif n in bek_w:
+        elif n in bek_w and n not in frisch:
             anders = {k: v for k, v in w.items() if k in alt_werte and alt_werte[k] != v}
             if anders:
                 werte.update(anders)
                 quellen.append(n)
     for n in sorted(ordner, key=lambda n: zeit(n, TASTEN_DATEI)):
-        if n in bek_t and tasten_jetzt[n] != alt_tasten:
+        # fehlt die Datei, hat sie etwas anderes gelöscht (nie „Belegung geändert“) -> bekommt den Stand
+        if n in bek_t and n not in frisch and tasten_jetzt[n] is not None and tasten_jetzt[n] != alt_tasten:
             tasten = tasten_jetzt[n]
             quellen.append(n)
     if tasten != alt_tasten and alt_tasten is not None:    # vorige Belegung aufheben, falls die neue ein Versehen war
@@ -563,6 +701,8 @@ def gta_einstellungen_abgleichen() -> list:
                 os.remove(z)
             neu = True
         bek_t.add(n)
+        if n in frisch and zeit(n, "pc_settings.bin") != frisch[n]:
+            del frisch[n]                              # GTA hat darin geschrieben -> ab jetzt normal
         if neu:
             geaendert.append(n)
     if geaendert:
@@ -570,6 +710,9 @@ def gta_einstellungen_abgleichen() -> list:
     stand = {"werte": {str(k): v for k, v in werte.items()},
              "tasten": base64.b64encode(tasten).decode() if tasten is not None else None,
              "bekannt_werte": sorted(bek_w & set(ordner)), "bekannt_tasten": sorted(bek_t & set(ordner))}
+    frisch = {n: z for n, z in frisch.items() if n in ordner}
+    if frisch:
+        stand["frisch"] = frisch
     if stand != alt:
         _stand_schreiben(stand)
     return geaendert
@@ -634,23 +777,49 @@ def steam_in_hintergrund(ausser=frozenset()) -> int:
     return n
 
 
+def _spiel_gestartet(seit: float) -> bool:
+    """Steam hat GTA wirklich gestartet: PlayGTAV.exe oder der Rockstar Launcher ist seit 'seit' neu da
+    (ein Launcher von vorher im Tray zählt nicht), oder das GTA-Fenster ist schon da."""
+    if winapi.gta_fenster():
+        return True
+    for p in psutil.process_iter(["name", "create_time"]):
+        n = (p.info.get("name") or "").lower()
+        if n not in SPIEL_GESTARTET or (p.info.get("create_time") or 0) < seit:
+            continue
+        if n == "launcher.exe":                        # "Launcher.exe" heißen auch andere – nur der von Rockstar
+            try:
+                if "\\rockstar games\\" not in (p.exe() or "").lower():
+                    continue
+            except (psutil.Error, OSError):
+                continue
+        return True
+    return False
+
+
 def _nach_start_aufraeumen(vorher: frozenset) -> None:
-    """Thread nach einem GTA-Start über den Hub: sobald das GTA-Fenster da ist, Steam-Fenster, die beim
-    Starten aufgegangen sind, wieder in den Hintergrund. Vorher nichts anfassen – zwischen Start und
-    GTA-Fenster kann Steam Rückfragen zeigen (Cloud, Update), die darf niemand wegklicken."""
+    """Thread nach einem GTA-Start über den Hub: sobald Steam GTA wirklich gestartet hat (Rockstar Launcher
+    bzw. PlayGTAV.exe da), Steam-Fenster, die beim Starten aufgegangen sind, sofort wieder in den
+    Hintergrund – bis 30 s nach dem GTA-Fenster. Vorher nichts anfassen – zwischen Start-Befehl und
+    Launcher kann Steam Rückfragen zeigen (Cloud, Update), die darf niemand wegklicken."""
     if not _aufraeumer.acquire(blocking=False):
         return                                         # läuft schon einer
     try:
+        seit = time.time() - 1
         bis = time.monotonic() + GTA_FENSTER_MAX
-        while not winapi.gta_fenster():
+        while not _spiel_gestartet(seit):
             if time.monotonic() > bis:
                 return
-            _schlafen(1)
-        bis = time.monotonic() + NACH_GTA_FENSTER
+            _schlafen(0.5)
         zu = 0
-        while time.monotonic() < bis:
+        gta_bis = 0.0
+        while True:
             zu += steam_in_hintergrund(vorher)
-            _schlafen(1)
+            jetzt = time.monotonic()
+            if not gta_bis and winapi.gta_fenster():
+                gta_bis = jetzt + NACH_GTA_FENSTER
+            if (gta_bis and jetzt >= gta_bis) or (not gta_bis and jetzt > bis):
+                break
+            _schlafen(STEAM_WEG_TAKT)
         if zu:
             protokoll(f"Konten: {zu} Steam-Fenster nach dem GTA-Start in den Hintergrund (Tray)")
     except Exception as e:
@@ -765,10 +934,10 @@ def vor_gta_start(melden=None, halt=None) -> bool:
                 fehler = ue("Steam hat sich nicht als {1} angemeldet – vielleicht will Steam das "
                             "Passwort: einmal selbst anmelden", ziel["name"])
                 return False
-            for _ in range(int(NACH_ANMELDUNG / 0.5)):    # dieselben 5 s – dabei die Bibliothek gleich weg
+            for _ in range(round(NACH_ANMELDUNG / STEAM_WEG_TAKT)):   # dieselben 5 s – Bibliothek gleich weg
                 if steam_in_hintergrund(vorher):
                     protokoll("Konten: Steam-Fenster nach der Anmeldung in den Hintergrund (Tray)")
-                _schlafen(0.5)
+                _schlafen(STEAM_WEG_TAKT)
             _melden(melden, ue("Steam ist jetzt {1}", ziel["name"]))
         if naechstes():
             zuruecknehmen()

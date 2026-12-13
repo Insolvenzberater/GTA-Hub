@@ -55,9 +55,11 @@ WM_APP_NEU = 0x8000 + 1
 WM_APP_MAUS_AN = 0x8000 + 2
 WM_APP_MAUS_AUS = 0x8000 + 3
 WM_MBUTTONDOWN, WM_MBUTTONUP = 0x0207, 0x0208
+WM_MOUSEWHEEL = 0x020A
 ESC = 0x1B
 ABBRUCH_HALTEN = 1.0          # s – Esc so lange halten = Skript abbrechen
 VK = {f"F{i}": 0x6F + i for i in range(1, 25)}
+VK.update({c: ord(c) for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"})   # Buchstaben (z. B. T = Crew-Chat)
 
 
 def _modifikatoren() -> frozenset:
@@ -92,15 +94,28 @@ class Kuerzel:
         self.m3 = None             # (aktion, gehoert_uns, bedingung) – mittlere Maustaste
         self.gta_vorne = False     # von der Hook-Wache gesetzt (Maus-Hook nur dann)
         self._m3_unten = False
+        self.rad = None            # aktion(delta) – Mausrad, solange rad_an (Crew-Eingabe offen)
+        self.rad_an = False
 
     def neu(self, taste: str, aktion, bedingung=None, mods=(), auch_gesperrt=False) -> None:
-        """taste z. B. "F1", mods z. B. ("shift",). aktion läuft in einem eigenen Thread."""
+        """taste z. B. "F1" oder "T", mods z. B. ("shift",). aktion läuft in einem eigenen Thread.
+        Nur genau diese Modifikatoren: „T“ ohne Umschalt/Strg/Alt (Umschalt+T geht normal durch)."""
         self.liste.append((VK[taste], frozenset(mods), aktion, bedingung, auch_gesperrt))
 
     def maus_m3(self, aktion, gehoert_uns, bedingung=None) -> None:
         """Mittlere Maustaste: gehoert_uns() (z. B. GTA vorne) -> M3 wird geschluckt und
         aktion läuft, wenn bedingung() stimmt. Sonst geht der Mittelklick ganz normal weiter."""
         self.m3 = (aktion, gehoert_uns, bedingung)
+
+    def maus_rad(self, aktion) -> None:
+        """Mausrad: solange rad_setzen(True) gilt, wird es geschluckt und aktion(delta) bekommt es (120 = eine Raste).
+        Für die Crew-Eingabe – GTA hält den Mauszeiger in der Bildmitte, sonst bekäme GTA das Rad."""
+        self.rad = aktion
+
+    def rad_setzen(self, an: bool) -> None:
+        if an != self.rad_an:
+            self.rad_an = an
+            self._posten(WM_APP_MAUS_AN)
 
     def gta_vorne_setzen(self, an: bool) -> None:
         """Hook-Wache: GTA ist vorne bzw. nicht mehr -> Maus-Hook (für M3) ein- bzw. aushängen."""
@@ -109,7 +124,7 @@ class Kuerzel:
             self._posten(WM_APP_MAUS_AN)
 
     def _maus_noetig(self) -> bool:
-        return self.gesperrt or (self.gta_vorne and self.m3 is not None)
+        return self.gesperrt or (self.gta_vorne and self.m3 is not None) or (self.rad_an and self.rad is not None)
 
     def starten(self) -> None:
         threading.Thread(target=self._schleife, name="Tastatur-Hook", daemon=True).start()
@@ -248,8 +263,12 @@ class Kuerzel:
 
     def _maus_rueckruf(self, code, wparam, lparam):
         try:
-            if code == 0 and _MSLLHOOKSTRUCT.from_address(lparam).dwExtraInfo != winapi.MARKE:
+            info = _MSLLHOOKSTRUCT.from_address(lparam) if code == 0 else None
+            if info is not None and info.dwExtraInfo != winapi.MARKE:
                 if self.gesperrt:
+                    return 1
+                if wparam == WM_MOUSEWHEEL and self.rad_an and self.rad is not None:
+                    self.rad(ctypes.c_short((info.mouseData >> 16) & 0xFFFF).value)
                     return 1
                 if wparam == WM_MBUTTONDOWN and self.m3 and self.m3[1]():
                     aktion, _g, bedingung = self.m3

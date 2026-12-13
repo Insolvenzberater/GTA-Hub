@@ -31,6 +31,8 @@ user32.IsIconic.argtypes = [HWND]
 user32.ShowWindow.argtypes = [HWND, ctypes.c_int]
 user32.ShowWindowAsync.argtypes = [HWND, ctypes.c_int]
 user32.GetMonitorInfoW.argtypes = [wintypes.HMONITOR, ctypes.c_void_p]
+user32.MonitorFromWindow.argtypes = [HWND, wintypes.DWORD]
+user32.MonitorFromWindow.restype = wintypes.HMONITOR
 user32.SetForegroundWindow.argtypes = [HWND]
 user32.BringWindowToTop.argtypes = [HWND]
 user32.AttachThreadInput.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.BOOL]
@@ -39,6 +41,9 @@ user32.GetWindowTextLengthW.argtypes = [HWND]
 user32.GetClassNameW.argtypes = [HWND, wintypes.LPWSTR, ctypes.c_int]
 user32.GetWindowLongPtrW.argtypes = [HWND, ctypes.c_int]
 user32.GetWindowLongPtrW.restype = ctypes.c_ssize_t
+user32.SetWindowLongPtrW.argtypes = [HWND, ctypes.c_int, ctypes.c_ssize_t]
+user32.SetWindowLongPtrW.restype = ctypes.c_ssize_t
+user32.SetWindowPlacement.argtypes = [HWND, ctypes.c_void_p]
 user32.PostMessageW.argtypes = [HWND, wintypes.UINT, wintypes.WPARAM, LPARAM]
 user32.EnumChildWindows.argtypes = [HWND, WNDENUMPROC, LPARAM]
 user32.ScreenToClient.argtypes = [HWND, ctypes.POINTER(wintypes.POINT)]
@@ -172,6 +177,11 @@ def sichtbar(hwnd) -> bool:
 
 def minimiert(hwnd) -> bool:
     return bool(user32.IsIconic(hwnd))
+
+
+def besitzer(hwnd) -> int:
+    """Fenster, dem dieses gehört (GW_OWNER) – 0 = keins."""
+    return int(user32.GetWindow(HWND(hwnd), 4) or 0)
 
 
 def hat_besitzer(hwnd) -> bool:
@@ -312,6 +322,29 @@ def ist_immer_oben(hwnd) -> bool:
     return bool(ex_style(hwnd) & 0x8)                   # WS_EX_TOPMOST
 
 
+class _WINDOWPLACEMENT(ctypes.Structure):
+    _fields_ = [("length", wintypes.UINT), ("flags", wintypes.UINT), ("showCmd", wintypes.UINT),
+                ("ptMinPosition", wintypes.POINT), ("ptMaxPosition", wintypes.POINT), ("rcNormalPosition", wintypes.RECT)]
+
+
+def platzieren(hwnd, x: int, y: int, b: int, h: int, zeigen: int = 4) -> bool:
+    """Normale Lage + Zustand setzen (SetWindowPlacement) – geht auch aus minimiert/versteckt heraus.
+    zeigen: 4 = SW_SHOWNOACTIVATE (ohne Fokus), 1 = SW_SHOWNORMAL."""
+    wp = _WINDOWPLACEMENT()
+    wp.length = ctypes.sizeof(_WINDOWPLACEMENT)
+    wp.showCmd = zeigen
+    wp.rcNormalPosition = wintypes.RECT(int(x), int(y), int(x + b), int(y + h))
+    return bool(user32.SetWindowPlacement(hwnd, ctypes.byref(wp)))
+
+
+def ausblenden(hwnd) -> None:
+    user32.ShowWindow(hwnd, 0)                          # SW_HIDE
+
+
+def ex_style_setzen(hwnd, wert: int) -> None:
+    user32.SetWindowLongPtrW(hwnd, -20, int(wert))      # GWL_EXSTYLE
+
+
 def schliessen(hwnd) -> None:
     if existiert(hwnd):
         user32.PostMessageW(hwnd, 0x0010, 0, 0)         # WM_CLOSE
@@ -338,6 +371,24 @@ def dunkle_titelleiste(hwnd, rund: bool = False) -> None:
 # ==============================================================================
 # BILDSCHIRM / LEERLAUF / ADMIN
 # ==============================================================================
+
+class _MONITORINFO(ctypes.Structure):
+    _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT), ("rcWork", wintypes.RECT),
+                ("dwFlags", wintypes.DWORD)]
+
+
+def monitor_von(hwnd):
+    """Monitor, auf dem das Fenster (größtenteils) liegt: x, y, b, h – None, wenn es keins gibt."""
+    if not hwnd:
+        return None
+    hm = user32.MonitorFromWindow(hwnd, 2)                              # MONITOR_DEFAULTTONEAREST
+    mi = _MONITORINFO()
+    mi.cbSize = ctypes.sizeof(_MONITORINFO)
+    if not hm or not user32.GetMonitorInfoW(hm, ctypes.byref(mi)):
+        return None
+    r = mi.rcMonitor
+    return r.left, r.top, r.right - r.left, r.bottom - r.top
+
 
 def bildschirm() -> tuple:
     """Virtueller Bildschirm (alle Monitore): x, y, b, h"""

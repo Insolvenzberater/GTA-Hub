@@ -1,0 +1,1201 @@
+"""Crew-Kanal über GTA (Wunsch 13.12.): Overlay + Eingabe (T) im GTA-Stil.
+
+- Kein dunkler Kasten: Text mit Kontur und Schatten (wie GTA-HUD-Texte), Namen mit Farbverlauf in GTA-HUD-Farben,
+  eine feine Verlaufs-Schiene je Nachricht. Schrift Bahnschrift (Windows, schmal – passt zu GTAs HUD-Schrift).
+- Neue Nachrichten blenden weich ein (60 FPS) und nach einer Weile wieder aus. Mit T (Eingabe offen) ist alles sichtbar.
+- Einladungen sind klein: nur die neueste, als schmale Zeile (man ist meistens eh schon in der Crew-Lobby).
+- T: ↑/↓ wählt eine Nachricht -> Enter schickt eine Discord-Antwort darauf; @ + Tab ergänzt Namen aus dem Chat.
+  Über die neueste hinaus blättert ↑ in ältere (oben angekommen lädt Discord nach), unten steht dann „• • • N neuere ↓“.
+  Maus nur bei offener Eingabe: Rechtsklick = antworten, Klick = @Name, Rad / Bild↑↓ = blättern (das Rad fängt der
+  Maus-Hook ab – GTA hält den Zeiger in der Bildmitte, sonst bekäme GTA das Rad).
+- Schreibt jemand mehrmals hintereinander, hängen die Nachrichten an einer Schiene unter einem Namen (wie in Discord)
+  und blenden gemeinsam aus. Namen in Discords Rollenfarbe (Browser), sonst eine feste GTA-Farbe je Name.
+Das Overlay klickt sonst durch; die Eingabe nimmt den Fokus nur zum Tippen und gibt ihn an GTA zurück.
+"""
+import math
+import unicodedata
+import zlib
+
+from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
+from PySide6.QtGui import (QBrush, QColor, QFont, QFontDatabase, QFontMetricsF, QLinearGradient, QPainter, QPainterPath, QPen,
+                           QPixmap, QTextLayout)
+from PySide6.QtWidgets import QLineEdit, QWidget
+
+from Module import kanal
+from . import winapi, zeit
+from .sprache import ue
+
+# GTA-HUD-Farben (blau, grün, gelb, orange, lila, pink, türkis, rot) – je Name fest eine davon
+GTA_FARBEN = ("5DB6E5", "72CC72", "F0C850", "EA8E50", "9D86F0", "E0559F", "4DD0C4", "F06A6A")
+TUERKIS, BLAU, GELB, ORANGE, GRUEN, GRAU = "22D3EE", "3B82F6", "FBBF24", "F97316", "72CC72", "A3ADBA"
+WEISS = "F5F7FA"
+ERWAEHNUNG = "7FB2FF"                            # @Erwähnungen hellblau (Wunsch 13.12.)
+
+
+HELL_MIN = 170                                   # so hell muss ein Name mindestens sein (mit schwarzer Kontur über GTA)
+
+
+def lesbar(farbe: str) -> str:
+    """Discord-Rollenfarben heller machen (dort oft sehr dunkel) – es zählt nur der Farbton: erst volle Leuchtkraft
+    bei gleicher Sättigung, dann mit Weiß mischen, bis sie über GTA gut lesbar ist."""
+    c = QColor("#" + farbe)
+    v = max(c.red(), c.green(), c.blue())
+    if v <= 0:
+        return "A3ADBA"
+    r, g, b = (min(255.0, k * 255 / v) for k in (c.red(), c.green(), c.blue()))
+    y = 0.299 * r + 0.587 * g + 0.114 * b
+    if y < HELL_MIN:
+        t = (HELL_MIN - y) / (255 - y)
+        r, g, b = (k + (255 - k) * t for k in (r, g, b))
+    return "".join(f"{round(k):02X}" for k in (r, g, b))
+
+
+def autor_farbe(name: str) -> str:
+    """Discord-Rollenfarbe (wenn bekannt, aufgehellt) – sonst fest eine GTA-HUD-Farbe je Name."""
+    f = kanal.farbe(name)
+    if f:
+        return lesbar(f)
+    return GTA_FARBEN[zlib.crc32((name or "?").strip().lower().encode("utf-8")) % len(GTA_FARBEN)]
+
+
+def folgt(a: dict, b: dict) -> bool:
+    """b hängt an a: gleicher Name direkt hintereinander, b ist keine Antwort, keine Einladungszeile dabei."""
+    an = (a.get("autor") or "").strip()
+    return bool(an) and an == (b.get("autor") or "").strip() and not b.get("antwort") \
+        and not nur_einladung(a) and not nur_einladung(b)
+
+
+def hell(farbe: str, anteil: float = 0.5) -> QColor:
+    c = QColor("#" + farbe)
+    return QColor(round(c.red() + (255 - c.red()) * anteil), round(c.green() + (255 - c.green()) * anteil),
+                  round(c.blue() + (255 - c.blue()) * anteil))
+
+
+def farbe_a(farbe: str, a: int) -> QColor:
+    c = QColor("#" + farbe)
+    c.setAlpha(max(0, min(255, a)))
+    return c
+
+
+_FAMILIEN = None
+
+
+def gta_schrift(px: float, art: str = "text") -> QFont:
+    """Bahnschrift schmal (wie GTAs HUD-Schrift), sonst Segoe UI."""
+    global _FAMILIEN
+    if _FAMILIEN is None:
+        _FAMILIEN = set(QFontDatabase.families())
+    fam = {"text": "Bahnschrift SemiCondensed", "fett": "Bahnschrift SemiBold SemiCondensed",
+           "kopf": "Bahnschrift SemiBold Condensed"}[art]
+    f = QFont(fam if fam in _FAMILIEN else "Segoe UI")
+    if fam not in _FAMILIEN and art != "text":
+        f.setWeight(QFont.Weight.DemiBold)
+    f.setPixelSize(max(9, round(px)))
+    f.setHintingPreference(QFont.HintingPreference.PreferFullHinting)
+    return f
+
+
+def _ist_emoji(ch: str) -> bool:
+    o = ord(ch)
+    return o >= 0x1F000 or 0x2600 <= o <= 0x27BF or unicodedata.category(ch) == "So" or o in (0xFE0F, 0x200D)
+
+
+def _teile(wort: str) -> list:
+    """Wort -> [(Text, ist_emoji)] (Emojis farbig zeichnen, Rest mit Kontur)."""
+    erg = []
+    for ch in wort:
+        e = _ist_emoji(ch)
+        if erg and erg[-1][1] == e:
+            erg[-1] = (erg[-1][0] + ch, e)
+        else:
+            erg.append((ch, e))
+    return erg
+
+
+def ist_einladung(z: str) -> bool:
+    return z.startswith("🎮")
+
+
+def nur_einladung(n: dict) -> bool:
+    t = n.get("text") or []
+    return bool(t) and all(ist_einladung(z) for z in t) and not n.get("antwort")
+
+
+def _nr(n: dict) -> int:
+    i = n.get("id") or ""
+    return int(i) if i.isdigit() else 0
+
+
+def _inhalt_sig(n: dict) -> tuple:
+    return (n.get("autor", ""), n.get("zeit", ""), tuple(n.get("text") or []), n.get("antwort", ""))
+
+
+def schluessel(n: dict) -> str:
+    return n.get("id") or f'{n.get("autor", "")}|{n.get("zeit", "")}|{"|".join(n.get("text") or [])}'
+
+
+def _glyphen(text: str, font: QFont, x: float, y: float) -> tuple:
+    """-> (Glyphen-Läufe, Umriss, Oberlänge): Kontur und Füllung aus DENSELBEN Glyphen-Positionen (mit Hinting) –
+    sonst verrutscht die schwarze Kontur bei langen Zeilen gegen die Buchstaben."""
+    lay = QTextLayout(text, font)
+    lay.beginLayout()
+    zeile = lay.createLine()
+    zeile.setLineWidth(1e6)
+    lay.endLayout()
+    asc = zeile.ascent()
+    laeufe = lay.glyphRuns()
+    pfad = QPainterPath()
+    for lauf in laeufe:
+        raw = lauf.rawFont()
+        for g, pt in zip(lauf.glyphIndexes(), lauf.positions()):
+            pfad.addPath(raw.pathForGlyph(g).translated(x + pt.x(), y - asc + pt.y()))
+    return laeufe, pfad, asc
+
+
+class _T:
+    """Ein Stück Text an fester Stelle (Pfad für Kontur + Füllung, Emojis als normaler Text)."""
+    __slots__ = ("x", "y", "text", "font", "farbe", "verlauf", "emoji", "pfad", "breite", "dx", "laeufe", "asc")
+
+    def __init__(self, x, y, text, font, farbe, verlauf=None, emoji=False):
+        if emoji:                                       # farbige Emoji-Schrift – sonst stimmt die Breite nicht
+            f2 = QFont("Segoe UI Emoji")
+            f2.setPixelSize(font.pixelSize())
+            font = f2
+        x, y = round(x), round(y)                      # ganze Pixel = scharfe Kanten
+        self.x, self.y, self.text, self.font, self.farbe, self.verlauf, self.emoji = x, y, text, font, farbe, verlauf, emoji
+        fm = QFontMetricsF(font)
+        self.breite, self.dx = fm.horizontalAdvance(text), 0.0
+        if emoji:                                       # Emoji-Schrift hat breite Ränder – eng setzen
+            eng = fm.tightBoundingRect(text)
+            if eng.width() > 0:
+                luft = font.pixelSize() * 0.06
+                self.breite, self.dx = eng.width() + 2 * luft, luft - eng.left()
+        self.laeufe, self.pfad, self.asc = ([], None, 0.0) if emoji else _glyphen(text, font, x, y)
+
+
+def text_malen(p: QPainter, t: _T, s: float, kontur: float = 1.0) -> None:
+    if t.emoji:
+        p.setFont(t.font)
+        p.setPen(QColor("#FFFFFF"))
+        p.drawText(QPointF(t.x + t.dx, t.y), t.text)
+        return
+    p.fillPath(t.pfad.translated(0, max(1, round(1.2 * s))), QColor(0, 0, 0, 105))   # Schatten
+    stift = QPen(QColor(0, 0, 0, 235), max(1.6, 2.1 * s * kontur))
+    stift.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    p.strokePath(t.pfad, stift)                                                 # Kontur
+    if t.verlauf:
+        g = QLinearGradient(t.x, 0, t.x + max(1.0, t.breite), 0)
+        g.setColorAt(0, QColor("#" + t.farbe))
+        g.setColorAt(1, hell(t.verlauf, 0.55) if len(t.verlauf) == 6 else QColor("#" + t.verlauf))
+        pinsel = QBrush(g)
+    else:
+        pinsel = QBrush(QColor("#" + t.farbe))
+    p.setPen(QPen(pinsel, 1))                       # Füllung als echte Glyphen: Hinting -> scharf
+    for lauf in t.laeufe:
+        p.drawGlyphRun(QPointF(t.x, t.y - t.asc), lauf)
+
+
+def schrift(p: QPainter, x: float, y: float, text: str, font: QFont, farbe: str) -> None:
+    """Schlichter, scharfer Text (z. B. dunkel auf einer Pille)."""
+    p.setPen(QColor("#" + farbe))
+    p.setFont(font)
+    p.drawText(QPointF(round(x), round(y)), text)
+
+
+def pille_malen(p: QPainter, r: QRectF, f1: str, f2: str, alpha: int = 235, rand: str = "") -> None:
+    g = QLinearGradient(r.left(), 0, r.right(), 0)
+    g.setColorAt(0, farbe_a(f1, alpha))
+    g.setColorAt(1, farbe_a(f2, alpha))
+    p.setPen(QPen(farbe_a(rand, 200), 1.2) if rand else Qt.PenStyle.NoPen)
+    p.setBrush(QBrush(g))
+    p.drawRoundedRect(r, r.height() / 2, r.height() / 2)
+
+
+def umbrechen(woerter: list, fm: QFontMetricsF, breite: float) -> list:
+    """[(Wort, Farbe)] -> Zeilen [[(Wort, Farbe)], …] (Leerzeichen gehören an die Wörter; zu lange Wörter teilen)."""
+    zeilen, zeile, w = [], [], 0.0
+    for wort, farbe in woerter:
+        b = fm.horizontalAdvance(wort)
+        if b > breite:                                  # Riesenwort (Link …): zeichenweise
+            stueck = ""
+            for ch in wort:
+                if fm.horizontalAdvance(stueck + ch) > breite - w and (stueck or zeile):
+                    if stueck:
+                        zeile.append((stueck, farbe))
+                    zeilen.append(zeile)
+                    zeile, w, stueck = [], 0.0, ""
+                stueck += ch
+            wort, b = stueck, fm.horizontalAdvance(stueck)
+        if w + fm.horizontalAdvance(wort.rstrip()) > breite and zeile:
+            zeilen.append(zeile)
+            zeile, w = [], 0.0
+            wort = wort.lstrip()
+            b = fm.horizontalAdvance(wort)
+        zeile.append((wort, farbe))
+        w += b
+    if zeile:
+        zeilen.append(zeile)
+    return zeilen
+
+
+def woerter(text: str) -> list:
+    """Text -> [(Wort+Leerzeichen, Farbe)], @Erwähnungen gelb."""
+    erg = []
+    teile = text.split(" ")
+    for i, w in enumerate(teile):
+        if not w and i:
+            continue
+        farbe = ERWAEHNUNG if w.startswith("@") and len(w) > 1 else WEISS
+        erg.append((w + (" " if i < len(teile) - 1 else ""), farbe))
+    return erg
+
+
+class ChatOverlay(QWidget):
+    """Crew-Kanal über GTA: rechts unter der Geld-Anzeige, klickt durch, nimmt nie den Fokus. Der Hub zeigt es nur,
+    solange GTA (oder die T-Eingabe) vorne ist. Sichtbar über GTA in „Vollbild ohne Rand“ / Fenster."""
+    LETZTE = 14
+    SICHTBAR = 30000             # so lange bleibt eine neue Nachricht voll sichtbar …
+    AUSBLENDEN = 2500            # … dann blendet sie so weich aus
+    EINBLENDEN = 380
+    MELDUNG = 5000               # „Gesendet …“ oben so lange
+
+    def __init__(self):
+        super().__init__(None, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
+                         | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.WindowDoesNotAcceptFocus
+                         | Qt.WindowType.WindowTransparentForInput)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.setWindowTitle("GTA Hub Kanal")
+        self.offen = False                       # Eingabe (T) offen: alles sichtbar, Maus geht
+        self.eingabe = None                      # ChatEingabe (für Mausklicks)
+        self.ende = None                         # Verlauf: Schlüssel der untersten gezeigten Nachricht (None = neueste)
+        self._gefiltert = []                     # alle Nachrichten fürs Overlay (Einladungen: nur die neueste)
+        self._bcache, self._bgeo = {}, None      # fertige Blöcke (mit Bild) je Nachricht
+        self._neuere = 0                         # beim Blättern: so viele neuere stehen unten drunter
+        self._max_id = 0
+        self._lade_bis = 0.0                     # ältere werden gerade nachgeladen (bis)
+        self._info = ("", "", 0.0)               # kurzer Hinweis oben (Text, Farbe, bis)
+        self._hover = ""
+        self._rad = 0
+        self._klick = False
+        self._dunkel_seit = 0.0                  # Eingabe offen: dunkle Fläche hinter dem Chat blendet ein
+        self.auswahl = ""                        # Schlüssel der Nachricht, auf die geantwortet wird
+        self.gesendet_um = 0.0                   # Eingabe hat gesendet -> Meldung oben zeigen
+        self._n = []
+        self._erst = {}                          # Schlüssel -> zuerst gesehen (ms)
+        self._kanal = None
+        self._bloecke = []
+        self._geo = None
+        self._s = 1.0
+        self._sig = None
+        self._meldung = ("", "", 0.0)
+        self._uhr = QTimer(self)
+        self._uhr.setTimerType(Qt.TimerType.PreciseTimer)     # 16 ms beim Animieren = 60 FPS
+        self._uhr.timeout.connect(self._tick)
+
+    # --- Lage ---------------------------------------------------------------------------------------------------
+    @staticmethod
+    def flaeche(r) -> tuple:
+        """GTA-Innenbereich (x, y, b, h) -> Lage des Overlays: rechts, unter der Geld-Anzeige."""
+        x, y, b, h = r
+        w = max(300, int(b * 0.22))
+        hh = max(220, int(h * 0.42))
+        return x + b - w - max(6, int(b * 0.004)), y + int(h * 0.26), w, hh
+
+    def platzieren(self, r) -> None:
+        geo = self.flaeche(r)
+        if geo == self._geo:
+            return
+        self._geo = geo
+        self.setGeometry(*geo)
+        self._s = max(0.75, r[3] / 1080)
+        self._bauen()
+
+    def showEvent(self, e) -> None:
+        self._uhr.start(250)
+        super().showEvent(e)
+        if self._klick:
+            self._klickbar(True)
+
+    def hideEvent(self, e) -> None:
+        self._uhr.stop()
+        super().hideEvent(e)
+
+    # --- Inhalt -------------------------------------------------------------------------------------------------
+    def inhalt(self, stand=None) -> None:
+        d = kanal.daten
+        n = kanal.verlauf()
+        jetzt = zeit.jetzt()
+        if d["kanal"] != self._kanal:            # neuer Kanal / Start: Vorhandenes gilt als gelesen (kein Aufblitzen)
+            self._kanal = d["kanal"]
+            self._erst = {schluessel(x): jetzt - self.SICHTBAR - self.AUSBLENDEN for x in n}
+            self._max_id = max((_nr(x) for x in n), default=0)
+            self.ende = None
+        alt = jetzt - self.SICHTBAR - self.AUSBLENDEN
+        for x in n:
+            k = schluessel(x)
+            if k not in self._erst:
+                nr = _nr(x)
+                self._erst[k] = alt if nr and nr < self._max_id else jetzt   # nachgeladene ältere blitzen nicht auf
+                self._max_id = max(self._max_id, nr)
+        if n != self._n:
+            aelter = bool(n and self._n and _nr(n[0]) and _nr(n[0]) < _nr(self._n[0]))
+            self._n = n
+            if self._lade_bis and aelter:
+                self._lade_bis = 0.0
+                self._info = (ue("Ältere Nachrichten geladen – ↑ weiter"), TUERKIS, jetzt + 2000)
+            self._bauen()
+        if self._lade_bis and jetzt > self._lade_bis:
+            self._lade_bis = 0.0
+            self._info = (ue("Keine älteren Nachrichten"), GRAU, jetzt + 2500)
+        m = (kanal.meldung, kanal.meldung_art)
+        if self.gesendet_um and m[0] and m[:2] != self._meldung[:2] and jetzt - self.gesendet_um < 20000:
+            self._meldung = (m[0], m[1], jetzt)
+        self._tick(erzwingen=True)
+
+    def _liste(self) -> list:
+        """Alle Nachrichten fürs Overlay (alt -> neu); von den reinen Einladungen nur die neueste."""
+        n = self._n
+        letzte = next((i for i in range(len(n) - 1, -1, -1) if nur_einladung(n[i])), -1)
+        return [x for i, x in enumerate(n) if not nur_einladung(x) or i == letzte]
+
+    def waehlbar(self) -> list:
+        """Nachrichten zum Antworten, neueste zuerst (nur mit Autor und ID) – auch ältere als die gezeigten."""
+        return [x for x in reversed(self._gefiltert)
+                if (x.get("autor") or "").strip() and x.get("id") and not nur_einladung(x)]
+
+    def autoren(self) -> list:
+        erg = []
+        for x in reversed(self._n or kanal.daten["nachrichten"]):
+            a = (x.get("autor") or "").strip()
+            if a and a not in erg:
+                erg.append(a)
+        return erg
+
+    def setzen(self, offen=None, auswahl=None) -> None:
+        if offen is not None and offen != self.offen:
+            self.offen = offen
+            self._klickbar(offen)
+            self._dunkel_seit = zeit.jetzt() if offen else 0.0
+            if not offen:                        # Eingabe zu: wieder unten, Browser wieder ganz nach unten
+                self._hover = ""
+                self._ende_setzen(None)
+        if auswahl is not None:
+            self.auswahl = auswahl
+            if auswahl:
+                self._zeigen(auswahl)
+            elif self.ende is not None:
+                self._ende_setzen(None)
+        self._tick(erzwingen=True)
+
+    # --- Verlauf (blättern) ---------------------------------------------------------------------------------------
+    def _ende_index(self) -> int:
+        keys = [schluessel(x) for x in self._gefiltert]
+        return keys.index(self.ende) if self.ende in keys else len(keys) - 1
+
+    def _ende_setzen(self, i) -> None:
+        """Unterste gezeigte Nachricht (Index) – None oder die neueste = wieder unten (live)."""
+        if i is None or i >= len(self._gefiltert) - 1:
+            neu = None
+        else:
+            neu = schluessel(self._gefiltert[max(0, i)])
+        if neu != self.ende:
+            self.ende = neu
+            kanal.verlauf_setzen(neu is not None)
+            self._bauen()
+
+    def _zeigen(self, key: str) -> None:
+        """Gewählte Nachricht muss zu sehen sein: nach unten bzw. Stück für Stück nach oben blättern."""
+        if any(b["key"] == key for b in self._bloecke):
+            return
+        keys = [schluessel(x) for x in self._gefiltert]
+        if key not in keys:
+            return
+        i, e = keys.index(key), self._ende_index()
+        if i > e:
+            self._ende_setzen(i)
+            return
+        while e > i and not any(b["key"] == key for b in self._bloecke):
+            e -= 1
+            self._ende_setzen(e)
+
+    def ganz_oben(self) -> bool:
+        return bool(self._bloecke and self._gefiltert and self._bloecke[0]["key"] == schluessel(self._gefiltert[0]))
+
+    def blaettern(self, schritte: int) -> None:
+        """schritte > 0 = nach oben (älter). Oben angekommen: Discord ältere nachladen lassen."""
+        if not self._gefiltert:
+            return
+        if schritte > 0 and self.ganz_oben():
+            self.aeltere()
+            return
+        self._ende_setzen(max(0, self._ende_index() - schritte))
+        self._tick(erzwingen=True)
+
+    def aeltere(self) -> None:
+        if self._lade_bis:
+            return
+        if kanal.aeltere_laden():
+            self._lade_bis = zeit.jetzt() + 4000
+        else:
+            self._info = (ue("Ältere Nachrichten nur mit dem Browser als Quelle"), GRAU, zeit.jetzt() + 2500)
+        self._tick(erzwingen=True)
+
+    # --- Maus (nur bei offener Eingabe) -------------------------------------------------------------------------
+    def _klickbar(self, an: bool) -> None:
+        """Eingabe offen: Maus aufs Overlay (sonst klickt alles durch zu GTA). Nie aktivieren (WS_EX_NOACTIVATE):
+        ein Klick nimmt der Eingabe den Fokus nicht."""
+        self._klick = an
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, not an)
+        self.setMouseTracking(an)
+        if not self.testAttribute(Qt.WidgetAttribute.WA_WState_Created):
+            return
+        h = int(self.winId())
+        ex = winapi.ex_style(h) | 0x08000000                # WS_EX_NOACTIVATE
+        winapi.ex_style_setzen(h, (ex & ~0x20) if an else (ex | 0x20))   # WS_EX_TRANSPARENT
+
+    def _block_bei(self, y: float):
+        for b in self._bloecke:
+            if b["y"] <= y < b["y"] + b["h"]:
+                return b
+        return None
+
+    def mousePressEvent(self, e) -> None:
+        if not self.offen or self.eingabe is None:
+            return
+        b = self._block_bei(e.position().y())
+        if b is None or not b["waehlbar"]:
+            return
+        if e.button() == Qt.MouseButton.RightButton:
+            self.eingabe.antworten_auf(b["n"])
+        elif e.button() == Qt.MouseButton.LeftButton:
+            self.eingabe.erwaehnen(b["n"])
+
+    def mouseMoveEvent(self, e) -> None:
+        b = self._block_bei(e.position().y()) if self.offen else None
+        k = b["key"] if b is not None and b["waehlbar"] else ""
+        if k != self._hover:
+            self._hover = k
+            self.setCursor(Qt.CursorShape.PointingHandCursor if k else Qt.CursorShape.ArrowCursor)
+            self.update()
+
+    def leaveEvent(self, e) -> None:
+        if self._hover:
+            self._hover = ""
+            self.update()
+
+    def wheelEvent(self, e) -> None:
+        self.rad(e.angleDelta().y())
+
+    def rad(self, delta: int) -> None:
+        """Mausrad (aus dem Maus-Hook oder direkt übers Overlay): 120 = eine Nachricht."""
+        if not self.offen:
+            self._rad = 0
+            return
+        self._rad += delta
+        while abs(self._rad) >= 120:
+            self.blaettern(1 if self._rad > 0 else -1)
+            self._rad -= 120 if self._rad > 0 else -120
+
+    # --- Aufbau (Blöcke werden je Nachricht einmal gebaut und gemerkt) --------------------------------------------
+    def _bauen(self) -> None:
+        if not self._geo:
+            return
+        s = self._s
+        w, h = self._geo[2], self._geo[3]
+        if self._bgeo != (w, s):
+            self._bcache, self._bgeo = {}, (w, s)
+        self._f = {"text": gta_schrift(17 * s), "name": gta_schrift(16 * s, "fett"), "zeit": gta_schrift(12.5 * s),
+                   "klein": gta_schrift(13.5 * s), "chip": gta_schrift(11.5 * s, "kopf"), "kopf": gta_schrift(13 * s, "kopf")}
+        links, rechts = 16 * s, 6 * s
+        breite = w - links - rechts
+        self._gefiltert = liste = self._liste()
+        keys = [schluessel(x) for x in liste]
+        if self.ende is not None and self.ende not in keys:
+            self.ende = None
+        e = keys.index(self.ende) if self.ende is not None else len(liste) - 1
+        unten = self._hinweis_hoehe() if e < len(liste) - 1 else 0.0
+        platz = h - self._kopf_hoehe() - 4 * s - unten
+        # Gruppen: mehrere Nachrichten hintereinander vom selben Namen -> ein Name, eine Schiene, blenden zusammen aus
+        folge = [i > 0 and folgt(liste[i - 1], liste[i]) for i in range(len(liste))]
+        letzter = list(keys)
+        for i in range(len(liste) - 2, -1, -1):
+            if folge[i + 1]:
+                letzter[i] = letzter[i + 1]
+
+        def block(i, als_folge):
+            weiter = i + 1 < len(liste) and folge[i + 1]
+            ck = (keys[i], _inhalt_sig(liste[i]), als_folge, weiter, autor_farbe(liste[i].get("autor", "")))
+            b = self._bcache.get(ck) or self._block(liste[i], links, breite, als_folge, weiter)
+            genutzt[ck] = b
+            b["letzter"] = letzter[i]
+            return b
+
+        bloecke, summe, genutzt = [], 0.0, {}
+        for i in range(e, -1, -1):
+            b = block(i, folge[i])
+            if summe + b["h"] > platz and bloecke:
+                break
+            bloecke.insert(0, (i, b))
+            summe += b["h"]
+            if len(bloecke) >= self.LETZTE and not self.offen:
+                break
+        while bloecke and bloecke[0][1]["folge"]:        # oben abgeschnitten: der oberste bekommt den Namen
+            i, alt = bloecke[0]
+            b = block(i, False)
+            if summe - alt["h"] + b["h"] <= platz or len(bloecke) == 1:
+                bloecke[0] = (i, b)
+                summe += b["h"] - alt["h"]
+                break
+            bloecke.pop(0)
+            summe -= alt["h"]
+        bloecke = [b for _i, b in bloecke]
+        self._bcache.update(genutzt)
+        if len(self._bcache) > 300:
+            behalten = {k[:2] for k in genutzt} | {(k, _inhalt_sig(x)) for k, x in zip(keys, liste)}
+            self._bcache = {k: v for k, v in self._bcache.items() if k[:2] in behalten}
+        y = round(h - 4 * s - unten - summe)               # ganze Pixel + ganze Höhen: Schienen stoßen nahtlos an
+        for b in bloecke:
+            b["y"] = y
+            y += b["h"]
+        self._bloecke = bloecke
+        self._neuere = len(liste) - 1 - e
+        self._sig = None
+        self.update()
+
+    def _hinweis_hoehe(self) -> float:
+        return 24 * self._s
+
+    def _kopf_hoehe(self) -> float:
+        return 22 * self._s
+
+    def _block(self, n: dict, links: float, breite: float, folge: bool = False, weiter: bool = False) -> dict:
+        """folge = hängt an der Nachricht davor (gleicher Name: kein Kopf, Schiene geht oben weiter);
+        weiter = die nächste hängt hier dran (Schiene geht unten weiter)."""
+        s, f = self._s, self._f
+        autor = (n.get("autor") or "").strip()
+        farbe = autor_farbe(autor)
+        teile = []
+        abstand = 9 * s
+        if nur_einladung(n):
+            voll = n["text"][-1]
+            z = voll.lstrip("🎮").strip()
+            status = z.split("–", 1)[1].strip() if "–" in z else z
+            tx = kanal._texte()
+            st_farbe = GRUEN if voll.startswith(tx["beitreten"]) else ("5DB6E5" if voll.startswith(tx["drin"]) else GRAU)
+            fm = QFontMetricsF(f["chip"])
+            chip_t = ue("EINLADUNG")
+            ch_b = fm.horizontalAdvance(chip_t) + 14 * s
+            ch_h = fm.height() + 4 * s
+            y0 = abstand * 0.6
+            chip = QRectF(links, y0, ch_b, ch_h)
+            base = y0 + (ch_h + fm.ascent() - fm.descent()) / 2
+            rest = (autor + " · " if autor else "") + status
+            fk = QFontMetricsF(f["klein"])
+            base2 = y0 + (ch_h + fk.ascent() - fk.descent()) / 2
+            rest = fk.elidedText(rest, Qt.TextElideMode.ElideRight, breite - ch_b - 8 * s)
+            teile.append(("chip", chip, st_farbe, _T(links + 7 * s, base, chip_t, f["chip"], "0B1220")))
+            teile.append(("t", _T(links + ch_b + 8 * s, base2, rest, f["klein"], GRAU)))
+            return {"key": schluessel(n), "n": n, "h": math.ceil(y0 + ch_h + 2 * s), "teile": teile, "farbe": st_farbe,
+                    "waehlbar": False, "y": 0, "einladung": True, "folge": False}
+        if folge:
+            abstand = 2 * s
+        y = abstand
+        if n.get("antwort"):
+            fk = QFontMetricsF(f["klein"])
+            t = fk.elidedText("↪ " + n["antwort"], Qt.TextElideMode.ElideRight, breite)
+            y += fk.ascent()
+            teile.append(("t", _T(links, y, t, f["klein"], "C3CBD6")))
+            y += fk.descent() + 2 * s
+        if autor and not folge:
+            fn, fz = QFontMetricsF(f["name"]), QFontMetricsF(f["zeit"])
+            y += fn.ascent()
+            name = fn.elidedText(autor, Qt.TextElideMode.ElideRight, breite * 0.75)
+            tn = _T(links, y, name, f["name"], farbe, verlauf=farbe)
+            teile.append(("t", tn))
+            if n.get("zeit"):
+                teile.append(("t", _T(links + tn.breite + 8 * s, y, n["zeit"], f["zeit"], "AEB6C2")))
+            y += fn.descent() + 1 * s
+        ft = QFontMetricsF(f["text"])
+        for z in n.get("text") or []:
+            if ist_einladung(z):
+                fk = QFontMetricsF(f["klein"])
+                y += fk.ascent()
+                teile.append(("t", _T(links, y, fk.elidedText(z.lstrip("🎮").strip(), Qt.TextElideMode.ElideRight, breite),
+                                      f["klein"], GRAU)))
+                y += fk.descent()
+                continue
+            for zeile in umbrechen(woerter(z), ft, breite):
+                y += ft.ascent()
+                x = links
+                for wort, fb in zeile:
+                    for stueck, emo in _teile(wort):
+                        t = _T(x, y, stueck, f["text"], fb, emoji=emo)
+                        if stueck.strip():
+                            teile.append(("t", t))
+                        x += t.breite
+                y += ft.descent() + 1 * s
+        h = math.ceil(y + 2 * s)
+        oben = 0.0 if folge else abstand + 1 * s
+        unten = float(h) if weiter else h - 1 * s
+        teile.insert(0, ("schiene", QRectF(links - 11 * s, oben, 3 * s, max(4 * s, unten - oben)), farbe, folge, weiter))
+        return {"key": schluessel(n), "n": n, "h": h, "teile": teile, "farbe": farbe,
+                "waehlbar": bool(autor and n.get("id")), "y": 0, "einladung": False, "folge": folge}
+
+    # --- Zeit / Ausblenden --------------------------------------------------------------------------------------
+    def _alpha(self, b: dict, jetzt: float) -> tuple:
+        """-> (Deckkraft, Versatz nach unten beim Einblenden). Eine Gruppe (gleicher Name hintereinander) bleibt
+        so lange stehen wie ihre neueste Nachricht – und blendet mit ihr wieder ein."""
+        a, dy = self._alpha_t(jetzt - self._erst.get(b["key"], 0))
+        l = b.get("letzter")
+        if l and l != b["key"]:
+            a = max(a, self._alpha_t(jetzt - self._erst.get(l, 0))[0])
+        return a, dy
+
+    def _alpha_t(self, t: float) -> tuple:
+        if t < self.EINBLENDEN:
+            a = max(0.0, t / self.EINBLENDEN)
+            a = 1 - (1 - a) ** 3
+            return a, (1 - a) * 10 * self._s
+        if self.offen:
+            return 1.0, 0.0
+        if t < self.SICHTBAR:
+            return 1.0, 0.0
+        if t < self.SICHTBAR + self.AUSBLENDEN:
+            a = 1 - (t - self.SICHTBAR) / self.AUSBLENDEN
+            return a * a * (3 - 2 * a), 0.0
+        return 0.0, 0.0
+
+    def _tick(self, erzwingen: bool = False) -> None:
+        jetzt = zeit.jetzt()
+        werte = tuple((round(a * 255), round(dy)) for a, dy in (self._alpha(b, jetzt) for b in self._bloecke))
+        bewegt = any(0 < a < 255 or dy for a, dy in werte)
+        ab = jetzt - self._meldung[2]
+        meld = round(255 * max(0.0, min(1.0, (self.MELDUNG - ab) / 600))) if self._meldung[0] and ab < self.MELDUNG else 0
+        info = round(255 * max(0.0, min(1.0, (self._info[2] - jetzt) / 400))) if self._info[0] and jetzt < self._info[2] else 0
+        sig = (werte, self.offen, self.auswahl, meld, info, bool(self._lade_bis), self._neuere, kanal.sendet,
+               round(self._dunkel(jetzt) * 255),
+               kanal.daten["kanal"], kanal.daten["hinweis"])
+        if erzwingen or sig != self._sig:
+            self._sig = sig
+            self.update()
+        dunkel = self._dunkel(jetzt)
+        animiert = bewegt or kanal.sendet or bool(self._lade_bis) or 0 < meld < 255 or 0 < info < 255 or 0 < dunkel < 1
+        soll = 16 if animiert else 250
+        if self._uhr.isActive() and self._uhr.interval() != soll:
+            self._uhr.setInterval(soll)
+
+    # --- Malen --------------------------------------------------------------------------------------------------
+    def paintEvent(self, e) -> None:
+        if not self._geo:
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+        jetzt = zeit.jetzt()
+        if self.offen:                                   # unsichtbare Fläche: Klicks zwischen den Zeilen landen hier
+            p.fillRect(self.rect(), QColor(0, 0, 0, 1))
+            self._dunkel_malen(p, self._dunkel(jetzt))
+        for b in self._bloecke:
+            a, dy = self._alpha(b, jetzt)
+            if a <= 0.01:
+                continue
+            p.setOpacity(a)
+            y = b["y"] + round(dy)
+            if self.offen and b["key"] == self.auswahl:
+                p.save()
+                p.translate(0, y)
+                self._auswahl_malen(p, b)
+                p.restore()
+            elif self.offen and b["key"] == self._hover:
+                self._hover_malen(p, b, y)
+            bild = b.get("bild") or self._block_bild(b)
+            p.drawPixmap(0, y - b["rand"], bild)
+        p.setOpacity(1.0)
+        if self._neuere:
+            self._neuere_malen(p)
+        self._kopf_malen(p, 1.0, jetzt)
+        p.end()
+
+    DUNKEL_EIN = 180                             # ms – so schnell kommt die dunkle Fläche (T)
+
+    def _dunkel(self, jetzt: float) -> float:
+        if not self.offen or not self._dunkel_seit:
+            return 0.0
+        a = max(0.0, min(1.0, (jetzt - self._dunkel_seit) / self.DUNKEL_EIN))
+        return 1 - (1 - a) ** 2
+
+    def _dunkel_malen(self, p: QPainter, a: float) -> None:
+        """Mit T: leicht dunkle, durchsichtige Fläche hinter dem Chat (besser lesbar) – nach oben weich auslaufend,
+        keine harte Kante, GTA bleibt durchsichtig dahinter."""
+        if a <= 0:
+            return
+        s = self._s
+        r = QRectF(2 * s, 0, self.width() - 4 * s, self.height() - 2 * s)
+        g = QLinearGradient(0, r.top(), 0, r.bottom())
+        g.setColorAt(0.0, QColor(6, 8, 14, 0))
+        g.setColorAt(0.16, QColor(6, 8, 14, round(92 * a)))
+        g.setColorAt(1.0, QColor(10, 8, 18, round(122 * a)))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QBrush(g))
+        p.drawRoundedRect(r, 10 * s, 10 * s)
+
+    def _block_bild(self, b: dict) -> QPixmap:
+        """Block einmal in ein Bild zeichnen – danach nur noch Bild + Deckkraft (ganze Pixel = scharf)."""
+        s = self._s
+        rand = math.ceil(6 * s)
+        dpr = self.devicePixelRatioF() or 1.0
+        bild = QPixmap(math.ceil(self.width() * dpr), math.ceil((b["h"] + 2 * rand) * dpr))
+        bild.setDevicePixelRatio(dpr)
+        bild.fill(Qt.GlobalColor.transparent)
+        q = QPainter(bild)
+        q.setRenderHint(QPainter.RenderHint.Antialiasing)
+        q.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+        q.translate(0, rand)
+        for t in b["teile"]:
+            if t[0] == "t":
+                text_malen(q, t[1], s)
+            elif t[0] == "schiene":
+                r = t[1]
+                oben_offen, unten_offen = (t[3], t[4]) if len(t) > 4 else (False, False)
+                g = QLinearGradient(0, r.top(), 0, r.bottom())          # Gruppe: eine Schiene, blasst erst am Ende aus
+                g.setColorAt(0, farbe_a(t[2], 200 if oben_offen else 255))
+                g.setColorAt(1, farbe_a(t[2], 200 if unten_offen else 40))
+                rad = r.width() / 2
+                pfad = QPainterPath()
+                pfad.setFillRule(Qt.FillRule.WindingFill)      # Überlappung = voll (gerade/ungerade gäbe ein Loch)
+                pfad.addRoundedRect(r, rad, rad)
+                if oben_offen:
+                    pfad.addRect(QRectF(r.left(), r.top(), r.width(), rad))
+                if unten_offen:
+                    pfad.addRect(QRectF(r.left(), r.bottom() - rad, r.width(), rad))
+                q.setPen(Qt.PenStyle.NoPen)
+                q.setBrush(QBrush(g))
+                q.drawPath(pfad.simplified())
+            elif t[0] == "chip":
+                pille_malen(q, t[1], t[2], hell(t[2], 0.35).name()[1:], 230)
+                tt = t[3]
+                schrift(q, tt.x, tt.y, tt.text, tt.font, tt.farbe)
+        q.end()
+        b["bild"], b["rand"] = bild, rand
+        return bild
+
+    def _hover_malen(self, p: QPainter, b: dict, y: float) -> None:
+        s = self._s
+        o = 1 * s if b.get("folge") else 4 * s
+        r = QRectF(2 * s, y + o, self.width() - 4 * s, b["h"] - o + 1 * s)
+        g = QLinearGradient(r.left(), 0, r.right(), 0)
+        g.setColorAt(0, QColor(255, 255, 255, 34))
+        g.setColorAt(1, QColor(255, 255, 255, 0))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QBrush(g))
+        p.drawRoundedRect(r, 6 * s, 6 * s)
+
+    def _neuere_malen(self, p: QPainter) -> None:
+        """Beim Blättern unten: drei Punkte im Verlauf + „N neuere ↓“ (es gibt Neueres unter dem Bild)."""
+        s = self._s
+        f = self._f["klein"]
+        fm = QFontMetricsF(f)
+        mitte = self.height() - 4 * s - self._hinweis_hoehe() / 2
+        x = 16 * s
+        for i, fb in enumerate((TUERKIS, "9D86F0", "E0559F")):
+            p.setPen(QPen(QColor(0, 0, 0, 210), 1.4 * s))
+            p.setBrush(QColor("#" + fb))
+            p.drawEllipse(QPointF(x + i * 10 * s, mitte), 3.2 * s, 3.2 * s)
+        t = ue("{1} neuere", self._neuere) + "  ↓"
+        text_malen(p, _T(x + 30 * s, mitte + (fm.ascent() - fm.descent()) / 2, t, f, "DCE2EA"), s, 0.8)
+
+    def _auswahl_malen(self, p: QPainter, b: dict) -> None:
+        s = self._s
+        o = 1 * s if b.get("folge") else 4 * s
+        r = QRectF(2 * s, o, self.width() - 4 * s, b["h"] - o + 1 * s)
+        g = QLinearGradient(r.left(), 0, r.right(), 0)
+        g.setColorAt(0, farbe_a(b["farbe"], 120))
+        g.setColorAt(0.55, farbe_a(b["farbe"], 40))
+        g.setColorAt(1, farbe_a(b["farbe"], 0))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QBrush(g))
+        p.drawRoundedRect(r, 6 * s, 6 * s)
+        fk = QFontMetricsF(self._f["chip"])
+        t = "↩ " + ue("ANTWORTEN")
+        tb = fk.horizontalAdvance(t) + 12 * s
+        chip = QRectF(self.width() - tb - 6 * s, o + (2 * s if b.get("folge") else 3 * s), tb, fk.height() + 2 * s)
+        pille_malen(p, chip, b["farbe"], hell(b["farbe"], 0.4).name()[1:], 235)
+        schrift(p, chip.left() + 6 * s, chip.top() + (chip.height() + fk.ascent() - fk.descent()) / 2, t, self._f["chip"], "0B1220")
+
+    def _kopf_malen(self, p: QPainter, alpha: float, jetzt: float) -> None:
+        """Kein Kanalname, keine Pille – nur kurze Hinweise, wenn etwas los ist: sendet …, ✓ Gesendet, Warnung."""
+        s, d = self._s, kanal.daten
+        fk = self._f["klein"]
+        fm = QFontMetricsF(fk)
+        x, base = 16 * s, 3 * s + fm.ascent()
+        maxb = self.width() - x - 4 * s
+        meld = self._meldung[0] if self._meldung[0] and jetzt - self._meldung[2] < self.MELDUNG else ""
+        if kanal.sendet:
+            p.setOpacity(0.55 + 0.45 * abs(((jetzt / 600) % 2) - 1))
+            text_malen(p, _T(x, base, ue("sendet …"), fk, TUERKIS), s, 0.8)
+        elif self._lade_bis:
+            p.setOpacity(0.55 + 0.45 * abs(((jetzt / 600) % 2) - 1))
+            text_malen(p, _T(x, base, "↑ " + ue("lädt ältere …"), fk, TUERKIS), s, 0.8)
+        elif self._info[0] and jetzt < self._info[2]:
+            p.setOpacity(max(0.0, min(1.0, (self._info[2] - jetzt) / 400)))
+            text_malen(p, _T(x, base, fm.elidedText(self._info[0], Qt.TextElideMode.ElideRight, maxb), fk, self._info[1]), s, 0.8)
+        elif meld:
+            ab = jetzt - self._meldung[2]
+            p.setOpacity(max(0.0, min(1.0, (self.MELDUNG - ab) / 600)))
+            fb = {"ok": GRUEN, "warn": GELB, "fehler": "F06A6A"}.get(self._meldung[1], WEISS)
+            text_malen(p, _T(x, base, fm.elidedText(("✓ " if self._meldung[1] == "ok" else "") + meld,
+                                                    Qt.TextElideMode.ElideRight, maxb), fk, fb), s, 0.8)
+        elif d["hinweis"]:
+            p.setOpacity(1.0 if self.offen else 0.85)
+            text_malen(p, _T(x, base, fm.elidedText(d["hinweis"], Qt.TextElideMode.ElideRight, maxb), fk, GELB), s, 0.8)
+        elif self.offen and not d["kanal"]:
+            text_malen(p, _T(x, base, ue("Liest Discord …"), fk, GRAU), s, 0.8)
+
+
+class _EingabeFeld(QLineEdit):
+    def __init__(self, eltern, tasten):
+        super().__init__(eltern)
+        self._tasten = tasten
+
+    def event(self, e) -> bool:
+        from PySide6.QtCore import QEvent
+        if e.type() == QEvent.Type.KeyPress and e.key() in (Qt.Key.Key_Tab, Qt.Key.Key_Backtab):
+            self._tasten("tab")
+            return True
+        return super().event(e)
+
+    def keyPressEvent(self, e) -> None:
+        k = {Qt.Key.Key_Escape: "esc", Qt.Key.Key_Up: "hoch", Qt.Key.Key_Down: "runter",
+             Qt.Key.Key_PageUp: "seite_hoch", Qt.Key.Key_PageDown: "seite_runter"}.get(e.key())
+        if k:
+            self._tasten(k)
+            return
+        super().keyPressEvent(e)
+
+
+def _py_index(t: str, q: int) -> int:
+    """Qt-Position (UTF-16-Einheiten) -> Python-Index (Zeichen)."""
+    n = 0
+    for i, ch in enumerate(t):
+        if n >= q:
+            return i
+        n += 2 if ord(ch) > 0xFFFF else 1
+    return len(t)
+
+
+def _qt_index(t: str, i: int) -> int:
+    """Python-Index -> Qt-Position (UTF-16-Einheiten)."""
+    return sum(2 if ord(ch) > 0xFFFF else 1 for ch in t[:i])
+
+
+class ChatEingabe(QWidget):
+    """T in GTA: Eingabe unter dem Overlay. ↑/↓ = Nachricht zum Antworten wählen (über die gezeigten hinaus: blättern,
+    ganz oben: ältere nachladen), Bild↑/↓ = blättern, @ + Tab = Namen ergänzen, Enter = senden (gibt GTA den Fokus
+    zurück), Esc = Antwort verwerfen bzw. zu. Maus aufs Overlay: Rechtsklick = antworten, Klick = @Name."""
+
+    def __init__(self, overlay: ChatOverlay | None = None):
+        super().__init__(None, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
+                         | Qt.WindowType.WindowStaysOnTopHint)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setWindowTitle("GTA Hub Kanal – schreiben")
+        self.overlay = overlay
+        if overlay is not None:
+            overlay.eingabe = self
+        self.feld = _EingabeFeld(self, self._taste)
+        self.feld.setMaxLength(kanal.MAX_ZEICHEN)
+        self.feld.returnPressed.connect(self._enter)
+        self.feld.textEdited.connect(lambda _t: self._vorschlaege_neu())
+        self.feld.cursorPositionChanged.connect(lambda *_a: self._vorschlaege_neu())
+        self.gta = 0
+        self.antwort = None                      # gewählte Nachricht (dict)
+        self._vorschlaege = []
+        self._zyklus = None                      # (Präfix, Index) beim wiederholten Tab
+        self._s = 1.0
+        self.rad = None                          # rad(an): Maus-Hook soll das Rad abfangen (Hub setzt das)
+        self._offen_seit = 0.0
+        self._wache = QTimer(self)               # Alt+Tab & Co.: Eingabe nicht ohne Fokus stehen lassen
+        self._wache.setInterval(200)
+        self._wache.timeout.connect(self._wache_pruefen)
+
+    # --- öffnen / schließen -------------------------------------------------------------------------------------
+    def oeffnen(self, gta: int, r) -> None:
+        self.gta = gta
+        self._s = s = max(0.75, r[3] / 1080)
+        x, y, w, h = ChatOverlay.flaeche(r)
+        self._kz = round(28 * s)                 # Zeile über dem Feld (Antwort / Vorschläge / Hilfe)
+        self._fh = round(42 * s)
+        self.setGeometry(x, y + h + round(4 * s), w, self._kz + self._fh + round(4 * s))
+        self.feld.setGeometry(round(16 * s), self._kz + round(3 * s), w - round(32 * s), self._fh - round(6 * s))
+        self.feld.setFont(gta_schrift(17 * s, "fett"))
+        self.feld.setStyleSheet("QLineEdit { background: transparent; border: none; color: #FFFFFF; "
+                                "selection-background-color: #6D28D9; }")
+        pal = self.feld.palette()
+        pal.setColor(pal.ColorRole.PlaceholderText, QColor(205, 210, 222, 120))
+        self.feld.setPalette(pal)
+        self.feld.setPlaceholderText(ue("Nachricht an # {1}", kanal.daten["kanal"] or "…"))
+        self.feld.clear()
+        self.antwort, self._vorschlaege, self._zyklus = None, [], None
+        if self.overlay:
+            self.overlay.setzen(offen=True, auswahl="")
+        self.show()
+        self.raise_()
+        self.activateWindow()
+        winapi.aktivieren(int(self.winId()))
+        self.feld.setFocus()
+        self._offen_seit = zeit.jetzt()
+        self._wache.start()
+        if self.rad:
+            self.rad(True)
+
+    def _zu(self) -> None:
+        self._wache.stop()
+        if self.rad:
+            self.rad(False)
+        self.hide()
+        if self.overlay:
+            self.overlay.setzen(offen=False, auswahl="")
+
+    def _wache_pruefen(self) -> None:
+        """Weder Eingabe noch Overlay vorne (Alt+Tab, Win-Taste …) -> zu. Sonst bliebe ein Feld ohne Fokus über GTA
+        stehen, in das man nicht schreiben kann. Gleich nach dem Öffnen darf GTA noch kurz vorne sein."""
+        if not self.isVisible():
+            self._wache.stop()
+            return
+        if kanal.sendet:
+            return
+        vorne = winapi.vordergrund()
+        if vorne == int(self.winId()):
+            return
+        ov = self.overlay
+        if ov is not None and ov.isVisible() and vorne == int(ov.winId()):
+            return
+        if vorne == self.gta and zeit.jetzt() - self._offen_seit < 600:
+            return
+        self._zu()
+
+    def wheelEvent(self, e) -> None:
+        if self.overlay is not None:
+            self.overlay.rad(e.angleDelta().y())
+
+    def abbrechen(self) -> None:
+        self._zu()
+        if self.gta and winapi.existiert(self.gta):
+            winapi.aktivieren(self.gta)
+
+    def _enter(self) -> None:
+        t = self.feld.text().strip()
+        antwort = {"id": self.antwort.get("id", ""), "autor": self.antwort.get("autor", "")} if self.antwort else None
+        self._zu()
+        if t and self.overlay:
+            self.overlay.gesendet_um = zeit.jetzt()
+        if not t or not kanal.senden(t, self.gta, antwort):
+            if self.gta and winapi.existiert(self.gta):
+                winapi.aktivieren(self.gta)
+
+    def changeEvent(self, e) -> None:
+        from PySide6.QtCore import QEvent
+        if e.type() == QEvent.Type.ActivationChange and self.isVisible() and not self.isActiveWindow():
+            QTimer.singleShot(150, self._noch_vorne)
+        super().changeEvent(e)
+
+    def _noch_vorne(self) -> None:
+        """Fokus weg: aufs Overlay geklickt -> Fokus zurück; woanders hingeklickt -> zu, ohne zu senden."""
+        if not self.isVisible() or self.isActiveWindow():
+            return
+        ov = self.overlay
+        if ov is not None and ov.isVisible() and winapi.vordergrund() == int(ov.winId()):
+            self._fokus()
+            return
+        self._zu()
+
+    def _fokus(self) -> None:
+        if not self.isActiveWindow():
+            winapi.aktivieren(int(self.winId()))
+        self.feld.setFocus()
+
+    # --- Tasten -------------------------------------------------------------------------------------------------
+    def _taste(self, k: str) -> None:
+        if k == "esc":
+            if self._vorschlaege:
+                self._vorschlaege = []
+                self.update()
+            elif self.antwort:
+                self._waehlen(None)
+            else:
+                self.abbrechen()
+        elif k in ("hoch", "runter"):
+            liste = self.overlay.waehlbar() if self.overlay else []
+            keys = [schluessel(x) for x in liste]
+            i = keys.index(schluessel(self.antwort)) if self.antwort and schluessel(self.antwort) in keys else -1
+            if k == "hoch":
+                if i >= len(liste) - 1:              # ganz oben: Discord ältere nachladen lassen
+                    if self.overlay:
+                        self.overlay.aeltere()
+                    return
+                i += 1
+            else:
+                i = max(-1, i - 1)
+            self._waehlen(liste[i] if i >= 0 else None)
+        elif k in ("seite_hoch", "seite_runter"):
+            if self.overlay:
+                self.overlay.blaettern(5 if k == "seite_hoch" else -5)
+        elif k == "tab":
+            self._tab()
+
+    def _waehlen(self, n) -> None:
+        self.antwort = n
+        if self.overlay:
+            self.overlay.setzen(auswahl=schluessel(n) if n else "")
+        self.update()
+
+    def antworten_auf(self, n) -> None:
+        """Rechtsklick auf eine Nachricht: darauf antworten (nochmal = doch nicht)."""
+        gleich = self.antwort is not None and schluessel(self.antwort) == schluessel(n)
+        self._waehlen(None if gleich else n)
+        self._fokus()
+
+    def erwaehnen(self, n) -> None:
+        """Klick auf eine Nachricht: @Name an der Schreibstelle einfügen."""
+        name = (n.get("autor") or "").strip()
+        if name:
+            t, c = self.feld.text(), self._cursor()
+            self.feld.insert(("" if c == 0 or t[c - 1] == " " else " ") + "@" + name + " ")
+            self._vorschlaege_neu()
+        self._fokus()
+
+    def _cursor(self) -> int:
+        """Cursor als Python-Index: Qt zählt UTF-16-Einheiten, ein Emoji (🔥) sind dort 2."""
+        return _py_index(self.feld.text(), self.feld.cursorPosition())
+
+    def _cursor_setzen(self, i: int) -> None:
+        t = self.feld.text()
+        self.feld.setCursorPosition(_qt_index(t, min(len(t), max(0, i))))
+
+    def _wort_am_cursor(self) -> tuple:
+        """-> (Anfang, Ende, Wort) vor dem Cursor. Direkt nach einer Tab-Ergänzung („@Name “) zählt dieser Name."""
+        t, c = self.feld.text(), self._cursor()
+        a = c
+        while a > 0 and t[a - 1] != " ":
+            a -= 1
+        if a == c and self._zyklus and c > 0 and t[c - 1] == " ":
+            a2 = c - 1
+            while a2 > 0 and t[a2 - 1] != " ":
+                a2 -= 1
+            if t[a2:c - 1].startswith("@"):
+                return a2, c, t[a2:c - 1]
+        return a, c, t[a:c]
+
+    def _kandidaten(self, praefix: str) -> list:
+        alle = self.overlay.autoren() if self.overlay else []
+        p = praefix.lower()
+        vorne = [a for a in alle if a.lower().startswith(p)]
+        drin = [a for a in alle if p and p in a.lower() and a not in vorne]
+        return vorne + drin
+
+    def _vorschlaege_neu(self) -> None:
+        _a, _c, wort = self._wort_am_cursor()
+        neu = self._kandidaten(wort[1:])[:4] if wort.startswith("@") else []
+        if self._zyklus and wort.startswith("@") and wort[1:] in self._kandidaten(self._zyklus[0]):
+            return                                       # gerade per Tab ergänzt – Liste stehen lassen
+        self._zyklus = None
+        if neu != self._vorschlaege:
+            self._vorschlaege = neu
+            self.update()
+
+    def _tab(self) -> None:
+        a, c, wort = self._wort_am_cursor()
+        t = self.feld.text()
+        if wort.startswith("@"):
+            if self._zyklus:
+                praefix, i = self._zyklus
+                kand = self._kandidaten(praefix)
+                i = (i + 1) % len(kand) if kand else 0
+            else:
+                praefix, i = wort[1:], 0
+                kand = self._kandidaten(praefix)
+            if not kand:
+                return
+            name = kand[i]
+            self._zyklus = (praefix, i)
+        else:
+            name = (self.antwort or {}).get("autor") or next(iter(self.overlay.autoren() if self.overlay else []), "")
+            if not name:
+                return
+            self._zyklus = None
+        ende = c
+        while ende < len(t) and t[ende] == " ":
+            ende += 1
+        neu = t[:a] + "@" + name + " " + t[ende:]
+        self.feld.setText(neu[:kanal.MAX_ZEICHEN])
+        self._cursor_setzen(a + len(name) + 2)
+        self._vorschlaege = self._kandidaten(self._zyklus[0])[:4] if self._zyklus else []
+        self.update()
+
+    # --- Malen --------------------------------------------------------------------------------------------------
+    def paintEvent(self, e) -> None:
+        s = self._s
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        w = self.width()
+        # Feld: getöntes Glas mit Verlaufsrand (kein schwarzer Kasten)
+        r = QRectF(1.5 * s, self._kz + 1.5 * s, w - 3 * s, self._fh - 3 * s)
+        g = QLinearGradient(r.left(), 0, r.right(), 0)
+        g.setColorAt(0, QColor(17, 19, 28, 232))
+        g.setColorAt(0.6, QColor(24, 20, 36, 226))
+        g.setColorAt(1, QColor(34, 20, 40, 220))
+        rand = QLinearGradient(r.left(), 0, r.right(), 0)
+        rand.setColorAt(0, QColor("#" + TUERKIS))
+        rand.setColorAt(0.5, QColor("#9D86F0"))
+        rand.setColorAt(1, QColor("#E0559F"))
+        p.setPen(QPen(QBrush(rand), 1.6 * s))
+        p.setBrush(QBrush(g))
+        p.drawRoundedRect(r, r.height() / 2, r.height() / 2)
+        innen = r.adjusted(2.2 * s, 2.2 * s, -2.2 * s, -2.2 * s)          # feiner Glanz innen
+        p.setPen(QPen(QColor(255, 255, 255, 16), 1.0))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawRoundedRect(innen, innen.height() / 2, innen.height() / 2)
+        # Zeile darüber
+        fk, fc = gta_schrift(13.5 * s), gta_schrift(11.5 * s, "kopf")
+        fmk, fmc = QFontMetricsF(fk), QFontMetricsF(fc)
+        mitte = self._kz / 2
+        base_k = mitte + (fmk.ascent() - fmk.descent()) / 2
+        x = 6 * s
+        if self._vorschlaege:
+            for i, name in enumerate(self._vorschlaege):
+                t = "@" + name
+                b = fmk.horizontalAdvance(t) + 16 * s
+                ch = QRectF(x, mitte - fmk.height() / 2 - 2 * s, b, fmk.height() + 4 * s)
+                farbe = autor_farbe(name)
+                gewaehlt = i == (self._zyklus[1] % len(self._vorschlaege) if self._zyklus else 0)
+                if gewaehlt:
+                    pille_malen(p, ch, farbe, hell(farbe, 0.4).name()[1:], 235)
+                    schrift(p, ch.left() + 8 * s, base_k, t, fk, "0B1220")
+                else:
+                    pille_malen(p, ch, farbe, farbe, 40, rand=farbe)
+                    text_malen(p, _T(ch.left() + 8 * s, base_k, t, fk, WEISS), s, 0.7)
+                x += b + 6 * s
+                if x > w - 60 * s:
+                    break
+            text_malen(p, _T(x + 2 * s, base_k, ue("Tab"), fk, "DCE2EA"), s, 0.7)
+        elif self.antwort:
+            farbe = autor_farbe(self.antwort.get("autor", ""))
+            t = "↩ " + ue("ANTWORT AN")
+            b = fmc.horizontalAdvance(t) + 14 * s
+            ch = QRectF(x, mitte - fmc.height() / 2 - 2 * s, b, fmc.height() + 4 * s)
+            pille_malen(p, ch, farbe, hell(farbe, 0.4).name()[1:], 235)
+            schrift(p, ch.left() + 7 * s, mitte + (fmc.ascent() - fmc.descent()) / 2, t, fc, "0B1220")
+            x = ch.right() + 8 * s
+            fn = gta_schrift(14 * s, "fett")
+            name = _T(x, base_k, self.antwort.get("autor", ""), fn, farbe, verlauf=farbe)
+            text_malen(p, name, s, 0.8)
+            x += name.breite + 8 * s
+            schnipsel = " ".join(z for z in (self.antwort.get("text") or []) if not ist_einladung(z))
+            if schnipsel and x < w - 30 * s:
+                text_malen(p, _T(x, base_k, fmk.elidedText("„" + schnipsel + "“", Qt.TextElideMode.ElideRight, w - x - 6 * s),
+                                 fk, "C3CBD6"), s, 0.7)
+        else:
+            hilfe = ue("↑↓ / Rechtsklick antworten  ·  Klick / @ + Tab erwähnen  ·  Rad blättern")
+            text_malen(p, _T(x, base_k, fmk.elidedText(hilfe, Qt.TextElideMode.ElideRight, w - 12 * s), fk, "DCE2EA"), s, 0.7)
+        p.end()

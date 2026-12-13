@@ -215,8 +215,16 @@ def main() -> int:
     k.maus_m3(lambda: makros.makro(6), makros.m3_gehoert_uns, makros.m3_bereit)   # M3 = Instant Stop
     k.neu("F11", hub.bote.umschalten.emit, mods=("shift",))
     k.neu("F12", hub.bote.neu_laden.emit, mods=("shift",))
-    k.neu("F9", antisave.umschalten, lambda: bool(winapi.gta_fenster()) or antisave.aktiv())   # Anti-Save an/aus
-    k.neu("F8", hub.bote.chat_eingabe.emit, lambda: kanal.an() and winapi.gta_aktiv())   # in den Crew-Kanal schreiben
+    def f9() -> None:
+        """Anti-Save an; ist es an und GTA läuft: erst fragen, ob GTA zu soll (Hub, Oberflächen-Thread)."""
+        if antisave.aktiv() and gta.gta_da():
+            hub.bote.antisave_frage.emit()
+        else:
+            antisave.umschalten()
+    k.neu("F9", f9, lambda: bool(winapi.gta_fenster()) or antisave.aktiv())
+    k.neu("T", hub.bote.chat_eingabe.emit, lambda: kanal.an() and winapi.gta_aktiv())    # T = in den Crew-Kanal schreiben
+    k.maus_rad(hub.bote.chat_rad.emit)                     # Mausrad, solange die T-Eingabe offen ist
+    hub.chat_eingabe.rad = k.rad_setzen
     k.starten()
 
     # --- Taktgeber (wie im alten Hub) ---------------------------------------------------
@@ -287,6 +295,8 @@ def main() -> int:
             ocr.stoppen()                    # Texterkennungs-Helfer (PowerShell) mit beenden
         except Exception:
             pass
+        if app.property("grund") != "neue Instanz":
+            kanal.beenden()                  # unsichtbarer Kanal-Browser nie ohne Hub (beim Neustart übernimmt ihn der neue)
         cashflow.pad_trennen(True)
         if antisave.aktiv():
             antisave.aus("Hub beendet")     # sonst speichert GTA nie mehr

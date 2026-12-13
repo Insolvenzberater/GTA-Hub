@@ -80,4 +80,9 @@ def ue(text: str, *args) -> str:
             text = EN[text]
         elif not args and text:
             text = _muster(text)
+        if "„" in text:                              # deutsche Anführungszeichen -> englische
+            text = _EN_ZEICHEN.sub(r"“\1”", text)
     return _format(text, args) if args else text
+
+
+_EN_ZEICHEN = re.compile(r"„([^“„]*)“")

@@ -12,6 +12,11 @@ from PySide6.QtWidgets import (QAbstractItemView, QHeaderView, QLabel, QLineEdit
 from . import winapi
 
 
+def _ue(text: str) -> str:
+    from .sprache import ue                 # spät: sprache lädt ui nicht mit
+    return ue(text)
+
+
 class F:
     BG = "18181B"
     BG2 = "1F1F23"
@@ -232,16 +237,45 @@ def frage(eltern, titel: str, text: str, warnung: bool = False, nein_vorwahl: bo
     return box.clickedButton() is ja
 
 
-def auswahl(eltern, titel: str, text: str, knoepfe: list, warnung: bool = False) -> int:
-    """Rückfrage mit mehreren Knöpfen -> Index des geklickten (Esc/Schließen = letzter Knopf)."""
+def _bildschirm_von(hwnd):
+    """QScreen, auf dem das Fenster liegt (Qt-Bildschirme beginnen an derselben Ecke wie die von Windows)."""
+    m = winapi.monitor_von(hwnd)
+    if not m:
+        return None
+    from PySide6.QtCore import QPoint
+    from PySide6.QtWidgets import QApplication
+    for s in QApplication.screens():
+        if (s.geometry().x(), s.geometry().y()) == (m[0], m[1]):
+            return s
+    return QApplication.screenAt(QPoint(m[0] + m[2] // 2, m[1] + m[3] // 2))
+
+
+def _mittig(box, bildschirm) -> None:
+    g = bildschirm.availableGeometry()
+    box.move(g.x() + (g.width() - box.width()) // 2, g.y() + (g.height() - box.height()) // 2)
+
+
+def auswahl(eltern, titel: str, text: str, knoepfe: list, warnung: bool = False, vorwahl: int = 0,
+            oben: bool = False, auf_fenster: int = 0) -> int:
+    """Rückfrage mit mehreren Knöpfen -> Index des geklickten (Esc/Schließen = letzter Knopf).
+    oben: immer im Vordergrund und nach vorne geholt (z. B. über GTA nach einer Taste im Spiel).
+    auf_fenster: mittig auf dem Monitor dieses Fensters (z. B. dem von GTA)."""
     box = QMessageBox(eltern)
     box.setWindowTitle(titel)
     box.setText(text)
     box.setIcon(QMessageBox.Icon.Warning if warnung else QMessageBox.Icon.Question)
     kn = [box.addButton(t, QMessageBox.ButtonRole.ActionRole) for t in knoepfe]
-    box.setDefaultButton(kn[0])
+    box.setDefaultButton(kn[vorwahl])
     box.setEscapeButton(kn[-1])
     dunkel(box)
+    bs = _bildschirm_von(auf_fenster) if auf_fenster else None
+    if bs:
+        box.adjustSize()
+        _mittig(box, bs)                               # gleich dort aufgehen, nicht erst springen
+        QTimer.singleShot(0, lambda: _mittig(box, bs))  # echte Größe steht erst nach dem Anzeigen fest
+    if oben:
+        box.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
+        QTimer.singleShot(60, lambda: winapi.aktivieren(int(box.winId())))
     box.exec()
     return kn.index(box.clickedButton()) if box.clickedButton() in kn else len(kn) - 1
 
@@ -351,7 +385,7 @@ class MonitorAnsicht(QWidget):
             p.setPen(QColor("#" + F.LEISE))
             p.setFont(schrift(9, 700))
             p.drawText(r.adjusted(10, 8, -10, -8), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom,
-                       f"{i}{'  · Haupt' if haupt else ''}\n{w} × {h}")
+                       f"{i}{'  · ' + _ue('Haupt') if haupt else ''}\n{w} × {h}")
         fr = self._fenster_rechteck()
         if fr:
             p.setPen(QPen(QColor("#" + F.BLAU), 2))

@@ -1,7 +1,13 @@
 """Kanal-Spiegel (Wunsch 13.12.): den Crew-Kanal aus Discord im Hub und als Overlay über GTA zeigen – und
 aus dem Hub hineinschreiben, ohne GTA zu verlassen.
 
-Wie bei „Crew-Lobby beitreten“ ohne Bot und ohne Discord-Token:
+Quelle „browser“ (Standard, Wunsch 13.12.): dein Standardbrowser mit eigenem Discord-Profil, unsichtbar im
+Crew-Kanal (webkanal.py) –
+unabhängig davon, was du in der Discord-App anschaust. Gelesen und geprüft wird über die Windows-Bedienungshilfen
+(exakter Text, Kanal-ID aus der Adresse), keine Bilderkennung. Quelle „app“: dieselbe Lesart in der Discord-App
+(dann muss sie den Crew-Kanal zeigen); geht das nicht, die alte Bilderkennung unten.
+
+Bilderkennung (Rückfall), wie bei „Crew-Lobby beitreten“ ohne Bot und ohne Discord-Token:
 - Lesen: alle TAKT ms ein Bild vom Discord-Fenster (PrintWindow, geht auch im Hintergrund / auf dem 2. Monitor)
   und Windows-Texterkennung. Der Text der Nachrichten beginnt genau dort, wo der Platzhalter im Eingabefeld
   steht („Nachricht in "…" senden“ / „Nachricht an #…“) – nur Zeilen an dieser Kante zählen, alles andere
@@ -18,7 +24,7 @@ import threading
 from Lib import bild, ini, ocr, pfade, winapi, zeit
 from Lib.protokoll import protokoll
 from Lib.sprache import ue
-from Module import crew
+from Module import crew, webkanal
 
 TAKT = 2000                 # so oft liest der Hub das Discord-Fenster
 NACH_SENDEN = 700           # nach dem Senden: so lange bis zum nächsten Lesen (Discord zeigt die Nachricht)
@@ -29,7 +35,12 @@ VOR_ENTER = 60              # getippt -> Enter
 NACH_ENTER = 150            # Enter -> zurück zum vorigen Fenster
 NACH_LINK = 1500            # „Kanal öffnen“: Link -> Discord hat den Kanal gezeichnet
 MAX_ZEICHEN = 500
-NACHRICHTEN_MAX = 40        # so viele merkt sich der Spiegel (der Rest ist im Bild ohnehin nicht zu sehen)
+UNTEN_VERSUCHE = 3
+NACH_OBEN = 700             # ms: so lange lädt Discord ältere Nachrichten nach, dann neu lesen          # so oft pro Lesen nach unten (Discord lädt beim Scrollen ans Ende ggf. nach)
+NACH_UNTEN = 350            # danach neu lesen (Discord braucht kurz zum Nachladen)
+NACHRICHTEN_MAX = 40        # so viele stehen im Spiegel (daten["nachrichten"])
+LESEN_MAX = 200             # so viele liest der Browser-Spiegel (alles, was Discord bereithält, ~60) – für den Verlauf
+ARCHIV_MAX = 400            # so viele ältere merkt sich der Verlauf (Overlay: ↑ blättert dorthin)
 
 # Platzhalter im leeren Eingabefeld (Discord deutsch / englisch)
 EINGABE = re.compile(r"^\s*(?:nachricht\s+(?:an|in)|message)\s+(.+?)(?:\s+senden)?\s*$", re.IGNORECASE)
@@ -47,7 +58,7 @@ GLEICHE_ZEILE = 150         # Name und Zeit sind getrennte Stücke derselben Zei
 ANTWORT_AB = 10             # Antwort-Vorschau über einer Kopfzeile steht ~20 px rechts der Textkante
 
 # Zustand für die Oberfläche
-daten = {"kanal": "", "nachrichten": [], "hinweis": "", "art": "info", "stand": 0, "gelesen": 0.0}
+daten = {"kanal": "", "nachrichten": [], "hinweis": "", "art": "info", "stand": 0, "gelesen": 0.0, "anmelden": False}
 sendet = False
 meldung = ""
 meldung_art = "info"
@@ -57,6 +68,22 @@ _lock = threading.Lock()
 _wecken = threading.Event()
 _laeuft = False
 _eingabe = None              # (x, y) Mitte des Platzhalters im Discord-Bild beim letzten Lesen
+_leser = webkanal.Leser()    # Bedienungshilfen: Dokument, Nachrichtenliste, Eingabefeld (gemerkt)
+_leser_lock = threading.RLock()
+_unten_log = 0.0             # „nicht ganz unten“ höchstens einmal pro Minute ins Protokoll
+_leiste_log = False          # Feld-Umgebung nur einmal pro Lauf ins Protokoll
+_archiv = {}                 # Nachrichten-ID -> Nachricht (Browser): Verlauf fürs Overlay
+_archiv_kanal = ""
+_farben = {}                 # Name -> Discord-Rollenfarbe "RRGGBB" (Browser; "" = keine)
+_verlauf = False             # Overlay blättert gerade im Verlauf -> Browser nicht nach unten holen
+_runter = 0                  # nach dem Blättern: so oft noch ganz nach unten holen
+_anmelde_modus = False       # Browser wurde zum Anmelden gezeigt -> nach dem Anmelden wieder verstecken
+_neustart_bis = 0.0          # Browser landet in einem anderen Kanal: höchstens so oft neu starten
+_letzter_link = None
+_start_erlaubt = False       # Spiegel gerade im Hub eingeschaltet: Browser darf auch mit GTA vorne starten
+NEUSTART_PAUSE = 60000
+NACH_EINGABE_MAX = 600       # getippt -> so lange darauf warten, dass genau der Text im Eingabefeld steht
+ABGESCHICKT_MAX = 1500       # Enter -> so lange darauf warten, dass das Eingabefeld wieder leer ist
 
 
 # --- Einstellungen ------------------------------------------------------------------------------------------------
@@ -67,11 +94,41 @@ def an() -> bool:
 def an_setzen(wert: bool) -> None:
     pfade.daten_anlegen()
     ini.schreiben(crew.INI, "Crew", "Spiegel", "1" if wert else "0")
+    global _start_erlaubt
     if wert:
+        _start_erlaubt = True
         starten()
         _wecken.set()
     else:
-        _setzen_daten(nachrichten=[], hinweis="", art="info")
+        _setzen_daten(nachrichten=[], hinweis="", art="info", anmelden=False)
+        threading.Thread(target=webkanal.beenden, daemon=True).start()   # unsichtbarer Browser nie ohne Spiegel
+
+
+def quelle() -> str:
+    """„browser“ (Standardbrowser, eigenes Discord-Profil) oder „app“ (Discord-App). Standard: Browser, wenn einer da ist."""
+    q = ini.lesen(crew.INI, "Crew", "Quelle", "")
+    if q in ("browser", "app"):
+        return "browser" if q == "browser" and webkanal.browser()[1] else "app"
+    return "browser" if webkanal.browser()[1] else "app"
+
+
+def quelle_setzen(q: str) -> None:
+    global _start_erlaubt
+    pfade.daten_anlegen()
+    ini.schreiben(crew.INI, "Crew", "Quelle", q)
+    _start_erlaubt = q == "browser"
+    _setzen_daten(nachrichten=[], hinweis="", art="info", anmelden=False)
+    if q != "browser":
+        threading.Thread(target=webkanal.beenden, daemon=True).start()
+    _wecken.set()
+
+
+def beenden() -> None:
+    """Hub geht zu: den unsichtbaren Browser (eigenes Discord-Profil) schließen – dein normaler Browser bleibt."""
+    try:
+        webkanal.beenden()
+    except Exception as e:
+        protokoll(f"Kanal-Browser: Fehler beim Schließen {e!r}")
 
 
 def overlay_an() -> bool:
@@ -104,7 +161,15 @@ def gleicher_kanal(a: str, b: str) -> bool:
 
 def passt() -> bool:
     """Zeigt Discord gerade den gemerkten Crew-Kanal?"""
-    return gleicher_kanal(daten["kanal"], kanalname())
+    return bool(daten["kanal"]) and not daten["hinweis"] if _uia_aktiv else gleicher_kanal(daten["kanal"], kanalname())
+
+
+_uia_aktiv = False           # letztes Lesen kam über die Bedienungshilfen (Kanal sicher an der ID erkannt)
+
+
+def _texte() -> dict:
+    return {"beitreten": ue("🎮 GTA-Einladung – Beitreten"), "drin": ue("🎮 GTA-Einladung – beigetreten"),
+            "abgelaufen": ue("🎮 GTA-Einladung – abgelaufen"), "anhang": ue("📎 Anhang")}
 
 
 # --- Zerlegen ------------------------------------------------------------------------------------------------------
@@ -190,8 +255,7 @@ def zerlegen(zeilen: list, breite: int, hoehe: int) -> dict:
     if antwort:
         anhaengen(antwort, 0)
     for my, art in sorted(einl):                  # GTA-Einladung der Nachricht darüber zuordnen
-        zeile = {"beitreten": "🎮 GTA-Einladung – Beitreten", "drin": "🎮 GTA-Einladung – beigetreten",
-                 "abgelaufen": "🎮 GTA-Einladung – abgelaufen"}[art]
+        zeile = _texte()[art]
         ziel = [n for n in nachrichten if n["y"] <= my]
         if ziel:
             ziel[-1]["text"].append(zeile)
@@ -226,6 +290,10 @@ def jetzt_lesen() -> None:
 
 
 def _schleife() -> None:
+    try:
+        webkanal.alte_reste()
+    except Exception as e:
+        protokoll(f"Kanal-Spiegel: Fehler beim Aufräumen {e!r}")
     while True:
         _wecken.wait(TAKT / 1000)
         _wecken.clear()
@@ -241,7 +309,210 @@ def _schleife() -> None:
 
 
 def lesen() -> dict:
-    """Einmal das Discord-Fenster lesen und den Spiegel setzen. -> zerlegt (oder {} bei Problemen)."""
+    """Einmal lesen (Browser oder Discord-App) und den Spiegel setzen."""
+    return _lesen_browser() if quelle() == "browser" else _lesen_app()
+
+
+def _nr(n: dict) -> int:
+    i = n.get("id") or ""
+    return int(i) if i.isdigit() else 0
+
+
+def _ziel_daten(d: dict) -> None:
+    """Gelesen über die Bedienungshilfen, Kanal passt: Spiegel setzen, Kanalnamen merken (für den Rückfall).
+    Alle gelesenen Nachrichten mit ID kommen in den Verlauf (Discord-IDs sind nach Zeit sortiert)."""
+    global _uia_aktiv, _archiv_kanal
+    _uia_aktiv = True
+    if d["kanal"] and not gleicher_kanal(d["kanal"], kanalname()):
+        kanalname_setzen(d["kanal"])
+    neu = False
+    with _lock:
+        if d.get("kanal_id", "") != _archiv_kanal:
+            _archiv.clear()
+            _archiv_kanal = d.get("kanal_id", "")
+        for n in d["nachrichten"]:
+            if _nr(n) and _archiv.get(n["id"]) != n:
+                _archiv[n["id"]] = n
+                neu = True
+        if len(_archiv) > ARCHIV_MAX:
+            for k in sorted(_archiv, key=int)[:len(_archiv) - ARCHIV_MAX]:
+                del _archiv[k]
+        f = d.get("farben") or {}
+        if any(_farben.get(k) != v for k, v in f.items()):
+            _farben.update(f)
+            neu = True
+    _setzen_daten(kanal=d["kanal"], nachrichten=d["nachrichten"][-NACHRICHTEN_MAX:], hinweis="", art="info",
+                  anmelden=False, gelesen=zeit.jetzt())
+    if neu:
+        with _lock:
+            daten["stand"] += 1
+
+
+def farbe(autor: str) -> str:
+    """Discord-Rollenfarbe eines Namens ("RRGGBB") – leer, wenn keine bekannt (Discord-App oder Standardname)."""
+    with _lock:
+        return _farben.get((autor or "").strip(), "")
+
+
+def verlauf() -> list:
+    """Alle bekannten Nachrichten (alt -> neu) fürs Overlay: Browser = Verlauf, sonst der Spiegel."""
+    with _lock:
+        if _archiv and quelle() == "browser":
+            return [_archiv[k] for k in sorted(_archiv, key=int)]
+        return list(daten["nachrichten"])
+
+
+def verlauf_setzen(an: bool) -> None:
+    """Overlay blättert im Verlauf (an) bzw. ist wieder unten (aus -> Browser gleich wieder ganz nach unten)."""
+    global _verlauf, _runter
+    if an == _verlauf:
+        return
+    _verlauf = an
+    if not an:
+        _runter = UNTEN_VERSUCHE
+        _wecken.set()
+
+
+def aeltere_laden() -> bool:
+    """Overlay ist oben angekommen: Discord im unsichtbaren Browser ältere Nachrichten laden lassen – die älteste
+    gelesene Nachricht in Sicht holen (ohne Fokus, ohne Maus), Discord lädt dann davor nach. Nur Browser-Quelle."""
+    global _verlauf
+    if quelle() != "browser" or webkanal.gezeigt or not an() or not webkanal.fenster():
+        return False
+    _verlauf = True
+
+    def los() -> None:
+        with _leser_lock:
+            ok = _leser.nach_oben()
+        if ok:
+            zeit.schlafen(NACH_OBEN)
+        _wecken.set()                             # gleich neu lesen
+    threading.Thread(target=los, name="Kanal-Verlauf", daemon=True).start()
+    return True
+
+
+def _lesen_browser() -> dict:
+    global _anmelde_modus, _neustart_bis, _letzter_link, _uia_aktiv, _start_erlaubt
+    name, exe = webkanal.browser()
+    if not exe:
+        _setzen_daten(hinweis=ue("Kein passender Browser (Brave, Chrome, Edge, Opera, Vivaldi) – Quelle „Discord-App“"),
+                      art="fehler", nachrichten=[])
+        return {}
+    link = crew.link()
+    if link != _letzter_link:
+        _letzter_link, _neustart_bis = link, 0.0
+    soll = webkanal.kanal_id(link)
+    if not soll:
+        _setzen_daten(hinweis=ue("Erst den Link zum Discord-Kanal eintragen"), art="warn", nachrichten=[])
+        return {}
+    h = webkanal.fenster()
+    if not h:
+        if winapi.gta_aktiv() and not _start_erlaubt:
+            # Der Browser holt sich beim Start kurz den Fokus – nicht mitten im Spiel
+            _setzen_daten(hinweis=ue("{1} startet, sobald GTA nicht vorne ist", name), art="info")
+            return {}
+        _setzen_daten(hinweis=ue("Starte {1} unsichtbar …", name), art="info")
+        _start_erlaubt = False
+        h = webkanal.starten(link)
+        if not h:
+            _setzen_daten(hinweis=ue("{1} startet nicht", name), art="fehler")
+            return {}
+    if not webkanal.gezeigt and not webkanal.versteckt(h):
+        webkanal.verstecken(h)                       # z. B. nach einem Monitorwechsel wieder rausschieben
+    if webkanal.aufraeumen(h):
+        protokoll("Kanal-Browser: Rückfrage des Browsers geschlossen")
+    with _leser_lock:
+        d = _leser.lesen(h, crew.KNOPF_ARTEN, _texte(), LESEN_MAX)
+    if d is None:
+        _setzen_daten(hinweis=ue("{1} lädt noch …", name), art="info")
+        return {}
+    u = d["url"].lower()
+    if "/login" in u or "/register" in u or ("discord.com" in u and "/channels/" not in u):
+        _setzen_daten(hinweis=ue("Im Browser bei Discord anmelden – „Anmelden“ drücken"), art="warn", anmelden=True,
+                      nachrichten=[], kanal="")
+        return d
+    if d["kanal_id"] == soll and not d["liste"]:
+        _setzen_daten(hinweis=ue("{1} lädt noch …", name), art="info")
+        return d
+    if d["kanal_id"] != soll:
+        if webkanal.gezeigt:
+            _setzen_daten(hinweis=ue("Der Browser zeigt gerade einen anderen Kanal"), art="warn")
+        elif zeit.jetzt() >= _neustart_bis:
+            _neustart_bis = zeit.jetzt() + NEUSTART_PAUSE
+            protokoll("Kanal-Browser: falscher Kanal – öffne den Crew-Kanal neu")
+            _setzen_daten(hinweis=ue("Öffne den Crew-Kanal neu …"), art="info")
+            webkanal.beenden()
+            zeit.schlafen(1500)
+            webkanal.starten(link)
+        else:
+            _setzen_daten(hinweis=ue("Der Browser landet nicht im Crew-Kanal – Zugriff mit diesem Konto?"), art="warn")
+        return d
+    if _anmelde_modus and webkanal.gezeigt:
+        _anmelde_modus = False
+        webkanal.verstecken(h)
+        protokoll("Kanal-Browser: angemeldet, wieder unsichtbar")
+        _meldung(ue("Angemeldet – der Browser läuft jetzt unsichtbar"), "ok")
+    if not webkanal.gezeigt and not _verlauf:     # beim Blättern im Verlauf nicht nach unten holen
+        d = _unten_halten(h, d)
+    _ziel_daten(d)
+    return d
+
+
+def _unten_halten(h, d: dict) -> dict:
+    """Wunsch 13.12.: Der unsichtbare Browser muss ganz unten stehen, sonst gehen neue Nachrichten am Spiegel vorbei
+    (Discord öffnet gern bei der zuletzt gelesenen Stelle). Bei jedem Lesen prüfen; steht er höher: springen bzw.
+    ans Ende scrollen (ohne Fokus, ohne Maus) und gleich neu lesen."""
+    global _unten_log, _runter
+    for _ in range(UNTEN_VERSUCHE):
+        ende = _runter > 0                        # nach dem Blättern: letzte Nachricht in Sicht holen
+        if ende:
+            _runter -= 1
+        with _leser_lock:
+            was = _leser.unten_halten(ans_ende=ende)
+        if not was:
+            return d
+        if was == "ende":
+            zeit.schlafen(NACH_UNTEN)
+            with _leser_lock:
+                neu = _leser.lesen(h, crew.KNOPF_ARTEN, _texte(), LESEN_MAX)
+            return neu if neu is not None and neu["kanal_id"] == d["kanal_id"] and neu["liste"] else d
+        if zeit.jetzt() >= _unten_log:
+            _unten_log = zeit.jetzt() + 60000
+            protokoll("Kanal-Spiegel: stand nicht ganz unten – " + ("„Zu neuen Nachrichten springen“" if was == "sprung"
+                                                                   else "ans Ende gescrollt"))
+        zeit.schlafen(NACH_UNTEN)
+        with _leser_lock:
+            neu = _leser.lesen(h, crew.KNOPF_ARTEN, _texte(), LESEN_MAX)
+        if neu is None or neu["kanal_id"] != d["kanal_id"] or not neu["liste"]:
+            return d
+        d = neu
+    return d
+
+
+def _lesen_app() -> dict:
+    global _uia_aktiv
+    h = crew.discord_fenster()
+    if not h:
+        _setzen_daten(hinweis=ue("Discord läuft nicht"), art="warn", nachrichten=[])
+        return {}
+    with _leser_lock:
+        d = _leser.lesen(h, crew.KNOPF_ARTEN, _texte(), NACHRICHTEN_MAX)
+    if d is None or not (d["url"] or d["liste"]):
+        _uia_aktiv = False
+        return _lesen_ocr()
+    if not d["liste"]:
+        _setzen_daten(hinweis=ue("Discord zeigt gerade keinen Textkanal"), art="warn", gelesen=zeit.jetzt())
+        return d
+    if d["kanal_id"] != webkanal.kanal_id(crew.link()):
+        _setzen_daten(hinweis=ue("Discord zeigt gerade „{1}“, nicht deinen Crew-Kanal", d["kanal"]), art="warn",
+                      gelesen=zeit.jetzt())
+        return d
+    _ziel_daten(d)
+    return d
+
+
+def _lesen_ocr() -> dict:
+    """Rückfall: Bild vom Discord-Fenster + Texterkennung."""
     global _eingabe
     h = crew.discord_fenster()
     if not h:
@@ -287,7 +558,32 @@ def beim_crew_lesen(zeilen: list, hoehe: int) -> None:
 
 
 crew.beim_lesen = beim_crew_lesen
-crew.zurueck_nach_beitritt = lambda: not an()     # Spiegel an: Discord bleibt im Crew-Kanal (kein Alt+←)
+crew.zurueck_nach_beitritt = lambda: not (an() and quelle() == "app")   # Spiegel liest die App: im Kanal bleiben
+
+
+# --- Browser zeigen / verstecken (Anmelden) -------------------------------------------------------------------------
+def browser_knopf() -> None:
+    """Knopf auf der Seite Crew: zeigen (zum Anmelden / Nachsehen) bzw. wieder verstecken."""
+    if webkanal.gezeigt:
+        threading.Thread(target=webkanal.verstecken, daemon=True).start()
+        return
+    threading.Thread(target=_browser_zeigen, daemon=True).start()
+
+
+def _browser_zeigen() -> None:
+    global _anmelde_modus
+    try:
+        h = webkanal.fenster() or webkanal.starten(crew.link())
+        if not h:
+            _meldung(ue("Browser startet nicht"), "fehler")
+            return
+        _anmelde_modus = bool(daten["anmelden"])
+        webkanal.zeigen(h)
+        if _anmelde_modus:
+            _meldung(ue("Melde dich im Browser-Fenster bei Discord an – danach verschwindet es wieder"), "info")
+        _wecken.set()
+    except Exception as ex:
+        _meldung(ue("Fehler: {1}", repr(ex)), "fehler")
 
 
 # --- Kanal öffnen (lernt den Namen) --------------------------------------------------------------------------------
@@ -337,9 +633,18 @@ def _meldung(text: str, art: str = "info") -> None:
     meldung, meldung_art = text, art
 
 
-def senden(text: str, zurueck: int = 0) -> bool:
+def mit_erwaehnung(text: str, autor: str) -> str:
+    """„@Autor Text“ – außer der Text beginnt schon mit dieser Erwähnung."""
+    autor = (autor or "").strip()
+    if not autor or text.lower().startswith("@" + autor.lower()):
+        return text
+    return f"@{autor} {text}"
+
+
+def senden(text: str, zurueck: int = 0, antwort: dict | None = None) -> bool:
     """Text in den Crew-Kanal schicken (im Hintergrund). zurueck: dieses Fenster danach wieder nach vorne
-    (0 = das, was beim Aufruf vorne war). False = gar nicht erst versucht."""
+    (0 = das, was beim Aufruf vorne war). antwort: {"id", "autor"} = als Discord-Antwort auf diese Nachricht
+    (geht das nicht, mit @Erwähnung). False = gar nicht erst versucht."""
     global sendet
     text = re.sub(r"\s+", " ", text or "").strip()[:MAX_ZEICHEN]
     if not text or sendet or crew.laeuft:
@@ -348,83 +653,239 @@ def senden(text: str, zurueck: int = 0) -> bool:
         _meldung(ue("Slash-Befehle (z. B. /commend) gehen so nicht – Discord braucht dafür die Auswahl im Menü"), "warn")
         return False
     sendet = True
-    threading.Thread(target=_senden, args=(text, zurueck or winapi.vordergrund()), daemon=True).start()
+    threading.Thread(target=_senden, args=(text, zurueck or winapi.vordergrund(), antwort), daemon=True).start()
     return True
 
 
-def _senden(text: str, zurueck: int) -> None:
-    global sendet
-    gesperrt = False
+_gesperrt = False
+
+
+def _sperren_an() -> None:
+    global _gesperrt
+    winapi.eingaben_sperren(True)                 # deine Tasten/Maus dürfen nicht dazwischen kommen
+    _gesperrt = True
+
+
+def _senden(text: str, zurueck: int, antwort: dict | None = None) -> None:
+    global sendet, _gesperrt
+    _gesperrt = False
     try:
+        if quelle() == "browser":
+            h = webkanal.fenster()
+            if not h:
+                _meldung(ue("Der Browser läuft nicht – nichts gesendet"), "fehler")
+                return
+            _senden_uia(h, text, antwort)
+            return
         h = crew.discord_fenster()
         if not h:
             _meldung(ue("Discord läuft nicht – nichts gesendet"), "fehler")
             return
-        if winapi.minimiert(h):
-            _meldung(ue("Discord ist minimiert – nichts gesendet"), "warn")
-            return
-        a = bild.fenster(h)
-        z = ocr.zeilen(a.bgra[:, :, :3].copy()) if a is not None else None
-        if z is None:
+        with _leser_lock:
+            d = _leser.lesen(h, crew.KNOPF_ARTEN, _texte(), 5)
+        if d is None or not (d["url"] or d["liste"]):
+            if winapi.minimiert(h):
+                _meldung(ue("Discord ist minimiert – nichts gesendet"), "warn")
+                return
+            _senden_ocr(h, mit_erwaehnung(text, antwort["autor"]) if antwort else text)
+        else:
+            _senden_uia(h, text, antwort)
+    except Exception as ex:
+        _meldung(ue("Fehler: {1}", repr(ex)), "fehler")
+    finally:
+        if _gesperrt:
+            winapi.eingaben_sperren(False)
+            _gesperrt = False
+        sendet = False
+        if zurueck and winapi.existiert(zurueck) and winapi.vordergrund() != zurueck:
+            winapi.aktivieren(zurueck)
+        zeit.schlafen(NACH_SENDEN)
+        _wecken.set()
+
+
+def _gleich(a, b) -> bool:
+    return re.sub(r"\s+", " ", a or "").strip() == re.sub(r"\s+", " ", b or "").strip()
+
+
+def _feld_leeren() -> None:
+    winapi.taste("Ctrl", False)
+    winapi.taste("a", False)
+    winapi.taste("a", True)
+    winapi.taste("Ctrl", True)
+    zeit.schlafen(30)
+    winapi.taste("Backspace", False)
+    winapi.taste("Backspace", True)
+
+
+def _warte_leer(ms: int) -> bool:
+    ende = zeit.jetzt() + ms
+    while zeit.jetzt() < ende:
+        if _leser.feld_text() == "":
+            return True
+        zeit.schlafen(50)
+    return _leser.feld_text() == ""
+
+
+def _enter() -> None:
+    winapi.taste("Enter", False)
+    zeit.schlafen(30)
+    winapi.taste("Enter", True)
+
+
+def _esc() -> None:
+    winapi.taste("Escape", False)
+    zeit.schlafen(30)
+    winapi.taste("Escape", True)
+    zeit.schlafen(80)
+
+
+def _senden_uia(h, text: str, antwort: dict | None = None) -> None:
+    """Über die Bedienungshilfen: Kanal an der ID prüfen, ggf. „Antworten“ auf die gewählte Nachricht, leeres Feld
+    fokussieren, tippen, prüfen, Enter, prüfen. Bricht es nach „Antworten“ ab, wird die Antwort wieder verworfen
+    (Esc) – sonst ginge die nächste Nachricht versehentlich als Antwort raus."""
+    art = ""
+    try:
+        art = _senden_uia_los(h, text, antwort)
+    finally:
+        if art in ("antwort-offen", "erwaehnung") and winapi.vordergrund() == h:
+            _esc()                                # auch bei „erwaehnung“: Leiste kann offen sein, nur unerkannt
+
+
+def _senden_uia_los(h, text: str, antwort: dict | None) -> str:
+    with _leser_lock:
+        d = _leser.lesen(h, crew.KNOPF_ARTEN, _texte(), 5)
+        if d is None:
             _meldung(ue("Discord nicht lesbar – nichts gesendet"), "fehler")
-            return
-        e = eingabe_finden(z, a.bgra.shape[0])
-        if not e:
-            _meldung(ue("Discord-Eingabefeld nicht frei (schon Text drin?) – nichts gesendet"), "warn")
-            return
-        if not kanalname():
-            _meldung(ue("Noch kein Crew-Kanal gemerkt – erst „Kanal öffnen“, nichts gesendet"), "warn")
-            return
-        if not gleicher_kanal(e[0], kanalname()):
-            _meldung(ue("Discord zeigt „{1}“, nicht deinen Crew-Kanal – nichts gesendet", e[0]), "warn")
-            return
-        r = winapi.innen_rechteck(h)
-        if not r:
-            _meldung(ue("Discord nicht lesbar – nichts gesendet"), "fehler")
-            return
-        punkt = (r[0] + int(e[1] + e[3] / 2), r[1] + int(e[2] + e[4] / 2))
-        maus = winapi.maus_position()
-        winapi.eingaben_sperren(True)             # deine Tasten/Maus dürfen nicht dazwischen kommen
-        gesperrt = True
+            return ""
+        if not d["liste"] or d["kanal_id"] != webkanal.kanal_id(crew.link()):
+            _meldung(ue("Nicht im Crew-Kanal – nichts gesendet"), "warn")
+            return ""
+        if d["feld_frei"] is None:
+            _meldung(ue("Kein Eingabefeld (darfst du dort schreiben?) – nichts gesendet"), "warn")
+            return ""
+        if not d["feld_frei"]:
+            _meldung(ue("Im Discord-Eingabefeld steht schon Text – nichts gesendet"), "warn")
+            return ""
+        _sperren_an()
         winapi.aktivieren(h)
         ende = zeit.jetzt() + FOKUS_MAX
         while winapi.vordergrund() != h and zeit.jetzt() < ende:
             zeit.schlafen(20)
         if winapi.vordergrund() != h:
             _meldung(ue("Discord kam nicht nach vorne – nichts gesendet"), "warn")
-            return
-        zeit.schlafen(NACH_AKTIV)
-        winapi.maus_bewegen(*punkt)
-        zeit.schlafen(40)
-        winapi.taste("LButton", False)
-        zeit.schlafen(30)
-        winapi.taste("LButton", True)
-        zeit.schlafen(NACH_KLICK)
-        winapi.maus_bewegen(*maus)
-        if winapi.vordergrund() != h:
-            _meldung(ue("Discord hat den Fokus verloren – nichts gesendet"), "warn")
-            return
+            return ""
+        art = ""
+        if _leser.antwort_leiste():               # alte, offene Antwort (z. B. von Hand) – nicht mitschicken
+            _leser.feld_fokus()
+            _esc()
+        if antwort:
+            if antwort.get("id") and _leser.antworten(antwort["id"]):
+                art = "antwort-offen"
+            else:
+                global _leiste_log
+                if not _leiste_log:
+                    _leiste_log = True
+                    protokoll("Kanal-Spiegel: Antwort-Leiste nicht erkannt – rund ums Feld: " + _leser.bereich_info())
+                if _leser.feld_text():            # z. B. ein „r“, das im Feld gelandet ist
+                    _leser.feld_fokus()
+                    _feld_leeren()
+                    _warte_leer(400)
+                text = mit_erwaehnung(text, antwort.get("autor", ""))
+                art = "erwaehnung"
+            if winapi.vordergrund() != h:
+                _meldung(ue("Discord hat den Fokus verloren – nicht abgeschickt"), "warn")
+                return art
+        if not _leser.feld_fokus():
+            _meldung(ue("Eingabefeld nicht erreichbar – nichts gesendet"), "warn")
+            return art
+        if _leser.feld_text():
+            _meldung(ue("Im Discord-Eingabefeld steht schon Text – nichts gesendet"), "warn")
+            return art
         winapi.text_unicode(text)
-        zeit.schlafen(VOR_ENTER)
-        if winapi.vordergrund() != h:             # Text steht dann im Feld, aber nichts geht raus
+        ende = zeit.jetzt() + NACH_EINGABE_MAX
+        while not _gleich(_leser.feld_text(), text) and zeit.jetzt() < ende:
+            zeit.schlafen(30)
+        if winapi.vordergrund() != h:
             _meldung(ue("Discord hat den Fokus verloren – nicht abgeschickt"), "warn")
-            return
-        winapi.taste("Enter", False)
-        zeit.schlafen(30)
-        winapi.taste("Enter", True)
-        zeit.schlafen(NACH_ENTER)
-        protokoll(f"Kanal-Spiegel: Nachricht gesendet ({len(text)} Zeichen)")
-        _meldung(ue("Gesendet"), "ok")
-    except Exception as ex:
-        _meldung(ue("Fehler: {1}", repr(ex)), "fehler")
-    finally:
-        if gesperrt:
-            winapi.eingaben_sperren(False)
-        sendet = False
-        if zurueck and winapi.existiert(zurueck) and winapi.vordergrund() != zurueck:
-            winapi.aktivieren(zurueck)
-        zeit.schlafen(NACH_SENDEN)
-        _wecken.set()
+            return art
+        if not _gleich(_leser.feld_text(), text):
+            _feld_leeren()
+            _meldung(ue("Text kam nicht richtig an – nicht abgeschickt"), "warn")
+            return art
+        zeit.schlafen(VOR_ENTER)
+        _enter()
+        if not _warte_leer(ABGESCHICKT_MAX // 2):
+            _enter()                              # z. B. Vorschlagsliste (@Name, :Emoji:) offen: erst übernehmen
+            if not _warte_leer(ABGESCHICKT_MAX):
+                if winapi.vordergrund() == h:
+                    _feld_leeren()
+                _meldung(ue("Discord hat nicht abgeschickt – nichts gesendet"), "warn")
+                return art
+        wie = {"antwort-offen": ", als Antwort", "erwaehnung": ", mit @Erwähnung"}.get(art, "")
+        protokoll(f"Kanal-Spiegel: Nachricht gesendet ({len(text)} Zeichen, "
+                  f"{webkanal.browser()[0] if quelle() == 'browser' else 'Discord'}{wie})")
+        if art == "antwort-offen":
+            _meldung(ue("Gesendet – als Antwort an {1}", antwort.get("autor", "")), "ok")
+        elif art == "erwaehnung":
+            _meldung(ue("Gesendet – Antworten ging nicht, mit @Erwähnung"), "ok")
+        else:
+            _meldung(ue("Gesendet"), "ok")
+        return "gesendet"
+
+
+def _senden_ocr(h, text: str) -> None:
+    """Rückfall: Discord-App über Bilderkennung (Platzhalter suchen, hineinklicken)."""
+    a = bild.fenster(h)
+    z = ocr.zeilen(a.bgra[:, :, :3].copy()) if a is not None else None
+    if z is None:
+        _meldung(ue("Discord nicht lesbar – nichts gesendet"), "fehler")
+        return
+    e = eingabe_finden(z, a.bgra.shape[0])
+    if not e:
+        _meldung(ue("Discord-Eingabefeld nicht frei (schon Text drin?) – nichts gesendet"), "warn")
+        return
+    if not kanalname():
+        _meldung(ue("Noch kein Crew-Kanal gemerkt – erst „Kanal öffnen“, nichts gesendet"), "warn")
+        return
+    if not gleicher_kanal(e[0], kanalname()):
+        _meldung(ue("Discord zeigt „{1}“, nicht deinen Crew-Kanal – nichts gesendet", e[0]), "warn")
+        return
+    r = winapi.innen_rechteck(h)
+    if not r:
+        _meldung(ue("Discord nicht lesbar – nichts gesendet"), "fehler")
+        return
+    punkt = (r[0] + int(e[1] + e[3] / 2), r[1] + int(e[2] + e[4] / 2))
+    maus = winapi.maus_position()
+    _sperren_an()
+    winapi.aktivieren(h)
+    ende = zeit.jetzt() + FOKUS_MAX
+    while winapi.vordergrund() != h and zeit.jetzt() < ende:
+        zeit.schlafen(20)
+    if winapi.vordergrund() != h:
+        _meldung(ue("Discord kam nicht nach vorne – nichts gesendet"), "warn")
+        return
+    zeit.schlafen(NACH_AKTIV)
+    winapi.maus_bewegen(*punkt)
+    zeit.schlafen(40)
+    winapi.taste("LButton", False)
+    zeit.schlafen(30)
+    winapi.taste("LButton", True)
+    zeit.schlafen(NACH_KLICK)
+    winapi.maus_bewegen(*maus)
+    if winapi.vordergrund() != h:
+        _meldung(ue("Discord hat den Fokus verloren – nichts gesendet"), "warn")
+        return
+    winapi.text_unicode(text)
+    zeit.schlafen(VOR_ENTER)
+    if winapi.vordergrund() != h:             # Text steht dann im Feld, aber nichts geht raus
+        _meldung(ue("Discord hat den Fokus verloren – nicht abgeschickt"), "warn")
+        return
+    winapi.taste("Enter", False)
+    zeit.schlafen(30)
+    winapi.taste("Enter", True)
+    zeit.schlafen(NACH_ENTER)
+    protokoll(f"Kanal-Spiegel: Nachricht gesendet ({len(text)} Zeichen)")
+    _meldung(ue("Gesendet"), "ok")
 
 
 # --- Anzeige -------------------------------------------------------------------------------------------------------

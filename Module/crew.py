@@ -30,6 +30,14 @@ SUCHEN = 4000             # so lange sucht er unten nach „Beitreten“ (Nachri
 SEITEN_HOCH = 12          # Discord springt zur neuesten Nachricht – ältere Einladung: so oft eine Seite hochblättern
 NACH_BLAETTERN = 450      # nach Bild auf, bis Discord gezeichnet (und ältere Nachrichten nachgeladen) hat
 BILD_AUF = "vk21sc149"    # Bild-auf-Taste (in Discord: Chat eine Seite hoch, auch aus dem Eingabefeld)
+BILD_AB = "vk22sc151"     # Bild-ab-Taste (Chat eine Seite runter)
+# Discord öffnet den Kanal oft bei der zuletzt gelesenen Stelle – ohne Hinweis unten (13.12.: alte Einladung von vor
+# 2 h gelesen). Darum immer erst ganz nach unten: blättern, bis sich der Chat nicht mehr bewegt.
+UNTEN_MAX = 80            # höchstens so viele Seiten runter
+UNTEN_RUHIG = 2           # so oft hintereinander unbewegt = ganz unten (lädt Discord nach, steht er einmal kurz)
+NACH_RUNTER = 250         # nach einer Seite runter, bis Discord gezeichnet hat
+RAD_RUNTER = 12           # leise: so viele Rasten je Seite runter
+BEWEGT = 0.02             # Anteil geänderter Punkte im Chat darüber = hat sich bewegt (bewegte Emojis: unter 1 %)
 NACH_KLICK = 300          # nach dem Klick, bevor die Maus zurückgeht
 NACH_LINK_LEISE = 1500    # leise: Discord nur so lange vorne, dann zurück zum vorigen Fenster
 RAD_RASTEN = 8            # leise: Blättern per Mausrad-Nachricht, so viele Rasten je „Seite“
@@ -195,6 +203,65 @@ def _aufnahme(h, sichtbar: bool):
     return (a.bgra[:, :, :3].copy() if a is not None else None), r
 
 
+def _bewegt(a, b) -> float:
+    """Anteil der Punkte im Chatbereich (ohne Server-/Kanal-/Mitgliederliste), die sich deutlich geändert haben."""
+    import numpy as np
+    if a is None or b is None or a.shape != b.shape:
+        return 1.0
+    H, W = a.shape[:2]
+    y0, y1, x0, x1 = int(H * 0.08), int(H * 0.88), int(W * 0.25), int(W * 0.75)
+    d = np.abs(a[y0:y1, x0:x1, :3].astype("int16") - b[y0:y1, x0:x1, :3].astype("int16")).max(axis=2)
+    return float((d > 30).mean())
+
+
+def _runter(h, render, r, sichtbar: bool, rasten: int = -RAD_RUNTER) -> bool:
+    """Eine Seite runter (rasten > 0: hoch). Sichtbar: Bild ab/auf, leise: Mausrad als Nachricht. False = Fokus weg."""
+    if sichtbar:
+        if winapi.vordergrund() != h:
+            return False
+        k = BILD_AB if rasten < 0 else BILD_AUF
+        winapi.taste(k, False)
+        zeit.schlafen(30)
+        winapi.taste(k, True)
+    elif r:
+        winapi.rad_senden(render, r[0] + int(r[2] * 0.45), r[1] + int(r[3] * 0.5), rasten)
+    return True
+
+
+def _nach_unten(h, render, sichtbar: bool):
+    """Ganz nach unten im Kanal. -> (sichtbar, ok); ok False = abgebrochen oder Fokus weg.
+    Leise erst prüfen, ob Discord das Mausrad im Hintergrund annimmt (einmal kurz hoch) – sonst sichtbar."""
+    b, r = _aufnahme(h, sichtbar)
+    if not sichtbar:
+        _runter(h, render, r, False, 3)
+        if not _warte(NACH_RUNTER):
+            return sichtbar, False
+        b2, r = _aufnahme(h, False)
+        if _bewegt(b, b2) < BEWEGT:
+            protokoll("Crew: Mausrad im Hintergrund wirkt nicht – sichtbar nach unten")
+            sichtbar = True
+            winapi.aktivieren(h)
+            if not _warte(NACH_AKTIV):
+                return sichtbar, False
+            b2, r = _aufnahme(h, True)
+        b = b2
+    ruhig = 0
+    for i in range(UNTEN_MAX):
+        if not _runter(h, render, r, sichtbar):
+            return sichtbar, False
+        if not _warte(NACH_RUNTER):
+            return sichtbar, False
+        b2, r = _aufnahme(h, sichtbar)
+        ruhig = ruhig + 1 if _bewegt(b, b2) < BEWEGT else 0
+        b = b2
+        if ruhig >= UNTEN_RUHIG:
+            if i >= UNTEN_RUHIG:
+                protokoll(f"Crew: Discord stand weiter oben – {i + 1 - UNTEN_RUHIG} Seite(n) nach unten")
+            return sichtbar, True
+    protokoll(f"Crew: nach {UNTEN_MAX} Seiten noch nicht ganz unten – suche trotzdem")
+    return sichtbar, True
+
+
 def _klicken(h, render, punkt, sichtbar: bool, maus) -> bool:
     """Sichtbar: echte Maus (nur für den Klick gesperrt, danach zurück). Leise: Klick als Nachricht ans Fenster.
     False = Discord hat den Fokus verloren (nichts geklickt)."""
@@ -247,7 +314,7 @@ def _beitreten() -> None:
             _warte(NACH_AKTIV)
         render = winapi.kind_fenster(h, "Chrome_RenderWidgetHostHWND") or h
         _setzen(ue("Suche die neueste Einladung …"))
-        punkt, seite, ende, letztes, spruenge = None, 0, zeit.jetzt() + SUCHEN, None, 0
+        punkt, seite, ende, letztes, spruenge, unten = None, 0, zeit.jetzt() + SUCHEN, None, 0, False
         while not _abbruch:
             b, r = _aufnahme(h, sichtbar)
             if b is not None:
@@ -277,6 +344,17 @@ def _beitreten() -> None:
                             _setzen(ue("Discord hat den Fokus verloren – nichts geklickt"), "warn")
                             return
                     _warte(NACH_SPRUNG)
+                    ende, letztes = zeit.jetzt() + SUCHEN, None
+                    continue
+                if seite == 0 and not unten:     # erst ganz nach unten – dort steht die neueste Einladung
+                    unten = True
+                    _setzen(ue("Gehe im Kanal ganz nach unten …"))
+                    sichtbar, ok = _nach_unten(h, render, sichtbar)
+                    if not ok:
+                        _setzen(ue("Abgebrochen") if _abbruch else ue("Discord hat den Fokus verloren – nichts geklickt"),
+                                "warn")
+                        return
+                    _setzen(ue("Suche die neueste Einladung …"))
                     ende, letztes = zeit.jetzt() + SUCHEN, None
                     continue
                 e = einladung_finden(z)

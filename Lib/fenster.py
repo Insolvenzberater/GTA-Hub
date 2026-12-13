@@ -16,8 +16,9 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QInputDialog, QLab
                                QStyleOptionViewItem, QSystemTrayIcon, QTextBrowser, QWidget)
 
 from Module import (antisave, arenagrind, arenawar, autos, cashflow, crew, gtaeinstellungen, gtafenster, gtastart, gtaton, kanal,
-                    konten, makros, nacht)
+                    konten, makros, nacht, webkanal)
 from . import gta, ini, pfade, signale, sprache, timings, winapi, zeit
+from .chatoverlay import ChatEingabe, ChatOverlay
 from .protokoll import protokoll
 from .sprache import ue
 from .ui import (F, Balken, Feld, InfoTipp, Liste, MonitorAnsicht, StringFeld, Text, auswahl, dunkel, frage, hinweis, schrift,
@@ -94,7 +95,9 @@ class Bote(QObject):
     aktualisieren = Signal()
     umschalten = Signal()
     neu_laden = Signal()
-    chat_eingabe = Signal()          # F8 in GTA: Eingabe für den Crew-Kanal
+    chat_eingabe = Signal()          # T in GTA: Eingabe für den Crew-Kanal
+    chat_rad = Signal(int)           # Mausrad bei offener Eingabe (vom Maus-Hook)
+    antisave_frage = Signal()        # F9 bei Anti-Save an: GTA schließen?
 
 
 # Zahlenfelder der Seite Debug: frei = hell mit Rahmen (lädt zum Eintippen ein), gesperrt = flach und gestrichelt
@@ -527,152 +530,9 @@ class ChatAnsicht(QTextBrowser):
         sb.setValue(sb.maximum() if unten else alt)
 
 
-class ChatOverlay(QWidget):
-    """Crew-Kanal über GTA (Wunsch 13.12.): halb durchsichtig rechts neben der Mitte, klickt durch, nimmt nie
-    den Fokus. Der Hub zeigt es nur, solange GTA (oder die F8-Eingabe) vorne ist – über dem Desktop stört es.
-    Sichtbar über GTA in „Vollbild ohne Rand“ / Fenster (wie das Anti-Save-Overlay)."""
-    LETZTE = 12                  # höchstens so viele Nachrichten (weniger, wenn sie nicht passen)
-
-    def __init__(self):
-        super().__init__(None, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
-                         | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.WindowDoesNotAcceptFocus
-                         | Qt.WindowType.WindowTransparentForInput)
-        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        self.setWindowTitle("GTA Hub Kanal")
-        self.kopf = QLabel(self)
-        self.text = QLabel(self)
-        for lb in (self.kopf, self.text):
-            lb.setTextFormat(Qt.TextFormat.RichText)
-            lb.setWordWrap(True)
-            lb.setStyleSheet("background: transparent;")
-        self.text.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom)
-        self._stand = None
-        self._geo = None
-        self._pt = 0
-
-    def paintEvent(self, e) -> None:
-        from PySide6.QtGui import QColor, QPainter
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(12, 14, 18, 175))
-        p.drawRoundedRect(self.rect(), 8, 8)
-        p.setBrush(QColor("#" + F.TUERKIS))
-        p.drawRect(0, 8, 3, self.height() - 16)
-
-    @staticmethod
-    def flaeche(r) -> tuple:
-        """GTA-Innenbereich (x, y, b, h) -> Lage des Overlays: rechts, unter der Geld-Anzeige."""
-        x, y, b, h = r
-        w = max(280, int(b * 0.24))
-        hh = max(200, int(h * 0.42))
-        return x + b - w - int(b * 0.012), y + int(h * 0.27), w, hh
-
-    def platzieren(self, r) -> None:
-        geo = self.flaeche(r)
-        if geo == self._geo:
-            return
-        self._geo = geo
-        x, y, w, h = geo
-        self.setGeometry(x, y, w, h)
-        self._pt = max(9, round(r[3] / 1080 * 11))
-        rand = max(8, int(w * 0.04))
-        self.kopf.setFont(schrift(self._pt - 1, 600))
-        self.kopf.setGeometry(rand, 6, w - 2 * rand, int(self._pt * 2.4))
-        self.text.setFont(schrift(self._pt))
-        self.text.setGeometry(rand, self.kopf.y() + self.kopf.height(), w - 2 * rand,
-                              h - self.kopf.y() - self.kopf.height() - 8)
-        self._stand = None                               # neu umbrechen
-
-    def inhalt(self, stand) -> None:
-        if stand == self._stand:
-            return
-        self._stand = stand
-        d = kanal.daten
-        kopf = ("# " + d["kanal"]) if d["kanal"] and not d["hinweis"] else (d["hinweis"] or ue("Liest Discord …"))
-        farbe = F.TUERKIS if d["kanal"] and not d["hinweis"] else F.GELB
-        tipp = ue("F8 = schreiben")
-        meld = ""
-        if kanal.sendet:
-            meld = f' · <span style="color:#{F.TUERKIS}">{ue("sendet …")}</span>'
-        self.kopf.setText(f'<span style="color:#{farbe}">{html_text(kopf)}</span>'
-                          f'<span style="color:#{F.LEISE}">  ·  {tipp}</span>{meld}')
-        n = d["nachrichten"]
-        for anzahl in range(min(self.LETZTE, len(n)), 0, -1):  # so viele, wie in die Höhe passen
-            t = kanal.als_html(n, CHAT_FARBEN, letzte=anzahl)
-            self.text.setText(t)
-            if self.text.heightForWidth(self.text.width()) <= self.text.height():
-                return
-        self.text.setText("")
-
-
 def html_text(t: str) -> str:
     import html
     return html.escape(t or "")
-
-
-class _EingabeFeld(QLineEdit):
-    def __init__(self, eltern, esc):
-        super().__init__(eltern)
-        self._esc = esc
-
-    def keyPressEvent(self, e) -> None:
-        if e.key() == Qt.Key.Key_Escape:
-            self._esc()
-            return
-        super().keyPressEvent(e)
-
-
-class ChatEingabe(QWidget):
-    """F8 in GTA: kleines Eingabefeld über GTA (unter dem Overlay). Enter schickt in den Crew-Kanal und gibt GTA
-    den Fokus zurück, Esc schließt ohne zu senden."""
-
-    def __init__(self):
-        super().__init__(None, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
-                         | Qt.WindowType.WindowStaysOnTopHint)
-        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        self.setStyleSheet(f"ChatEingabe {{ background: #{F.BG}; border: 1px solid #{F.TUERKIS}; border-radius: 6px; }}")
-        self.setWindowTitle("GTA Hub Kanal – schreiben")
-        self.feld = _EingabeFeld(self, self.abbrechen)
-        self.feld.setStyleSheet(DB_FELD_STIL)
-        self.feld.setMaxLength(kanal.MAX_ZEICHEN)
-        self.feld.returnPressed.connect(self._enter)
-        self.gta = 0
-
-    def oeffnen(self, gta: int, r) -> None:
-        self.gta = gta
-        x, y, w, h = ChatOverlay.flaeche(r)
-        hoch = max(36, int(r[3] / 1080 * 40))
-        self.setGeometry(x, y + h + 8, w, hoch)
-        self.feld.setGeometry(4, 4, w - 8, hoch - 8)
-        self.feld.setFont(schrift(max(9, round(r[3] / 1080 * 11))))
-        self.feld.setPlaceholderText(ue("An # {1} – Enter senden, Esc zurück", kanal.daten["kanal"] or "…"))
-        self.feld.clear()
-        self.show()
-        self.raise_()
-        self.activateWindow()
-        winapi.aktivieren(int(self.winId()))
-        self.feld.setFocus()
-
-    def abbrechen(self) -> None:
-        self.hide()
-        if self.gta and winapi.existiert(self.gta):
-            winapi.aktivieren(self.gta)
-
-    def _enter(self) -> None:
-        t = self.feld.text().strip()
-        self.hide()
-        if not t or not kanal.senden(t, self.gta):
-            if self.gta and winapi.existiert(self.gta):
-                winapi.aktivieren(self.gta)
-
-    def changeEvent(self, e) -> None:
-        from PySide6.QtCore import QEvent
-        if e.type() == QEvent.Type.ActivationChange and self.isVisible() and not self.isActiveWindow():
-            self.hide()                                  # woanders hingeklickt -> zu, ohne zu senden
-        super().changeEvent(e)
 
 
 # ==============================================================================
@@ -795,8 +655,8 @@ class HubFenster(QWidget):
     # --------------------------------------------------------------------------
     CREW_SCHRITTE = ("1.  In Discord: Rechtsklick auf den Kanal mit den GTA-Einladungen → „Link kopieren“\n"
                      "2.  Link unten einfügen (Enter speichert)\n"
-                     "3.  „Crew-Lobby beitreten“: Der Hub öffnet den Kanal, sucht die neueste Einladung (blättert "
-                     "notfalls hoch), klickt „Beitreten“ und geht in Discord zum vorigen Kanal zurück (mit Kanal-Spiegel "
+                     "3.  „Crew-Lobby beitreten“: Der Hub öffnet den Kanal, geht ganz nach unten, sucht die neueste "
+                     "Einladung (blättert notfalls hoch), klickt „Beitreten“ und geht in Discord zum vorigen Kanal zurück (mit Kanal-Spiegel "
                      "bleibt er im Crew-Kanal)\n"
                      "4.  Nach der Ladeschnecke bestätigt er die Beitrittsfrage in GTA mit Enter\n"
                      "Leise: Discord ist nur kurz vorne, gelesen und geklickt wird im Hintergrund, deine Maus bleibt, "
@@ -854,20 +714,21 @@ class HubFenster(QWidget):
         halb = (SP - 8) // 2
         self.cr_spiegel = s.knopf(X3, y + 18, halb, "", F.BG2, F.AUS, hk, je(9, 10))
         self.cr_spiegel.geklickt.connect(self.crew_spiegel_klick)
-        self.cr_spiegel.setToolTip(ue("Liest den Crew-Kanal alle 2 s aus dem Discord-Fenster (Discord darf hinten "
-                                      "oder auf dem 2. Monitor sein, nicht minimiert)"))
+        self.cr_spiegel.setToolTip(ue("Liest den Crew-Kanal alle 2 s – aus deinem Standardbrowser (eigenes Discord-Profil, unsichtbar) "
+                                      "oder aus der Discord-App (Quelle darunter)"))
         self.cr_overlay = s.knopf(X3 + halb + 8, y + 18, SP - halb - 8, "", F.BG2, F.AUS, hk, je(9, 10))
         self.cr_overlay.geklickt.connect(self.crew_overlay_klick)
-        self.cr_overlay.setToolTip(ue("Zeigt den Kanal halb durchsichtig über GTA (nur solange GTA vorne ist). "
+        self.cr_overlay.setToolTip(ue("Zeigt den Kanal über GTA – GTA-Stil, neue Nachrichten blenden ein und wieder aus (nur solange GTA vorne ist). "
                                       "Klickt durch, nimmt GTA nie den Fokus"))
-        y += 18 + hk + 8
-        ko = je(92, 120)
-        hz = je(26, 30)
-        self.cr_kanal = s.text(X3, y, SP - ko - 8, hz, "", groesse=8, gewicht=600, fg=F.GEDIMMT, kuerzen=True)
-        self.cr_oeffnen = s.knopf(X3 + SP - ko, y, ko, ue("Kanal öffnen"), F.BG2, F.AUS, hz, 8)
+        y += 18 + hk + 6
+        hz = je(24, 28)
+        self.cr_kanal = s.text(X3, y, SP, hz, "", groesse=8, gewicht=600, fg=F.GEDIMMT, kuerzen=True)
+        y += hz + 2
+        halb2 = (SP - 8) // 2
+        self.cr_quelle = s.knopf(X3, y, halb2, "", F.BG2, F.AUS, hz, 8)
+        self.cr_quelle.geklickt.connect(self.crew_quelle_klick)
+        self.cr_oeffnen = s.knopf(X3 + halb2 + 8, y, SP - halb2 - 8, "", F.BG2, F.AUS, hz, 8)
         self.cr_oeffnen.geklickt.connect(self.crew_kanal_oeffnen_klick)
-        self.cr_oeffnen.setToolTip(ue("Öffnet den Crew-Kanal über deinen Link in Discord und merkt sich seinen Namen – "
-                                      "gesendet wird nur in diesen Kanal"))
         y += hz + 8
         y_tipp = HOEHE - je(56, 74)
         y_meld = y_tipp - je(18, 22)
@@ -885,10 +746,10 @@ class HubFenster(QWidget):
         self.cr_senden.setToolTip(ue("Holt Discord kurz nach vorne, tippt die Nachricht ins leere Eingabefeld und "
                                      "schickt sie ab – nur im gemerkten Crew-Kanal"))
         self.cr_s_meldung = s.text(X3, y_meld, SP, None, "", groesse=8, gewicht=600, fg=F.GEDIMMT, kuerzen=True)
-        s.text(X3, y_tipp, SP, None, ue("F8 in GTA: schreiben, ohne GTA zu verlassen"), groesse=8, fg=F.LEISE,
+        s.text(X3, y_tipp, SP, None, ue("T in GTA: schreiben, ohne GTA zu verlassen"), groesse=8, fg=F.LEISE,
                kuerzen=True)
         self._kanal_stand = -1
-        s.fuss(ue("Kein Bot, kein Discord-Token: der Hub liest und klickt im Discord-Fenster wie du (Windows-Texterkennung)"))
+        s.fuss(ue("Kein Bot, kein Discord-Token: der Hub liest wie ein Screenreader (Windows-Bedienungshilfen) und tippt wie du"))
 
     def _akt_crew(self) -> None:
         geht = not crew.laeuft and bool(crew.link())
@@ -941,8 +802,35 @@ class HubFenster(QWidget):
         self.cr_kanal.setzen(k_text)
         self.cr_kanal.farbe(k_farbe)
         self.cr_kanal.setToolTip(k_text)
+        br_name, br_exe = webkanal.browser()
+        q = kanal.quelle()
+        if q == "browser":
+            self.cr_quelle.setzen(ue("🌐  Quelle: {1}", br_name))
+            self.cr_quelle.setToolTip(ue("Dein {1} mit eigenem Discord-Profil (dein normales Profil bleibt unberührt), unsichtbar im "
+                                         "Crew-Kanal – unabhängig davon, was du in der Discord-App anschaust. Klick: Discord-App nehmen", br_name))
+        else:
+            self.cr_quelle.setzen(ue("💬  Quelle: Discord-App"))
+            self.cr_quelle.setToolTip(ue("Liest die Discord-App – sie muss dafür den Crew-Kanal zeigen. Klick: deinen "
+                                         "Standardbrowser nehmen") if br_exe else
+                                      ue("Kein passender Browser gefunden (Brave, Chrome, Edge, Opera, Vivaldi)"))
+        self.cr_quelle.farbe(F.WEISS if br_exe else F.AUS, F.BTN_NORM if br_exe else F.BG2)
         oeff = bool(crew.link()) and not kanal.sendet and not crew.laeuft
-        self.cr_oeffnen.farbe(F.WEISS if oeff else F.AUS, F.BTN_NORM if oeff else F.BG2)
+        blau = False
+        if q == "browser":
+            if webkanal.gezeigt:
+                self.cr_oeffnen.setzen(ue("Browser verstecken"))
+            elif d.get("anmelden"):
+                self.cr_oeffnen.setzen(ue("Anmelden"))
+                blau = oeff and sp
+            else:
+                self.cr_oeffnen.setzen(ue("Browser zeigen"))
+            self.cr_oeffnen.setToolTip(ue("Zeigt das Browser-Fenster (zum Anmelden bei Discord oder Nachsehen) bzw. "
+                                          "versteckt es wieder"))
+            oeff = oeff and sp
+        else:
+            self.cr_oeffnen.setzen(ue("Kanal öffnen"))
+            self.cr_oeffnen.setToolTip(ue("Öffnet den Crew-Kanal über deinen Link in der Discord-App"))
+        self.cr_oeffnen.farbe(F.WEISS if oeff else F.AUS, F.BTN_BLAU if blau else F.BTN_NORM if oeff else F.BG2)
         if d["stand"] != self._kanal_stand:
             self._kanal_stand = d["stand"]
             self.cr_chat.setzen(kanal.als_html(d["nachrichten"], CHAT_FARBEN) if sp else "")
@@ -997,7 +885,21 @@ class HubFenster(QWidget):
         if not crew.link():
             self.hub.info(ue("Erst den Link zum Discord-Kanal eintragen"), 3000)
             return
-        kanal.kanal_oeffnen()
+        if kanal.quelle() == "browser":
+            if not kanal.an():
+                self.hub.info(ue("Erst „Spiegeln“ einschalten"), 3000)
+                return
+            kanal.browser_knopf()
+        else:
+            kanal.kanal_oeffnen()
+        self.aktualisieren()
+
+    def crew_quelle_klick(self) -> None:
+        if not webkanal.browser()[1]:
+            self.hub.info(ue("Kein passender Browser gefunden (Brave, Chrome, Edge, Opera, Vivaldi)"), 3000)
+            return
+        kanal.quelle_setzen("app" if kanal.quelle() == "browser" else "browser")
+        self._kanal_stand = -1
         self.aktualisieren()
 
     def crew_senden_klick(self) -> None:
@@ -1038,13 +940,13 @@ class HubFenster(QWidget):
 
     def _seite_autos(self) -> None:
         s = self.seiten["autos"] = Seite(self)
-        s.titel("Autos", ue("Deine Garagen einlesen und Autos per Mechaniker anfordern"), AKZENT["autos"])
+        s.titel(ue("Autos"), ue("Deine Garagen einlesen und Autos per Mechaniker anfordern"), AKZENT["autos"])
         y = je(86, 122, 130)
         self.au_status = s.text(CX, y, CW, None, ue("● Bereit"), groesse=15, gewicht=700, fg=F.GEDIMMT)
         y = je(124, 170, 190)
-        s.text(CX, y, GW, je(48, 60), ue(self.AUTOS_SCHRITTE), groesse=8 if GROESSE == "klein" else 9,
-               fg=F.TEXT, umbruch=True)
-        y += je(56, 76, 84)
+        s.text(CX, y, GW, je(62, 74), ue(self.AUTOS_SCHRITTE), groesse=8 if GROESSE == "klein" else 9,
+               fg=F.TEXT, umbruch=True)                 # 4 Zeilen (Schritt 3 war abgeschnitten)
+        y += je(66, 82, 90)
         kh = je(36, 44)
         s.label(CX, y, SP, ue("HOCH BIS MECHANIKER"))
         bw = je(30, 38)
@@ -1621,7 +1523,7 @@ class HubFenster(QWidget):
         "in den Story-Modus und zurück zu GTA Online.\n"
         "1.  Im Finale kurz vor der Auszahlungs-Zwischensequenz: F9 – Anti-Save AN.\n"
         "2.  Nach der Auszahlung, zurück im Freeroam: in den Story-Modus wechseln (Anti-Save bleibt an).\n"
-        "3.  Story-Modus fertig geladen: F9 – Anti-Save AUS. Zurück zu GTA Online.\n"
+        "3.  Story-Modus fertig geladen: F9 – Anti-Save AUS, der Hub fragt: GTA schließen?\n"
         "4.  Langer Ablauf (siehe Liste): nochmal Alt+F4 → Esc, Story-Modus, zurück online. Dann nochmal spielen.")
     AS_HEISTS = (
         ("Cayo Perico", "lang (1–4)", "am meisten genutzt"),
@@ -3309,6 +3211,7 @@ class Hub(QObject):
         self.tray_gesagt = False
         self.vorher = None                      # Fenster-Zustand vor einem GTA-Start (Tastatur)
         self.letzter_gta_start = 0.0
+        self._as_frage = False
         self.gta_modus_laeuft = False     # Knopf Vollbild/Fenster: Tastenfolge läuft
         self.db_test_laeuft = False       # Seite Debug: angekreuzte Folgen werden an GTA geschickt
         self.db_test_abbruch = False
@@ -3329,6 +3232,7 @@ class Hub(QObject):
         self.bote.umschalten.connect(self.umschalten)
         self.bote.neu_laden.connect(self.neu_laden)
         self.bote.chat_eingabe.connect(self.chat_eingabe_oeffnen)
+        self.bote.antisave_frage.connect(self.antisave_frage)
         signale.bote.info = self.bote.info.emit
         signale.bote.meldung = self.bote.meldung.emit
         signale.bote.aktualisieren = self.bote.aktualisieren.emit
@@ -3336,12 +3240,15 @@ class Hub(QObject):
         self.overlay = MiniOverlay()                     # Knopf dafür vorerst raus (Wunsch 11.12.)
         self.as_overlay = AntiSaveOverlay()
         self.chat_overlay = ChatOverlay()
-        self.chat_eingabe = ChatEingabe()
+        self.chat_eingabe = ChatEingabe(self.chat_overlay)
+        self.bote.chat_rad.connect(self.chat_overlay.rad)       # Mausrad bei offener Eingabe (Maus-Hook)
         kanal.pause_wenn = lambda: (cashflow.sequenz_aktiv or arenagrind.laeuft() or arenawar.laeuft() or bool(autos.laeuft)
                                     or bool(gtafenster.laeuft) or gtastart.laeuft or crew.laeuft or crew.commend_laeuft
                                     or self.gta_modus_laeuft or self.db_test_laeuft)
         if kanal.an():
             kanal.starten()
+        if not (kanal.an() and kanal.quelle() == "browser"):
+            threading.Thread(target=webkanal.beenden, daemon=True).start()   # übrig gebliebenen Browser schließen
         groesse_laden()
         self.fenster = HubFenster(self)
         self.tray = QSystemTrayIcon(self.icon, self)
@@ -3374,14 +3281,15 @@ class Hub(QObject):
             protokoll(f"Anzeige: Fehler {e!r}")
 
     def kanal_overlay(self) -> None:
-        """Crew-Kanal über GTA: nur wenn eingeschaltet, GTA (oder die F8-Eingabe) vorne ist und kein Skript freie
+        """Crew-Kanal über GTA: nur wenn eingeschaltet, GTA (oder die T-Eingabe) vorne ist und kein Skript freie
         Sicht auf GTA braucht (platz_machen)."""
         soll = kanal.an() and kanal.overlay_an() and not self.vorher
         g = 0
         if soll:
             vorne = winapi.vordergrund()
-            if self.chat_eingabe.isVisible() and vorne == int(self.chat_eingabe.winId()):
-                g = self.chat_eingabe.gta
+            if self.chat_eingabe.isVisible() and (vorne == int(self.chat_eingabe.winId()) or (
+                    self.chat_overlay.isVisible() and vorne == int(self.chat_overlay.winId()))):
+                g = self.chat_eingabe.gta                # Eingabe offen (auch: gerade aufs Overlay geklickt)
             elif winapi.gta_aktiv():
                 g = vorne
             soll = bool(g) and winapi.existiert(g) and not winapi.minimiert(g)
@@ -3396,7 +3304,7 @@ class Hub(QObject):
             self.chat_overlay.show()
 
     def chat_eingabe_oeffnen(self) -> None:
-        """F8 in GTA (Kanal-Spiegel an): Eingabefeld über GTA."""
+        """T in GTA (Kanal-Spiegel an): Eingabefeld über GTA."""
         g = winapi.vordergrund()
         if not winapi.gta_aktiv() or kanal.sendet:
             return
@@ -3750,20 +3658,21 @@ class Hub(QObject):
             return
         epic = arenagrind.form["launcher"] == 1
         self.letzter_gta_start = time.monotonic()
-
-        def los():                       # Thread: ein vorgemerkter Steam-Wechsel dauert bis ~2 min
-            if not epic and not konten.vor_gta_start(melden=lambda t: signale.info(t, 4000)):
-                signale.info(ue("GTA nicht gestartet – {1}", konten.fehler), 6000)
-                protokoll("GTA-Start (Knopf im Hub) abgebrochen: " + konten.fehler)
-                return
-            try:
-                os.startfile(gtastart.EPIC_URL if epic else f"steam://rungameid/{gtastart.STEAM_APP}")
-            except OSError as e:
-                signale.info(ue("GTA ließ sich nicht starten: {1}", str(e)), 4000)
-                return
-            protokoll(f"GTA gestartet über {'Epic' if epic else 'Steam'} (Knopf im Hub)")
-        threading.Thread(target=los, name="GTA starten", daemon=True).start()
+        threading.Thread(target=self._gta_starten_los, args=(epic, "Knopf im Hub"), name="GTA starten", daemon=True).start()
         self.info(ue("GTA startet über {1} …", "Epic" if epic else "Steam"), 3000)
+
+    def _gta_starten_los(self, epic: bool, wer: str) -> None:
+        """Thread: ein vorgemerkter Steam-Wechsel dauert bis ~2 min, dann GTA über Steam bzw. Epic."""
+        if not epic and not konten.vor_gta_start(melden=lambda t: signale.info(t, 4000)):
+            signale.info(ue("GTA nicht gestartet – {1}", konten.fehler), 6000)
+            protokoll(f"GTA-Start ({wer}) abgebrochen: " + konten.fehler)
+            return
+        try:
+            os.startfile(gtastart.EPIC_URL if epic else f"steam://rungameid/{gtastart.STEAM_APP}")
+        except OSError as e:
+            signale.info(ue("GTA ließ sich nicht starten: {1}", str(e)), 4000)
+            return
+        protokoll(f"GTA gestartet über {'Epic' if epic else 'Steam'} ({wer})")
 
     # --- GTA Vollbild / Fenster (Knöpfe in der Seitenleiste) ---------------------
     def gta_modus_moeglich(self) -> tuple:
@@ -4127,6 +4036,90 @@ class Hub(QObject):
         self.fenster.aktualisieren()
 
     # --- Anti-Save -------------------------------------------------------------
+    def antisave_frage(self) -> None:
+        """F9, während Anti-Save an ist (GTA läuft): GTA jetzt schließen – danach neu starten oder aus? Die Sperre
+        bleibt an, bis GTA zu ist (GTA kann beim Beenden nichts speichern). Beim Schließen wird das GTA-Profil des
+        angemeldeten Kontos geleert – nie das des ★ Hauptkontos; hinein kommen nur dessen Einstellungen."""
+        if self._as_frage or not antisave.aktiv():
+            return
+        self._as_frage = True
+        try:
+            alle = konten.konten() if konten.steam_laeuft() else []
+            k = konten.aktiv(alle) if alle else None
+            h = next((x for x in alle if x["haupt"]), None)
+            grund = konten.leeren_moeglich(k)
+            text = ue("Anti-Save ausschalten – GTA jetzt schließen?") + "\n\n"
+            if grund:
+                text += ue("GTA-Profil wird nicht geleert: {1}", grund)
+            else:
+                text += ue("Beim Schließen wird das GTA-Profil von {1} geleert – hinein kommen nur die Einstellungen "
+                           "von {2} (Pausenmenü + Tasten).", k["name"], h["name"] if h else ue("deinem Hauptkonto"))
+            text += "\n" + ue("Die Sperre bleibt an, bis GTA zu ist – dann geht Anti-Save aus.")
+            text += "\n" + ue("Ablauf: erst schließen, wenn der Story-Modus geladen ist (Schritt 3).")
+            if cashflow.aktiv():
+                text += "\n  •  " + ue("Cashflow wird gestoppt")
+            if arenagrind.laeuft():
+                text += "\n  •  " + ue("Arena-Grind wird beendet (sonst startet es GTA gleich wieder)")
+            wahl = auswahl(self.fenster, ue("Anti-Save aus"), text,
+                           [ue("Schließen + neu starten"), ue("Schließen – GTA bleibt aus"), ue("Nicht schließen")],
+                           warnung=True, vorwahl=2, oben=True, auf_fenster=winapi.gta_fenster())
+        finally:
+            self._as_frage = False
+        if wahl == 2:                                  # nur ausschalten, GTA läuft weiter
+            def aus():
+                ok = antisave.aus("Taste")
+                antisave._ton("aus" if ok else "fehler")
+                signale.aktualisieren()
+            threading.Thread(target=aus, name="Anti-Save aus", daemon=True).start()
+            return
+        if cashflow.aktiv():
+            cashflow.stopp()
+        if arenagrind.laeuft():
+            arenagrind.beenden()
+        protokoll("Anti-Save: GTA schließen" + (" und neu starten" if wahl == 0 else "") + " (F9)")
+        threading.Thread(target=self._antisave_ende, args=(None if grund else k, wahl == 0),
+                         name="Anti-Save Ende", daemon=True).start()
+        self.info(ue("GTA wird geschlossen …"), 3000)
+
+    def _antisave_ende(self, k, neu: bool) -> None:
+        """Thread: GTA mit allem zu (wie „GTA schließen“), dann Anti-Save aus, Profil leeren, ggf. GTA starten."""
+        try:
+            gtaton.laut()                              # Windows merkt sich "stumm" sonst fürs nächste GTA
+            gtastart.schliessen()
+            bis = time.monotonic() + 30
+            while gtastart.gta_prozesse() and time.monotonic() < bis:
+                zeit.schlafen(500)
+                gtastart.schliessen()
+            gta.frisch()
+            zu = not gtastart.gta_prozesse() and not gta.gta_da()
+            if zu:
+                ok = antisave.aus("GTA geschlossen")
+                antisave._ton("aus" if ok else "fehler")
+            signale.aktualisieren()
+            if not zu:
+                signale.info(ue("GTA ließ sich nicht ganz schließen – Profil nicht geleert"), 6000)
+                return
+            gtastart.nach_gta_ende()
+            if k:
+                g = konten.profil_leeren(k)
+                signale.info(ue("GTA-Profil von {1} geleert – nur deine Einstellungen", k["name"]) if not g
+                             else ue("GTA-Profil nicht geleert: {1}", g), 5000)
+            if not neu:
+                return
+            epic = arenagrind.form["launcher"] == 1
+            bis = time.monotonic() + 60
+            while not epic and gtastart.steam_gta_laeuft():     # sonst „läuft bereits“
+                if time.monotonic() > bis:
+                    signale.info(ue("Steam führt GTA nach 60 s noch als laufend – nicht neu gestartet"), 6000)
+                    return
+                zeit.schlafen(500)
+            self.letzter_gta_start = time.monotonic()
+            signale.info(ue("GTA startet über {1} …", "Epic" if epic else "Steam"), 3000)
+            self._gta_starten_los(epic, "nach Anti-Save")
+        except Exception as e:
+            protokoll(f"Anti-Save: GTA schließen ging nicht ({e!r})")
+            signale.info(ue("GTA schließen ging nicht: {1}", str(e)), 6000)
+
     def antisave_klick(self, an: bool) -> None:
         if an == antisave.aktiv():
             return

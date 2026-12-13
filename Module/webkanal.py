@@ -1,0 +1,901 @@
+"""Kanal-Spiegel ohne Bilderkennung (Wunsch 13.12.): eigener, unsichtbarer Browser + Windows-Bedienungshilfen.
+
+- Browser: dein Standardbrowser, wenn er auf Chromium aufbaut (Brave, Chrome, Edge, Opera, Vivaldi …), sonst ein
+  installierter davon. Er läuft mit einem eigenen Discord-Profil im Ordner des Browsers (z. B.
+  AppData/Local/BraveSoftware/Brave-Browser-GTA-Hub – nichts im Hub-Ordner). Dein normales Profil bleibt genau
+  wie es ist (Wunsch 13.12.: dort Cookies aus / Löschen beim Beenden – Discord bliebe nie angemeldet, und ein
+  Hub-Fenster darin hielte deinen Browser am Laufen). Als App-Fenster im Crew-Kanal, außerhalb aller Bildschirme
+  und ohne Taskleisten-Knopf; Startoptionen sorgen dafür, dass es auch so weiter lädt und stumm ist.
+  Anmelden: einmal sichtbar (zeigen()), danach wieder weg.
+- Lesen: über UI Automation (die Schnittstelle für Screenreader) – Discord gibt Name, Uhrzeit, Antworten,
+  Einladungen und die Kanal-ID exakt heraus (Ids „chat-messages-<Kanal>-<Nachricht>“, „message-content-…“).
+  Das geht genauso mit der Discord-App (Electron = Chromium).
+- Senden: Fenster kurz nach vorne (es bleibt außerhalb des Bildschirms), Eingabefeld über die Bedienungshilfen
+  fokussieren, tippen, prüfen, dass genau der Text drinsteht, Enter.
+Kein Bot, kein Discord-Token, keine Fernsteuerung des Browsers – nur das, was ein Screenreader auch sieht.
+"""
+import os
+import re
+import subprocess
+import tempfile
+import threading
+import winreg
+
+import psutil
+from _ctypes import COMError
+
+from Lib import winapi, zeit
+from Lib.protokoll import protokoll
+
+CHROMIUM = {"brave.exe": "Brave", "chrome.exe": "Chrome", "msedge.exe": "Edge", "vivaldi.exe": "Vivaldi",
+            "opera.exe": "Opera", "launcher.exe": "Opera", "chromium.exe": "Chromium", "thorium.exe": "Thorium",
+            "browser.exe": "Yandex"}
+BEKANNTE = (r"%LOCALAPPDATA%\BraveSoftware\Brave-Browser\Application\brave.exe",
+            r"%PROGRAMFILES%\BraveSoftware\Brave-Browser\Application\brave.exe",
+            r"%PROGRAMFILES%\Google\Chrome\Application\chrome.exe",
+            r"%PROGRAMFILES(X86)%\Google\Chrome\Application\chrome.exe",
+            r"%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe",
+            r"%PROGRAMFILES(X86)%\Microsoft\Edge\Application\msedge.exe",
+            r"%PROGRAMFILES%\Microsoft\Edge\Application\msedge.exe",
+            r"%LOCALAPPDATA%\Vivaldi\Application\vivaldi.exe")
+PROFIL_ENDE = "-GTA-Hub"     # …\BraveSoftware\Brave-Browser-GTA-Hub (neben dem normalen „Brave-Browser“)
+VERSTECKT_STIL = 0x80        # WS_EX_TOOLWINDOW: kein Taskleisten-Knopf
+BREITE, HOEHE = 1100, 860
+START_MAX = 20000            # so lange darf der Browser bis zu seinem Fenster brauchen
+OPTIONEN = ("--no-first-run", "--no-default-browser-check", "--mute-audio", "--force-renderer-accessibility",
+            "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding",
+            "--disable-background-timer-throttling", "--disable-features=CalculateNativeWinOcclusion")
+LISTE = re.compile(r"^(?:nachrichten\s+in|messages\s+in)\s+(.+)$", re.IGNORECASE)
+EINGABE = re.compile(r"^\s*(?:nachricht\s+(?:an|in)|message)\s+(.+?)(?:\s+senden)?\s*$", re.IGNORECASE)
+NACHRICHT_ID = re.compile(r"^chat-messages-(\d+)-(\d+)$")
+URL_KANAL = re.compile(r"discord(?:app)?\.com/channels/(\d+|@me)/(\d+)", re.IGNORECASE)
+ZEIT = re.compile(r"(\d{1,2})[:.](\d{2})(?:\s*(am|pm))?", re.IGNORECASE)
+LEER = "﻿​\n\r\t "
+
+gezeigt = False              # Fenster gerade sichtbar (zum Anmelden)
+_hwnd = 0
+_browser = None
+_lock = threading.RLock()
+_lokal = threading.local()
+_uia = None
+
+
+# --- Browser finden --------------------------------------------------------------------------------------------------
+def _exe_aus_befehl(befehl: str) -> str:
+    m = re.match(r'\s*"([^"]+)"|\s*(\S+)', befehl or "")
+    return os.path.expandvars(m.group(1) or m.group(2)) if m else ""
+
+
+def browser() -> tuple:
+    """(Name, Pfad) des Browsers für den Spiegel oder ("", "") – Standardbrowser, wenn Chromium, sonst ein bekannter."""
+    global _browser
+    if _browser is not None:
+        return _browser
+    prog = winapi.reg_lesen(winreg.HKEY_CURRENT_USER,
+                            r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice", "ProgId", "")
+    kandidaten = []
+    if prog:
+        kandidaten.append(_exe_aus_befehl(winapi.reg_lesen(winreg.HKEY_CLASSES_ROOT, prog + r"\shell\open\command", "", "")))
+    kandidaten += [os.path.expandvars(p) for p in BEKANNTE]
+    for exe in kandidaten:
+        name = CHROMIUM.get(os.path.basename(exe).lower())
+        if name and os.path.isfile(exe):
+            _browser = (name, exe)
+            return _browser
+    _browser = ("", "")
+    return _browser
+
+
+def profil(exe: str = "") -> str:
+    """Ordner des eigenen Discord-Profils – beim Browser, nicht im Hub-Ordner:
+    …/BraveSoftware/Brave-Browser/Application/brave.exe -> %LOCALAPPDATA%/BraveSoftware/Brave-Browser-GTA-Hub."""
+    exe = exe or browser()[1]
+    lokal = os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Local")
+    app = os.path.dirname(exe or "")
+    if exe and os.path.basename(app).lower() == "application":
+        produkt = os.path.dirname(app)
+        teile = [os.path.basename(os.path.dirname(produkt)), os.path.basename(produkt)]
+        if teile[0].lower() in ("program files", "program files (x86)", "local", "programs", ""):
+            teile = teile[1:]
+        if teile and teile[-1]:
+            return os.path.normpath(os.path.join(lokal, *teile[:-1], teile[-1] + PROFIL_ENDE))
+    return os.path.normpath(os.path.join(lokal, "GTA-Hub", "Kanal-Browser"))
+
+
+def url(link: str) -> str:
+    m = URL_KANAL.search(link or "")
+    return f"https://discord.com/channels/{m.group(1)}/{m.group(2)}" if m else ""
+
+
+def kanal_id(text: str) -> str:
+    m = URL_KANAL.search(text or "")
+    return m.group(2) if m else ""
+
+
+# --- Fenster -----------------------------------------------------------------------------------------------------------
+def _prozesse() -> set:
+    """Hauptprozess(e) unseres Browsers (am eigenen Profil-Ordner zu erkennen)."""
+    p_klein = profil().lower()
+    erg = set()
+    for p in psutil.process_iter(["pid", "cmdline"]):
+        try:
+            s = " ".join(p.info["cmdline"] or []).lower()
+        except (psutil.Error, TypeError):
+            continue
+        if p_klein in s and "--type=" not in s:
+            erg.add(p.info["pid"])
+    return erg
+
+
+def _hauptfenster(pids: set) -> list:
+    """Eigenständige Fenster unseres Browsers (keine Menüs/Rückfragen), mit Titel."""
+    return [h for h in winapi.fenster_liste(nur_sichtbare=False)
+            if winapi.fenster_pid(h) in pids and winapi.fenster_klasse(h) == "Chrome_WidgetWin_1"
+            and not winapi.hat_besitzer(h) and winapi.fenster_titel(h)]
+
+
+def _ist_discord(h) -> bool:
+    return "discord" in (winapi.fenster_titel(h) or "").lower()
+
+
+def fenster() -> int:
+    """App-Fenster unseres Browsers (0 = läuft nicht) – das mit Discord im Titel, sonst das erste."""
+    global _hwnd
+    with _lock:
+        if _hwnd and winapi.existiert(_hwnd) and winapi.fenster_klasse(_hwnd) == "Chrome_WidgetWin_1":
+            return _hwnd
+        _hwnd = 0
+        pids = _prozesse()
+        if not pids:
+            return 0
+        alle = _hauptfenster(pids)
+        h = next((w for w in alle if _ist_discord(w)), alle[0] if alle else 0)
+        _hwnd = h
+        return h
+
+
+def _verknuepfung(datei: str, exe: str, argumente: str) -> None:
+    import comtypes.client
+    _com()
+    sh = comtypes.client.CreateObject("WScript.Shell", dynamic=True)
+    lnk = sh.CreateShortcut(datei)
+    lnk.TargetPath = exe
+    lnk.Arguments = argumente
+    lnk.WorkingDirectory = os.path.dirname(exe)
+    lnk.WindowStyle = 7                                  # minimiert, ohne Fokus
+    lnk.Save()
+
+
+def _arg(a: str) -> str:
+    return f'"{a}"' if " " in a else a
+
+
+def starten(link: str) -> int:
+    """Browser unsichtbar mit dem Crew-Kanal starten (läuft er schon, nur sein Fenster holen). -> Fenster oder 0."""
+    global gezeigt
+    h = fenster()
+    if h:
+        return h
+    name, exe = browser()
+    ziel = url(link)
+    if not exe or not ziel:
+        return 0
+    vorher = winapi.vordergrund()
+    links, oben = _versteck_lage()
+    args = [f"--user-data-dir={profil()}", f"--app={ziel}", f"--window-size={BREITE},{HOEHE}",
+            f"--window-position={links},{oben}", *OPTIONEN]
+    if winapi.ist_admin():
+        # Der Hub läuft mit Adminrechten – den Browser NICHT so starten: über eine Verknüpfung und den Explorer
+        # läuft er mit deinen normalen Rechten (wie per Doppelklick).
+        lnk = os.path.join(tempfile.gettempdir(), "GTA-Hub-Kanal.lnk")
+        _verknuepfung(lnk, exe, " ".join(_arg(a) for a in args))
+        subprocess.Popen(["explorer.exe", lnk], creationflags=subprocess.CREATE_NO_WINDOW)
+    else:
+        si = subprocess.STARTUPINFO()
+        si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+        si.wShowWindow = 7                               # SW_SHOWMINNOACTIVE
+        subprocess.Popen([exe, *args], startupinfo=si, close_fds=True)
+    protokoll(f"Kanal-Browser: starte {name} unsichtbar (eigenes Discord-Profil)")
+    ende = zeit.jetzt() + START_MAX
+    while zeit.jetzt() < ende:
+        zeit.schlafen(250)
+        h = fenster()
+        if h:
+            gezeigt = True                               # sicher verstecken
+            verstecken(h)
+            # Der Browser holt sich beim Start den Fokus (Chromium hält sich nicht an „minimiert“) – zurückgeben,
+            # sonst gingen deine Tasten in ein Fenster, das du nicht siehst.
+            v = winapi.vordergrund()
+            if vorher and v != vorher and winapi.existiert(vorher) and (v == h or winapi.fenster_pid(v) in _prozesse()):
+                winapi.aktivieren(vorher)
+            return h
+    protokoll(f"Kanal-Browser: {name} hat kein Fenster geöffnet")
+    return 0
+
+
+def _versteck_lage() -> tuple:
+    x, y, b, _h = winapi.bildschirm()
+    return x + b + 200, y + 40                           # rechts neben allen Monitoren
+
+
+def versteckt(h) -> bool:
+    r = winapi.fenster_rechteck(h)
+    if not r:
+        return True
+    x, y, b, hh = winapi.bildschirm()
+    return r[0] >= x + b or r[0] + r[2] <= x or r[1] >= y + hh or r[1] + r[3] <= y
+
+
+def verstecken(h=0) -> None:
+    """Außerhalb aller Bildschirme, ohne Taskleisten-Knopf – aber nicht „versteckt“ für den Browser (er lädt weiter)."""
+    global gezeigt
+    h = h or fenster()
+    if not h:
+        return
+    links, oben = _versteck_lage()
+    winapi.ausblenden(h)
+    winapi.ex_style_setzen(h, (winapi.ex_style(h) | VERSTECKT_STIL) & ~0x40000)   # TOOLWINDOW, ohne APPWINDOW
+    winapi.platzieren(h, links, oben, BREITE, HOEHE, 4)                      # SW_SHOWNOACTIVATE
+    gezeigt = False
+
+
+def zeigen(h=0) -> bool:
+    """Zum Anmelden: mitten auf den Hauptbildschirm, mit Taskleisten-Knopf, nach vorne."""
+    global gezeigt
+    h = h or fenster()
+    if not h:
+        return False
+    bw, bh = winapi.hauptbildschirm()
+    b, hh = min(BREITE, bw - 80), min(HOEHE, bh - 120)
+    winapi.ausblenden(h)
+    winapi.ex_style_setzen(h, (winapi.ex_style(h) & ~VERSTECKT_STIL) | 0x40000)
+    winapi.platzieren(h, (bw - b) // 2, (bh - hh) // 2, b, hh, 1)            # SW_SHOWNORMAL
+    winapi.aktivieren(h)
+    gezeigt = True
+    return True
+
+
+def aufraeumen(h=0) -> int:
+    """Solange versteckt: Rückfragen des Browsers (z. B. „discord.com bittet Sie, Discord zu öffnen“) und weitere
+    Fenster unseres Discord-Profils (z. B. ein „Neuer Tab“ beim Start) schließen – sie stünden sonst sichtbar am
+    Bildschirmrand oder in der Taskleiste. Alles davon gehört zum eigenen Profil, nie zu deinem Browser. -> Anzahl."""
+    if gezeigt:
+        return 0
+    h = h or fenster()
+    if not h:
+        return 0
+    pids = _prozesse() | {winapi.fenster_pid(h)}
+    n = 0
+    for w in winapi.fenster_liste():
+        if w == h or winapi.fenster_pid(w) not in pids or not winapi.fenster_titel(w):
+            continue
+        if winapi.hat_besitzer(w) or winapi.fenster_klasse(w) == "Chrome_WidgetWin_1":
+            winapi.schliessen(w)
+            n += 1
+    return n
+
+
+def alte_reste() -> int:
+    """Einmal beim Start: versteckte Discord-Fenster, die eine frühere Hub-Version in deinem NORMALEN Browser
+    geöffnet hat (13.12., ohne eigenes Profil) – sie hielten deinen Browser unsichtbar am Laufen. Nur Fenster mit
+    genau dem Hub-Muster: ohne Taskleisten-Knopf, Discord im Titel, außerhalb aller Bildschirme. -> Anzahl."""
+    exe = os.path.basename(browser()[1]).lower()
+    if not exe:
+        return 0
+    eigene = _prozesse()
+    fremde = set()
+    for p in psutil.process_iter(["pid", "name", "cmdline"]):
+        try:
+            if (p.info["name"] or "").lower() == exe and p.info["pid"] not in eigene \
+                    and "--type=" not in " ".join(p.info["cmdline"] or []):
+                fremde.add(p.info["pid"])
+        except (psutil.Error, TypeError):
+            continue
+    n = 0
+    for h in _hauptfenster(fremde):
+        if winapi.ex_style(h) & VERSTECKT_STIL and _ist_discord(h) and versteckt(h):
+            winapi.schliessen(h)
+            n += 1
+    if n:
+        protokoll(f"Kanal-Browser: {n} verstecktes Fenster einer früheren Version in deinem Browser geschlossen")
+    return n
+
+
+def beenden() -> None:
+    """Unseren Browser schließen (Spiegel aus / Hub zu) – er soll nie unsichtbar weiterlaufen."""
+    global _hwnd, gezeigt
+    with _lock:
+        pids = _prozesse()
+        for h in winapi.fenster_liste(nur_sichtbare=False):
+            if winapi.fenster_pid(h) in pids and winapi.fenster_klasse(h) == "Chrome_WidgetWin_1" \
+                    and not winapi.hat_besitzer(h):
+                winapi.schliessen(h)
+        _hwnd = 0
+        gezeigt = False
+    if pids:
+        protokoll("Kanal-Browser: geschlossen")
+
+
+# --- Bedienungshilfen (UI Automation) ----------------------------------------------------------------------------------
+def _com() -> None:
+    if getattr(_lokal, "com", False):
+        return
+    import comtypes
+    try:
+        comtypes.CoInitializeEx(comtypes.COINIT_MULTITHREADED)
+    except OSError:
+        pass                                            # Thread hat schon ein anderes Modell – geht trotzdem
+    _lokal.com = True
+
+
+def _automation():
+    global _uia
+    _com()
+    if _uia is None:
+        import comtypes.client
+        comtypes.client.GetModule("UIAutomationCore.dll")
+        from comtypes.gen import UIAutomationClient as U
+        _uia = comtypes.client.CreateObject(U.CUIAutomation, interface=U.IUIAutomation)
+    return _uia
+
+
+NAME, AUTO_ID, TYP, WERT, FOKUS = 30005, 30011, 30003, 30045, 30008
+KLASSE = 30012                               # DOM-Klassen (z. B. „replyBar_…“)
+T_KNOPF, T_LINK, T_BILD, T_TEXT, T_EDIT, T_LISTE, T_DOKUMENT = 50000, 50005, 50006, 50020, 50004, 50008, 50030
+T_LISTENEINTRAG = 50007
+SCROLL_PROZENT, SCROLL_V = 30053, 30058      # Bildlauf: senkrecht in %, senkrecht scrollbar
+M_INVOKE, M_SCROLL, M_SCROLLITEM = 10000, 10004, 10017            # Muster: Klicken, Bildlauf
+UNTEN_AB = 99.5                              # ab hier gilt die Liste als „ganz unten“
+# Discord unten: „Du liest ältere Nachrichten · Zu neuen Nachrichten springen“ / „Jump To Present“
+SPRUNG = re.compile(r"neuen\s+nachrichten\s+springen|gegenwart\s+springen|jump\s+to\s+present", re.IGNORECASE)
+ANTWORT_KNOPF = re.compile(r"^\s*(antworten|reply)\s*$", re.IGNORECASE)
+# Leiste über dem Eingabefeld, sobald man antwortet: „Antwort an Max“ / „Replying to Max“ (+ Knopf zum Abbrechen)
+ANTWORT_LEISTE = re.compile(r"^\s*(antwort(en|est|et)?\s+(an|auf)\b|du\s+antwortest\b|replying\s+to\b)"
+                            r"|^\s*(antwort(en)?\s+abbrechen|cancel\s+reply)\s*$", re.IGNORECASE)
+ANTWORT_KLASSE = re.compile(r"replyBar", re.IGNORECASE)   # Discords Leiste „Antwort an …“ über dem Feld
+ANTWORT_MAX = 900                            # so lange darf Discord bis zur Antwort-Leiste brauchen
+
+
+def _anfrage(uia, baum: bool):
+    cr = uia.CreateCacheRequest()
+    for p in (NAME, AUTO_ID, TYP, WERT):
+        cr.AddProperty(p)
+    if baum:
+        cr.TreeScope = 7                                 # Element + ganzer Unterbaum
+        cr.TreeFilter = uia.RawViewCondition
+    return cr
+
+
+class Knoten:
+    __slots__ = ("typ", "name", "aid", "wert", "kinder")
+
+    def __init__(self, typ, name, aid, wert, kinder):
+        self.typ, self.name, self.aid, self.wert, self.kinder = typ, name or "", aid or "", wert or "", kinder
+
+    def alle(self):
+        yield self
+        for k in self.kinder:
+            yield from k.alle()
+
+    def finde(self, praefix: str):
+        return next((k for k in self.alle() if k.aid.startswith(praefix)), None)
+
+
+def _knoten(e) -> Knoten:
+    kids = e.GetCachedChildren()
+    kinder = [_knoten(kids.GetElement(i)) for i in range(kids.Length)] if kids else []
+    wert = e.GetCachedPropertyValue(WERT)
+    return Knoten(e.CachedControlType, e.CachedName, e.CachedAutomationId, wert if isinstance(wert, str) else "", kinder)
+
+
+def _text(k: Knoten) -> str:
+    """Sichtbarer Text eines Teilbaums: Text, Knöpfe (@Erwähnungen), Links und Emoji-Bilder in Reihenfolge."""
+    if k.typ in (T_TEXT, T_KNOPF, T_LINK) and k.name:
+        return k.name
+    if k.typ == T_BILD:
+        return k.name if 0 < len(k.name) <= 40 else ""
+    return "".join(_text(c) for c in k.kinder)
+
+
+def _zeit(t: str) -> str:
+    m = ZEIT.search(t or "")
+    if not m:
+        return (t or "").strip()
+    h, mi, ampm = int(m.group(1)), m.group(2), (m.group(3) or "").lower()
+    if ampm == "pm" and h < 12:
+        h += 12
+    elif ampm == "am" and h == 12:
+        h = 0
+    return f"{h:02d}:{mi}"
+
+
+# Beschriftung einer Nachricht: „Name[ Server-Tag: X][Rollenicon, …] , Text , 21:48“
+_LABEL_REST = re.compile(r"\s*(?:Server[- ]Tag:|Rollenicon|Role icon)|\s+(?:antwortet|replied to|replying to)\s", re.IGNORECASE)
+
+
+def _label_autor(label: str) -> str:
+    """Name vorne aus Discords Beschriftung einer Nachricht (für Folge-Nachrichten ohne eigenen Namen)."""
+    kopf = (label or "").split(" , ", 1)[0]
+    return _LABEL_REST.split(kopf, 1)[0].strip()
+
+
+def nachricht(li: Knoten, knopf_arten: dict, texte: dict, vorher: str = "") -> dict:
+    """Ein Eintrag „chat-messages-…“ -> {"id","autor","zeit","text":[…],"antwort"[,"folge"]}.
+    vorher = Autor der Nachricht davor: Schreibt jemand mehrmals hintereinander, zeigt Discord den Namen nur über
+    der ersten – die folgenden bekommen ihn von dort („folge“: True)."""
+    m = NACHRICHT_ID.match(li.aid)
+    antwort_k = li.finde("message-reply-context-")
+    antwort = ""
+    if antwort_k:
+        wer = next((k.name for k in antwort_k.alle() if k.typ == T_KNOPF and k.name.startswith("@")), "")
+        was = antwort_k.finde("message-content-")
+        antwort = (wer + " " + (_text(was) if was else "")).strip()
+    autor_k = li.finde("message-username-")
+    autor = ""
+    if autor_k:
+        autor = next((k.name for k in autor_k.alle() if k.typ == T_KNOPF and k.name), "") or _text(autor_k)
+    zeit_k = li.finde("message-timestamp-")
+    inhalt = [k for k in li.alle() if k.aid.startswith("message-content-")
+              and not (antwort_k and any(k is x for x in antwort_k.alle()))]
+    folge = False
+    if not autor_k and (inhalt or li.finde("message-accessories-")):
+        label = li.kinder[0].name if li.kinder else ""
+        if vorher and label.startswith(vorher):
+            autor, folge = vorher, True
+        elif label:
+            autor = _label_autor(label)
+            folge = bool(autor)
+    text = []
+    for k in inhalt[:1]:
+        text += [z.strip() for z in _text(k).split("\n") if z.strip()]
+    zubehoer = li.finde("message-accessories-")
+    if zubehoer:
+        art = next((knopf_arten[n] for k in zubehoer.alle() if k.typ == T_KNOPF
+                    if (n := re.sub(r"[^a-zäöü]", "", k.name.lower())) in knopf_arten), "")
+        if art:
+            spieler = next((k.name for k in zubehoer.alle() if k.typ == T_TEXT and re.fullmatch(r"\d+/\d+.*", k.name)), "")
+            zeile = texte[art] + (f" · {spieler}" if spieler else "")
+            text.append(zeile)
+        elif not text:
+            text.append(texte["anhang"])
+    if not text and not autor and not antwort:
+        artikel = li.kinder[0] if li.kinder else li
+        if artikel.name:
+            text.append(artikel.name)
+    erg = {"id": m.group(2) if m else li.aid, "kanal_id": m.group(1) if m else "", "autor": autor,
+           "zeit": _zeit(_text(zeit_k)) if zeit_k else "", "text": text, "antwort": antwort}
+    if folge:
+        erg["folge"] = True
+    return erg
+
+
+T_FARBE = 40008                              # UIA-Textattribut Vordergrundfarbe (0x00BBGGRR)
+M_TEXT = 10014
+
+
+def _hex(c: int) -> str:
+    return f"{c & 0xFF:02X}{(c >> 8) & 0xFF:02X}{(c >> 16) & 0xFF:02X}"
+
+
+def bunt(farbe: str) -> bool:
+    """Echte Rollenfarbe? Discords Standardname ist grau-weiß (#DCDCDF / #F2F3F5) – das zählt nicht."""
+    if not re.fullmatch(r"[0-9A-Fa-f]{6}", farbe or ""):
+        return False
+    k = [int(farbe[i:i + 2], 16) for i in (0, 2, 4)]
+    return max(k) - min(k) >= 40
+
+
+def _name_knopf(e):
+    """Im gecachten Eintrag: der Knopf mit dem Namen im Kopf („message-username-…“ -> erstes Kind Knopf)."""
+    stapel = [e]
+    while stapel:
+        x = stapel.pop()
+        if (x.CachedAutomationId or "").startswith("message-username-"):
+            ch = x.GetCachedChildren()
+            for i in range(ch.Length if ch else 0):
+                c = ch.GetElement(i)
+                if c.CachedControlType == T_KNOPF and c.CachedName:
+                    return c
+            return None
+        ch = x.GetCachedChildren()
+        for i in range(ch.Length if ch else 0):
+            stapel.append(ch.GetElement(i))
+    return None
+
+
+def pixel_farbe(bgra, x0: int, y0: int, x1: int, y1: int):
+    """Mittlere kräftige Farbe der Schrift im Rechteck (Nitro-Namen mit Farbverlauf). None = nicht im Bild,
+    "" = keine (grau/weiß)."""
+    import numpy as np
+    hh, ww = bgra.shape[:2]
+    x0, y0, x1, y1 = max(0, x0), max(0, y0), min(ww, x1), min(hh, y1)
+    if x1 - x0 < 6 or y1 - y0 < 6:
+        return None
+    z = bgra[y0:y1, x0:x1, :3].reshape(-1, 3).astype(int)
+    hell_ = z[z.max(axis=1) > 100]
+    if len(hell_) < 12:
+        return None
+    bunt_ = hell_[(hell_.max(axis=1) - hell_.min(axis=1)) >= 50]
+    if len(bunt_) < max(8, len(hell_) * 0.25):
+        return ""
+    b, g, r_ = (int(v) for v in bunt_.mean(axis=0))
+    return f"{r_:02X}{g:02X}{b:02X}"
+
+
+class Leser:
+    """Merkt sich Dokument, Nachrichtenliste und Eingabefeld eines Fensters (Suchen kostet, Nachlesen kaum)."""
+
+    def __init__(self):
+        self.h = 0
+        self.doc = self.liste = self.feld = self.scroller = None
+        self.tp = None
+        self.farben = {}                         # Name -> Rollenfarbe "RRGGBB" ("" = keine), je Name einmal
+
+    def _suchen(self, uia, root) -> None:
+        cr = _anfrage(uia, False)
+        self.doc = root.FindFirstBuildCache(4, uia.CreatePropertyCondition(TYP, T_DOKUMENT), cr)
+        self.liste = self.feld = self.scroller = self.tp = None
+        listen = root.FindAllBuildCache(4, uia.CreatePropertyCondition(TYP, T_LISTE), cr)
+        for i in range(listen.Length if listen else 0):
+            e = listen.GetElement(i)
+            if LISTE.match(e.CachedName or ""):
+                self.liste = e
+                break
+        felder = root.FindAllBuildCache(4, uia.CreatePropertyCondition(TYP, T_EDIT), cr)
+        for i in range(felder.Length if felder else 0):
+            e = felder.GetElement(i)
+            if EINGABE.match(e.CachedName or ""):
+                self.feld = e
+                break
+
+    def lesen(self, h, knopf_arten: dict, texte: dict, max_n: int = 40):
+        """-> {"url","kanal","kanal_id","feld_frei","feld_text","nachrichten"} oder None (kein Baum / Fehler)."""
+        uia = _automation()
+        for versuch in range(2):
+            try:
+                if h != self.h or self.doc is None or versuch:
+                    self.h = h
+                    self._suchen(uia, uia.ElementFromHandle(h))
+                if self.doc is None:
+                    return None
+                u = self.doc.GetCurrentPropertyValue(WERT) or ""
+                erg = {"url": u if isinstance(u, str) else "", "kanal": "", "kanal_id": kanal_id(u if isinstance(u, str) else ""),
+                       "feld_frei": None, "feld_text": "", "nachrichten": [], "liste": self.liste is not None}
+                if self.liste is not None:
+                    name = self.liste.GetCurrentPropertyValue(NAME) or ""
+                    mk = LISTE.match(name)
+                    if not mk:
+                        raise LookupError("Liste geändert")
+                    erg["kanal"] = mk.group(1).strip().strip('"#')
+                    kids = self.liste.FindAllBuildCache(2, uia.CreateTrueCondition(), _anfrage(uia, True))
+                    n = kids.Length if kids else 0
+                    vorher, ohne_farbe = "", []
+                    for i in range(max(0, n - max_n - 5), n):
+                        el = kids.GetElement(i)
+                        k = _knoten(el)
+                        if NACHRICHT_ID.match(k.aid):
+                            m = nachricht(k, knopf_arten, texte, vorher)
+                            erg["nachrichten"].append(m)
+                            vorher = m["autor"] or vorher
+                            if m["autor"] and not m.get("folge") and m["autor"] not in self.farben \
+                                    and all(a != m["autor"] for _e, a in ohne_farbe):
+                                ohne_farbe.append((el, m["autor"]))
+                    erg["nachrichten"] = erg["nachrichten"][-max_n:]
+                    if ohne_farbe:
+                        self._farben_lesen(h, ohne_farbe)
+                    erg["farben"] = dict(self.farben)
+                elif "/channels/" in erg["url"] and versuch == 0:
+                    raise LookupError("Liste fehlt")           # vielleicht neu gezeichnet – einmal neu suchen
+                if self.feld is not None:
+                    t = self.feld.GetCurrentPropertyValue(WERT) or ""
+                    t = t if isinstance(t, str) else ""
+                    erg["feld_text"] = t.strip(LEER)
+                    erg["feld_frei"] = not erg["feld_text"]
+                    if not erg["kanal"]:
+                        me = EINGABE.match(self.feld.GetCurrentPropertyValue(NAME) or "")
+                        erg["kanal"] = me.group(1).strip().strip('"#') if me else ""
+                return erg
+            except (OSError, COMError, LookupError, AttributeError, ValueError):
+                self.doc = None
+                if versuch:
+                    return None
+        return None
+
+    # --- Rollenfarbe der Namen (wie in Discord) -------------------------------------------------------------------
+    def _textmuster(self):
+        if self.tp is None and self.doc is not None:
+            from comtypes.gen import UIAutomationClient as U
+            self.tp = self.doc.GetCurrentPattern(M_TEXT).QueryInterface(U.IUIAutomationTextPattern)
+        return self.tp
+
+    def _farben_lesen(self, h, eintraege) -> None:
+        """Rollenfarbe je Name: Textfarbe des Namens über die Bedienungshilfen (exakt, ~0,3 ms). Nitro-Namen mit
+        Farbverlauf melden dort nur Standardgrau -> Pixel im (versteckten) Fenster, aber nur, solange der Name zu
+        sehen ist. Jeder Name nur einmal."""
+        try:
+            tp = self._textmuster()
+        except (OSError, COMError, AttributeError):
+            return
+        if tp is None:
+            return
+        aufnahme = None
+        for el, autor in eintraege:
+            knopf = _name_knopf(el)
+            if knopf is None:
+                continue
+            try:
+                v = tp.RangeFromChild(knopf).GetAttributeValue(T_FARBE)
+            except (OSError, COMError):
+                continue
+            if isinstance(v, int) and bunt(_hex(v)):
+                self.farben[autor] = _hex(v)
+                continue
+            try:
+                r = knopf.CurrentBoundingRectangle
+            except (OSError, COMError):
+                continue
+            if aufnahme is None:
+                from Lib import bild
+                aufnahme = bild.fenster(h) or False
+            if not aufnahme:
+                return
+            f = pixel_farbe(aufnahme.bgra, r.left - aufnahme.x, r.top - aufnahme.y,
+                            r.right - aufnahme.x, r.bottom - aufnahme.y)
+            if f is not None:                       # None = gerade nicht im Bild -> später nochmal
+                self.farben[autor] = f
+
+    # --- ganz unten bleiben (nur der eigene, unsichtbare Browser – deine Discord-App bleibt, wo du sie hinscrollst)
+    def _scroller(self):
+        """Der scrollbare Bereich um die Nachrichtenliste (Discord: „scroller“ um die Liste)."""
+        if self.scroller is not None:
+            return self.scroller
+        if self.liste is None:
+            return None
+        uia = _automation()
+        e, w = self.liste, uia.RawViewWalker
+        for _ in range(6):
+            try:
+                if e.GetCurrentPropertyValue(SCROLL_V):
+                    self.scroller = e
+                    return e
+                e = w.GetParentElement(e)
+            except (OSError, COMError):
+                return None
+            if not e:
+                return None
+        return None
+
+    def _sprung_knopf(self):
+        """Knopf „Zu neuen Nachrichten springen“ – Discord zeigt ihn nur, wenn ältere Nachrichten geladen sind."""
+        if self.doc is None:
+            return None
+        uia = _automation()
+        knoepfe = self.doc.FindAllBuildCache(4, uia.CreatePropertyCondition(TYP, T_KNOPF), _anfrage(uia, False))
+        for i in range(knoepfe.Length if knoepfe else 0):
+            e = knoepfe.GetElement(i)
+            if SPRUNG.search(e.CachedName or ""):
+                return e
+        return None
+
+    def unten_prozent(self):
+        sc = self._scroller()
+        if sc is None:
+            return None
+        try:
+            v = sc.GetCurrentPropertyValue(SCROLL_PROZENT)
+        except (OSError, COMError):
+            self.scroller = None
+            return None
+        return float(v) if isinstance(v, (int, float)) and v >= 0 else None
+
+    def _ins_bild(self, erste: bool) -> bool:
+        """Älteste (erste) bzw. neueste gelesene Nachricht in Sicht holen – ohne Fokus, ohne Maus. Oben angekommen
+        lädt Discord ältere Nachrichten nach."""
+        from comtypes.gen import UIAutomationClient as U
+        if self.liste is None:
+            return False
+        uia = _automation()
+        try:
+            kids = self.liste.FindAllBuildCache(2, uia.CreateTrueCondition(), _anfrage(uia, False))
+            n = kids.Length if kids else 0
+            reihe = range(n) if erste else range(n - 1, -1, -1)
+            for i in reihe:
+                e = kids.GetElement(i)
+                if NACHRICHT_ID.match(e.CachedAutomationId or ""):
+                    e.GetCurrentPattern(M_SCROLLITEM).QueryInterface(U.IUIAutomationScrollItemPattern).ScrollIntoView()
+                    return True
+        except (OSError, COMError, AttributeError, ValueError):
+            return False
+        return False
+
+    def nach_oben(self) -> bool:
+        return self._ins_bild(True)
+
+    def unten_halten(self, auch_ohne_bildlauf: bool = False, ans_ende: bool = False) -> str:
+        """Steht die Liste nicht ganz unten (z. B. Discord öffnet bei der zuletzt gelesenen Stelle), dort gingen neue
+        Nachrichten am Spiegel vorbei: erst „Zu neuen Nachrichten springen“, sonst per Bildlauf ans Ende – beides
+        über die Bedienungshilfen, ohne Fokus, ohne Maus. ans_ende (nach dem Blättern im Verlauf): sonst die neueste
+        Nachricht in Sicht holen. -> "" (schon unten), "sprung", "bildlauf", "ende"."""
+        from comtypes.gen import UIAutomationClient as U
+        p = self.unten_prozent()
+        if p is not None and p >= UNTEN_AB and not auch_ohne_bildlauf:
+            return ""
+        try:
+            k = self._sprung_knopf()
+            if k is not None:
+                k.GetCurrentPattern(M_INVOKE).QueryInterface(U.IUIAutomationInvokePattern).Invoke()
+                return "sprung"
+            sc = self._scroller()
+            if sc is not None and p is not None and p < UNTEN_AB:
+                sc.GetCurrentPattern(M_SCROLL).QueryInterface(U.IUIAutomationScrollPattern).SetScrollPercent(-1.0, 100.0)
+                return "bildlauf"
+            if ans_ende and self._ins_bild(False):
+                return "ende"
+        except (OSError, COMError, AttributeError, ValueError):
+            self.scroller = None
+        return ""
+
+    # --- Antworten -----------------------------------------------------------------------------------------------
+    def _eintrag(self, nid: str):
+        if self.liste is None or not nid:
+            return None
+        uia = _automation()
+        kids = self.liste.FindAllBuildCache(2, uia.CreateTrueCondition(), _anfrage(uia, False))
+        for i in range(kids.Length if kids else 0):
+            e = kids.GetElement(i)
+            m = NACHRICHT_ID.match(e.CachedAutomationId or "")
+            if m and m.group(2) == nid:
+                return e
+        return None
+
+    def _feld_neu(self) -> bool:
+        """Eingabefeld neu suchen – Discord baut es z. B. beim Öffnen von „Antworten“ neu auf, das alte ist dann tot."""
+        if self.doc is None:
+            return False
+        uia = _automation()
+        try:
+            felder = self.doc.FindAllBuildCache(4, uia.CreatePropertyCondition(TYP, T_EDIT), _anfrage(uia, False))
+        except (OSError, COMError):
+            return False
+        for i in range(felder.Length if felder else 0):
+            e = felder.GetElement(i)
+            if EINGABE.match(e.CachedName or ""):
+                self.feld = e
+                return True
+        return False
+
+    def _feld_lebt(self) -> bool:
+        if self.feld is not None:
+            try:
+                self.feld.GetCurrentPropertyValue(TYP)
+                return True
+            except (OSError, COMError):
+                pass
+        return self._feld_neu()
+
+    def _bereiche(self) -> list:
+        """Alles rund ums Eingabefeld (ohne die Nachrichtenliste): die Teile von Discords „chatContent“ außer der
+        Liste – dort hängt die Antwort-Leiste. Ohne chatContent: das Formular um das Feld."""
+        if not self._feld_lebt():
+            return []
+        uia = _automation()
+        w = uia.RawViewWalker
+        e, kette = self.feld, []
+        for _ in range(7):
+            e = w.GetParentElement(e)
+            if not e:
+                break
+            kette.append(e)
+            if "chatcontent" in (e.CurrentClassName or "").lower():
+                teile, k = [], w.GetFirstChildElement(e)
+                while k:
+                    kl = (k.CurrentClassName or "").lower()
+                    if "messageswrapper" not in kl and "scroller" not in kl:
+                        teile.append(k)
+                    k = w.GetNextSiblingElement(k)
+                return teile
+        return kette[3:4] or kette[-1:]
+
+    def _bereich_knoten(self) -> list:
+        """-> [(Klasse, Name)] aller Elemente rund ums Feld."""
+        uia = _automation()
+        cr = uia.CreateCacheRequest()
+        for pr in (NAME, TYP, KLASSE):
+            cr.AddProperty(pr)
+        aus = []
+        for b in self._bereiche():
+            alle = b.FindAllBuildCache(4, uia.CreateTrueCondition(), cr)
+            for i in range(alle.Length if alle else 0):
+                el = alle.GetElement(i)
+                aus.append((el.CachedClassName or "", el.CachedName or ""))
+        return aus
+
+    def antwort_leiste(self) -> bool:
+        """Steht über dem Eingabefeld „Antwort an …“? Erkannt an Discords Klasse „replyBar“ oder am Text."""
+        try:
+            for kl, name in self._bereich_knoten():
+                if ANTWORT_KLASSE.search(kl) or ANTWORT_LEISTE.search(name):
+                    return True
+        except (OSError, COMError, AttributeError):
+            return False
+        return False
+
+    def bereich_info(self, n: int = 40) -> str:
+        """Kurzfassung rund ums Feld fürs Protokoll (wenn die Antwort-Leiste nicht erkannt wird)."""
+        try:
+            k = self._bereich_knoten()
+        except (OSError, COMError, AttributeError):
+            return "nicht lesbar"
+        teile = []
+        for kl, name in k[:n]:
+            kl = kl.split(" ")[0].split("_")[0] if kl else ""
+            if kl or name.strip():
+                teile.append(f"{kl}:{name.strip()[:24]!r}" if name.strip() else kl)
+        return " | ".join(teile)[:900] or "leer"
+
+    def antworten(self, nid: str) -> bool:
+        """Discord „Antworten“ auf eine Nachricht (Fenster muss vorne sein): Nachricht fokussieren, ihren Knopf
+        „Antworten“ drücken (sonst Taste R, Discords Tastenkürzel für eine markierte Nachricht) und prüfen, dass die
+        Antwort-Leiste über dem Eingabefeld steht. Landet dabei ein „r“ im Feld, wird es wieder gelöscht."""
+        from comtypes.gen import UIAutomationClient as U
+        try:
+            li = self._eintrag(nid)
+            if li is None:
+                return False
+            uia = _automation()
+            kids = li.FindAllBuildCache(2, uia.CreateTrueCondition(), _anfrage(uia, False))
+            ziel = kids.GetElement(0) if kids and kids.Length else li
+            try:
+                ziel.SetFocus()
+            except (OSError, COMError):
+                li.SetFocus()
+            zeit.schlafen(150)
+            knopf = None
+            alle = li.FindAllBuildCache(4, uia.CreatePropertyCondition(TYP, T_KNOPF), _anfrage(uia, False))
+            for i in range(alle.Length if alle else 0):
+                if ANTWORT_KNOPF.match(alle.GetElement(i).CachedName or ""):
+                    knopf = alle.GetElement(i)
+                    break
+            if knopf is not None:
+                knopf.GetCurrentPattern(M_INVOKE).QueryInterface(U.IUIAutomationInvokePattern).Invoke()
+            else:
+                winapi.taste("r", False)
+                zeit.schlafen(30)
+                winapi.taste("r", True)
+            ende = zeit.jetzt() + ANTWORT_MAX
+            while zeit.jetzt() < ende:
+                if self.antwort_leiste():
+                    self._feld_neu()
+                    return True
+                zeit.schlafen(60)
+            ok = self.antwort_leiste()
+            self._feld_neu()                      # Feld ist evtl. neu aufgebaut – für Tippen/Prüfen frisch holen
+            return ok
+        except (OSError, COMError, AttributeError, ValueError):
+            return False
+
+    def feld_fokus(self) -> bool:
+        for versuch in range(2):
+            if versuch and not self._feld_neu():
+                return False
+            if self.feld is None:
+                continue
+            try:
+                self.feld.SetFocus()
+                zeit.schlafen(40)
+                if self.feld.GetCurrentPropertyValue(FOKUS):
+                    return True
+            except (OSError, COMError):
+                pass
+        return False
+
+    def feld_text(self):
+        for versuch in range(2):
+            if versuch and not self._feld_neu():
+                return None
+            try:
+                t = self.feld.GetCurrentPropertyValue(WERT) if self.feld is not None else None
+            except (OSError, COMError):
+                continue
+            return t.strip(LEER) if isinstance(t, str) else None
+        return None
