@@ -146,7 +146,7 @@ def main() -> int:
     sprache.laden()
     from Lib.fenster import Hub
     from Module import (antisave, arenagrind, arenawar, cashflow, gtaeinstellungen, gtafenster, gtastart, gtaton,
-                        konten, makros, nacht)
+                        kanal, konten, makros, nacht)
 
     # Ohne DLL bleibt nur der Tastatur-Weg (der Hauptweg: für Run/Anti-AFK GTA vorne, Eingaben gesperrt)
     if not os.path.exists(pfade.DLL):
@@ -216,6 +216,7 @@ def main() -> int:
     k.neu("F11", hub.bote.umschalten.emit, mods=("shift",))
     k.neu("F12", hub.bote.neu_laden.emit, mods=("shift",))
     k.neu("F9", antisave.umschalten, lambda: bool(winapi.gta_fenster()) or antisave.aktiv())   # Anti-Save an/aus
+    k.neu("F8", hub.bote.chat_eingabe.emit, lambda: kanal.an() and winapi.gta_aktiv())   # in den Crew-Kanal schreiben
     k.starten()
 
     # --- Taktgeber (wie im alten Hub) ---------------------------------------------------

@@ -40,6 +40,8 @@ GTA_VOR_ENTER = 400       # GTA nach vorne bis Enter
 
 laeuft = False
 _abbruch = False
+beim_lesen = None             # Kanal-Spiegel: bekommt die gelesenen Zeilen (merkt sich den Kanalnamen)
+zurueck_nach_beitritt = lambda: True   # Kanal-Spiegel an: Discord bleibt im Crew-Kanal (kein Alt+←)
 meldung = ""              # letztes Ergebnis für die Seite Crew
 meldung_art = "info"      # info | ok | warn | fehler
 _lock = threading.Lock()
@@ -253,6 +255,8 @@ def _beitreten() -> None:
                 if z is None:
                     _setzen(ue("Texterkennung geht nicht"), "fehler")
                     return
+                if beim_lesen and seite == 0:
+                    beim_lesen(z, b.shape[0])
                 if seite == 0 and aeltere_sichtbar(z):     # noch nicht unten -> erst springen, nichts entscheiden
                     if spruenge >= SPRUENGE:
                         _setzen(ue("Discord bleibt bei älteren Nachrichten – unten „Zu neuen Nachrichten springen“ "
@@ -321,7 +325,7 @@ def _beitreten() -> None:
             _setzen(ue("Discord hat den Fokus verloren – nichts geklickt"), "warn")
             return
         _setzen(ue("„Beitreten“ geklickt – warte auf GTA …"), "ok")
-        if _warte(ZURUECK_NACH):
+        if _warte(ZURUECK_NACH) and zurueck_nach_beitritt():
             winapi.taste_senden(render, 0x25, alt=True, erweitert=True)   # Alt+← : zurück zum vorigen Kanal
         if sichtbar and vorher and vorher != h and winapi.existiert(vorher):
             winapi.aktivieren(vorher)

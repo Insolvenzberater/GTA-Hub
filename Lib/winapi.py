@@ -488,6 +488,25 @@ def text_tippen(zeichen: str) -> None:
             _senden([dn, up])
 
 
+def text_unicode(text: str, je: int = 16) -> None:
+    """Ganzen Text als Unicode-Zeichen senden (unabhängig vom Tastaturlayout, auch Emojis als Ersatzpaar).
+    In Stücken zu je Zeichen, damit das Zielfenster (Discord) nichts verschluckt."""
+    einheiten = []
+    for ch in text:
+        b = ch.encode("utf-16-le")
+        einheiten += [int.from_bytes(b[i:i + 2], "little") for i in range(0, len(b), 2)]
+    for i in range(0, len(einheiten), je):
+        seq = []
+        for e in einheiten[i:i + je]:
+            dn = _INPUT(type=1)
+            dn.u.ki = _KEYBDINPUT(0, e, 0x0004, 0, MARKE)                     # KEYEVENTF_UNICODE
+            up = _INPUT(type=1)
+            up.u.ki = _KEYBDINPUT(0, e, 0x0004 | 0x0002, 0, MARKE)
+            seq += [dn, up]
+        _senden(seq)
+        time.sleep(0.01)
+
+
 def maus_bewegen(x: int, y: int) -> None:
     """Maus sofort an (x, y) – Bildschirm-Koordinaten (wie MouseMove mit SendInput)."""
     vx, vy, vb, vh = bildschirm()
