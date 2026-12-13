@@ -130,7 +130,7 @@ class Balken(QProgressBar):
     def __init__(self, eltern, x, y, w, h):
         super().__init__(eltern)
         self.setGeometry(int(x), int(y), int(w), int(h))
-        self.setRange(0, 100)
+        self.setRange(0, 1000)                   # 0,1 %-Schritte: flüssig (Cashflow nach Zeit)
         self.setTextVisible(False)
         self._farbe = None
         self.farbe(F.AUS)
@@ -142,9 +142,11 @@ class Balken(QProgressBar):
         self.setStyleSheet(f"QProgressBar {{ background: #{F.LINIE}; border: none; }}"
                            f"QProgressBar::chunk {{ background: #{fg}; }}")
 
-    def wert(self, v: int) -> None:
+    def wert(self, v: float) -> None:
+        """v in Prozent (0–100, auch mit Nachkommastellen)."""
+        v = int(round(max(0.0, min(100.0, v)) * 10))
         if self.value() != v:
-            self.setValue(int(v))
+            self.setValue(v)
 
 
 class Feld(QLineEdit):

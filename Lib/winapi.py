@@ -40,6 +40,8 @@ user32.GetClassNameW.argtypes = [HWND, wintypes.LPWSTR, ctypes.c_int]
 user32.GetWindowLongPtrW.argtypes = [HWND, ctypes.c_int]
 user32.GetWindowLongPtrW.restype = ctypes.c_ssize_t
 user32.PostMessageW.argtypes = [HWND, wintypes.UINT, wintypes.WPARAM, LPARAM]
+user32.EnumChildWindows.argtypes = [HWND, WNDENUMPROC, LPARAM]
+user32.ScreenToClient.argtypes = [HWND, ctypes.POINTER(wintypes.POINT)]
 user32.SetWindowPos.argtypes = [HWND, HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.UINT]
 user32.GetClientRect.argtypes = [HWND, ctypes.POINTER(wintypes.RECT)]
 user32.GetWindowRect.argtypes = [HWND, ctypes.POINTER(wintypes.RECT)]
@@ -494,6 +496,55 @@ def maus_bewegen(x: int, y: int) -> None:
     i = _INPUT(type=0)
     i.u.mi = _MOUSEINPUT(nx, ny, 0, 0x0001 | 0x8000 | 0x4000, 0, MARKE)    # MOVE|ABSOLUTE|VIRTUALDESK
     _senden([i])
+
+
+# --- Eingaben direkt an ein Fenster schicken (ohne es nach vorne zu holen, Maus bleibt, wo sie ist) ----------
+# Für Crew/Discord (12.12.). Ob ein Programm das im Hintergrund annimmt, entscheidet das Programm selbst.
+
+def kind_fenster(hwnd, klasse: str) -> int:
+    """Erstes Unterfenster mit dieser Klasse (z. B. Chrome_RenderWidgetHostHWND bei Discord) oder 0."""
+    gefunden = []
+
+    def cb(h, _):
+        if fenster_klasse(h) == klasse:
+            gefunden.append(h)
+            return False
+        return True
+    user32.EnumChildWindows(hwnd, WNDENUMPROC(cb), 0)
+    return gefunden[0] if gefunden else 0
+
+
+def _lparam_xy(x: int, y: int) -> int:
+    return ((int(y) & 0xFFFF) << 16) | (int(x) & 0xFFFF)
+
+
+def bildschirm_zu_fenster(hwnd, x: int, y: int) -> tuple:
+    p = wintypes.POINT(int(x), int(y))
+    user32.ScreenToClient(hwnd, ctypes.byref(p))
+    return p.x, p.y
+
+
+def klick_senden(hwnd, x: int, y: int) -> None:
+    """Linksklick an Bildschirmpunkt (x, y) als Nachricht an das Fenster – echte Maus bleibt, wo sie ist."""
+    cx, cy = bildschirm_zu_fenster(hwnd, x, y)
+    lp = _lparam_xy(cx, cy)
+    user32.PostMessageW(hwnd, 0x0200, 0, lp)             # WM_MOUSEMOVE
+    user32.PostMessageW(hwnd, 0x0201, 0x0001, lp)        # WM_LBUTTONDOWN (MK_LBUTTON)
+    user32.PostMessageW(hwnd, 0x0202, 0, lp)             # WM_LBUTTONUP
+
+
+def rad_senden(hwnd, x: int, y: int, rasten: int) -> None:
+    """Mausrad an Bildschirmpunkt (x, y): rasten > 0 = hoch, < 0 = runter (je Raste 120)."""
+    delta = (int(rasten) * 120) & 0xFFFF
+    user32.PostMessageW(hwnd, 0x020A, delta << 16, _lparam_xy(x, y))   # WM_MOUSEWHEEL (lParam: Bildschirm)
+
+
+def taste_senden(hwnd, vk: int, alt: bool = False, erweitert: bool = False) -> None:
+    """Taste als Nachricht an das Fenster (runter + hoch). alt=True: als Alt+Taste (WM_SYSKEYDOWN)."""
+    sc = user32.MapVirtualKeyW(vk, 0)
+    lp = 1 | (sc << 16) | (0x01000000 if erweitert else 0) | (0x20000000 if alt else 0)
+    user32.PostMessageW(hwnd, 0x0104 if alt else 0x0100, vk, lp)                     # (SYS)KEYDOWN
+    user32.PostMessageW(hwnd, 0x0105 if alt else 0x0101, vk, lp | 0xC0000000)        # (SYS)KEYUP
 
 
 def maus_position() -> tuple:

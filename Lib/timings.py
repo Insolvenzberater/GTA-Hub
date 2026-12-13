@@ -61,29 +61,35 @@ def _w(ms):                    # nur warten
 _H = 65                        # Fenster/Vollbild: Haltezeit je Taste (vorher 50 AHK)
 _NAV, _VOR_OK = 420, 295       # vorher 400 / 300 AHK
 _M, _HG, _L, _A, _SAFE = 1500, 3000, 6000, 2000, 7000      # Cashflow: Menü, Hangar, Lager, Agent, Safe
+_MN = 800                      # Cashflow: Hoch/Runter/Menü-Enter (13.12.: „schneller, nicht ultra langsam“; vorher 1500).
+                               # Handy hochholen und App öffnen bleiben _M (Animation/Laden). Verschluckte Runter/Enter
+                               # erkennt der Hub per Markierung/Texterkennung und drückt nach.
 _CH = 30                       # Cashflow: Haltezeit je Taste (vorher 20 AHK)
 
 
 def _cashflow_run():
-    s = [["Up", 1, _CH, _M], ["Right", 1, _CH, _M], ["Enter", 1, _CH, _M], ["Up", 1, _CH, _M], ["Enter", 1, _CH, _M],
+    s = [["Up", 1, _CH, _M], ["Right", 1, _CH, _MN], ["Enter", 1, _CH, _M], ["Up", 1, _CH, _MN], ["Enter", 1, _CH, _MN],
          ["Enter", 1, _CH, _HG],
-         ["Down", 1, _CH, _M], ["w", 1, 65, 115], ["Enter", 1, _CH, _M], ["Enter", 1, _CH, _L]]
+         ["Down", 1, _CH, _MN], ["w", 1, 65, 115], ["Enter", 1, _CH, _MN], ["Enter", 1, _CH, _L]]
     for _ in range(4):
-        s += [["Down", 1, _CH, _M], ["w", 1, 65, 115], ["Enter", 1, _CH, _L]]
-    s += [["BackSpace", 1, _CH, _M], ["Down", 1, _CH, _M], ["w", 1, 65, 115], ["Enter", 1, _CH, _M],
-          ["Enter", 1, _CH, _A], ["Down", 1, _CH, _M], ["w", 1, 65, 115], ["Enter", 1, _CH, _A],
-          ["BackSpace", 1, _CH, _M], ["BackSpace", 1, _CH, _M], ["BackSpace", 1, _CH, _M], ["BackSpace", 1, _CH, 35]]
+        s += [["Down", 1, _CH, _MN], ["w", 1, 65, 115], ["Enter", 1, _CH, _L]]
+    s += [["BackSpace", 1, _CH, _MN], ["Down", 1, _CH, _MN], ["w", 1, 65, 115], ["Enter", 1, _CH, _MN],
+          ["Enter", 1, _CH, _A], ["Down", 1, _CH, _MN], ["w", 1, 65, 115], ["Enter", 1, _CH, _A],
+          ["BackSpace", 1, _CH, _MN], ["BackSpace", 1, _CH, _MN], ["BackSpace", 1, _CH, _MN], ["BackSpace", 1, _CH, 35]]
     return s
 
 
 def _cashflow_safes():
-    s = [_w(2000), ["Up", 1, _CH, _M], ["Right", 1, _CH, _M], ["Enter", 1, _CH, _M], ["Enter", 1, _CH, _M],
+    s = [_w(2000), ["Up", 1, _CH, _M], ["Right", 1, _CH, _MN], ["Enter", 1, _CH, _M], ["Enter", 1, _CH, _MN],
          ["Enter", 1, _CH, _SAFE]]
     for _ in range(6):
-        s += [["Down", 1, _CH, _M], ["w", 1, 65, 115], ["Enter", 1, _CH, _SAFE]]
-    s += [["BackSpace", 4, _CH, _M]]
+        s += [["Down", 1, _CH, _MN], ["w", 1, 65, 115], ["Enter", 1, _CH, _SAFE]]
+    s += [["BackSpace", 4, _CH, _MN]]
     return s
 
+
+_TIPP = 5                        # Runter/Hoch im Mechaniker-Menü nur antippen (13.12.: 30 ms ließ die Markierung springen).
+                                 # Handy-Tasten (autos.handy/kontakt) bleiben 30 ms – 5 ms verpasst das Handy (kürzer als ein Bild).
 
 # Bereich -> [(id, Name, Art, Standard)]  Art: "folge" oder "wert"
 BEREICHE = {
@@ -120,8 +126,41 @@ BEREICHE = {
         ("cashflow.afk_rein", "Nach dem Holen von GTA bis zur ersten Taste (Anti-AFK)", "wert", 110),
         ("cashflow.sys_aktivieren", "Aktivieren", "wert", 110),
         ("cashflow.sys_lesen", "Lesen", "wert", 1500),
-        ("cashflow.sys_leer", "Leer", "wert", 300),
+        ("cashflow.sys_navi", "Navi", "wert", 600),
+        ("cashflow.sys_leer", "Leer", "wert", 0),
+        ("cashflow.sys_belegt", "Belegt", "wert", 0),
+        ("cashflow.sys_fertig", "Fertig", "wert", 300),
+        ("cashflow.sys_pruef", "Prüftakt", "wert", 100),
+        ("cashflow.sys_nochmal", "Nochmal", "wert", 1500),
         ("cashflow.sys_fokus", "Fokus", "wert", 110),
+    ],
+    "autos": [
+        ("autos.anfang", "Menüs zu", "folge", [["BackSpace", 5, _CH, 65]]),
+        ("autos.handy", "Handy auf, zu den Kontakten", "folge", [["Up", 1, _CH, _M], ["Right", 1, _CH, _M],
+                                                                 ["Up", 1, _CH, _M], ["Enter", 1, _CH, _M]]),
+        ("autos.kontakt", "Hoch bis zum Mechaniker (Anzahl = Seite Autos)", "folge", [["Up", 3, _CH, 700]]),
+        ("autos.anrufen", "Mechaniker anrufen", "folge", [["Enter", 1, _CH, 0]]),
+        # Scan (13.12., live erkundet): M -> 9× Hoch = „Fahrzeuge verwalten“ -> Enter -> 2× Hoch = „Fahrzeugstandorte“
+        ("autos.interaktion", "Fahrzeugstandorte öffnen (Interaktionsmenü)", "folge",
+         [["M", 1, _CH, 600], ["Up", 9, _CH, 250], ["Enter", 1, _CH, 1200], ["Up", 2, _CH, 300], ["Enter", 1, _CH, 0]]),
+        ("autos.runter", "Eine Zeile runter (Mechaniker)", "folge", [["Down", 1, _TIPP, 300]]),
+        ("autos.hoch", "Eine Zeile hoch (Mechaniker, kürzerer Weg beim Anfordern)", "folge", [["Up", 1, _TIPP, 300]]),
+        # Fahrzeugstandorte: 30 ms landen genau (13.12. live: 7, 6 und 11× Runter jeweils exakt)
+        ("autos.s_runter", "Eine Zeile runter (Fahrzeugstandorte)", "folge", [["Down", 1, _CH, 300]]),
+        ("autos.s_hoch", "Eine Zeile hoch (Fahrzeugstandorte, Listen über 10)", "folge", [["Up", 1, _CH, 300]]),
+        ("autos.vor_enter", "Nach Runter bis Enter", "wert", 1500),
+        ("autos.waehlen", "Garage / Auto wählen", "folge", [["Enter", 1, _CH, 0]]),
+        ("autos.zurueck", "Zurück zur Garagenliste", "folge", [["BackSpace", 1, _CH, 0]]),
+        ("autos.schliessen", "Menü schließen", "folge", [["BackSpace", 3, _CH, 300]]),
+        ("autos.fokus", "Nach dem Holen von GTA bis zur ersten Taste", "wert", 500),
+        ("autos.sys_aktivieren", "Aktivieren", "wert", 110),
+        ("autos.sys_fokus", "Fokus", "wert", 110),
+        ("autos.sys_takt", "Prüftakt", "wert", 60),
+        ("autos.sys_anruf", "Anruf", "wert", 20000),
+        ("autos.sys_menue", "Menü", "wert", 4000),
+        ("autos.sys_navi", "Navi", "wert", 1500),
+        ("autos.sys_tipp", "Nachtippen", "wert", 500),
+        ("autos.sys_ruhe", "Ruhe", "wert", 700),
     ],
     "makros": [
         ("makro.f1", "F1 Snack-Menü", "folge", [["BackSpace", 2, 30, 30], ["BackSpace", 1, 30, 65], ["M", 1, 125, 30],
@@ -157,9 +196,22 @@ SYSTEM_INFO = {
     "fenster.sys_zurueck": "Nur falls GTA dabei den Fokus verliert: nach dem Zurückholen",
     "cashflow.sys_aktivieren": "Nach dem Aktivieren von GTA (holt es auch aus dem Minimieren)",
     "cashflow.sys_fokus": "Nachdem GTA wirklich vorne ist",
-    "cashflow.sys_lesen": "Safes: so lange liest der Hub (Windows-Texterkennung), bis der Text zum neuen Safe gehört",
-    "cashflow.sys_leer": "Safes: steht „ist leer“ da, statt Enter + langer Pause nur so lange warten",
+    "cashflow.sys_lesen": "Safes/Personal: so lange liest der Hub (Windows-Texterkennung) vor dem Enter",
+    "cashflow.sys_navi": "Safes/Personal: nach Runter höchstens so lange warten, bis die Markierung weiter ist – meist nur ein paar Bilder; dann sofort lesen (leer/beschäftigt -> sofort weiter, sonst Rest bis zur alten Wartezeit)",
+    "cashflow.sys_leer": "Safes: steht „ist leer“ da, statt Enter + langer Pause nur so lange warten (Standard 0 = sofort weiter)",
+    "cashflow.sys_fertig": "Safes/Personal: nach Einsammeln/Bestellen wartet der Hub nicht mehr die volle Pause (7 s / 6 s …), sondern nur, bis „ist leer“ bzw. „erledigt gerade einen Job“ dasteht – dann noch so lange, und weiter. Die Pause in der Liste ist nur noch die Obergrenze",
+    "cashflow.sys_nochmal": "Safes/Personal: steht so lange nach dem Enter noch sicher „nicht erledigt“ da, hat GTA das Enter verschluckt – der Hub drückt einmal nach",
+    "cashflow.sys_pruef": "Safes/Personal: so oft liest der Hub nach Einsammeln/Bestellen, ob es erledigt ist",
+    "cashflow.sys_belegt": "Personal: steht „erledigt gerade einen Job“ da, statt Bestellen + langer Pause nur so lange warten (Standard 0 = sofort weiter)",
     "makro.sys_aktivieren": "Nach dem Aktivieren von GTA, vor der ersten Taste",
+    "autos.sys_aktivieren": "Nach dem Aktivieren von GTA – nur wenn GTA nicht schon vorne ist",
+    "autos.sys_fokus": "Nachdem GTA wirklich vorne ist – nur wenn es nicht schon vorne war",
+    "autos.sys_takt": "So oft liest der Hub das Menü (Windows-Texterkennung), während er auf GTA wartet",
+    "autos.sys_anruf": "So lange darf der Mechaniker zum Abheben brauchen, bis sein Menü da ist",
+    "autos.sys_menue": "So lange darf ein Menü nach Enter/Zurück zum Aufgehen brauchen",
+    "autos.sys_navi": "So lange darf GTA nach Runter/Hoch brauchen, bis die Markierung weiter ist (letzter Versuch)",
+    "autos.sys_ruhe": "Ist ein neues Menü aufgegangen (Mechaniker, Autoliste, Etagen), wartet der Hub so lange, bevor er die erste Taste drückt (13.12.: vorher zu schnell)",
+    "autos.sys_tipp": "Hat sich nach einem Runter/Hoch-Tipper so lange nichts bewegt, tippt der Hub nochmal (höchstens 2-mal)",
 }
 
 

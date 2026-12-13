@@ -10,6 +10,7 @@ unabhängig von Größe und Lage. Vorher wird nur die fast weiße Schrift behalt
 ein heller Hintergrund hinter dem abgedunkelten Feld kaum.
 """
 import difflib
+import json
 import os
 import queue
 import re
@@ -28,6 +29,7 @@ _proc = None
 _antworten: "queue.Queue[str]" = queue.Queue()
 _lock = threading.Lock()
 _kaputt = ""                     # Grund, falls OCR hier nicht geht (dann nie wieder versuchen)
+_nr = 0                          # Bilddatei im Wechsel: Windows hält die zuletzt gelesene manchmal noch kurz offen
 
 
 def _lesen_thread(p) -> None:
@@ -92,21 +94,41 @@ def stoppen() -> None:
         _stoppen()
 
 
-def text(bild: np.ndarray, timeout: float = 2.0):
-    """Text in einem Bild (BGR/BGRA/Grau). -> str (Zeilen mit " | ") oder None, wenn es nicht ging."""
+def zeilen(bild: np.ndarray, timeout: float = 3.0):
+    """Textzeilen mit Lage: -> [(Text, x, y, b, h), …] in Bildpixeln oder None, wenn es nicht ging."""
+    a = text(bild, timeout, mit_lage=True)
+    if a is None:
+        return None
+    try:
+        d = json.loads(a) if a.strip() else []
+    except ValueError:
+        return None
+    if isinstance(d, dict):
+        d = [d]
+    return [(z.get("t", ""), *z.get("r", [0, 0, 0, 0])) for z in d if isinstance(z, dict)]
+
+
+def text(bild: np.ndarray, timeout: float = 2.0, mit_lage: bool = False):
+    """Text in einem Bild (BGR/BGRA/Grau). -> str (Zeilen mit " | ") oder None, wenn es nicht ging.
+    mit_lage: Antwort ist JSON mit Zeilen + Rechtecken (siehe zeilen())."""
     if not starten():
         return None
-    datei = os.path.normpath(pfade.daten("ocr.png"))      # Windows-OCR mag keine „/“ im Pfad
+    global _nr
     with _lock:
         if not _proc or _proc.poll() is not None:
             return None
         try:
             pfade.daten_anlegen()
-            if not cv2.imwrite(datei, bild):
+            for _ in range(4):
+                _nr = (_nr + 1) % 4
+                datei = os.path.normpath(pfade.daten(f"ocr-{_nr}.png"))    # Windows-OCR mag keine „/“ im Pfad
+                if cv2.imwrite(datei, bild):
+                    break
+            else:
                 return None
             while not _antworten.empty():
                 _antworten.get_nowait()
-            _proc.stdin.write(datei + "\n")
+            _proc.stdin.write(("POS " if mit_lage else "") + datei + "\n")
             _proc.stdin.flush()
             a = _antworten.get(timeout=timeout)
         except (OSError, ValueError, queue.Empty):
@@ -122,6 +144,35 @@ def menue_ausschnitt(bgra: np.ndarray) -> np.ndarray:
     """Linke obere Ecke des GTA-Bilds, in der das Handy-/App-Menü steht (mit Reserve)."""
     h, w = bgra.shape[:2]
     return bgra[: int(h * 0.62), : int(w * 0.42)]
+
+
+def markierung(bgra):
+    """Höhe (Anteil am Bild) der markierten Menüzeile – der helle Balken links oben – oder None.
+    Nur Pixel, keine Texterkennung (1–3 ms): damit sieht der Cashflow, ob Runter angekommen ist."""
+    if bgra is None or getattr(bgra, "ndim", 0) != 3:
+        return None
+    h = bgra.shape[0]
+    c = menue_ausschnitt(bgra)
+    x0, x1 = int(0.012 * h), int(0.20 * h)
+    if x1 <= x0 or c.shape[1] < x1:
+        return None
+    p = c[:, x0:x1, :3].min(axis=2).mean(axis=1)
+    ys = np.where(p > 140)[0]
+    if len(ys) < 0.015 * h:
+        return None
+    best, a, e = (0, -1), ys[0], ys[0]
+    for y in ys[1:]:
+        if y - e <= 2:
+            e = y
+        else:
+            if e - a > best[1] - best[0]:
+                best = (a, e)
+            a = e = y
+    if e - a > best[1] - best[0]:
+        best = (a, e)
+    if best[1] - best[0] < 0.015 * h:
+        return None
+    return (best[0] + best[1]) / 2 / h
 
 
 def vorbereiten(bgra: np.ndarray) -> list:
@@ -152,6 +203,39 @@ def tresor_lesen(t: str):
     return m.group(1).strip(), bool(_LEER.search(rest))
 
 
+_BESCHAEFTIGT = re.compile(r"erledigt\s*gerade|gerade\s*einen\s*job", re.IGNORECASE)
+_FREI = re.compile(r"schicke\s*deinen|auf\s*einen\s*job", re.IGNORECASE)
+
+
+def personal_lesen(t: str):
+    """OCR-Text der Personal-Liste -> True = Mitarbeiter ist schon auf einem Job („… erledigt gerade einen Job.“),
+    False = frei („Schicke deinen … auf einen Job.“), None = nichts davon gelesen."""
+    if not t:
+        return None
+    flach = re.sub(r"\s*\|\s*", " ", t)
+    if "mitarbeiter" not in flach.lower():
+        return None
+    if _BESCHAEFTIGT.search(flach):
+        return True
+    if _FREI.search(flach):
+        return False
+    return None
+
+
+def personal(bgra: np.ndarray):
+    """GTA-Bild (Personal-Liste der Vinewood-Club-App) -> True beschäftigt / False frei / None unsicher."""
+    global letzter_text
+    texte = []
+    for b in vorbereiten(menue_ausschnitt(bgra)):
+        t = text(b)
+        texte.append(t or "")
+        e = personal_lesen(t)
+        if e is not None:
+            return e
+    letzter_text = " // ".join(texte)
+    return None
+
+
 def gleicher_name(a: str, b: str) -> bool:
     """Lesefehler verzeihen (z. B. „WaschanIage“ statt „Waschanlage“)."""
     def n(s):
@@ -166,12 +250,13 @@ def safe(bgra: np.ndarray):
     """GTA-Bild -> (Safe-Name, leer?) oder None. Weißfilter zuerst, sonst das Bild selbst
     (im kleinen Fenster liest das Bild selbst oft besser – die dünne Schrift ist dort nicht mehr reinweiß)."""
     global letzter_text
-    texte = []
+    texte, erstes = [], None
     for b in vorbereiten(menue_ausschnitt(bgra)):
         t = text(b)
         texte.append(t or "")
         e = tresor_lesen(t)
-        if e:
-            return e
+        if e and e[1]:
+            return e                  # „leer“ gelesen
+        erstes = erstes or e          # Name ohne „leer“: das andere Bild auch noch lesen (kurze 2. Zeile fehlt oft)
     letzter_text = " // ".join(texte)
-    return None
+    return erstes

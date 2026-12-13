@@ -1,0 +1,667 @@
+"""Crew (Wunsch 12.12.): Crew-Lobby über die GTA-Einladung im Discord-Kanal beitreten.
+
+Keine Discord-Schnittstelle (Bot bräuchte Server-Admin, ein Programm mit deinem Konto verstößt gegen
+die Discord-Regeln, die lokale RPC-Schnittstelle gibt Nachrichten nicht heraus). Stattdessen bedient der
+Hub das Discord-Fenster wie du:
+1. Kanal öffnen über den Discord-Link (Rechtsklick auf den Kanal -> „Link kopieren“, im Hub eingetragen)
+2. Discord-Fenster lesen (Windows-Texterkennung, Lib\\ocr.py) und den untersten Knopf „Beitreten“ suchen
+   (= die neueste Einladung auf dem Bildschirm). Discord springt beim Öffnen zur neuesten Nachricht – steht die
+   Einladung weiter oben, blättert der Hub mit Bild-auf seitenweise hoch, bis er sie findet (Test 12.12.)
+3. Einmal draufklicken – Discord schickt GTA die Einladung. Maus zurück, voriges Fenster wieder nach vorne.
+Findet er keinen Knopf, klickt er nichts.
+"""
+import os
+import re
+import threading
+
+from Lib import bild, ini, ocr, pfade, winapi, zeit
+from Lib.protokoll import protokoll
+from Lib.sprache import ue
+
+INI = pfade.daten("hub.ini")
+DISCORD_EXE = ("discord.exe", "discordptb.exe", "discordcanary.exe")
+KNOPF = ("beitreten", "join")             # Text auf dem Knopf (Discord auf Deutsch / Englisch)
+LINK_MUSTER = re.compile(r"discord(?:app)?\.com/channels/(\d+|@me)/(\d+)(?:/(\d+))?", re.IGNORECASE)
+
+# Wartezeiten (ms): Discord ist eine Web-App und braucht nach dem Kanalwechsel einen Moment
+NACH_LINK = 2500          # Kanal öffnen (discord://) bis die Nachrichten stehen
+NACH_AKTIV = 400          # Discord nach vorne bis es gezeichnet ist
+SUCHEN = 4000             # so lange sucht er unten nach „Beitreten“ (Nachrichten laden nach)
+SEITEN_HOCH = 12          # Discord springt zur neuesten Nachricht – ältere Einladung: so oft eine Seite hochblättern
+NACH_BLAETTERN = 450      # nach Bild auf, bis Discord gezeichnet (und ältere Nachrichten nachgeladen) hat
+BILD_AUF = "vk21sc149"    # Bild-auf-Taste (in Discord: Chat eine Seite hoch, auch aus dem Eingabefeld)
+NACH_KLICK = 300          # nach dem Klick, bevor die Maus zurückgeht
+NACH_LINK_LEISE = 1500    # leise: Discord nur so lange vorne, dann zurück zum vorigen Fenster
+RAD_RASTEN = 8            # leise: Blättern per Mausrad-Nachricht, so viele Rasten je „Seite“
+ZURUECK_NACH = 1200       # nach dem Klick: so lange warten, dann Alt+← (zurück zum vorigen Kanal)
+GTA_WARTEN = 180000       # so lange wartet der Hub auf die Beitrittsfrage in GTA (Ladeschnecke)
+GTA_TAKT = 1000           # so oft liest er GTA
+GTA_VOR_ENTER = 400       # GTA nach vorne bis Enter
+
+laeuft = False
+_abbruch = False
+meldung = ""              # letztes Ergebnis für die Seite Crew
+meldung_art = "info"      # info | ok | warn | fehler
+_lock = threading.Lock()
+
+
+def link() -> str:
+    return ini.lesen(INI, "Crew", "Link", "")
+
+
+def link_setzen(text: str) -> bool:
+    """Discord-Link speichern (https://discord.com/channels/…). False = kein Kanal-Link."""
+    text = text.strip()
+    if text and not LINK_MUSTER.search(text):
+        return False
+    pfade.daten_anlegen()
+    ini.schreiben(INI, "Crew", "Link", text)
+    return True
+
+
+def protokoll_link(text: str) -> str:
+    """https://discord.com/channels/G/C -> discord://-/channels/G/C (öffnet direkt die Discord-App)."""
+    m = LINK_MUSTER.search(text or "")
+    if not m:
+        return ""
+    return "discord://-/channels/" + "/".join(g for g in m.groups() if g)
+
+
+def discord_fenster() -> int:
+    """Hauptfenster von Discord (auch minimiert). 0 = Discord läuft nicht / ist nur im Tray."""
+    for h in winapi.fenster_liste():
+        if winapi.hat_besitzer(h) or winapi.fenster_klasse(h) != "Chrome_WidgetWin_1":
+            continue
+        if winapi.prozess_name(winapi.fenster_pid(h)).lower() in DISCORD_EXE and winapi.fenster_titel(h):
+            return h
+    return 0
+
+
+# Knopf unter der neuesten Einladung (Screenshots 12.12.): entscheidet, was zu tun ist
+KNOPF_ARTEN = {"beitreten": "beitreten", "join": "beitreten",
+               "beigetreten": "drin", "joined": "drin",
+               "spielstarten": "abgelaufen", "launchgame": "abgelaufen", "play": "abgelaufen", "spielen": "abgelaufen"}
+
+
+def einladung_finden(zeilen: list):
+    """OCR-Zeilen -> (art, Mitte) des untersten Einladungs-Knopfs oder None.
+    art: „beitreten“ (klicken) / „drin“ (Beigetreten – schon in der Lobby) / „abgelaufen“ (Spiel starten –
+    Einladung kaputt). Nur Zeilen, die NUR aus dem Knopftext bestehen (nicht „… beitreten …“ in einer Nachricht)."""
+    treffer = [(KNOPF_ARTEN[k], (x + b / 2, y + h / 2)) for t, x, y, b, h in zeilen
+               if (k := re.sub(r"[^a-zäöü]", "", t.lower())) in KNOPF_ARTEN]
+    return max(treffer, key=lambda e: e[1][1]) if treffer else None
+
+
+def knopf_finden(zeilen: list):
+    """Mitte des untersten „Beitreten“-Knopfs – nur wenn die neueste Einladung noch beitretbar ist."""
+    e = einladung_finden(zeilen)
+    return e[1] if e and e[0] == "beitreten" else None
+
+
+def leise() -> bool:
+    """Leise (Standard): Discord nur kurz vorne, Lesen/Blättern/Klicken im Hintergrund, Maus bleibt, wo sie ist."""
+    return ini.lesen(INI, "Crew", "Leise", "1") != "0"
+
+
+def leise_setzen(an: bool) -> None:
+    pfade.daten_anlegen()
+    ini.schreiben(INI, "Crew", "Leise", "1" if an else "0")
+
+
+def beitritt_frage(t: str) -> bool:
+    """OCR-Text aus GTA -> True, wenn es die Frage „… beitreten?“ nach dem Klick auf die Einladung ist.
+    Vorsichtig: Enter nur, wenn „beitreten“ UND ein Wort zur Sitzung/Einladung dasteht."""
+    t = (t or "").lower()
+    if not re.search(r"beitreten|beizutreten|\bjoin", t):
+        return False
+    return bool(re.search(r"sitzung|einladung|lobby|session|invite|spieler|spiel\b", t))
+
+
+def _setzen(text: str, art: str = "info") -> None:
+    global meldung, meldung_art
+    meldung, meldung_art = text, art
+    protokoll("Crew: " + text)
+
+
+def abbrechen() -> None:
+    global _abbruch
+    _abbruch = True
+
+
+def beitreten() -> bool:
+    """Im Hintergrund starten. False = läuft schon / geht gerade nicht (Grund in meldung)."""
+    global laeuft, _abbruch
+    with _lock:
+        if laeuft:
+            return False
+        laeuft, _abbruch = True, False
+    threading.Thread(target=_beitreten, daemon=True, name="Crew-Beitreten").start()
+    return True
+
+
+def _warte(ms: float) -> bool:
+    """Wartet, bricht bei „Abbrechen“ ab. False = abgebrochen."""
+    ende = zeit.jetzt() + ms
+    while zeit.jetzt() < ende:
+        if _abbruch:
+            return False
+        zeit.schlafen(min(100, ende - zeit.jetzt()))
+    return not _abbruch
+
+
+def _aufnahme(h, sichtbar: bool):
+    """Discord-Bild + Lage (x, y, b, h) des Innenbereichs auf dem Bildschirm. Leise: PrintWindow (geht im Hintergrund)."""
+    r = winapi.innen_rechteck(h)
+    if not r or r[2] < 50 or r[3] < 50:
+        return None, None
+    if sichtbar:
+        return bild.bildschirm(*r).bgra, r
+    a = bild.fenster(h)
+    return (a.bgra[:, :, :3].copy() if a is not None else None), r
+
+
+def _beitreten() -> None:
+    global laeuft
+    vorher = winapi.vordergrund()
+    maus = winapi.maus_position()
+    gesperrt = False
+    try:
+        ziel = protokoll_link(link())
+        if not ziel:
+            _setzen(ue("Erst den Link zum Discord-Kanal eintragen"), "warn")
+            return
+        sichtbar = not leise()
+        h = discord_fenster()
+        _setzen(ue("Öffne den Kanal in Discord …"))
+        os.startfile(ziel)                       # Discord springt in den Kanal (startet Discord, falls zu)
+        if not _warte(NACH_LINK_LEISE if not sichtbar and h else NACH_LINK):
+            _setzen(ue("Abgebrochen"), "warn")
+            return
+        h = h or discord_fenster()
+        if not h:
+            _setzen(ue("Discord-Fenster nicht gefunden – läuft Discord?"), "fehler")
+            return
+        if not sichtbar:
+            if winapi.minimiert(h):
+                winapi.ohne_fokus_zeigen(h)      # minimiert gibt es kein Bild
+            if vorher and vorher != h and winapi.vordergrund() == h and winapi.existiert(vorher):
+                winapi.aktivieren(vorher)        # Discord gleich wieder nach hinten
+        else:
+            winapi.aktivieren(h)
+            _warte(NACH_AKTIV)
+        render = winapi.kind_fenster(h, "Chrome_RenderWidgetHostHWND") or h
+        _setzen(ue("Suche die neueste Einladung …"))
+        punkt, seite, ende, letztes = None, 0, zeit.jetzt() + SUCHEN, None
+        while not _abbruch:
+            b, r = _aufnahme(h, sichtbar)
+            if b is not None:
+                z = ocr.zeilen(b)
+                if z is None:
+                    _setzen(ue("Texterkennung geht nicht"), "fehler")
+                    return
+                e = einladung_finden(z)
+                if e and e[0] == "drin":
+                    _setzen(ue("Du bist schon in dieser Lobby („Beigetreten“)"), "ok")
+                    return
+                if e and e[0] == "abgelaufen":
+                    _setzen(ue("Neueste Einladung ist abgelaufen – warte, bis jemand eine neue postet"), "warn")
+                    return
+                if e:
+                    punkt = (r[0] + int(e[1][0]), r[1] + int(e[1][1]))
+                    break
+                if seite and not sichtbar and letztes is not None and b.shape == letztes.shape \
+                        and float(abs(b.astype("int16") - letztes).mean()) < 0.5:
+                    protokoll("Crew: Blättern im Hintergrund nimmt Discord nicht an – jetzt sichtbar")
+                    sichtbar = True              # Bild hat sich nicht bewegt -> wie früher, sichtbar
+                    winapi.aktivieren(h)
+                    _warte(NACH_AKTIV)
+                    continue
+                letztes = b.astype("int16")
+            if zeit.jetzt() < ende:              # erst unten warten, bis der Kanal geladen ist
+                _warte(400)
+                continue
+            if seite >= SEITEN_HOCH:
+                break
+            seite += 1                           # eine Seite hoch (ältere Nachrichten)
+            if sichtbar:
+                if winapi.vordergrund() != h:
+                    _setzen(ue("Discord hat den Fokus verloren – nichts geklickt"), "warn")
+                    return
+                winapi.taste(BILD_AUF, False)
+                zeit.schlafen(30)
+                winapi.taste(BILD_AUF, True)
+            elif r:
+                winapi.rad_senden(render, r[0] + int(r[2] * 0.45), r[1] + int(r[3] * 0.5), RAD_RASTEN)
+            _warte(NACH_BLAETTERN)
+        if _abbruch:
+            _setzen(ue("Abgebrochen"), "warn")
+            return
+        if not punkt:
+            _setzen(ue("Keine Einladung („Beitreten“) in den letzten {1} Seiten gefunden", SEITEN_HOCH), "warn")
+            return
+        if seite:
+            protokoll(f"Crew: Einladung {seite} Seite(n) weiter oben gefunden")
+        if sichtbar:
+            if winapi.vordergrund() != h:
+                _setzen(ue("Discord hat den Fokus verloren – nichts geklickt"), "warn")
+                return
+            winapi.eingaben_sperren(True)        # nur für den Klick: deine Maus darf ihn nicht verschieben
+            gesperrt = True
+            winapi.maus_bewegen(*punkt)
+            zeit.schlafen(60)
+            winapi.taste("LButton", False)
+            zeit.schlafen(40)
+            winapi.taste("LButton", True)
+            zeit.schlafen(NACH_KLICK)
+            winapi.maus_bewegen(*maus)
+            winapi.eingaben_sperren(False)
+            gesperrt = False
+        else:
+            winapi.klick_senden(render, *punkt)  # Klick als Nachricht – deine Maus bleibt, wo sie ist
+        _setzen(ue("„Beitreten“ geklickt – warte auf GTA …"), "ok")
+        if _warte(ZURUECK_NACH):
+            winapi.taste_senden(render, 0x25, alt=True, erweitert=True)   # Alt+← : zurück zum vorigen Kanal
+        if sichtbar and vorher and vorher != h and winapi.existiert(vorher):
+            winapi.aktivieren(vorher)
+        _gta_bestaetigen(vorher, h)
+    except Exception as e:                       # nie den Hub mitreißen
+        _setzen(ue("Fehler: {1}", repr(e)), "fehler")
+    finally:
+        if gesperrt:
+            winapi.eingaben_sperren(False)
+        laeuft = False
+
+
+def _gta_text(g) -> str:
+    """GTA-Bild (auch im Hintergrund) -> OCR-Text der Bildmitte, wo GTA seine Abfragen zeigt. "" = kein Bild."""
+    a = bild.fenster(g)
+    if a is None:
+        return ""
+    b = a.bgra[:, :, :3]
+    hh, ww = b.shape[:2]
+    mitte = b[int(hh * 0.18): int(hh * 0.85), int(ww * 0.12): int(ww * 0.88)]
+    if mitte.shape[0] > 900:                     # große Auflösung: kleiner rechnen, Abfrage-Schrift ist groß
+        import cv2
+        f = 900 / mitte.shape[0]
+        mitte = cv2.resize(mitte, None, fx=f, fy=f, interpolation=cv2.INTER_AREA)
+    return ocr.text(mitte.copy()) or ""
+
+
+def _gta_bestaetigen(vorher, discord) -> None:
+    """Nach dem Klick: Ladeschnecke abwarten, dann die Beitrittsfrage in GTA mit Enter bestätigen.
+    Enter nur, wenn die Frage zweimal hintereinander erkannt wurde."""
+    ende, treffer, gesehen = zeit.jetzt() + GTA_WARTEN, 0, set()
+    while zeit.jetzt() < ende:
+        if not _warte(GTA_TAKT):
+            _setzen(ue("Abgebrochen"), "warn")
+            return
+        g = winapi.gta_fenster()
+        if not g:
+            continue
+        t = _gta_text(g)
+        kurz = re.sub(r"\s+", " ", t)[:160]
+        if kurz and kurz not in gesehen and len(gesehen) < 12:     # fürs Protokoll: was GTA gerade zeigt
+            gesehen.add(kurz)
+            protokoll("Crew: GTA zeigt: " + kurz)
+        treffer = treffer + 1 if beitritt_frage(t) else 0
+        if treffer < 2:
+            continue
+        winapi.aktivieren(g)                     # Tasten nimmt GTA nur vorne an
+        zeit.schlafen(GTA_VOR_ENTER)
+        if winapi.vordergrund() != g:
+            _setzen(ue("GTA kam nicht nach vorne – bitte selbst mit Enter bestätigen"), "warn")
+            return
+        winapi.eingaben_sperren(True)
+        try:
+            winapi.taste("Enter", False)
+            zeit.schlafen(65)
+            winapi.taste("Enter", True)
+        finally:
+            winapi.eingaben_sperren(False)
+        _setzen(ue("Beitritt in GTA bestätigt"), "ok")
+        zeit.schlafen(500)
+        if vorher and vorher not in (g, discord) and winapi.existiert(vorher):
+            winapi.aktivieren(vorher)
+        return
+    _setzen(ue("Keine Beitrittsfrage in GTA erkannt – bitte selbst mit Enter bestätigen"), "warn")
+
+
+# --- Commend (12.12.): Spielerliste in GTA (Z) lesen, eigene CEO/MC-Gruppe an der Farbe erkennen ----------------
+# Nur lesen + Befehl ins Textfeld der Seite Crew – an Discord wird (noch) nichts geschickt.
+COMMEND_MAX = 7               # /commend kennt user1 … user7
+COMMEND_KATEGORIE = "💰 Sale"
+Z_NACH_FOKUS = 110            # GTA vorne -> so lange bis Z (wie die Systemzeit „Aktivieren“)
+Z_SC = 0x2C                   # Z auf der US-Tastatur (auf der deutschen: Y) – GTA liest die Taste über die Stelle
+OHNE_ORG = (211, 0.58, 0.44)  # Balkenfarbe (Farbton, Sättigung, Helligkeit) = in keiner CEO/MC (Screenshot 12.12.: 2F6DB1)
+
+commend_laeuft = False
+commend_text = ""             # fertiger Befehl fürs Textfeld
+commend_meldung = ""
+commend_art = "info"
+
+
+def _norm(t: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", (t or "").lower().replace("i", "l").replace("o", "0"))
+
+
+def gleicher_spieler(a: str, b: str) -> bool:
+    import difflib
+    x, y = _norm(a), _norm(b)
+    return bool(x and y) and (x == y or difflib.SequenceMatcher(None, x, y).ratio() >= 0.85)
+
+
+# Raster der Spielerliste (Anteile der Bildhöhe H, gemessen an Screenshots 12.12. bei 768 … 1440 px)
+ZEILE_Y0, ZEILE_ABST = 0.0667, 0.03467        # Mitte der 1. Zeile, Abstand der Zeilen
+BALKEN_X = (0.0615, 0.0695)                   # schmaler Organisations-Balken
+STRICH_X = (0.0645, 0.0672)                   # Mitte des Strichs (ohne Ränder)
+NAME_X = (0.0705, 0.47)                       # rechts vom Balken bis Ende der Liste
+NAME_MAX_X = 0.14                             # ein Name beginnt links davon (sonst: Tag/Zahl)
+KOPF_Y = (0.018, 0.048)
+
+
+def _zeilen_y(H: int, k: int) -> int:
+    return int((ZEILE_Y0 + k * ZEILE_ABST) * H)
+
+
+def _platz_farbe(hls, H: int, k: int):
+    """Farbe des Strichs zwischen Profilbild und Name am Zeilenplatz k -> (farbton 0-360, sättigung, helligkeit)
+    oder None (keine Spielerzeile). Eine Zeile zählt nur, wenn der Strich über die Zeilenhöhe gleichmäßig farbig ist
+    (ein Profilbild mit schwarzem Hintergrund machte die frühere Prüfung „schwarze Lücke“ unzuverlässig)."""
+    import numpy as np
+    y = _zeilen_y(H, k)
+    r = max(2, int(ZEILE_ABST * H * 0.3))
+    if y + r + 1 > hls.shape[0]:
+        return None
+    x0, x1 = int(STRICH_X[0] * H), max(int(STRICH_X[0] * H) + 1, int(STRICH_X[1] * H))
+    feld = hls[y - r:y + r + 1, x0:x1].astype(np.float32)
+    zeilen = feld.mean(axis=1)                     # je Bildzeile: H, L, S
+    ll, ss = zeilen[:, 1], zeilen[:, 2]
+    if ll.std() > 14 or ss.std() > 20 or not (77 < ll.mean() < 230) or ss.mean() / 255 <= 0.08:   # Braun-Org: 0,16
+        return None
+    ton = zeilen[:, 0] * 2
+    if ton.max() - ton.min() > 20 and not (ton.max() > 340 and ton.min() < 20):
+        return None
+    # Spielerzeile: direkt links vom Strich dunkler Rand, rechts weiße Schrift (Himmel/Wand haben beides nicht)
+    rz = int(ZEILE_ABST * H * 0.35)
+    if float(hls[y - rz:y + rz, int(BALKEN_X[0] * H) - 1:int(0.0635 * H), 1].mean()) > 70:
+        return None
+    if float((hls[y - rz:y + rz, int(0.073 * H):int(NAME_MAX_X * H), 1] > 200).mean()) < 0.04:
+        return None
+    return (float(np.median(ton)), float(ss.mean()) / 255, float(ll.mean()) / 255)
+
+
+def liste_lesen(bgra, erwartet: int = 0):
+    """GTA-Bild mit offener Spielerliste -> (zeilen [(name, farbton, sättigung, helligkeit)], seite, seiten).
+    Die Farbe kommt immer vom Strich zwischen Profilbild und Name am festen Zeilenplatz; jeder gelesene Name wird
+    dem Zeilenplatz zugeordnet, auf dessen Höhe er steht. (Bild 12.12.: ein Stück vom Profilbild wurde als „-“ vor
+    den Namen gelesen, die Farbe dann vom Gesicht genommen – falscher Spieler im Befehl.)
+    erwartet: so viele Zeilen hat die Pixel-Prüfung gezählt – reicht der erste Durchgang, entfällt der zweite."""
+    import cv2
+    import numpy as np
+    H, W = bgra.shape[:2]
+    hls = cv2.cvtColor(np.ascontiguousarray(bgra[:int(0.65 * H), :int(0.45 * H), :3]), cv2.COLOR_BGR2HLS)
+    plaetze = {k: f for k in range(ZEILEN_JE_SEITE) if (f := _platz_farbe(hls, H, k))}
+    aus = bgra[0:int(H * 0.62), 0:min(W, int(H * 0.47)), :3]
+    namen, kopf = {}, ""
+    for ziel in (1500, 1900):                    # 1500 hoch liest am besten (Test 12.12.), 1900 füllt Lücken
+        f = max(1.0, ziel / H)
+        for t, x, y, b, h in ocr.zeilen(cv2.resize(aus, None, fx=f, fy=f, interpolation=cv2.INTER_CUBIC)) or []:
+            x, ym = x / f, (y + h / 2) / f
+            if ym < KOPF_Y[1] * H:
+                kopf += " " + t
+                continue
+            k = round((ym / H - ZEILE_Y0) / ZEILE_ABST)
+            if k not in plaetze or abs(ym - _zeilen_y(H, k)) > ZEILE_ABST * H * 0.4:
+                continue
+            if x >= NAME_MAX_X * H or re.fullmatch(r"[\d\s()/]+", t) or "online" in t.lower():
+                continue
+            if (x + b / f) < NAME_X[0] * H or len(re.sub(r"\W", "", t)) < 2:
+                continue                          # ganz auf dem Profilbild (z. B. Crew-„C“) oder nur ein Zeichen
+            t = t.strip()
+            if x < (NAME_X[0] - 0.002) * H:       # beginnt links vom Strich = Stück vom Profilbild davor
+                t = re.sub(r"^[^\w]*[\s_]+", "", t) if re.match(r"^[^\w]*[\s_]", t) else t.lstrip("-_.,:;' ")
+            if not t:
+                continue
+            if k not in namen:                    # erster Durchgang (1500) hat Vorrang
+                namen[k] = (re.sub(r"\s+", "_", t), x, ziel)   # GTA-Namen haben keine Leerzeichen
+        if erwartet and len(namen) >= min(erwartet, len(plaetze)):
+            break
+    seite, seiten = 1, 1
+    m = re.search(r"\((\d)\s*/\s*(\d)\)", kopf)
+    if m:
+        seite, seiten = int(m.group(1)), int(m.group(2))
+    return [(namen[k][0], *plaetze[k]) for k in sorted(plaetze) if k in namen], seite, seiten
+
+
+# --- Schnell erkennen, ob die Liste offen ist (Pixel, < 1 ms – ohne OCR) ---------------------------------------
+LISTE_MAX = 2500              # so lange wartet der Hub höchstens, bis die Liste nach Z steht
+LISTE_RUHIG = 250             # so lange dürfen sich Farben und Namen nicht mehr ändern (GTA sortiert nach Z noch um)
+SCHRIFT_GLEICH = 0.02         # Namensspalte: Unterschied darunter = gleich (Rauschen im Test: 0,01)
+SCHRIFT_NEU = 0.05            # Unterschied darüber = andere Seite (zwei Seiten im Test: 0,10–0,16)
+LISTE_TAKT = 30               # so oft schaut er nach
+ZEILEN_JE_SEITE = 16
+
+
+def listen_profil(bgra) -> list:
+    """Je Zeilenplatz der Spielerliste: Farbton des Balkens oder None (Pixel, < 3 ms, ohne OCR)."""
+    import cv2
+    import numpy as np
+    H = bgra.shape[0]
+    hls = cv2.cvtColor(np.ascontiguousarray(bgra[:int(0.65 * H), :int(0.45 * H), :3]), cv2.COLOR_BGR2HLS)
+    return [(f[0] if (f := _platz_farbe(hls, H, k)) else None) for k in range(ZEILEN_JE_SEITE)]
+
+
+def liste_offen(profil: list) -> bool:
+    return sum(1 for t in profil if t is not None) >= 3
+
+
+def _gleiches_profil(a: list, b: list) -> bool:
+    if a is None or b is None:
+        return False
+    for x, y in zip(a, b):
+        if (x is None) != (y is None):
+            return False
+        if x is not None and min(abs(x - y) % 360, 360 - abs(x - y) % 360) > 8:
+            return False
+    return True
+
+
+def schrift_bild(bgra):
+    """Nur die weiße Schrift der Namensspalte, klein gerechnet – zum Vergleichen, ob sich die Namen noch ändern.
+    (Der Hintergrund scheint durch die Zeilen durch und bewegt sich beim Fahren – die Schrift nicht.)"""
+    import cv2
+    import numpy as np
+    H = bgra.shape[0]
+    aus = bgra[int(0.05 * H):int(0.62 * H), int(0.07 * H):int(0.26 * H), :3]
+    weiss = (aus.min(axis=2) > 200).astype(np.float32)
+    return cv2.resize(weiss, (96, 64), interpolation=cv2.INTER_AREA)
+
+
+def _schrift_anders(a, b) -> float:
+    import numpy as np
+    return float(np.abs(a - b).mean()) if a is not None and b is not None else 1.0
+
+
+def _auf_liste_warten(g, alt=None):
+    """Bild von GTA, sobald die Liste offen ist und sich LISTE_RUHIG lang nicht mehr ändert (Farben UND Namen).
+    alt = Schrift der vorigen Seite: dann erst, wenn eine andere Seite da ist. -> (bgra, profil, schrift) oder Nones.
+    Test 12.12.: GTA zeigt nach Z kurz noch die alte Reihenfolge und sortiert dann um – ein Bild mitten im
+    Umsortieren mischte zwei Stände (falscher Spieler im Befehl)."""
+    ende = zeit.jetzt() + LISTE_MAX
+    ref, seit, best = None, 0.0, (None, None, None)
+    while True:
+        a = bild.fenster(g)
+        if a is not None:
+            p_ = listen_profil(a.bgra)
+            m = schrift_bild(a.bgra)
+            if liste_offen(p_) and (alt is None or _schrift_anders(m, alt) > SCHRIFT_NEU):
+                if ref is not None and _gleiches_profil(p_, ref[1]) and _schrift_anders(m, ref[2]) < SCHRIFT_GLEICH:
+                    if zeit.jetzt() - seit >= LISTE_RUHIG:
+                        return a.bgra, p_, m
+                else:
+                    ref, seit = (a.bgra, p_, m), zeit.jetzt()
+                best = (a.bgra, p_, m)
+            else:
+                ref = None
+        if zeit.jetzt() >= ende:
+            return best                          # letzte offene Liste (oder nichts)
+        zeit.schlafen(LISTE_TAKT)
+
+
+def _farbe_gleich(a, b, ton: float = 10) -> bool:
+    """Zeilen (name, farbton, sättigung[, helligkeit]) mit gleicher Balkenfarbe."""
+    d = abs(a[1] - b[1]) % 360
+    if min(d, 360 - d) > ton or abs(a[2] - b[2]) > 0.15:
+        return False
+    return len(a) < 4 or len(b) < 4 or abs(a[3] - b[3]) <= 0.12
+
+
+def ohne_org(e) -> bool:
+    """Blauer Balken = gerade in keiner CEO/MC (hellblau ist eine Organisation – Helligkeit trennt)."""
+    return _farbe_gleich(e, ("",) + OHNE_ORG, ton=8)
+
+
+def eigene_zeile(zeilen: list, ich: str):
+    return next((e for e in zeilen if gleicher_spieler(e[0], ich)), None)
+
+
+def gruppe(zeilen: list, ich: str):
+    """Alle mit derselben Balkenfarbe wie ich (ohne mich). None = ich stehe nicht in der Liste."""
+    eigen = eigene_zeile(zeilen, ich)
+    if not eigen:
+        return None
+    gleich = _farbe_gleich
+    erg = []
+    for e in zeilen:
+        if e is not eigen and gleich(e, eigen) and not any(gleicher_spieler(e[0], n) for n in erg):
+            erg.append(e[0])
+    return erg
+
+
+def befehl(namen: list) -> str:
+    """/commend user1:@A category:💰 Sale user2:@B …"""
+    if not namen:
+        return ""
+    teile = [f"/commend user1:@{namen[0]}", f"category:{COMMEND_KATEGORIE}"]
+    teile += [f"user{i}:@{n}" for i, n in enumerate(namen[1:COMMEND_MAX], start=2)]
+    return " ".join(teile)
+
+
+def eigener_name() -> str:
+    """GTA-Name = Name des angemeldeten Steam-Kontos im Hub (Seite Konten)."""
+    try:
+        from Module import konten
+        k = konten.aktiv()
+        return (k or {}).get("name", "")
+    except Exception:
+        return ""
+
+
+def _c_setzen(text: str, art: str = "info") -> None:
+    global commend_meldung, commend_art
+    commend_meldung, commend_art = text, art
+    protokoll("Crew-Commend: " + text)
+
+
+def commend() -> bool:
+    global commend_laeuft
+    with _lock:
+        if commend_laeuft or laeuft:
+            return False
+        commend_laeuft = True
+    threading.Thread(target=_commend, daemon=True, name="Crew-Commend").start()
+    return True
+
+
+def _z_druecken(g) -> bool:
+    """GTA nach vorne, Z drücken (Eingaben nur dafür gesperrt). False = GTA kam nicht nach vorne."""
+    if winapi.vordergrund() != g:
+        winapi.aktivieren(g)
+        ende = zeit.jetzt() + GTA_VOR_ENTER
+        while winapi.vordergrund() != g and zeit.jetzt() < ende:
+            zeit.schlafen(20)
+        if winapi.vordergrund() == g:
+            zeit.schlafen(Z_NACH_FOKUS)          # GTA nimmt Tasten erst kurz nach dem Fokus an
+    if winapi.vordergrund() != g:
+        return False
+    vk = winapi.user32.MapVirtualKeyW(Z_SC, 1) or 0x5A
+    name = f"vk{vk:02X}sc{Z_SC:03X}"
+    winapi.eingaben_sperren(True)
+    try:
+        winapi.taste(name, False)
+        zeit.schlafen(65)
+        winapi.taste(name, True)
+    finally:
+        winapi.eingaben_sperren(False)
+    return True
+
+
+def _commend() -> None:
+    global commend_laeuft, commend_text
+    vorher = winapi.vordergrund()
+    try:
+        ich = eigener_name()
+        if not ich:
+            _c_setzen(ue("Kein Steam-Konto angemeldet – dein GTA-Name ist unbekannt"), "fehler")
+            return
+        g = winapi.gta_fenster()
+        if not g:
+            _c_setzen(ue("GTA läuft nicht"), "fehler")
+            return
+        _c_setzen(ue("Lese die Spielerliste …"))
+        threading.Thread(target=ocr.starten, daemon=True).start()   # Texterkennung startet, während GTA die Liste zeigt
+        bilder = []
+        a0 = bild.fenster(g)
+        p0 = listen_profil(a0.bgra) if a0 is not None else None
+        if not (p0 and liste_offen(p0)):         # Liste schon offen -> kein Z nötig
+            if not _z_druecken(g):
+                _c_setzen(ue("GTA kam nicht nach vorne"), "warn")
+                return
+        bild1, prof1, schrift1 = _auf_liste_warten(g)
+        if bild1 is not None:
+            bilder.append((bild1, sum(1 for t in prof1 if t is not None)))
+            if bilder[0][1] >= ZEILEN_JE_SEITE and _z_druecken(g):    # volle Seite -> es gibt wohl Seite 2
+                bild2, prof2, _ = _auf_liste_warten(g, alt=schrift1)
+                if bild2 is not None:
+                    bilder.append((bild2, sum(1 for t in prof2 if t is not None)))
+        if vorher and winapi.existiert(vorher) and winapi.vordergrund() != vorher:
+            winapi.aktivieren(vorher)            # Bilder sind da – du bekommst dein Fenster sofort zurück
+        alle, seiten = [], 1
+        for nr, (bgra, n) in enumerate(bilder, start=1):
+            z, s_, n_ = liste_lesen(bgra, erwartet=n)
+            seiten = max(seiten, n_)
+            protokoll(f"Crew-Commend: Seite {s_}/{n_}: " + ", ".join(e[0] for e in z))
+            alle += [e for e in z if not any(gleicher_spieler(e[0], x[0]) for x in alle)]
+        if len(bilder) == 1 and seiten > 1 and _z_druecken(g):     # „(1/2)“, aber Seite 2 fehlt noch -> nachholen
+            bild2, _, _ = _auf_liste_warten(g, alt=schrift1)
+            if vorher and winapi.existiert(vorher) and winapi.vordergrund() != vorher:
+                winapi.aktivieren(vorher)
+            if bild2 is not None:
+                z, s_, n_ = liste_lesen(bild2)
+                protokoll(f"Crew-Commend: Seite {s_}/{n_}: " + ", ".join(e[0] for e in z))
+                alle += [e for e in z if not any(gleicher_spieler(e[0], x[0]) for x in alle)]
+        if not alle:
+            _c_setzen(ue("Keine Spielerliste erkannt – ist GTA Online offen?"), "warn")
+            return
+        eigen = eigene_zeile(alle, ich)
+        if eigen and ohne_org(eigen):
+            _c_setzen(ue("Du bist gerade in keiner CEO/MC – abgebrochen"), "fehler")
+            return
+        grp = gruppe(alle, ich)
+        if grp is None:
+            _c_setzen(ue("{1} steht nicht in der Liste – bist du in einer CEO/MC?", ich), "warn")
+            return
+        if not grp:
+            _c_setzen(ue("Niemand sonst hat deine Farbe"), "warn")
+            return
+        commend_text = befehl(grp)
+        mehr = len(grp) - COMMEND_MAX
+        _c_setzen(ue("{1} Spieler in deiner Organisation", len(grp))
+                  + (ue(" – nur die ersten {1} passen in /commend", COMMEND_MAX) if mehr > 0 else ""), "ok")
+    except Exception as e:
+        _c_setzen(ue("Fehler: {1}", repr(e)), "fehler")
+    finally:
+        commend_laeuft = False
+        if vorher and winapi.existiert(vorher) and winapi.vordergrund() != vorher:
+            winapi.aktivieren(vorher)
+

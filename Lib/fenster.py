@@ -15,7 +15,7 @@ from PySide6.QtGui import QAction, QIcon
 from PySide6.QtWidgets import (QApplication, QDialog, QInputDialog, QMenu, QStyledItemDelegate, QStyleOptionViewItem,
                                QSystemTrayIcon, QWidget)
 
-from Module import (antisave, arenagrind, arenawar, cashflow, gtaeinstellungen, gtafenster, gtastart, gtaton, konten,
+from Module import (antisave, arenagrind, arenawar, autos, cashflow, crew, gtaeinstellungen, gtafenster, gtastart, gtaton, konten,
                     makros, nacht)
 from . import gta, ini, pfade, signale, sprache, timings, winapi, zeit
 from .protokoll import protokoll
@@ -82,7 +82,8 @@ def groesse_laden() -> None:
 
 
 masse_setzen("mittel")
-AKZENT = {"cashflow": F.GRUEN, "arena": F.VIOLETT, "makros": F.BLAU, "antisave": F.ROT, "konten": F.GELB,
+AKZENT = {"crew": F.TUERKIS, "cashflow": F.GRUEN, "arena": F.VIOLETT, "makros": F.BLAU, "autos": F.ORANGE_HELL,
+          "antisave": F.ROT, "konten": F.GELB,
           "debug": F.GRAU, "einstellungen": F.ORANGE}
 
 
@@ -105,8 +106,12 @@ DB_FELD_STIL = (f"QLineEdit {{ background: #2A2A33; color: #{F.WEISS}; border: 1
 
 DB_HAKEN_BG = "1F5A32"            # angekreuzte Zeilen (Seite Debug)
 DB_OHNE_SUMME = {"fenster.verwerfen", "cashflow.fokus_minimiert", "fenster.sys_takt", "fenster.sys_limit",
-                 "cashflow.sys_lesen", "cashflow.sys_leer",
-                 "fenster.sys_zurueck", "fenster.sys_aktivieren", "fenster.sys_fokus", "fenster.sys_ankommen"}  # nur manchmal
+                 "cashflow.sys_lesen", "cashflow.sys_leer", "cashflow.sys_belegt", "cashflow.sys_navi",
+                 "cashflow.sys_fertig", "cashflow.sys_pruef", "cashflow.sys_nochmal",
+                 "fenster.sys_zurueck", "fenster.sys_aktivieren", "fenster.sys_fokus", "fenster.sys_ankommen",
+                 "autos.sys_aktivieren", "autos.sys_fokus", "autos.sys_takt", "autos.sys_anruf", "autos.sys_menue",
+                 "autos.sys_navi", "autos.sys_tipp", "autos.sys_ruhe", "autos.hoch", "autos.zurueck", "autos.s_runter", "autos.s_hoch",
+                    "autos.interaktion"}  # nur manchmal / Höchstzeiten
 
 
 def holen_zeiten(id_: str, satz: str) -> tuple:
@@ -519,9 +524,11 @@ class HubFenster(QWidget):
         self.seiten = {}
         self.nacht_felder = []           # (skript, was, Feld) – Häkchen auf Cashflow + Arena
         self._seitenleiste()
+        self._seite_crew()
         self._seite_cashflow()
         self._seite_arena()
         self._seite_makros()
+        self._seite_autos()
         self._seite_antisave()
         self._seite_konten()
         self._seite_einstellungen()
@@ -550,14 +557,15 @@ class HubFenster(QWidget):
         for w in self.ko_teile:
             w.geklickt.connect(self.hub.konto_menue)
         self.nav = {}
-        schritt = je(40, 42)
-        for i, (key, text) in enumerate((("cashflow", "Cashflow"), ("arena", "Arena-Grind"), ("makros", "Makros"),
-                                         ("antisave", "Anti-Save"), ("debug", "Debug"), ("einstellungen", "Einstellungen"))):
-            y = je(146, 168) + i * schritt
-            balken = Text(self, 12, y, 3, 36, "", bg=AKZENT[key])
+        schritt, nh = je(30, 40), je(28, 34)      # 8 Seiten – im kleinen Fenster enger, sonst stößt es an „Vollbild“
+        for i, (key, text) in enumerate((("crew", "Crew"), ("cashflow", "Cashflow"), ("arena", "Arena-Grind"),
+                                         ("makros", "Makros"), ("autos", "Autos"), ("antisave", "Anti-Save"),
+                                         ("debug", "Debug"), ("einstellungen", "Einstellungen"))):
+            y = je(142, 168) + i * schritt
+            balken = Text(self, 12, y, 3, nh, "", bg=AKZENT[key])
             balken.hide()
-            nt = Text(self, 15, y, 133, 36, "   " + ue(text), groesse=10, gewicht=600, fg=F.GEDIMMT, bg=F.BG, mitte=True)
-            np = Text(self, 148, y, 24, 36, "", groesse=9, gewicht=700, fg=F.AUS, bg=F.BG, ausrichtung="mitte", mitte=True)
+            nt = Text(self, 15, y, 133, nh, "   " + ue(text), groesse=10, gewicht=600, fg=F.GEDIMMT, bg=F.BG, mitte=True)
+            np = Text(self, 148, y, 24, nh, "", groesse=9, gewicht=700, fg=F.AUS, bg=F.BG, ausrichtung="mitte", mitte=True)
             nt.geklickt.connect(lambda k=key: self.seite_zeigen(k))
             np.geklickt.connect(lambda k=key: self.seite_zeigen(k))
             self.nav[key] = (nt, np, balken)
@@ -610,6 +618,385 @@ class HubFenster(QWidget):
             self.nacht_felder.append((wer, was, feld))
 
     # --------------------------------------------------------------------------
+    # SEITE: Crew (12.12.) – Crew-Lobby über die GTA-Einladung im Discord-Kanal
+    # --------------------------------------------------------------------------
+    CREW_SCHRITTE = ("1.  In Discord: Rechtsklick auf den Kanal mit den GTA-Einladungen → „Link kopieren“\n"
+                     "2.  Link unten einfügen (Enter speichert)\n"
+                     "3.  „Crew-Lobby beitreten“: Der Hub öffnet den Kanal, sucht die neueste Einladung (blättert "
+                     "notfalls hoch), klickt „Beitreten“ und geht in Discord zum vorigen Kanal zurück\n"
+                     "4.  Nach der Ladeschnecke bestätigt er die Beitrittsfrage in GTA mit Enter\n"
+                     "Leise: Discord ist nur kurz vorne, gelesen und geklickt wird im Hintergrund, deine Maus bleibt, "
+                     "wo sie ist. Im Zweifel klickt er nichts.")
+
+    def _seite_crew(self) -> None:
+        s = self.seiten["crew"] = Seite(self)
+        s.titel("Crew", ue("Crew-Lobby beitreten – über die GTA-Einladung im Discord-Kanal"), AKZENT["crew"])
+        y = je(86, 122, 130)
+        self.cr_status = s.text(CX, y, CW, None, ue("● Bereit"), groesse=15, gewicht=700, fg=F.GEDIMMT)
+        y = je(140, 196, 222)
+        s.label(CX, y, CW, ue("SO GEHT'S"))
+        s.text(CX, y + 18, GW, je(114, 110, 120), ue(self.CREW_SCHRITTE), groesse=9, fg=F.TEXT, umbruch=True)
+        y += je(138, 150, 168)
+        s.label(CX, y, CW, ue("DISCORD-KANAL (LINK)"))
+        hf = je(30, 36)
+        self.cr_link = Feld(s, CX - s.OX, y + 18, GW, hf, groesse=je(8, 10))
+        self.cr_link.setStyleSheet(DB_FELD_STIL)
+        self.cr_link.setPlaceholderText("https://discord.com/channels/…")
+        self.cr_link.setText(crew.link())
+        self.cr_link.returnPressed.connect(self.crew_link_speichern)
+        self.cr_link.editingFinished.connect(lambda: self.crew_link_speichern(leise=True))
+        y += 18 + hf + 8
+        self.cr_link_info = s.text(CX, y, GW, None, "", groesse=8, fg=F.LEISE)
+        y += je(26, 46, 52)
+        s.label(CX, y, CW, ue("MAKROS"))
+        self.cr_beitreten = s.knopf(X1, y + 18, SP, ue("🎮  Crew-Lobby beitreten"), F.BG2, F.AUS, 48, je(10, 11))
+        self.cr_beitreten.geklickt.connect(self.crew_beitreten_klick)
+        self.cr_leise = s.knopf(X1 + SP + 10, y + 18, je(110, 140), "", F.BG2, F.AUS, 48, je(9, 10))
+        self.cr_leise.geklickt.connect(self.crew_leise_klick)
+        self.cr_leise.setToolTip(ue("Leise: Discord nur kurz vorne, Lesen und Klicken im Hintergrund, Maus bleibt"))
+        self.cr_meldung = s.text(CX, y + 18 + 48 + 12, GW, None, "", groesse=9, gewicht=600, fg=F.GEDIMMT)
+        y += 18 + 48 + je(36, 56, 64)
+        s.label(CX, y, CW, ue("COMMEND – DEINE CEO/MC"))
+        self.cr_commend = s.knopf(X1, y + 18, SP, ue("👏  Crew lesen"), F.BG2, F.AUS, 40, je(10, 11))
+        self.cr_commend.geklickt.connect(self.crew_commend_klick)
+        self.cr_commend.setToolTip(ue("Drückt in GTA Z (Spielerliste), liest die Namen und nimmt alle mit deiner Farbe"))
+        hf2 = je(30, 36)
+        bk = je(90, 110)
+        self.cr_befehl = Feld(s, CX - s.OX, y + 18 + 40 + 10, GW - bk - 8, hf2, groesse=je(8, 10))
+        self.cr_befehl.setStyleSheet(DB_FELD_STIL)
+        self.cr_befehl.setPlaceholderText("/commend user1:@… category:💰 Sale user2:@…")
+        self.cr_kopieren = s.knopf(CX + GW - bk, y + 18 + 40 + 10, bk, ue("Kopieren"), F.BG2, F.AUS, hf2, je(9, 10))
+        self.cr_kopieren.geklickt.connect(self.crew_kopieren_klick)
+        self.cr_c_meldung = s.text(CX, y + 18 + 40 + 10 + hf2 + 8, GW, None, "", groesse=9, gewicht=600, fg=F.GEDIMMT)
+        self._commend_stand = ""
+        s.fuss(ue("Kein Bot, kein Discord-Token: der Hub klickt im Discord-Fenster wie du (Windows-Texterkennung)"))
+
+    def _akt_crew(self) -> None:
+        geht = not crew.laeuft and bool(crew.link())
+        self.cr_beitreten.farbe(F.WEISS if geht or crew.laeuft else F.AUS,
+                                F.BTN_STOPP if crew.laeuft else F.BTN_BLAU if geht else F.BG2)
+        self.cr_beitreten.setzen(ue("■  Abbrechen") if crew.laeuft else ue("🎮  Crew-Lobby beitreten"))
+        an = crew.leise()
+        self.cr_leise.setzen(ue("●  Leise") if an else ue("○  Leise"))
+        self.cr_leise.farbe(F.TUERKIS if an else F.GEDIMMT, F.BG2)
+        hat = bool(crew.link())
+        self.cr_link_info.setzen(ue("Gespeichert – öffnet direkt die Discord-App") if hat
+                                 else ue("Noch kein Link – ohne ihn weiß der Hub nicht, welcher Kanal"))
+        self.cr_link_info.farbe(F.GRUEN if hat else F.GELB)
+        farbe = {"ok": F.GRUEN, "warn": F.GELB, "fehler": F.ROT}.get(crew.meldung_art, F.GEDIMMT)
+        self.cr_meldung.setzen(crew.meldung)
+        self.cr_meldung.farbe(farbe)
+        self.cr_status.setzen(ue("● Tritt bei …") if crew.laeuft else ue("● Liest die Spielerliste …")
+                              if crew.commend_laeuft else ue("● Bereit"))
+        self.cr_status.farbe(F.TUERKIS if crew.laeuft or crew.commend_laeuft else F.GEDIMMT)
+        c_geht = not crew.commend_laeuft and not crew.laeuft
+        self.cr_commend.farbe(F.WEISS if c_geht else F.TUERKIS if crew.commend_laeuft else F.AUS,
+                              F.BTN_BLAU if c_geht else F.BG2)
+        self.cr_commend.setzen(ue("●  Liest …") if crew.commend_laeuft else ue("👏  Crew lesen"))
+        if crew.commend_text != self._commend_stand:      # neues Ergebnis -> ins Feld (deine Änderungen bleiben sonst)
+            self._commend_stand = crew.commend_text
+            self.cr_befehl.setText(crew.commend_text)
+            self.cr_befehl.setCursorPosition(0)
+        hat = bool(self.cr_befehl.text().strip())
+        self.cr_kopieren.farbe(F.WEISS if hat else F.AUS, F.BTN_NORM if hat else F.BG2)
+        self.cr_c_meldung.setzen(crew.commend_meldung)
+        self.cr_c_meldung.farbe({"ok": F.GRUEN, "warn": F.GELB, "fehler": F.ROT}.get(crew.commend_art, F.GEDIMMT))
+
+    def crew_link_speichern(self, leise: bool = False) -> None:
+        if crew.link_setzen(self.cr_link.text()):
+            if not leise:
+                self.hub.info(ue("Link gespeichert"))
+        elif not leise:
+            self.hub.info(ue("Das ist kein Discord-Kanal-Link (https://discord.com/channels/…)"), 3000)
+        self.aktualisieren()
+
+    def crew_commend_klick(self) -> None:
+        if crew.commend_laeuft or crew.laeuft:
+            return
+        if cashflow.sequenz_aktiv or arenagrind.laeuft() or gtastart.laeuft or gtafenster.laeuft:
+            self.hub.info(ue("Geht nicht, solange ein Skript Tasten schickt"), 3000)
+            return
+        crew.commend()
+        self.aktualisieren()
+
+    def crew_kopieren_klick(self) -> None:
+        t = self.cr_befehl.text().strip()
+        if t:
+            QApplication.clipboard().setText(t)
+            self.hub.info(ue("Kopiert – in Discord einfügen"))
+
+    def crew_leise_klick(self) -> None:
+        crew.leise_setzen(not crew.leise())
+        self.aktualisieren()
+
+    def crew_beitreten_klick(self) -> None:
+        if crew.laeuft:
+            crew.abbrechen()
+            return
+        self.crew_link_speichern(leise=True)
+        if not crew.link():
+            self.hub.info(ue("Erst den Link zum Discord-Kanal eintragen"), 3000)
+            return
+        if cashflow.sequenz_aktiv or arenagrind.laeuft() or gtastart.laeuft or gtafenster.laeuft:
+            self.hub.info(ue("Geht nicht, solange ein Skript Tasten schickt"), 3000)
+            return
+        crew.beitreten()
+        self.aktualisieren()
+
+    # --------------------------------------------------------------------------
+    # SEITE: Autos (Garagen über den Mechaniker)
+    # --------------------------------------------------------------------------
+    AUTOS_SCHRITTE = ("1. „Garagen scannen“: der Hub öffnet Interaktionsmenü → Fahrzeuge verwalten → Fahrzeugstandorte und liest\n"
+                      "    jede Garage mit allen Stellplätzen ein (auch Etagen und leere Plätze).\n"
+                      "2. Bei „Hoch bis Mechaniker“ einstellen, wie oft du in den Handy-Kontakten hoch musst, bis er markiert ist.\n"
+                      "3. Auto wählen und „Anfordern“ (oder Doppelklick) – der Hub ruft den Mechaniker an und bestellt genau dieses.")
+
+    def _seite_autos(self) -> None:
+        s = self.seiten["autos"] = Seite(self)
+        s.titel("Autos", ue("Deine Garagen einlesen und Autos per Mechaniker anfordern"), AKZENT["autos"])
+        y = je(86, 122, 130)
+        self.au_status = s.text(CX, y, CW, None, ue("● Bereit"), groesse=15, gewicht=700, fg=F.GEDIMMT)
+        y = je(124, 170, 190)
+        s.text(CX, y, GW, je(48, 60), ue(self.AUTOS_SCHRITTE), groesse=8 if GROESSE == "klein" else 9,
+               fg=F.TEXT, umbruch=True)
+        y += je(56, 76, 84)
+        kh = je(36, 44)
+        s.label(CX, y, SP, ue("HOCH BIS MECHANIKER"))
+        bw = je(30, 38)
+        self.au_minus = s.knopf(X1, y + 16, bw, "−", F.BG2, F.ROT, kh, 12)
+        self.au_hoch = s.text(X1 + bw + 6, y + 16, je(40, 54), kh, "", groesse=12, gewicht=700, fg=F.WEISS, bg=F.AKTIV,
+                              ausrichtung="mitte", mitte=True)
+        self.au_plus = s.knopf(X1 + bw + 6 + je(40, 54) + 6, y + 16, bw, "+", F.BG2, F.GRUEN, kh, 12)
+        self.au_minus.geklickt.connect(lambda: self.autos_hoch_klick(-1))
+        self.au_plus.geklickt.connect(lambda: self.autos_hoch_klick(1))
+        self.au_scan = s.knopf(X2, y + 16, SP, ue("🔍  Garagen scannen"), F.BG2, F.AUS, kh, je(10, 11))
+        self.au_scan.geklickt.connect(self.autos_scan_klick)
+        self.au_hol = s.knopf(X3, y + 16, SP, ue("🚗  Anfordern"), F.BG2, F.AUS, kh, je(10, 11))
+        self.au_hol.geklickt.connect(self.autos_anfordern_klick)
+        y += 16 + kh + 8
+        self.au_meldung = s.text(CX, y, GW, None, "", groesse=9, gewicht=600, fg=F.GEDIMMT)
+        y += je(22, 30)
+        # Feste Liste (Wunsch 13.12.): links die normalen Garagen, rechts die Spezialgaragen – einmal aufgebaut,
+        # beim Scannen werden nur die Felder gefüllt
+        lw = int(GW * 0.56)
+        rx, rw = CX + lw + GAP, GW - lw - GAP
+        s.label(CX, y, lw, ue("GARAGEN"))
+        self.au_stand = s.text(CX + lw // 3, y, lw - lw // 3, None, "", groesse=8, fg=F.LEISE, ausrichtung="rechts")
+        s.label(rx, y, rw, ue("SPEZIALGARAGEN"))
+        ly = y + 18
+        lh = HOEHE - je(48, 62) - ly
+        self.au_baum = Liste(s, CX - s.OX, ly, lw, lh, [ue("Garage / Platz"), ue("Belegt"), ue("Gescannt")],
+                             [lw - je(150, 190), je(56, 70), je(80, 100)])
+        self.au_spez = Liste(s, rx - s.OX, ly, rw, lh, [ue("Garage / Etage / Platz"), ue("Belegt")],
+                             [rw - je(70, 90), je(60, 80)])
+        for b in (self.au_baum, self.au_spez):
+            b.setRootIsDecorated(True)
+            b.setFont(schrift(je(9, 10)))
+            b.itemDoubleClicked.connect(lambda *_: self.autos_anfordern_klick())
+        self.au_baum.itemSelectionChanged.connect(lambda: self.au_auswahl(self.au_baum, self.au_spez))
+        self.au_spez.itemSelectionChanged.connect(lambda: self.au_auswahl(self.au_spez, self.au_baum))
+        self.au_baum_stand = self.au_bau = None
+        self.au_felder = {}
+        s.fuss(ue("Windows-Texterkennung liest das Mechaniker-Menü · Eingaben währenddessen gesperrt · Esc 1 s = Abbruch"))
+
+    def au_auswahl(self, von, anderer) -> None:
+        """Nur in einer der beiden Listen ist etwas gewählt."""
+        if von.selectedItems() and anderer.selectedItems():
+            anderer.blockSignals(True)
+            anderer.clearSelection()
+            anderer.blockSignals(False)
+        self.aktualisieren()
+
+    def au_baum_fuellen(self) -> None:
+        """Feste Garagen-Liste: wird nur aufgebaut, wenn sich der Plan ändert (Anzahl Garagen, Spezialgaragen,
+        Plätze) – sonst werden nur die Felder neu beschriftet."""
+        ab = autos.laden()
+        gar = ab.get("garagen", [])
+        spez = ab.get("spezial", {})
+        bau = (autos.konto(), ab.get("anzahl", 0), ab.get("plaetze"),
+               tuple(sorted((k, tuple(v.get("etagen", []))) for k, v in spez.items())),
+               tuple(autos.plaetze(ab, g["nr"]) for g in gar),
+               tuple(tuple(autos.plaetze(ab, g["nr"], i + 1) for i in range(len(g.get("etagen", [])))) for g in gar))
+        if bau != self.au_bau:
+            self._au_aufbauen(ab)
+            self.au_bau, self.au_baum_stand = bau, None
+        stand = (ab.get("zeit"), tuple((g.get("gescannt"), g.get("name"), g.get("leer"), tuple(g.get("plaetze") or g.get("autos", [])),
+                                        tuple((e.get("name"), e.get("leer"), tuple(e.get("plaetze") or e["autos"])) for e in g.get("etagen", [])))
+                                       for g in gar))
+        if stand != self.au_baum_stand:
+            self.au_baum_stand = stand
+            self._au_eintragen(ab)
+
+    def _au_aufbauen(self, ab: dict) -> None:
+        from PySide6.QtWidgets import QTreeWidgetItem
+        offen = set()
+        for baum in (self.au_baum, self.au_spez):
+            for i in range(baum.topLevelItemCount()):
+                t = baum.topLevelItem(i)
+                if t.isExpanded():
+                    offen.add(t.data(1, Qt.ItemDataRole.UserRole))
+                for j in range(t.childCount()):
+                    if t.child(j).isExpanded():
+                        offen.add(t.child(j).data(1, Qt.ItemDataRole.UserRole))
+            baum.clear()
+        self.au_felder = {}
+
+        def feld(eltern, baum, schluessel, spalten):
+            it = QTreeWidgetItem([""] * spalten)
+            it.setData(1, Qt.ItemDataRole.UserRole, schluessel)
+            eltern.addChild(it) if eltern else baum.addTopLevelItem(it)
+            return it
+
+        for g in ab.get("garagen", []):
+            nr = g["nr"]
+            if str(nr) in ab.get("spezial", {}) or g.get("etagen"):
+                kopf = feld(None, self.au_spez, f"g{nr}", 2)
+                etagen = []
+                for i, e in enumerate(g.get("etagen", []), start=1):
+                    et = feld(kopf, self.au_spez, f"g{nr}e{i}", 2)
+                    n = max(autos.plaetze(ab, nr, i), len(e.get("plaetze") or e["autos"]))
+                    etagen.append((et, [feld(et, self.au_spez, None, 2) for _ in range(n)]))
+                    et.setExpanded(f"g{nr}e{i}" in offen)
+                self.au_felder[nr] = (kopf, [], etagen)
+            else:
+                kopf = feld(None, self.au_baum, f"g{nr}", 3)
+                n = max(autos.plaetze(ab, nr), len(g.get("plaetze") or g.get("autos", [])))
+                self.au_felder[nr] = (kopf, [feld(kopf, self.au_baum, None, 3) for _ in range(n)], [])
+            kopf.setExpanded(f"g{nr}" in offen)
+
+    def _au_eintragen(self, ab: dict) -> None:
+        from PySide6.QtGui import QBrush, QColor
+        grau, gruen, text = (QBrush(QColor("#" + c)) for c in (F.AUS, F.GRUEN, F.TEXT))
+        heute = autos.zeit_text()[:10]
+
+        def gescannt(t):
+            if not t:
+                return ue("nicht gescannt")
+            return "✓ " + (t[-5:] if t[:10] == heute else t[:6] + " " + t[-5:])
+
+        def plaetze_fuellen(liste, items, gnr, enr):
+            for i, it in enumerate(items, start=1):
+                a = liste[i - 1] if i <= len(liste) else ""
+                it.setText(0, f"{i:>2}   {a}" if a else f"{i:>2}   –")
+                it.setData(0, Qt.ItemDataRole.UserRole, (gnr, enr, i) if a else (gnr, enr, 0))
+                it.setForeground(0, text if a else grau)
+
+        for g in ab.get("garagen", []):
+            nr = g["nr"]
+            if nr not in self.au_felder:
+                continue
+            kopf, plaetze, etagen = self.au_felder[nr]
+            name = g.get("name") or ue("Garage {1}", nr)
+            spez = ab.get("spezial", {}).get(str(nr)) or ({"typ": "", "etagen": []} if g.get("etagen") else None)
+            if spez:
+                typ = spez.get("typ", "")
+                if not g.get("name"):
+                    name = typ or name
+                elif typ and typ.lower()[:6] not in name.lower():
+                    name = f"{name}  ·  {typ}"
+            kopf.setText(0, f"{nr:>2}   {name}")
+            kopf.setData(0, Qt.ItemDataRole.UserRole, (nr, 0, 0))
+            gesamt = sum(autos.plaetze(ab, nr, i + 1) for i in range(len(etagen))) if spez else autos.plaetze(ab, nr)
+            belegt = autos.anzahl_autos(g)
+            if not g.get("gescannt"):
+                beleg = "–"
+            elif g.get("leer"):
+                beleg = ue("leer")
+            else:
+                beleg = f"{belegt} / {gesamt}" if gesamt else str(belegt)
+            kopf.setText(1, beleg)
+            if not spez:
+                kopf.setText(2, gescannt(g.get("gescannt")))
+                kopf.setForeground(2, gruen if g.get("gescannt") else grau)
+            else:
+                kopf.setToolTip(0, gescannt(g.get("gescannt")))
+            farbe = text if g.get("gescannt") and not g.get("leer") else grau
+            kopf.setForeground(0, farbe)
+            kopf.setForeground(1, gruen if g.get("gescannt") and not g.get("leer") else grau)
+            plaetze_fuellen(g.get("plaetze") or g.get("autos", []), plaetze, nr, 0)
+            for i, (et, items) in enumerate(etagen, start=1):
+                e = g["etagen"][i - 1] if i <= len(g.get("etagen", [])) else {"name": "", "leer": None, "autos": []}
+                et.setText(0, e.get("name") or ue("Etage {1}", i))
+                et.setData(0, Qt.ItemDataRole.UserRole, (nr, i, 0))
+                n = autos.plaetze(ab, nr, i)
+                et.setText(1, "–" if not g.get("gescannt") else ue("leer") if e.get("leer") else f"{len(e['autos'])} / {n}")
+                et.setForeground(0, text if e["autos"] else grau)
+                plaetze_fuellen(e.get("plaetze") or e["autos"], items, nr, i)
+        n = ab.get("anzahl", 0)
+        fertig = sum(1 for g in ab.get("garagen", []) if g.get("gescannt"))
+        self.au_stand.setzen(ue("{1} Garagen · {2} gescannt", n, fertig) if n else ue("noch nicht gescannt"))
+
+    def au_gewaehlt(self):
+        for baum in (self.au_baum, self.au_spez):
+            it = baum.currentItem()
+            d = it.data(0, Qt.ItemDataRole.UserRole) if it and it.isSelected() else None
+            if d and d[2]:
+                return tuple(d)
+        return None
+
+    def _akt_autos(self) -> None:
+        self.au_baum_fuellen()
+        self.au_hoch.setzen(str(autos.hoch()))
+        frei = not autos.laeuft
+        for k in (self.au_minus, self.au_plus):
+            k.setEnabled(frei)
+        scan = autos.laeuft == "scan"
+        self.au_scan.farbe(F.WEISS if frei or scan else F.AUS, F.BTN_STOPP if scan else F.BTN_BLAU if frei else F.BG2)
+        self.au_scan.setzen(ue("■  Abbrechen") if scan else ue("🔍  Garagen scannen"))
+        hol = autos.laeuft == "anfordern"
+        geht = frei and self.au_gewaehlt() is not None
+        self.au_hol.farbe(F.WEISS if geht or hol else F.AUS, F.BTN_STOPP if hol else F.BTN_START if geht else F.BG2)
+        self.au_hol.setzen(ue("■  Abbrechen") if hol else ue("🚗  Anfordern"))
+        if autos.laeuft:
+            self.au_status.setzen(("● " + (ue("Scannt") if scan else ue("Fordert an")))
+                                  + (f" – {autos.fortschritt}" if autos.fortschritt else " …"))
+            self.au_status.farbe(F.ORANGE)
+        else:
+            self.au_status.setzen(ue("● Bereit"))
+            self.au_status.farbe(F.GEDIMMT)
+        self.au_meldung.setzen(autos.meldung)
+        self.au_meldung.farbe({"ok": F.GRUEN, "warn": F.GELB, "fehler": F.ROT}.get(autos.meldung_art, F.GEDIMMT))
+
+
+    def _autos_skript_laeuft(self) -> bool:
+        if cashflow.sequenz_aktiv or arenagrind.laeuft() or gtastart.laeuft or gtafenster.laeuft or crew.laeuft \
+                or crew.commend_laeuft:
+            self.hub.info(ue("Geht nicht, solange ein Skript Tasten schickt"), 3000)
+            return True
+        if not winapi.gta_fenster():
+            self.hub.info(ue("GTA läuft nicht"), 3000)
+            return True
+        return False
+
+    def autos_hoch_klick(self, d: int) -> None:
+        if not autos.laeuft:
+            autos.hoch_setzen(autos.hoch() + d)
+        self.aktualisieren()
+
+    def autos_scan_klick(self) -> None:
+        if autos.laeuft == "scan":
+            autos.abbrechen()
+            return
+        if autos.laeuft or self._autos_skript_laeuft():
+            return
+        autos.scannen()
+        self.aktualisieren()
+
+    def autos_anfordern_klick(self) -> None:
+        if autos.laeuft == "anfordern":
+            autos.abbrechen()
+            return
+        g = self.au_gewaehlt()
+        if autos.laeuft or g is None:
+            if g is None and not autos.laeuft:
+                self.hub.info(ue("Erst ein Auto im Baum wählen"), 2500)
+            return
+        if self._autos_skript_laeuft():
+            return
+        autos.anfordern(*g)
+        self.aktualisieren()
+
+    # --------------------------------------------------------------------------
     # SEITE: Cashflow
     # --------------------------------------------------------------------------
     def _seite_cashflow(self) -> None:
@@ -618,6 +1005,14 @@ class HubFenster(QWidget):
         y = je(86, 122, 130)
         self.status = s.text(CX, y, CW, None, ue("● Bereit"), groesse=15, gewicht=700, fg=F.GEDIMMT)
         self.prog = Balken(s, CX - s.OX, y + self.status.height() + 10, GW, 6)
+        # Was gerade passiert (nur während eines Runs): Phase links, Taste/Warten + Schritt rechts
+        iy = y + self.status.height() + 10 + 6 + je(5, 10)
+        self.cf_phase = s.text(CX, iy, GW * 3 // 5, None, "", groesse=je(9, 10), gewicht=700, fg=F.TEXT, kuerzen=True)
+        self.cf_detail = s.text(CX + GW * 3 // 5, iy, GW - GW * 3 // 5, None, "", groesse=je(9, 10), fg=F.GEDIMMT,
+                                ausrichtung="rechts", kuerzen=True)
+        self.cf_fluessig = QTimer(self)                  # Balken flüssig nach Zeit, solange die Seite zu sehen ist
+        self.cf_fluessig.setInterval(40)
+        self.cf_fluessig.timeout.connect(self._cf_fluessig)
 
         self.kacheln = []
 
@@ -1099,6 +1494,7 @@ class HubFenster(QWidget):
         """(Gruppe, [(Liste, Name)]) – Makros kommen aus timings.MAKRO_REITER (neue Reiter erscheinen von selbst)."""
         return (("Allgemein", (("allgemein", "Vollbild / Fenster"),)),
                 ("AFK-Skripte", (("cashflow", "Cashflow"), ("arena", "Arena War"))),
+                ("Autos-Skript", (("autos", "Scan & Mechaniker"),)),
                 ("Makros", tuple(("makros:" + k, n) for k, n, _g in timings.MAKRO_REITER)))
 
     def db_reiter_name(self, bereich: str) -> tuple:
@@ -1270,14 +1666,33 @@ class HubFenster(QWidget):
                       ("cashflow.fokus_minimiert", "… zusätzlich, wenn GTA minimiert war"),
                       ("cashflow.anfang", "Offene Menüs schließen")]),
                     ("Personal bestellen", z, "jeder Run: Hangar, Lagerhaus 1–5, Kautionsbüro",
-                     [("cashflow.run", "Handy → Vinewood-Club-App → Personal")]),
+                     [("cashflow.run", "Handy → Vinewood-Club-App → Personal"), ("cashflow.sys_navi", "nach"),
+                      ("cashflow.sys_belegt", "nach"), ("cashflow.sys_pruef", "nach"), ("cashflow.sys_nochmal", "nach"),
+                      ("cashflow.sys_fertig", "nach")]),
                     ("Safes leeren", z, "jeder 5. Run: 7 Safes",
                      [("cashflow.safes", "Handy → Vinewood-Club-App → Safes"),
-                      ("cashflow.sys_lesen", "nach"), ("cashflow.sys_leer", "nach")]),
+                      ("cashflow.sys_lesen", "nach"), ("cashflow.sys_leer", "nach"), ("cashflow.sys_pruef", "nach"),
+                      ("cashflow.sys_nochmal", "nach"), ("cashflow.sys_fertig", "nach")]),
                     ("Anti-AFK", z, "zwischen den Runs alle 45–75 s",
                      [("cashflow.sys_aktivieren", "vor"), ("cashflow.sys_fokus", "vor"),
                       ("cashflow.afk_rein", "Warten nach dem Holen von GTA"),
                       ("cashflow.afk", "Menüs zu, vor und zurück laufen")])]
+        if self.db_bereich == "autos":
+            z = self.db_satz
+            return [("Anruf beim Mechaniker", z, "Zeiten vor dem Scannen und jedem Anfordern",
+                     [("autos.sys_aktivieren", "vor"), ("autos.sys_fokus", "vor"),
+                      ("autos.fokus", "Warten nach dem Holen von GTA"),
+                      ("autos.anfang", "Offene Menüs schließen"), ("autos.handy", "Handy auf, zu den Kontakten"),
+                      ("autos.kontakt", "Hoch bis zum Mechaniker (Anzahl auch auf der Seite Autos)"),
+                      ("autos.anrufen", "Anrufen"), ("autos.sys_anruf", "nach"), ("autos.sys_takt", "nach")]),
+                    ("Menü bedienen", z, "Zeiten im Mechaniker-Menü – Runter prüft der Hub per Texterkennung",
+                     [("autos.interaktion", "Fahrzeugstandorte öffnen (Scan)"), ("autos.s_runter", "Eine Zeile runter (Scan)"),
+                      ("autos.s_hoch", "Eine Zeile hoch (Scan, Listen über 10)"),
+                      ("autos.runter", "Eine Zeile runter (Mechaniker)"), ("autos.sys_tipp", "nach"), ("autos.sys_navi", "nach"),
+                      ("autos.hoch", "Eine Zeile hoch (kürzerer Weg beim Anfordern)"),
+                      ("autos.vor_enter", "Nach Runter bis Enter"),
+                      ("autos.waehlen", "Garage / Auto wählen"), ("autos.sys_menue", "nach"), ("autos.sys_ruhe", "nach"),
+                      ("autos.zurueck", "Zurück zur Garagenliste"), ("autos.schliessen", "Menü schließen")])]
         if self.db_bereich.startswith("makros:"):          # Reiter aus timings.MAKRO_REITER
             n = {e[0]: e[1] for e in timings.BEREICHE["makros"]}
             for key, _name, gruppen in timings.MAKRO_REITER:
@@ -2012,6 +2427,8 @@ class HubFenster(QWidget):
             self.arena_liste_fuellen()
         if name == "debug":
             self.db_fuellen()
+        if name == "autos":
+            self.au_baum_fuellen()
         if name == "einstellungen":
             if not gtaeinstellungen.geaendert:          # frisch aus der Datei (evtl. im Spiel geändert)
                 gtaeinstellungen.abgleichen()
@@ -2162,7 +2579,8 @@ class HubFenster(QWidget):
                 balken.setVisible(aktiv)
 
         self._akt_konto_feld()
-        {"cashflow": self._akt_cashflow, "makros": self._akt_makros, "arena": self._akt_arena,
+        {"crew": self._akt_crew, "cashflow": self._akt_cashflow, "makros": self._akt_makros, "arena": self._akt_arena,
+         "autos": self._akt_autos,
          "antisave": self._akt_antisave, "konten": self._akt_konten,
          "einstellungen": self._akt_einstellungen, "debug": self._akt_debug}[self.seite]()
 
@@ -2206,12 +2624,31 @@ class HubFenster(QWidget):
         self.sprache_de.farbe(F.AUS if en else F.TEXT)
         self.sprache_en.farbe(F.TEXT if en else F.AUS)
 
+    def _cf_fluessig(self) -> None:
+        if self.seite != "cashflow" or not self.isVisible():
+            self.cf_fluessig.stop()
+            return
+        text, farbe, pct, _kurz = cashflow.status_info()
+        self.prog.farbe(farbe)
+        self.prog.wert(pct)
+        if cashflow.status == "laeuft":
+            self.status.setzen(text)
+            phase, detail, nr = cashflow.schritt_info()
+            self.cf_phase.setzen(phase)
+            self.cf_detail.setzen("  ·  ".join(x for x in (detail, nr) if x))
+
     def _akt_cashflow(self) -> None:
         text, farbe, pct, _kurz = cashflow.status_info()
         self.status.farbe(farbe)
         self.status.setzen(text)
         self.prog.farbe(farbe)
         self.prog.wert(pct)
+        phase, detail, nr = cashflow.schritt_info()
+        self.cf_phase.setzen(phase)
+        self.cf_phase.farbe(F.GELB)
+        self.cf_detail.setzen("  ·  ".join(x for x in (detail, nr) if x))
+        if not self.cf_fluessig.isActive() and self.isVisible():
+            self.cf_fluessig.start()
         w = cashflow.werte()
         self.k_letzter.setzen(w["letzter"])
         self.k_naechster.setzen(w["naechster"])
@@ -2667,7 +3104,10 @@ class Hub(QObject):
 
     def modul_status(self, key: str) -> tuple:
         """Status-Punkt je Modul in der Navigation: (Text, Farbe, Zeichen)"""
-        if key == "cashflow":
+        if key == "crew":
+            if crew.laeuft:
+                return "", F.TUERKIS, "●"
+        elif key == "cashflow":
             if cashflow.status in ("pad_fehler", "kein_gta", "start_fehler"):
                 return cashflow.status_info()[0], F.ROT, "●"
             if cashflow.hochfahren or cashflow.sequenz_aktiv or (cashflow.gestartet and cashflow.pausiert):
@@ -2680,6 +3120,9 @@ class Hub(QObject):
         elif key == "makros":
             if makros.aktiv:
                 return "", F.GELB if arenagrind.laeuft() else F.GRUEN if winapi.gta_fenster() else F.BLAU, "●"
+        elif key == "autos":
+            if autos.laeuft:
+                return "", F.ORANGE, "●"
         elif key == "antisave":
             if antisave.aktiv():
                 return "", F.ROT, "●"
