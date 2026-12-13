@@ -92,6 +92,39 @@ def einladung_finden(zeilen: list):
     return max(treffer, key=lambda e: e[1][1]) if treffer else None
 
 
+# Discord öffnet einen Kanal mit Ungelesenem an der letzten gelesenen Stelle (live 13.12.: „27+ neue Nachrichten
+# seit …“, unten „Du liest ältere Nachrichten · Zu neuen Nachrichten springen“) – erst nach unten springen
+AELTERE = re.compile(r"liest\s*[äa]ltere\s*nachrichten|viewing\s*older\s*messages", re.IGNORECASE)
+SPRUENGE = 3              # so oft versucht er, nach unten zu springen
+NACH_SPRUNG = 800         # nach dem Klick auf „Zu neuen Nachrichten springen“
+
+
+def aeltere_sichtbar(zeilen: list) -> bool:
+    return any(AELTERE.search(t) for t, *_ in zeilen)
+
+
+def springen_finden(bgr, zeilen: list):
+    """Mitte des blauen Knopfs „Zu neuen Nachrichten springen“ (rechts neben „Du liest ältere Nachrichten“;
+    den weißen Text auf Blau liest die Texterkennung nicht, deshalb über die Farbe #5865F2) oder None."""
+    import cv2
+    import numpy as np
+    H, W = bgr.shape[:2]
+    for t, x, y, b, h in zeilen:
+        if not AELTERE.search(t):
+            continue
+        ym, x0 = int(y + h / 2), int(x + b)
+        streifen = np.ascontiguousarray(bgr[max(0, ym - 3):min(H, ym + 4), x0:min(W, x0 + int(W * 0.25)), :3])
+        if streifen.size == 0:
+            return None
+        hsv = cv2.cvtColor(streifen, cv2.COLOR_BGR2HSV)
+        blau = ((hsv[..., 0] > 110) & (hsv[..., 0] < 128) & (hsv[..., 1] > 120) & (hsv[..., 2] > 150)).any(axis=0)
+        xs = np.where(blau)[0]
+        if len(xs) < 20:
+            return None
+        return x0 + int((xs.min() + xs.max()) / 2), ym
+    return None
+
+
 def knopf_finden(zeilen: list):
     """Mitte des untersten „Beitreten“-Knopfs – nur wenn die neueste Einladung noch beitretbar ist."""
     e = einladung_finden(zeilen)
@@ -160,11 +193,32 @@ def _aufnahme(h, sichtbar: bool):
     return (a.bgra[:, :, :3].copy() if a is not None else None), r
 
 
+def _klicken(h, render, punkt, sichtbar: bool, maus) -> bool:
+    """Sichtbar: echte Maus (nur für den Klick gesperrt, danach zurück). Leise: Klick als Nachricht ans Fenster.
+    False = Discord hat den Fokus verloren (nichts geklickt)."""
+    if not sichtbar:
+        winapi.klick_senden(render, *punkt)      # deine Maus bleibt, wo sie ist
+        return True
+    if winapi.vordergrund() != h:
+        return False
+    winapi.eingaben_sperren(True)                # nur für den Klick: deine Maus darf ihn nicht verschieben
+    try:
+        winapi.maus_bewegen(*punkt)
+        zeit.schlafen(60)
+        winapi.taste("LButton", False)
+        zeit.schlafen(40)
+        winapi.taste("LButton", True)
+        zeit.schlafen(NACH_KLICK)
+        winapi.maus_bewegen(*maus)
+    finally:
+        winapi.eingaben_sperren(False)
+    return True
+
+
 def _beitreten() -> None:
     global laeuft
     vorher = winapi.vordergrund()
     maus = winapi.maus_position()
-    gesperrt = False
     try:
         ziel = protokoll_link(link())
         if not ziel:
@@ -191,7 +245,7 @@ def _beitreten() -> None:
             _warte(NACH_AKTIV)
         render = winapi.kind_fenster(h, "Chrome_RenderWidgetHostHWND") or h
         _setzen(ue("Suche die neueste Einladung …"))
-        punkt, seite, ende, letztes = None, 0, zeit.jetzt() + SUCHEN, None
+        punkt, seite, ende, letztes, spruenge = None, 0, zeit.jetzt() + SUCHEN, None, 0
         while not _abbruch:
             b, r = _aufnahme(h, sichtbar)
             if b is not None:
@@ -199,6 +253,28 @@ def _beitreten() -> None:
                 if z is None:
                     _setzen(ue("Texterkennung geht nicht"), "fehler")
                     return
+                if seite == 0 and aeltere_sichtbar(z):     # noch nicht unten -> erst springen, nichts entscheiden
+                    if spruenge >= SPRUENGE:
+                        _setzen(ue("Discord bleibt bei älteren Nachrichten – unten „Zu neuen Nachrichten springen“ "
+                                   "klicken und nochmal versuchen"), "warn")
+                        return
+                    if spruenge == SPRUENGE - 1 and not sichtbar:
+                        protokoll("Crew: Springen im Hintergrund nimmt Discord nicht an – jetzt sichtbar")
+                        sichtbar = True
+                        winapi.aktivieren(h)
+                        _warte(NACH_AKTIV)
+                        b, r = _aufnahme(h, sichtbar)
+                        z = (ocr.zeilen(b) if b is not None else None) or z
+                    spruenge += 1
+                    p = springen_finden(b, z) if b is not None else None
+                    if p and r:
+                        protokoll("Crew: Discord stand bei älteren Nachrichten – springe zu den neuesten")
+                        if not _klicken(h, render, (r[0] + p[0], r[1] + p[1]), sichtbar, maus):
+                            _setzen(ue("Discord hat den Fokus verloren – nichts geklickt"), "warn")
+                            return
+                    _warte(NACH_SPRUNG)
+                    ende, letztes = zeit.jetzt() + SUCHEN, None
+                    continue
                 e = einladung_finden(z)
                 if e and e[0] == "drin":
                     _setzen(ue("Du bist schon in dieser Lobby („Beigetreten“)"), "ok")
@@ -241,23 +317,9 @@ def _beitreten() -> None:
             return
         if seite:
             protokoll(f"Crew: Einladung {seite} Seite(n) weiter oben gefunden")
-        if sichtbar:
-            if winapi.vordergrund() != h:
-                _setzen(ue("Discord hat den Fokus verloren – nichts geklickt"), "warn")
-                return
-            winapi.eingaben_sperren(True)        # nur für den Klick: deine Maus darf ihn nicht verschieben
-            gesperrt = True
-            winapi.maus_bewegen(*punkt)
-            zeit.schlafen(60)
-            winapi.taste("LButton", False)
-            zeit.schlafen(40)
-            winapi.taste("LButton", True)
-            zeit.schlafen(NACH_KLICK)
-            winapi.maus_bewegen(*maus)
-            winapi.eingaben_sperren(False)
-            gesperrt = False
-        else:
-            winapi.klick_senden(render, *punkt)  # Klick als Nachricht – deine Maus bleibt, wo sie ist
+        if not _klicken(h, render, punkt, sichtbar, maus):
+            _setzen(ue("Discord hat den Fokus verloren – nichts geklickt"), "warn")
+            return
         _setzen(ue("„Beitreten“ geklickt – warte auf GTA …"), "ok")
         if _warte(ZURUECK_NACH):
             winapi.taste_senden(render, 0x25, alt=True, erweitert=True)   # Alt+← : zurück zum vorigen Kanal
@@ -267,8 +329,6 @@ def _beitreten() -> None:
     except Exception as e:                       # nie den Hub mitreißen
         _setzen(ue("Fehler: {1}", repr(e)), "fehler")
     finally:
-        if gesperrt:
-            winapi.eingaben_sperren(False)
         laeuft = False
 
 
@@ -376,7 +436,10 @@ def _platz_farbe(hls, H: int, k: int):
     feld = hls[y - r:y + r + 1, x0:x1].astype(np.float32)
     zeilen = feld.mean(axis=1)                     # je Bildzeile: H, L, S
     ll, ss = zeilen[:, 1], zeilen[:, 2]
-    if ll.std() > 14 or ss.std() > 20 or not (77 < ll.mean() < 230) or ss.mean() / 255 <= 0.08:   # Braun-Org: 0,16
+    # Helligkeit ab 77 – oder ab 40 bei kräftiger Farbe: die eigene Zeile hat einen dunklen Petrol-Strich
+    # (Bild 13.12.: L 68, Sättigung 0,91 – fehlte, Meldung „… steht nicht in der Liste“)
+    l_min = 40 if ss.mean() / 255 >= 0.5 else 77
+    if ll.std() > 14 or ss.std() > 20 or not (l_min < ll.mean() < 230) or ss.mean() / 255 <= 0.08:   # Braun-Org: 0,16
         return None
     ton = zeilen[:, 0] * 2
     if ton.max() - ton.min() > 20 and not (ton.max() > 340 and ton.min() < 20):
@@ -652,7 +715,7 @@ def _commend() -> None:
             _c_setzen(ue("{1} steht nicht in der Liste – bist du in einer CEO/MC?", ich), "warn")
             return
         if not grp:
-            _c_setzen(ue("Niemand sonst hat deine Farbe"), "warn")
+            _c_setzen(ue("Du bist allein in deiner CEO/MC – niemand zu commenden"), "warn")
             return
         commend_text = befehl(grp)
         mehr = len(grp) - COMMEND_MAX

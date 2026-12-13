@@ -642,7 +642,8 @@ def _personal_abspielen(schritte: list) -> None:
         return e
     _pruef_abspielen(schritte, BESTELL_ENTER_MIN, pruefen, lambda e: e is True, "cashflow.sys_belegt", "Personal",
                      ue("Personal"), PERSONAL_NAMEN, ue("schon auf einem Job – übersprungen"),
-                     fertig=ocr.personal)
+                     fertig=ocr.personal, erledigt=ocr.alle_beschaeftigt,
+                     erledigt_text="Alle Mitarbeiter sind gerade beschäftigt")
 
 
 def _safe_pruefen(vorher):
@@ -732,17 +733,50 @@ def _auf_fertig(fertig, limit: float, halten: int = 30) -> bool:
     return False
 
 
+ZU_AUS_APP = 3                   # alles erledigt: aus dem App-Hauptmenü raus – App -> Handy -> zu, +1 Reserve wie in der
+                                 # Safe-Folge (die drückt auch eine Rücktaste mehr als nötig)
+ERLEDIGT_NOCHMAL = 150           # „alles erledigt“ nicht gelesen -> so lange warten und ein zweites Mal lesen
+
+
+def _alles_erledigt(pruef) -> bool:
+    """Vor dem Enter in „Personal verwalten“ / „Einkünfte … abholen“: steht dort, dass nichts zu tun ist?
+    Nur ein sicher gelesener Text zählt – sonst wie immer hinein."""
+    h = _gta()
+    for v in range(2):
+        b = bild.fenster(h) if h else None
+        if b is None or abbruch:
+            return False
+        try:
+            if pruef(b.bgra):
+                return True
+        except Exception:
+            return False
+        if v == 0:
+            zeit.schlafen(ERLEDIGT_NOCHMAL)
+    return False
+
+
 def _pruef_abspielen(schritte: list, pruef_min: int, pruefen, ueberspringen, kurz_id: str, was: str,
-                     titel: str = "", namen: tuple = (), weg: str = "", fertig=None) -> None:
+                     titel: str = "", namen: tuple = (), weg: str = "", fertig=None,
+                     erledigt=None, erledigt_text: str = "") -> None:
     """Spielt die Folge ab und liest vor jedem Prüf-Enter (Pause >= pruef_min) per OCR, ob es übersprungen werden kann.
     Schneller (Wunsch 12.12./13.12.): Nach dem Runter davor wartet der Hub nur, bis die Markierung sichtbar
     weiter ist (höchstens cashflow.sys_navi), und liest sofort.
     - überspringen -> kein Enter, nur kurz_id warten, sofort zum nächsten Eintrag
     - sonst / unsicher -> der Rest der alten Wartezeit wird nachgeholt (GTA braucht >= 1,5 s nach Runter, bevor
-      Enter ankommt), dann Enter wie immer. Ein voller Safe / freier Mitarbeiter wird nie übersprungen."""
+      Enter ankommt), dann Enter wie immer. Ein voller Safe / freier Mitarbeiter wird nie übersprungen.
+    erledigt(bgra) -> True: vor dem Menü-Enter (dem letzten Enter vor dem ersten Prüf-Enter, also in „Personal
+    verwalten“ bzw. „Einkünfte … abholen“) gelesen – steht dort „alles erledigt“, geht es gar nicht hinein:
+    nur die letzten ZU_AUS_APP Rücktasten der Folge und fertig (Wunsch 13.12.)."""
     global schritt_nr, lauf_gespart
     kurz_bei = {}
     pruef_idx = [j for j, (n, h, pz) in enumerate(schritte) if n == "Enter" and pz >= pruef_min]
+    menue_idx = max((j for j, (n, h, pz) in enumerate(schritte) if n == "Enter" and pruef_idx and j < pruef_idx[0]),
+                    default=None)
+    k = len(schritte)
+    while k > 0 and schritte[k - 1][0] == "BackSpace":
+        k -= 1
+    zu = schritte[k:][-ZU_AUS_APP:]
     for j in pruef_idx:
         k = _navi_vor(schritte, j)
         if k is not None:
@@ -761,6 +795,22 @@ def _pruef_abspielen(schritte: list, pruef_min: int, pruefen, ueberspringen, kur
             return
         if titel:
             _phase(f"{titel} · {eintrag(i)}")
+        if i == menue_idx and erledigt is not None and gelesen and zu:
+            if titel:
+                _phase(f"{titel} · " + ue("Texterkennung liest …"))
+            if _alles_erledigt(erledigt):
+                rest = schritte[i:]
+                g = max(0, sum(hh + pz for _, hh, pz in rest) - sum(hh + pz for _, hh, pz in zu))
+                gespart += g
+                lauf_gespart += g
+                schritt_nr += max(0, len(rest) - len(zu))
+                protokoll(f"Cashflow: {erledigt_text} – {was} übersprungen")
+                if titel:
+                    _phase(f"{titel} · {ue(erledigt_text)} · " + ue("zurück, Menüs schließen"))
+                    globals()["schritt_hinweis"] = (f"↷ {ue(erledigt_text)}", zeit.jetzt())
+                for n_, h_, p_ in zu:
+                    taste(n_, h_, p_)
+                break
         if i in kurz_bei and gelesen and pause > navi:
             h = _gta()
             vor = _markierung(h)
@@ -841,10 +891,10 @@ def _safes_abspielen(schritte: list) -> None:
             protokoll(f"Cashflow: Safe {e[0]} ist leer – kein Enter, weiter" if e[1] else f"Cashflow: Safe {e[0]} – einsammeln")
         return e
     def leer(b):
-        e = ocr.safe(b)
-        return bool(e[1]) if e else None
+        return ocr.safe_status(b)          # False nur bei sicher gelesenem „Hole … ab“ (13.12.)
     _pruef_abspielen(schritte, SAFE_ENTER_MIN, pruefen, lambda e: bool(e and e[1]), "cashflow.sys_leer", "Safes",
-                     ue("Safes"), SAFE_NAMEN, ue("leer – übersprungen"), fertig=leer)
+                     ue("Safes"), SAFE_NAMEN, ue("leer – übersprungen"), fertig=leer,
+                     erledigt=ocr.keine_einkuenfte, erledigt_text="Keine Einkünfte abzuholen")
 
 
 def durchgang() -> None:

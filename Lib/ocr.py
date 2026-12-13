@@ -187,8 +187,16 @@ def vorbereiten(bgra: np.ndarray) -> list:
     return [np.ascontiguousarray(255 - weiss * 255), np.ascontiguousarray(bgr)]
 
 
-_TRESOR = re.compile(r"tresor\s*\(\s*([^()|]{3,40}?)\s*\)(.{0,25})", re.IGNORECASE)
+# „)“ liest die Texterkennung manchmal als „Y“ („(Hands-On-WaschanlageYist“, live 13.12.) – dann endet der Name vor „ist“
+_TRESOR = re.compile(r"tresor\s*\(\s*([^()|]{3,40}?)\s*(?:\)|(?=[YÄ]?\s*ist\b))(.{0,25})", re.IGNORECASE)
 _LEER = re.compile(r"\b[lI1|i]ee?r\b", re.IGNORECASE)
+_VOLL = re.compile(r"aus\s*deinem\s*tresor|\bhole\s*[0-9.,]+\s*\$", re.IGNORECASE)   # „Hole 21000 $ aus deinem Tresor (…) ab.“
+
+
+def _leer_nach_tresor(flach: str) -> bool:
+    """„leer“ irgendwo kurz nach „Tresor“ – auch wenn Klammer oder Name schief gelesen sind."""
+    j = flach.lower().find("tresor")
+    return j >= 0 and bool(_LEER.search(flach[j:j + 80]))
 
 
 def tresor_lesen(t: str):
@@ -200,7 +208,26 @@ def tresor_lesen(t: str):
     if not m:
         return None
     rest = m.group(2)
-    return m.group(1).strip(), bool(_LEER.search(rest))
+    return m.group(1).strip(), bool(_LEER.search(rest)) or _leer_nach_tresor(flach)
+
+
+def safe_status(bgra: np.ndarray):
+    """Nach dem Enter auf einem Safe: True = jetzt leer („Dein Tresor (…) ist leer.“), False = sicher noch voll
+    („Hole … aus deinem Tresor (…) ab.“), None = unsicher. Nur ein gelesenes „Hole … ab“ zählt als voll –
+    13.12.: „leer“ steht bei langen Namen in der 2. Zeile, die die Texterkennung gern übersieht; „Name ohne leer“
+    galt vorher als voll und der Hub drückte auf einem leeren Safe nochmal Enter."""
+    global letzter_text
+    texte, voll = [], False
+    for b in vorbereiten(menue_ausschnitt(bgra)):
+        t = text(b) or ""
+        texte.append(t)
+        flach = re.sub(r"\s*\|\s*", " ", t)
+        if _VOLL.search(flach):
+            voll = True
+        elif _leer_nach_tresor(flach):
+            return True
+    letzter_text = " // ".join(texte)
+    return False if voll else None
 
 
 _BESCHAEFTIGT = re.compile(r"erledigt\s*gerade|gerade\s*einen\s*job", re.IGNORECASE)
@@ -220,6 +247,35 @@ def personal_lesen(t: str):
     if _FREI.search(flach):
         return False
     return None
+
+
+# Ganzer Teil erledigt (Screenshots 13.12.) – steht in der App unter dem markierten Eintrag, bevor man hineingeht:
+# „Personal verwalten“ ausgegraut + „Alle deine Mitarbeiter sind gerade beschäftigt.“ („Alle“ kommt als „Alie“ an),
+# „Einkünfte aus Unternehmen abholen“ ausgegraut + „Keine Einkünfte abzuholen.“
+_ALLE_BESCHAEFTIGT = re.compile(r"mitarbeiter\s*sind\s*gerade|all\s*(?:of\s*)?your\s*(?:staff|employees)\s*are", re.IGNORECASE)
+_KEINE_EINKUENFTE = re.compile(r"keine\s*eink[üu]nfte|no\s*(?:earnings|income)\s*to\s*collect", re.IGNORECASE)
+
+
+def _menue_hat(bgra: np.ndarray, muster) -> bool:
+    global letzter_text
+    texte = []
+    for b in vorbereiten(menue_ausschnitt(bgra)):
+        t = text(b) or ""
+        texte.append(t)
+        if muster.search(re.sub(r"\s*\|\s*", " ", t)):
+            return True
+    letzter_text = " // ".join(texte)
+    return False
+
+
+def alle_beschaeftigt(bgra: np.ndarray) -> bool:
+    """True = „Alle deine Mitarbeiter sind gerade beschäftigt.“ (nichts zu bestellen)."""
+    return _menue_hat(bgra, _ALLE_BESCHAEFTIGT)
+
+
+def keine_einkuenfte(bgra: np.ndarray) -> bool:
+    """True = „Keine Einkünfte abzuholen.“ (alle Safes leer)."""
+    return _menue_hat(bgra, _KEINE_EINKUENFTE)
 
 
 def personal(bgra: np.ndarray):
