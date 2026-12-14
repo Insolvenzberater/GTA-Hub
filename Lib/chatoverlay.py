@@ -130,6 +130,10 @@ def _inhalt_sig(n: dict) -> tuple:
     return (n.get("autor", ""), n.get("zeit", ""), tuple(n.get("text") or []), n.get("antwort", ""))
 
 
+def _inhalt(n: dict) -> tuple:
+    return (n.get("autor", ""), tuple(n.get("text") or ()), n.get("antwort", ""))
+
+
 def schluessel(n: dict) -> str:
     return n.get("id") or f'{n.get("autor", "")}|{n.get("zeit", "")}|{"|".join(n.get("text") or [])}'
 
@@ -333,11 +337,19 @@ class ChatOverlay(QWidget):
             self._max_id = max((_nr(x) for x in n), default=0)
             self.ende = None
         alt = jetzt - self.SICHTBAR - self.AUSBLENDEN
+        # Discord ersetzt eine gerade gesendete Nachricht (vorläufige Kennung) durch die echte: Zeit übernehmen,
+        # sonst blendet sie neu ein bzw. gilt als „ältere“ und verschwindet sofort
+        neu_k = {schluessel(x) for x in n}
+        weg = {_inhalt(x): self._erst[schluessel(x)] for x in self._n
+               if schluessel(x) not in neu_k and schluessel(x) in self._erst}
         for x in n:
             k = schluessel(x)
             if k not in self._erst:
                 nr = _nr(x)
-                self._erst[k] = alt if nr and nr < self._max_id else jetzt   # nachgeladene ältere blitzen nicht auf
+                if _inhalt(x) in weg:
+                    self._erst[k] = weg.pop(_inhalt(x))
+                else:
+                    self._erst[k] = alt if nr and nr < self._max_id else jetzt   # nachgeladene ältere blitzen nicht auf
                 self._max_id = max(self._max_id, nr)
         if n != self._n:
             aelter = bool(n and self._n and _nr(n[0]) and _nr(n[0]) < _nr(self._n[0]))

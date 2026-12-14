@@ -99,7 +99,7 @@ at your own risk.
 ## Requirements
 
 - Windows 10/11, GTA V Enhanced on Steam (Epic works for starting GTA, not for switching accounts)
-- Python 3.12
+- Python 3.12 – the setup installs it if it's missing
 - **Steam Input must stay ON for GTA** (Steam → GTA V Enhanced → Properties → Controller), otherwise the virtual
   controller doesn't reach the game
 - For controller mode: the **ViGEmBus** driver – the installer is in `Lib/`, the hub offers to install it
@@ -110,12 +110,29 @@ at your own risk.
 
 ## Setup
 
+1. Download **`GTA-Hub-….zip`** from [Releases](https://github.com/Insolvenzberater/GTA-Hub/releases/latest) and
+   unzip it, e.g. to `Documents\GTA-Hub`.
+2. Double-click **`Setup.cmd`**. If Windows says “Windows protected your PC”: “More info” → “Run anyway”.
+3. Pick the language, tick the boxes, **Install**. The setup gets Python 3.12 (if missing), creates the `.venv`
+   environment, installs all packages and puts a **GTA Hub** shortcut with the logo into the Start menu (and on the
+   desktop if you like). With “Start with Windows” the hub starts hidden in the tray at every sign-in – without an
+   admin prompt.
+4. From now on start the hub with the **GTA Hub** shortcut – not with `GTA-Hub.pyw`.
+
+<img src="docs/en-setup.png" width="460" alt="Setup">
+
+<details>
+<summary>By hand (for developers)</summary>
+
 ```powershell
 py -3.12 -m venv .venv
 .\.venv\Scripts\pip.exe install -r requirements.txt
 .\.venv\Scripts\pythonw.exe .\GTA-Hub.pyw
 ```
 
+</details>
+
+- On first launch the hub opens the **Accounts** page (what's going on right now), after that the page you had open last.
 - The hub restarts itself as admin (the input lock needs it) – Windows asks once.
 - `GTA-Hub.pyw /hintergrund` starts it hidden in the tray (for the Windows startup folder).
 - Your data (settings, log, player list, account names) lives in `Daten/` – that folder is never part of the

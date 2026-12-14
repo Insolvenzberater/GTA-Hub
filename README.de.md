@@ -99,7 +99,7 @@ Nutzungsbedingungen – Nutzung auf eigenes Risiko.
 ## Voraussetzungen
 
 - Windows 10/11, GTA V Enhanced auf Steam (Epic geht zum Starten, nicht für den Kontowechsel)
-- Python 3.12
+- Python 3.12 – installiert das Setup selbst, wenn es fehlt
 - **Steam Input muss für GTA an bleiben** (Steam → GTA V Enhanced → Eigenschaften → Controller), sonst kommt der
   virtuelle Controller nicht im Spiel an
 - Für den Controller-Modus: der Treiber **ViGEmBus** – der Installer liegt in `Lib/`, der Hub bietet ihn an
@@ -109,12 +109,30 @@ Nutzungsbedingungen – Nutzung auf eigenes Risiko.
 
 ## Einrichten und starten
 
+1. Unter [Releases](https://github.com/Insolvenzberater/GTA-Hub/releases/latest) die Datei **`GTA-Hub-….zip`** laden
+   und entpacken, z. B. nach `Dokumente\GTA-Hub`.
+2. Doppelklick auf **`Setup.cmd`**. Fragt Windows „Der Computer wurde durch Windows geschützt“: „Weitere
+   Informationen“ → „Trotzdem ausführen“.
+3. Sprache wählen, Haken setzen, **Installieren**. Das Setup holt Python 3.12 (falls es fehlt), legt die Umgebung
+   `.venv` an, installiert alle Pakete und legt die Verknüpfung **GTA Hub** mit Logo ins Startmenü (und auf Wunsch
+   auf den Desktop). Mit „Mit Windows starten“ startet der Hub bei jeder Anmeldung unsichtbar im Tray – ohne
+   Admin-Rückfrage.
+4. Ab jetzt startest du den Hub über die Verknüpfung **GTA Hub** – nicht über `GTA-Hub.pyw`.
+
+<img src="docs/de-setup.png" width="460" alt="Setup">
+
+<details>
+<summary>Von Hand (für Entwickler)</summary>
+
 ```powershell
 py -3.12 -m venv .venv
 .\.venv\Scripts\pip.exe install -r requirements.txt
 .\.venv\Scripts\pythonw.exe .\GTA-Hub.pyw
 ```
 
+</details>
+
+- Beim ersten Öffnen zeigt der Hub die Seite **Konten** (was gerade los ist), danach immer die zuletzt offene Seite.
 - Der Hub startet sich als Admin neu (die Eingabe-Sperre braucht das) – Windows fragt einmal nach.
 - `GTA-Hub.pyw /hintergrund` startet unsichtbar, nur mit Tray-Symbol (für den Windows-Autostart).
 - Deine Daten (Einstellungen, Protokoll, Spielerliste, Kontonamen) liegen in `Daten/` – der Ordner ist nie im Repo.

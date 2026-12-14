@@ -12,7 +12,7 @@ import time
 
 from PySide6.QtCore import QObject, QPoint, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QIcon
-from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QInputDialog, QLabel, QLineEdit, QMenu, QStyledItemDelegate,
+from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QInputDialog, QLabel, QLineEdit, QMenu, QProgressBar, QStyledItemDelegate,
                                QStyleOptionViewItem, QSystemTrayIcon, QTextBrowser, QWidget)
 
 from Module import (antisave, arenagrind, arenawar, autos, cashflow, crew, gtaeinstellungen, gtafenster, gtastart, gtaton, kanal,
@@ -530,6 +530,55 @@ class ChatAnsicht(QTextBrowser):
         sb.setValue(sb.maximum() if unten else alt)
 
 
+class StatusKarte(QWidget):
+    """Liegt über dem Crew-Chat, solange noch keine Nachrichten da sind: großer Hinweis + laufender Ladebalken
+    (Wunsch 14.12.: auf einem frischen PC wirkten die kleinen Meldungen zu dezent – man wusste nicht, dass man warten muss)."""
+
+    def __init__(self, eltern, x, y, w, h):
+        super().__init__(eltern)
+        self.setGeometry(int(x), int(y), int(w), int(h))
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setStyleSheet(f"StatusKarte {{ background: #{F.BG2}; border-radius: 6px; }}")
+        self.symbol = QLabel(self)
+        self.symbol.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.symbol.setFont(schrift(22))
+        self.text = QLabel(self)
+        self.text.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.text.setWordWrap(True)
+        self.text.setFont(schrift(11, 700))
+        self.unter = QLabel(self)
+        self.unter.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.unter.setWordWrap(True)
+        self.unter.setFont(schrift(9))
+        self.unter.setStyleSheet(f"color: #{F.GEDIMMT};")
+        self.balken = QProgressBar(self)
+        self.balken.setRange(0, 0)                    # läuft, ohne Ende zu kennen
+        self.balken.setTextVisible(False)
+        self.balken.setFixedHeight(6)
+        self.balken.setStyleSheet(f"QProgressBar {{ background: #{F.BG}; border: none; border-radius: 3px; }}"
+                                  f"QProgressBar::chunk {{ border-radius: 3px; background: qlineargradient(x1:0, y1:0, x2:1, "
+                                  f"y2:0, stop:0 #22D3EE, stop:0.5 #A78BFA, stop:1 #F472B6); }}")
+        rand = 22
+        b = int(w) - 2 * rand
+        hh = int(h)
+        self.symbol.setGeometry(rand, hh // 2 - 92, b, 40)
+        self.text.setGeometry(rand, hh // 2 - 48, b, 56)
+        self.balken.setGeometry(rand + b // 6, hh // 2 + 16, b - b // 3, 6)
+        self.unter.setGeometry(rand, hh // 2 + 32, b, 60)
+        self._stand = None
+
+    def setzen(self, symbol: str, text: str, unter: str, farbe: str, laeuft: bool) -> None:
+        st = (symbol, text, unter, farbe, laeuft)
+        if st == self._stand:
+            return
+        self._stand = st
+        self.symbol.setText(symbol)
+        self.text.setText(text)
+        self.text.setStyleSheet(f"color: #{farbe};")
+        self.unter.setText(unter)
+        self.balken.setVisible(laeuft)
+
+
 def html_text(t: str) -> str:
     import html
     return html.escape(t or "")
@@ -540,12 +589,13 @@ def html_text(t: str) -> str:
 # ==============================================================================
 
 class HubFenster(QWidget):
-    def __init__(self, hub: "Hub", seite: str = "cashflow", es_tab: str = "grund"):
+    def __init__(self, hub: "Hub", seite: str = "", es_tab: str = "grund"):
         super().__init__(None, Qt.WindowType.Window | Qt.WindowType.WindowMinimizeButtonHint
                          | Qt.WindowType.WindowCloseButtonHint)
         self.hub = hub
         self.setWindowTitle("GTA Hub")
         self.setWindowIcon(hub.icon)
+        winapi.logo_setzen(int(self.winId()), pfade.ICON)     # Taskleiste: Logo statt Python-Symbol
         self.setFixedSize(BREITE, HOEHE)
         self.setStyleSheet(f"HubFenster {{ background: #{F.BG}; }}")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
@@ -566,7 +616,10 @@ class HubFenster(QWidget):
         self._seite_konten()
         self._seite_einstellungen()
         self._seite_debug()
-        self.seite_zeigen(seite)
+        # Wunsch 14.12.: beim allerersten Start die Konten-Übersicht, danach die zuletzt offene Seite
+        if not seite:
+            seite = ini.lesen(pfade.daten("hub.ini"), "Fenster", "Seite", "konten")
+        self.seite_zeigen(seite if seite in self.seiten else "konten")
 
     # --------------------------------------------------------------------------
     # SEITENLEISTE
@@ -591,8 +644,9 @@ class HubFenster(QWidget):
             w.geklickt.connect(self.hub.konto_menue)
         self.nav = {}
         schritt, nh = je(30, 40), je(28, 34)      # 8 Seiten – im kleinen Fenster enger, sonst stößt es an „Vollbild“
-        for i, (key, text) in enumerate((("crew", "Crew"), ("cashflow", "Cashflow"), ("arena", "Arena-Grind"),
-                                         ("makros", "Makros"), ("autos", "Autos"), ("antisave", "Anti-Save"),
+        # Wunsch 14.12.: die AFK-Skripte unten, direkt über Debug
+        for i, (key, text) in enumerate((("crew", "Crew"), ("makros", "Makros"), ("autos", "Autos"),
+                                         ("antisave", "Anti-Save"), ("cashflow", "Cashflow"), ("arena", "Arena-Grind"),
                                          ("debug", "Debug"), ("einstellungen", "Einstellungen"))):
             y = je(142, 168) + i * schritt
             balken = Text(self, 12, y, 3, nh, "", bg=AKZENT[key])
@@ -680,6 +734,7 @@ class HubFenster(QWidget):
         self.cr_link.setPlaceholderText("https://discord.com/channels/…")
         self.cr_link.setText(crew.link())
         self.cr_link.returnPressed.connect(self.crew_link_speichern)
+        self.cr_link.textChanged.connect(self.crew_link_getippt)
         self.cr_link.editingFinished.connect(lambda: self.crew_link_speichern(leise=True))
         y += 18 + hf + 8
         self.cr_link_info = s.text(CX, y, LW, None, "", groesse=8, fg=F.LEISE)
@@ -735,6 +790,7 @@ class HubFenster(QWidget):
         hs = je(30, 36)
         y_feld = y_meld - 6 - hs
         self.cr_chat = ChatAnsicht(s, X3 - s.OX, y, SP, y_feld - 8 - y, je(8, 9))
+        self.cr_karte = StatusKarte(s, X3 - s.OX, y, SP, y_feld - 8 - y)
         sk = je(70, 90)
         self.cr_eingabe = Feld(s, X3 - s.OX, y_feld, SP - sk - 6, hs, groesse=je(8, 10))
         self.cr_eingabe.setStyleSheet(DB_FELD_STIL)
@@ -831,6 +887,20 @@ class HubFenster(QWidget):
             self.cr_oeffnen.setzen(ue("Kanal öffnen"))
             self.cr_oeffnen.setToolTip(ue("Öffnet den Crew-Kanal über deinen Link in der Discord-App"))
         self.cr_oeffnen.farbe(F.WEISS if oeff else F.AUS, F.BTN_BLAU if blau else F.BTN_NORM if oeff else F.BG2)
+        # Große Status-Karte, solange keine Nachrichten zu sehen sind
+        if not sp:
+            self.cr_karte.setzen("💬", ue("Kanal-Spiegel ist aus"), ue("„Spiegeln“ oben einschalten – dann zeigt der Hub hier deinen Crew-Kanal"),
+                                 F.GEDIMMT, False)
+        elif d.get("anmelden"):
+            self.cr_karte.setzen("🔑", ue("Bei Discord anmelden"),
+                                 ue("„Anmelden“ drücken und im Browser-Fenster anmelden (am einfachsten per QR-Code mit dem Handy). "
+                                    "Danach macht der Hub den Rest – einfach kurz warten."), F.GELB, False)
+        elif d["art"] in ("warn", "fehler") and d["hinweis"]:
+            self.cr_karte.setzen("⚠", d["hinweis"], "", F.GELB if d["art"] == "warn" else F.ROT, False)
+        else:
+            self.cr_karte.setzen("⏳", d["hinweis"] or ue("Verbinde mit Discord …"),
+                                 ue("Beim ersten Mal kann das bis zu einer Minute dauern – bitte warten"), F.TUERKIS, True)
+        self.cr_karte.setVisible(not (sp and d["nachrichten"]))
         if d["stand"] != self._kanal_stand:
             self._kanal_stand = d["stand"]
             self.cr_chat.setzen(kanal.als_html(d["nachrichten"], CHAT_FARBEN) if sp else "")
@@ -840,6 +910,13 @@ class HubFenster(QWidget):
         self.cr_senden.setzen(ue("● Sendet") if kanal.sendet else ue("Senden"))
         self.cr_s_meldung.setzen(kanal.meldung)
         self.cr_s_meldung.farbe({"ok": F.GRUEN, "warn": F.GELB, "fehler": F.ROT}.get(kanal.meldung_art, F.GEDIMMT))
+
+    def crew_link_getippt(self, text: str) -> None:
+        """Wunsch 14.12.: ein eingefügter Link gilt sofort – ohne Enter."""
+        t = text.strip()
+        if t and t != crew.link() and crew.LINK_MUSTER.search(t):
+            if crew.link_setzen(t):
+                self.aktualisieren()                  # Zeile darunter wird grün: „Gespeichert – …“
 
     def crew_link_speichern(self, leise: bool = False) -> None:
         if crew.link_setzen(self.cr_link.text()):
@@ -2607,6 +2684,11 @@ class HubFenster(QWidget):
     def seite_zeigen(self, name: str) -> None:
         for k, w in self.seiten.items():
             w.setVisible(k == name)
+        if name != getattr(self, "seite", None) and name in self.seiten:
+            try:
+                ini.schreiben(pfade.daten("hub.ini"), "Fenster", "Seite", name)
+            except OSError:
+                pass
         self.seite = name
         self.aw_sicht_key = ""
         self.stufen_sicht = None

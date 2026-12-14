@@ -1175,4 +1175,14 @@ EN.update({
     'Etage {1}': 'Floor {1}',
     'Etage {1} heißt jetzt „{2}“ – bitte neu scannen': 'Floor {1} is now called “{2}” – please scan again',
     'Dort stehen jetzt {1} statt {2} Autos – bitte neu scannen': 'There are now {1} instead of {2} cars – please scan again',
+    # 14.12.: Status-Karte im Crew-Chat, Anmeldung
+    'Kanal-Spiegel ist aus': 'Channel mirror is off',
+    '„Spiegeln“ oben einschalten – dann zeigt der Hub hier deinen Crew-Kanal': 'Turn on “Mirror” above – then the hub shows your crew channel here',
+    'Bei Discord anmelden': 'Log in to Discord',
+    '„Anmelden“ drücken und im Browser-Fenster anmelden (am einfachsten per QR-Code mit dem Handy). Danach macht der Hub den Rest – einfach kurz warten.':
+        'Press “Log in” and log in in the browser window (easiest with the QR code on your phone). The hub does the rest – just wait a moment.',
+    'Verbinde mit Discord …': 'Connecting to Discord …',
+    'Beim ersten Mal kann das bis zu einer Minute dauern – bitte warten': 'The first time this can take up to a minute – please wait',
+    'Angemeldet – öffne den Crew-Kanal …': 'Logged in – opening the crew channel …',
+    'Angemeldet – der Browser läuft gleich unsichtbar weiter': 'Logged in – the browser keeps running invisibly in a moment',
 })

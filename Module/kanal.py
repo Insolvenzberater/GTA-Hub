@@ -75,6 +75,7 @@ _leiste_log = False          # Feld-Umgebung nur einmal pro Lauf ins Protokoll
 _archiv = {}                 # Nachrichten-ID -> Nachricht (Browser): Verlauf fürs Overlay
 _archiv_kanal = ""
 _farben = {}                 # Name -> Discord-Rollenfarbe "RRGGBB" (Browser; "" = keine)
+_war_login = False           # der Browser stand auf der Discord-Anmeldeseite (danach einmal neu starten)
 _verlauf = False             # Overlay blättert gerade im Verlauf -> Browser nicht nach unten holen
 _runter = 0                  # nach dem Blättern: so oft noch ganz nach unten holen
 _anmelde_modus = False       # Browser wurde zum Anmelden gezeigt -> nach dem Anmelden wieder verstecken
@@ -318,6 +319,32 @@ def _nr(n: dict) -> int:
     return int(i) if i.isdigit() else 0
 
 
+ERSETZT_MS = 30000           # vorläufige Kennung -> echte: liegen höchstens so weit auseinander
+
+
+def _inhalt(n: dict) -> tuple:
+    return (n.get("autor", ""), tuple(n.get("text") or ()), n.get("antwort", ""))
+
+
+def _ersetzt(archiv: dict, gelesen: list) -> list:
+    """Beim Senden zeigt Discord deine Nachricht erst mit einer vorläufigen Kennung (Nonce) und ersetzt sie
+    dann durch die echte – beide sind Snowflakes. Gemerkte Nachrichten, die jetzt fehlen, während dieselbe
+    Nachricht (Autor, Text, Antwort) mit einer anderen Kennung keine 30 s daneben da ist -> Kennungen zum Löschen."""
+    da = {n["id"] for n in gelesen if _nr(n)}
+    gleich = {}
+    for n in gelesen:
+        if _nr(n):
+            gleich.setdefault(_inhalt(n), []).append(_nr(n) >> 22)
+    weg = []
+    for k, n in archiv.items():
+        if k in da or not k.isdigit():
+            continue
+        t = int(k) >> 22
+        if any(abs(t - t2) <= ERSETZT_MS for t2 in gleich.get(_inhalt(n), ())):
+            weg.append(k)
+    return weg
+
+
 def _ziel_daten(d: dict) -> None:
     """Gelesen über die Bedienungshilfen, Kanal passt: Spiegel setzen, Kanalnamen merken (für den Rückfall).
     Alle gelesenen Nachrichten mit ID kommen in den Verlauf (Discord-IDs sind nach Zeit sortiert)."""
@@ -334,6 +361,9 @@ def _ziel_daten(d: dict) -> None:
             if _nr(n) and _archiv.get(n["id"]) != n:
                 _archiv[n["id"]] = n
                 neu = True
+        for k in _ersetzt(_archiv, d["nachrichten"]):
+            del _archiv[k]
+            neu = True
         if len(_archiv) > ARCHIV_MAX:
             for k in sorted(_archiv, key=int)[:len(_archiv) - ARCHIV_MAX]:
                 del _archiv[k]
@@ -392,7 +422,7 @@ def aeltere_laden() -> bool:
 
 
 def _lesen_browser() -> dict:
-    global _anmelde_modus, _neustart_bis, _letzter_link, _uia_aktiv, _start_erlaubt
+    global _anmelde_modus, _neustart_bis, _letzter_link, _uia_aktiv, _start_erlaubt, _war_login
     name, exe = webkanal.browser()
     if not exe:
         _setzen_daten(hinweis=ue("Kein passender Browser (Brave, Chrome, Edge, Opera, Vivaldi) – Quelle „Discord-App“"),
@@ -427,7 +457,22 @@ def _lesen_browser() -> dict:
         _setzen_daten(hinweis=ue("{1} lädt noch …", name), art="info")
         return {}
     u = d["url"].lower()
-    if "/login" in u or "/register" in u or ("discord.com" in u and "/channels/" not in u):
+    login = "/login" in u or "/register" in u
+    if login:
+        _war_login = True
+    elif _war_login and "discord.com" in u:
+        # Wunsch 14.12.: Nach der Anmeldung bleibt Discord im Ladebildschirm hängen, bis der Browser einmal zu und
+        # wieder auf ist – das macht der Hub jetzt selbst (die Anmeldung bleibt im Profil gespeichert).
+        _war_login = False
+        _anmelde_modus = False
+        protokoll("Kanal-Browser: angemeldet – starte den Browser neu, damit Discord den Kanal lädt")
+        _setzen_daten(hinweis=ue("Angemeldet – öffne den Crew-Kanal …"), art="info", anmelden=False, nachrichten=[], kanal="")
+        _meldung(ue("Angemeldet – der Browser läuft gleich unsichtbar weiter"), "ok")
+        webkanal.beenden()
+        zeit.schlafen(1500)
+        webkanal.starten(link)
+        return {}
+    if login or ("discord.com" in u and "/channels/" not in u):
         _setzen_daten(hinweis=ue("Im Browser bei Discord anmelden – „Anmelden“ drücken"), art="warn", anmelden=True,
                       nachrichten=[], kanal="")
         return d

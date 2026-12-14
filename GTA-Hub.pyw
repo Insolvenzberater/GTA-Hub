@@ -6,6 +6,7 @@
   Makros          – F1 Snacks, F2 Panzerung, F3 Auto einlagern, F5/F6 Sparrow (F4 frei für Alt+F4)
   Einstellungen   – deine GTA-settings.xml, sicher im Hub gespeichert
 
+Einrichten: Setup.cmd (Doppelklick) – legt .venv, Verknüpfungen und auf Wunsch den Autostart an
 Start:     GTA Hub.lnk (oder: .venv\\Scripts\\pythonw.exe GTA-Hub.pyw)
 Autostart: mit /hintergrund -> startet unsichtbar, nur Tray-Symbol.
 Das X schließt das Fenster nur – der Hub läuft im Tray weiter (Beenden: Rechtsklick).
@@ -91,7 +92,25 @@ def fehler_protokollieren() -> None:
     threading.excepthook = lambda a: haken(a.exc_type, a.exc_value, a.exc_traceback)
 
 
+def pakete_da() -> bool:
+    """Wunsch 14.12.: Wer GTA-Hub.pyw direkt doppelklickt (falsches Python, Pakete fehlen), sah bisher gar nichts.
+    Jetzt kommt ein Hinweis auf Setup.cmd bzw. die Verknüpfung „GTA Hub“."""
+    try:
+        import PySide6.QtWidgets, numpy, cv2, psutil, pycaw, comtypes   # noqa: F401
+        return True
+    except ImportError as ex:
+        de = (ctypes.windll.kernel32.GetUserDefaultUILanguage() & 0x3FF) == 0x07
+        text = ("GTA Hub ist noch nicht eingerichtet (es fehlt: {0}).\n\nDoppelklick auf Setup.cmd im Hub-Ordner – danach "
+                "startest du den Hub über die Verknüpfung „GTA Hub“ (Startmenü/Desktop)." if de else
+                "GTA Hub isn't set up yet (missing: {0}).\n\nDouble-click Setup.cmd in the hub folder – then start the hub "
+                "from the “GTA Hub” shortcut (Start menu/desktop).").format(ex.name or ex)
+        ctypes.windll.user32.MessageBoxW(None, text, "GTA Hub", 0x40)
+        return False
+
+
 def main() -> int:
+    if not pakete_da():
+        return 1
     admin_sicherstellen()
     # Eigene Taskleisten-Kennung (vor dem ersten Fenster): sonst sortiert Windows den Hub unter
     # pythonw.exe ein und zeigt das Python-Symbol. So nimmt die Taskleiste Titel + Logo des Hubs.

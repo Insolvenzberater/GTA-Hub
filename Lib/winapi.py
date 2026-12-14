@@ -17,6 +17,7 @@ shell32 = ctypes.WinDLL("shell32")
 
 HWND = wintypes.HWND
 LPARAM = wintypes.LPARAM
+WPARAM = wintypes.WPARAM
 WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, HWND, LPARAM)
 
 # --- Signaturen (Zeiger-Rückgaben MÜSSEN gesetzt sein, sonst 64-Bit-Fehler) ---
@@ -642,3 +643,30 @@ def reg_lesen(wurzel, pfad: str, name: str, standard=None):
 def treiber_da() -> bool:
     """ViGEmBus ist installiert, wenn Windows den Treiber-Dienst kennt."""
     return bool(reg_lesen(winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Services\ViGEmBus", "ImagePath", ""))
+
+
+# --- Logo in der Taskleiste (Wunsch 14.12.) ------------------------------------------------------------------------
+_ICONS = {}
+
+
+def logo_setzen(hwnd, ico: str) -> bool:
+    """Setzt das .ico direkt am Fenster (groß + klein). Qt allein reicht nicht immer: auf frischen PCs zeigte die
+    Taskleiste weiter das Python-Symbol (Tray war richtig)."""
+    try:
+        if ico not in _ICONS:
+            lade = user32.LoadImageW
+            lade.restype = ctypes.c_void_p
+            lade.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_uint, ctypes.c_int, ctypes.c_int, ctypes.c_uint]
+            gross = lade(None, ico, 1, user32.GetSystemMetrics(11), user32.GetSystemMetrics(12), 0x10)   # IMAGE_ICON, LR_LOADFROMFILE
+            klein = lade(None, ico, 1, user32.GetSystemMetrics(49), user32.GetSystemMetrics(50), 0x10)
+            _ICONS[ico] = (gross, klein)
+        gross, klein = _ICONS[ico]
+        if not gross:
+            return False
+        senden = user32.SendMessageW
+        senden.argtypes = [HWND, ctypes.c_uint, WPARAM, LPARAM]
+        senden(hwnd, 0x80, 1, gross)            # WM_SETICON, ICON_BIG
+        senden(hwnd, 0x80, 0, klein or gross)   # ICON_SMALL
+        return True
+    except Exception:
+        return False
