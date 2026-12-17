@@ -311,6 +311,17 @@ def ohne_fokus_zeigen(hwnd) -> None:
     user32.ShowWindow(hwnd, 4)                          # SW_SHOWNOACTIVATE
 
 
+def darueber(hwnd) -> int:
+    """Das Fenster direkt über hwnd (Z-Reihenfolge), 0 = hwnd ist ganz oben."""
+    return int(user32.GetWindow(HWND(hwnd), 3) or 0)                    # GW_HWNDPREV
+
+
+def unter_setzen(hwnd, ueber) -> None:
+    """hwnd direkt unter ueber einreihen (ohne Fokus, ohne Größe/Lage zu ändern)."""
+    if existiert(hwnd) and existiert(ueber):
+        user32.SetWindowPos(hwnd, HWND(ueber), 0, 0, 0, 0, 0x13)        # NOSIZE|NOMOVE|NOACTIVATE
+
+
 def nach_hinten(hwnd) -> None:
     user32.SetWindowPos(hwnd, HWND(1), 0, 0, 0, 0, 0x13)   # HWND_BOTTOM, NOSIZE|NOMOVE|NOACTIVATE
 

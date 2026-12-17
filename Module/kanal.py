@@ -141,6 +141,15 @@ def overlay_setzen(wert: bool) -> None:
     ini.schreiben(crew.INI, "Crew", "Overlay", "1" if wert else "0")
 
 
+def kanal_gewechselt(name: str) -> None:
+    """Dropdown auf der Seite Crew: anderer Kanal gewählt -> Spiegel leeren, gleich im neuen Kanal lesen."""
+    global _neustart_bis
+    kanalname_setzen("")                           # Discord-App-Quelle: Namen im neuen Kanal neu lernen
+    _neustart_bis = 0.0
+    _setzen_daten(nachrichten=[], kanal="", hinweis=ue("Öffne {1} …", name), art="info")
+    _wecken.set()
+
+
 def kanalname() -> str:
     return ini.lesen(crew.INI, "Crew", "Kanal", "")
 
@@ -423,6 +432,8 @@ def aeltere_laden() -> bool:
 
 def _lesen_browser() -> dict:
     global _anmelde_modus, _neustart_bis, _letzter_link, _uia_aktiv, _start_erlaubt, _war_login
+    if _beitritt:                                  # Crew-Lobby beitreten sucht gerade im Browser -> Spiegel steht
+        return {}
     name, exe = webkanal.browser()
     if not exe:
         _setzen_daten(hinweis=ue("Kein passender Browser (Brave, Chrome, Edge, Opera, Vivaldi) – Quelle „Discord-App“"),
@@ -476,6 +487,11 @@ def _lesen_browser() -> dict:
         _setzen_daten(hinweis=ue("Im Browser bei Discord anmelden – „Anmelden“ drücken"), art="warn", anmelden=True,
                       nachrichten=[], kanal="")
         return d
+    if d["kanal_id"] == soll and d.get("kanal"):
+        # Wunsch 15.12.: Name fürs Dropdown aus Discord – „Kanal · Server“ (Fenstertitel: Discord | "Kanal" | Server | …)
+        teile = [t.strip() for t in winapi.fenster_titel(h).split(" | ")]
+        server = teile[2] if len(teile) > 2 and teile[0].lower() == "discord" else ""
+        crew.kanal_name_lernen(link, d["kanal"] + (f" · {server}" if server else ""))
     if d["kanal_id"] == soll and not d["liste"]:
         _setzen_daten(hinweis=ue("{1} lädt noch …", name), art="info")
         return d
@@ -603,6 +619,74 @@ def beim_crew_lesen(zeilen: list, hoehe: int) -> None:
 
 
 crew.beim_lesen = beim_crew_lesen
+
+
+BEITRITT_SEITEN = 15         # Crew-Lobby beitreten: so oft im unsichtbaren Browser weiter nach oben (ältere Nachrichten)
+_beitritt = False            # sucht gerade -> Spiegel pausiert (Nachrichten bleiben stehen, Hinweis oben)
+
+
+def einladung_im_browser():
+    """Wunsch 14./15.12.: „Crew-Lobby beitreten“ sucht die neueste Einladung im unsichtbaren Browser – von ganz unten
+    nach oben, Seite für Seite (Discord hält nur einen Ausschnitt bereit). Solange pausiert der Spiegel und zeigt
+    „Crew-Lobby wird beigetreten …“; danach steht der Browser wieder ganz unten.
+    -> (art, nachricht_id, kanal_id) – art „beitreten“/„drin“/„abgelaufen“, "" = keine Einladung gefunden –
+    oder None, wenn der Browser-Spiegel gerade nicht bereit ist (dann sucht Crew wie früher in Discord)."""
+    global _beitritt, _verlauf, _runter
+    if not (an() and quelle() == "browser") or webkanal.gezeigt:
+        return None
+    soll = webkanal.kanal_id(crew.link())
+    h = webkanal.fenster()
+    if not h or not soll:
+        return None
+    with _leser_lock:
+        d = _leser.lesen(h, crew.KNOPF_ARTEN, _texte(), LESEN_MAX)
+    if not d or d["kanal_id"] != soll or not d["liste"]:
+        return None
+    _beitritt = True
+    _setzen_daten(hinweis=ue("🎮 Crew-Lobby wird beigetreten …"), art="info")
+    t = _texte()
+    gesehen, ruhig = {}, 0
+    try:
+        d = _unten_halten(h, d)                    # erst ganz nach unten – dort steht die neueste Einladung
+        for seite in range(BEITRITT_SEITEN + 1):
+            neu = 0
+            for n in d["nachrichten"]:
+                if n["id"] not in gesehen:
+                    gesehen[n["id"]], neu = n, neu + 1
+            for n in sorted(gesehen.values(), key=_nr, reverse=True):     # neueste zuerst
+                for z in n["text"]:
+                    for art in ("beitreten", "drin", "abgelaufen"):
+                        if z.startswith(t[art]):
+                            if seite:
+                                protokoll(f"Crew: Einladung {seite} Seite(n) weiter oben im Spiegel gefunden")
+                            return art, n["id"], n.get("kanal_id") or d["kanal_id"]
+            ruhig = 0 if neu else ruhig + 1
+            if seite == BEITRITT_SEITEN or ruhig >= 2 or crew._abbruch:
+                break
+            with _leser_lock:
+                ok = _leser.nach_oben()            # älteste in Sicht -> Discord lädt davor nach
+            if not ok:
+                break
+            zeit.schlafen(NACH_OBEN)
+            with _leser_lock:
+                d2 = _leser.lesen(h, crew.KNOPF_ARTEN, _texte(), LESEN_MAX)
+            if not d2 or d2["kanal_id"] != soll:
+                break
+            d = d2
+        return "", "", d["kanal_id"]
+    finally:
+        _verlauf, _runter = False, UNTEN_VERSUCHE  # beim nächsten Lesen wieder ganz unten (neueste Nachricht)
+        try:
+            with _leser_lock:
+                _leser.unten_halten(auch_ohne_bildlauf=True, ans_ende=True)
+        except Exception:
+            pass
+        _beitritt = False
+        _setzen_daten(hinweis="", art="info")
+        _wecken.set()
+
+
+crew.browser_einladung = einladung_im_browser
 crew.zurueck_nach_beitritt = lambda: not (an() and quelle() == "app")   # Spiegel liest die App: im Kanal bleiben
 
 

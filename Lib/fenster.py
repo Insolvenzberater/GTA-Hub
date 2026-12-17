@@ -707,14 +707,7 @@ class HubFenster(QWidget):
     # --------------------------------------------------------------------------
     # SEITE: Crew (12.12.) – Crew-Lobby über die GTA-Einladung im Discord-Kanal
     # --------------------------------------------------------------------------
-    CREW_SCHRITTE = ("1.  In Discord: Rechtsklick auf den Kanal mit den GTA-Einladungen → „Link kopieren“\n"
-                     "2.  Link unten einfügen (Enter speichert)\n"
-                     "3.  „Crew-Lobby beitreten“: Der Hub öffnet den Kanal, geht ganz nach unten, sucht die neueste "
-                     "Einladung (blättert notfalls hoch), klickt „Beitreten“ und geht in Discord zum vorigen Kanal zurück (mit Kanal-Spiegel "
-                     "bleibt er im Crew-Kanal)\n"
-                     "4.  Nach der Ladeschnecke bestätigt er die Beitrittsfrage in GTA mit Enter\n"
-                     "Leise: Discord ist nur kurz vorne, gelesen und geklickt wird im Hintergrund, deine Maus bleibt, "
-                     "wo sie ist. Im Zweifel klickt er nichts.")
+    CREW_SCHRITTE = '1.  In Discord: Rechtsklick auf den Kanal → „Link kopieren“ und unten einfügen. Mehrere Kanäle (Session 1, Session 2, dein Server …) wählst du im Dropdown\n2.  „Crew-Lobby beitreten“: Mit Kanal-Spiegel sucht der Hub die neueste Einladung unsichtbar im Browser, sonst in Discord. Discord kommt nur kurz für den Klick auf „Beitreten“, danach ist alles wie vorher\n3.  Nach der Ladeschnecke bestätigt er die Beitrittsfrage in GTA mit Enter\nLeise: gelesen und geklickt wird im Hintergrund, deine Maus bleibt, wo sie ist. Im Zweifel klickt er nichts.'
 
     def _seite_crew(self) -> None:
         s = self.seiten["crew"] = Seite(self)
@@ -726,19 +719,34 @@ class HubFenster(QWidget):
         s.label(CX, y, LW, ue("SO GEHT'S"))
         s.text(CX, y + 18, LW, je(150, 118, 128), ue(self.CREW_SCHRITTE), groesse=8 if GROESSE == "klein" else 9,
                fg=F.TEXT, umbruch=True)
-        y += je(170, 150, 168)
-        s.label(CX, y, LW, ue("DISCORD-KANAL (LINK)"))
+        y += je(148, 136, 150)
+        # Wunsch 15.12.: mehrere Kanäle (Session 1, Session 2, Kumpel-Server …) – Dropdown + Link einfügen
+        s.label(CX, y, LW, ue("DISCORD-KANAL"))
         hf = je(30, 36)
-        self.cr_link = Feld(s, CX - s.OX, y + 18, LW, hf, groesse=je(8, 10))
+        kb = hf + 4                                      # ✎ / 🗑 neben dem Dropdown
+        dw = LW - 2 * (kb + 6)
+        self.cr_kbox = s.text(CX, y + 18, dw, hf, "", bg=F.BG2)
+        self.cr_kwahl = s.text(CX + 10, y + 18, dw - 36, hf, "", groesse=je(9, 10), gewicht=700, fg=F.TEXT, bg=F.BG2,
+                               kuerzen=True, mitte=True)
+        k_pfeil = s.text(CX + dw - 26, y + 18, 18, hf, "▾", groesse=11, fg=F.GEDIMMT, bg=F.BG2, ausrichtung="mitte",
+                         mitte=True)
+        for w in (self.cr_kbox, self.cr_kwahl, k_pfeil):
+            w.geklickt.connect(self.crew_kanal_menue)
+        self.cr_kumben = s.knopf(CX + dw + 6, y + 18, kb, "✎", F.BG2, F.GEDIMMT, hf, je(10, 11))
+        self.cr_kumben.geklickt.connect(self.crew_kanal_umbenennen)
+        self.cr_kumben.setToolTip(ue("Namen ändern (leer = wieder automatisch aus Discord)"))
+        self.cr_kweg = s.knopf(CX + dw + kb + 12, y + 18, kb, "🗑", F.BG2, F.GEDIMMT, hf, je(10, 11))
+        self.cr_kweg.geklickt.connect(self.crew_kanal_entfernen)
+        self.cr_kweg.setToolTip(ue("Kanal aus der Liste nehmen"))
+        y += 18 + hf + 6
+        self.cr_link = Feld(s, CX - s.OX, y, LW, hf, groesse=je(8, 10))
         self.cr_link.setStyleSheet(DB_FELD_STIL)
-        self.cr_link.setPlaceholderText("https://discord.com/channels/…")
-        self.cr_link.setText(crew.link())
+        self.cr_link.setPlaceholderText(ue("＋  Link zu einem weiteren Kanal hier einfügen (https://discord.com/channels/…)"))
         self.cr_link.returnPressed.connect(self.crew_link_speichern)
         self.cr_link.textChanged.connect(self.crew_link_getippt)
-        self.cr_link.editingFinished.connect(lambda: self.crew_link_speichern(leise=True))
-        y += 18 + hf + 8
+        y += hf + 6
         self.cr_link_info = s.text(CX, y, LW, None, "", groesse=8, fg=F.LEISE)
-        y += je(22, 46, 52)
+        y += je(24, 40, 46)
         s.label(CX, y, LW, ue("MAKROS"))
         self.cr_beitreten = s.knopf(X1, y + 18, SP, ue("🎮  Crew-Lobby beitreten"), F.BG2, F.AUS, je(40, 48), je(10, 11))
         self.cr_beitreten.geklickt.connect(self.crew_beitreten_klick)
@@ -816,7 +824,15 @@ class HubFenster(QWidget):
         self.cr_leise.setzen(ue("●  Leise") if an else ue("○  Leise"))
         self.cr_leise.farbe(F.TUERKIS if an else F.GEDIMMT, F.BG2)
         hat = bool(crew.link())
-        self.cr_link_info.setzen(ue("Gespeichert – öffnet direkt die Discord-App") if hat
+        liste = crew.kanaele()
+        gew = crew._finden(liste, crew.link())
+        self.cr_kwahl.setzen(crew.kanal_anzeige(gew) if gew else ue("Noch kein Kanal – Link unten einfügen"))
+        self.cr_kwahl.farbe(F.TEXT if gew else F.GELB)
+        self.cr_kwahl.setToolTip(gew["link"] if gew else "")
+        for k in (self.cr_kumben, self.cr_kweg):
+            k.farbe(F.WEISS if gew else F.AUS, F.BTN_NORM if gew else F.BG2)
+        self.cr_link_info.setzen(ue("{1} Kanäle gespeichert – im Dropdown wechseln", len(liste)) if len(liste) > 1
+                                 else ue("Gespeichert – öffnet direkt die Discord-App") if hat
                                  else ue("Noch kein Link – ohne ihn weiß der Hub nicht, welcher Kanal"))
         self.cr_link_info.farbe(F.GRUEN if hat else F.GELB)
         farbe = {"ok": F.GRUEN, "warn": F.GELB, "fehler": F.ROT}.get(crew.meldung_art, F.GEDIMMT)
@@ -912,14 +928,72 @@ class HubFenster(QWidget):
         self.cr_s_meldung.farbe({"ok": F.GRUEN, "warn": F.GELB, "fehler": F.ROT}.get(kanal.meldung_art, F.GEDIMMT))
 
     def crew_link_getippt(self, text: str) -> None:
-        """Wunsch 14.12.: ein eingefügter Link gilt sofort – ohne Enter."""
+        """Wunsch 14.12./15.12.: ein eingefügter Link gilt sofort – ohne Enter: kommt in die Liste und wird gewählt."""
         t = text.strip()
-        if t and t != crew.link() and crew.LINK_MUSTER.search(t):
-            if crew.link_setzen(t):
-                self.aktualisieren()                  # Zeile darunter wird grün: „Gespeichert – …“
+        if t and crew.LINK_MUSTER.search(t):
+            alt = crew.link()
+            if crew.kanal_hinzufuegen(t):
+                self.cr_link.blockSignals(True)
+                self.cr_link.clear()
+                self.cr_link.blockSignals(False)
+                self._kanal_gewaehlt(alt)
+
+    def _kanal_gewaehlt(self, alt: str) -> None:
+        if crew._kid(crew.link()) != crew._kid(alt):
+            e = crew._finden(crew.kanaele(), crew.link())
+            kanal.kanal_gewechselt(crew.kanal_anzeige(e) if e else "")
+        self.aktualisieren()
+
+    def crew_kanal_menue(self) -> None:
+        """Dropdown der gespeicherten Kanäle – ein zweiter Klick aufs Feld schließt es."""
+        if dropdown_zu_gerade("kanaele"):
+            return
+        m = QMenu(self)
+        m.setMinimumWidth(self.cr_kbox.width())
+        jetzt = crew._kid(crew.link())
+        liste = crew.kanaele()
+        if not liste:
+            m.addAction(ue("Noch kein Kanal – Link unten einfügen")).setEnabled(False)
+        for e in liste:
+            zeichen = "●" if crew._kid(e["link"]) == jetzt else "   "
+            m.addAction(f"{zeichen}   {crew.kanal_anzeige(e)}").triggered.connect(
+                lambda _=False, l=e["link"]: self.crew_kanal_waehlen(l))
+        dropdown_zeigen("kanaele", m, self.cr_kbox)
+
+    def crew_kanal_waehlen(self, link_: str) -> None:
+        if crew.laeuft or kanal.sendet:
+            crew._setzen(ue("Kanal wechseln geht gleich – Crew-Lobby beitreten bzw. Senden läuft noch"), "warn")
+            self.aktualisieren()
+            return
+        alt = crew.link()
+        crew.kanal_waehlen(link_)
+        self._kanal_gewaehlt(alt)
+
+    def crew_kanal_umbenennen(self) -> None:
+        e = crew._finden(crew.kanaele(), crew.link())
+        if not e:
+            return
+        name, ok = QInputDialog.getText(self, ue("Kanal umbenennen"),
+                                        ue("Name im Dropdown (leer = automatisch aus Discord):"), text=e["name"])
+        if ok:
+            crew.kanal_umbenennen(e["link"], name)
+            self.aktualisieren()
+
+    def crew_kanal_entfernen(self) -> None:
+        if crew.laeuft or kanal.sendet:
+            return
+        e = crew._finden(crew.kanaele(), crew.link())
+        if not e:
+            return
+        alt = crew.link()
+        crew.kanal_entfernen(e["link"])
+        crew._setzen(ue("„{1}“ aus der Liste genommen", crew.kanal_anzeige(e)), "info")
+        self._kanal_gewaehlt(alt)
 
     def crew_link_speichern(self, leise: bool = False) -> None:
-        if crew.link_setzen(self.cr_link.text()):
+        if not self.cr_link.text().strip():
+            return
+        if crew.kanal_hinzufuegen(self.cr_link.text()):
             if not leise:
                 self.hub.info(ue("Link gespeichert"))
         elif not leise:

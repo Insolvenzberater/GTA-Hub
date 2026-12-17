@@ -162,6 +162,7 @@ def main() -> int:
     from Lib import gta, pfade, sprache, tasten, winapi
     from Lib.protokoll import protokoll
     from Lib.ui import palette_dunkel
+    import threading
     sprache.laden()
     from Lib.fenster import Hub
     from Module import (antisave, arenagrind, arenawar, cashflow, gtaeinstellungen, gtafenster, gtastart, gtaton,
@@ -190,6 +191,17 @@ def main() -> int:
         return ""
 
     hub = Hub(app, VERSTECKT, neu_starten)
+
+    def verknuepfung_pflegen() -> None:
+        """Wunsch 15.12.: Startmenü-Verknüpfung zeigt auf diesen Hub, mit Logo + Kennung (sonst weißes Blatt in der Taskleiste)."""
+        try:
+            from Lib import verknuepfung
+            was = verknuepfung.pflegen()
+            if was:
+                protokoll("Startmenü-Verknüpfung „GTA Hub“ " + was)
+        except Exception as ex:
+            protokoll(f"Startmenü-Verknüpfung: {ex!r}")
+    threading.Thread(target=verknuepfung_pflegen, daemon=True, name="Verknüpfung").start()
 
     server = QLocalServer()
     QLocalServer.removeServer(SERVER)
