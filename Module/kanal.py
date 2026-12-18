@@ -21,7 +21,7 @@ import os
 import re
 import threading
 
-from Lib import bild, ini, ocr, pfade, winapi, zeit
+from Lib import bild, gta, ini, ocr, pfade, winapi, zeit
 from Lib.protokoll import protokoll
 from Lib.sprache import ue
 from Module import crew, webkanal
@@ -82,6 +82,9 @@ _anmelde_modus = False       # Browser wurde zum Anmelden gezeigt -> nach dem An
 _neustart_bis = 0.0          # Browser landet in einem anderen Kanal: höchstens so oft neu starten
 _letzter_link = None
 _start_erlaubt = False       # Spiegel gerade im Hub eingeschaltet: Browser darf auch mit GTA vorne starten
+RUHE_NACH = 60000            # ms: so lange nach GTA-Ende läuft der unsichtbare Browser noch, dann zu (Wunsch 18.12.)
+_ruht = False                # Browser zu, weil GTA nicht läuft – startet wieder, sobald GTA da ist
+_gta_weg_seit = 0.0
 NEUSTART_PAUSE = 60000
 NACH_EINGABE_MAX = 600       # getippt -> so lange darauf warten, dass genau der Text im Eingabefeld steht
 ABGESCHICKT_MAX = 1500       # Enter -> so lange darauf warten, dass das Eingabefeld wieder leer ist
@@ -430,9 +433,39 @@ def aeltere_laden() -> bool:
     return True
 
 
+def _ruhen() -> bool:
+    """Wunsch 18.12.: Ohne GTA braucht niemand den unsichtbaren Browser – er kostet nur Leistung. Eine Minute nach
+    GTA-Ende geht er zu, mit GTA startet er wieder. Ausnahmen: du meldest dich gerade an, er ist gezeigt, oder du hast
+    „Spiegeln“ gerade eingeschaltet (dann läuft er noch eine Minute). True = ruht, nichts lesen."""
+    global _ruht, _gta_weg_seit, _start_erlaubt
+    jetzt = zeit.jetzt()
+    if gta.gta_da():
+        _gta_weg_seit = 0.0
+        if _ruht:
+            _ruht, _start_erlaubt = False, True    # GTA startet gerade (Ladebildschirm) – Browser darf jetzt starten
+            protokoll("Kanal-Browser: GTA läuft – starte ihn wieder")
+        return False
+    if webkanal.gezeigt or _anmelde_modus or daten["anmelden"] or _war_login:
+        return False
+    if _start_erlaubt or not _gta_weg_seit:
+        _gta_weg_seit = jetzt                      # gerade eingeschaltet bzw. GTA gerade weg: noch eine Minute
+        if _start_erlaubt:
+            return False
+    if webkanal.fenster():
+        if jetzt - _gta_weg_seit < RUHE_NACH:
+            return False
+        protokoll("Kanal-Browser: GTA läuft nicht – schließe ihn (spart Leistung)")
+        webkanal.beenden()
+    _ruht = True
+    _setzen_daten(hinweis=ue("💤 Spiegel ruht, solange GTA zu ist – spart Leistung"), art="info")
+    return True
+
+
 def _lesen_browser() -> dict:
     global _anmelde_modus, _neustart_bis, _letzter_link, _uia_aktiv, _start_erlaubt, _war_login
     if _beitritt:                                  # Crew-Lobby beitreten sucht gerade im Browser -> Spiegel steht
+        return {}
+    if _ruhen():
         return {}
     name, exe = webkanal.browser()
     if not exe:

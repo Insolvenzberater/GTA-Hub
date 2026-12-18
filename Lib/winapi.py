@@ -311,6 +311,30 @@ def ohne_fokus_zeigen(hwnd) -> None:
     user32.ShowWindow(hwnd, 4)                          # SW_SHOWNOACTIVATE
 
 
+_unsichtbar = {}                     # hwnd -> ursprünglicher erweiterter Stil
+
+
+def unsichtbar(hwnd, an: bool) -> None:
+    """Wunsch 18.12.: Fenster durchsichtig (Alpha 0) und durchklickbar – es kann vorne sein, ohne dass man es sieht
+    oder hineinklickt. PrintWindow und Klicks per Nachricht gehen weiter. an=False stellt den alten Stil wieder her."""
+    if not existiert(hwnd):
+        _unsichtbar.pop(int(hwnd), None)
+        return
+    h = int(hwnd)
+    if an:
+        if h in _unsichtbar:
+            return
+        alt = user32.GetWindowLongW(HWND(h), -20)                   # GWL_EXSTYLE
+        _unsichtbar[h] = alt
+        user32.SetWindowLongW(HWND(h), -20, alt | 0x80000 | 0x20)   # WS_EX_LAYERED | WS_EX_TRANSPARENT
+        user32.SetLayeredWindowAttributes(HWND(h), 0, 0, 2)        # LWA_ALPHA = 0
+    elif h in _unsichtbar:
+        alt = _unsichtbar.pop(h)
+        if alt & 0x80000:
+            user32.SetLayeredWindowAttributes(HWND(h), 0, 255, 2)
+        user32.SetWindowLongW(HWND(h), -20, alt)
+
+
 def darueber(hwnd) -> int:
     """Das Fenster direkt über hwnd (Z-Reihenfolge), 0 = hwnd ist ganz oben."""
     return int(user32.GetWindow(HWND(hwnd), 3) or 0)                    # GW_HWNDPREV

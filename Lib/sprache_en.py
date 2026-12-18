@@ -1223,4 +1223,5 @@ EN.update({
     'GTA Hub {1}': 'GTA Hub {1}',
     'Update geht erst, wenn kein Skript mehr läuft': 'Update only works once no script is running',
     'Neustart: Fehler im Code – ': 'Restart: error in the code – ',
+    '💤 Spiegel ruht, solange GTA zu ist – spart Leistung': '💤 Mirror is resting while GTA is closed – saves performance',
 })

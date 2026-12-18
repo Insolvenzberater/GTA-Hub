@@ -53,6 +53,8 @@ zurueck_nach_beitritt = lambda: True   # Kanal-Spiegel an: Discord bleibt im Cre
 browser_einladung = None      # Kanal-Spiegel (Browser): neueste Einladung exakt finden, ohne Discord zu öffnen
 GEZIELT_START = 15000     # so lange darf Discord brauchen, bis sein Fenster da ist (falls es nicht lief)
 GEZIELT_FOKUS = 1500      # so lange darf Discord brauchen, um sich nach dem Link nach vorne zu holen
+WAECHTER_TAKT = 15          # ms: so oft schaut der Wächter, ob Discord sich nach vorne geholt hat (≈ 1 Bild bei 60 FPS)
+WAECHTER_NACH = 600         # ms: nach dem Klick noch aufpassen (Discord holt sich nach Alt+← mitunter nochmal nach vorne)
 GEZIELT_SUCHEN = 5000     # so lange sucht er an der Nachricht nach „Beitreten“ (Discord springt hin und lädt)
 meldung = ""              # letztes Ergebnis für die Seite Crew
 meldung_art = "info"      # info | ok | warn | fehler
@@ -524,65 +526,99 @@ def _beitreten() -> None:
         laeuft = False
 
 
+class _Waechter:
+    """Wunsch 18.12. („wie eine Ingame-Funktion“): Solange der Hub in Discord klickt, ist Discord durchsichtig und
+    durchklickbar – holt es sich nach vorne, kommt sofort dein Fenster (GTA, Serie …) zurück. Man sieht nichts."""
+
+    def __init__(self, h, vorher, lassen: bool):
+        self.h, self.vorher, self.lassen = h, vorher, lassen
+        self.war_vorne = False                   # Discord kam einmal nach vorne = es hat den Link verarbeitet
+        self._stopp = threading.Event()
+        self._t = threading.Thread(target=self._lauf, daemon=True, name="Discord-Wächter")
+
+    def __enter__(self):
+        if self.h and not self.lassen:
+            winapi.unsichtbar(self.h, True)
+        self._t.start()
+        return self
+
+    def _lauf(self) -> None:
+        while not self._stopp.is_set():
+            self.h = self.h or discord_fenster()
+            if self.h and not self.lassen:
+                winapi.unsichtbar(self.h, True)  # Discord lief nicht: sobald sein Fenster da ist
+                if winapi.vordergrund() == self.h:
+                    self.war_vorne = True
+                    if self.vorher and self.vorher != self.h and winapi.existiert(self.vorher):
+                        winapi.aktivieren(self.vorher)
+            elif self.h and winapi.vordergrund() == self.h:
+                self.war_vorne = True
+            self._stopp.wait(WAECHTER_TAKT / 1000)
+
+    def __exit__(self, *_):
+        self._stopp.set()
+        self._t.join(1)
+        if self.h and not self.lassen:
+            winapi.unsichtbar(self.h, False)
+
+
 def _gezielt(ziel: str, vorher) -> None:
-    """Wunsch 14.12.: Einladung ist schon bekannt (Spiegel) – Discord nur für den einen Klick: direkt an die
-    Nachricht springen, im Hintergrund lesen + klicken, zurück zum vorigen Kanal/Server, Discord zurück in seine Ebene
-    (bzw. wieder minimiert) und dein voriges Fenster (z. B. die laufende Serie) wieder nach vorne."""
+    """Wunsch 14.12./18.12.: Einladung ist schon bekannt (Spiegel) – Discord springt direkt an die Nachricht,
+    unsichtbar und ohne dir den Fokus zu nehmen; gelesen und geklickt wird im Hintergrund, dann zurück zum vorigen
+    Kanal, Discord zurück in seine Ebene (bzw. wieder minimiert) und dein Fenster bleibt vorne."""
     h = discord_fenster()
     lief, war_min = bool(h), bool(h) and winapi.minimiert(h)
     ueber = winapi.darueber(h) if h and not war_min else 0
     war_vorne = bool(h) and vorher == h
     _setzen(ue("Einladung gefunden – „Beitreten“ in Discord …"))
-    os.startfile(ziel)                           # Discord springt direkt an die Nachricht (startet Discord, falls zu)
-    ende = zeit.jetzt() + (GEZIELT_FOKUS if lief else GEZIELT_START)
-    while zeit.jetzt() < ende and not _abbruch:  # Discord holt sich nach vorne -> sofort zurück zu deinem Fenster
-        h = h or discord_fenster()
-        if h and winapi.vordergrund() == h:
-            break
-        zeit.schlafen(30)
-    if not h:
-        _setzen(ue("Discord-Fenster nicht gefunden – läuft Discord?"), "fehler")
-        return
-    if not war_vorne and vorher and vorher != h and winapi.existiert(vorher) and winapi.vordergrund() == h:
+    with _Waechter(h, vorher, war_vorne) as w:
+        os.startfile(ziel)                       # Discord springt direkt an die Nachricht (startet Discord, falls zu)
+        ende = zeit.jetzt() + (GEZIELT_FOKUS if lief else GEZIELT_START)
+        while zeit.jetzt() < ende and not _abbruch and not w.war_vorne:
+            zeit.schlafen(30)                    # Discord hat den Link verarbeitet, wenn es sich nach vorne holt
+        h = w.h
+        if not h:
+            _setzen(ue("Discord-Fenster nicht gefunden – läuft Discord?"), "fehler")
+            return
+        if winapi.minimiert(h):
+            winapi.ohne_fokus_zeigen(h)          # minimiert gibt es kein Bild (durchsichtig sieht man es nicht)
+        render = winapi.kind_fenster(h, "Chrome_RenderWidgetHostHWND") or h
+        punkt, ende, art = None, zeit.jetzt() + GEZIELT_SUCHEN, ""
+        while zeit.jetzt() < ende and not _abbruch:
+            b, r = _aufnahme(h, False)
+            z = ocr.zeilen(b) if b is not None else None
+            if z:
+                knoepfe = [(KNOPF_ARTEN[k], (x + bb / 2, y + hh / 2)) for t, x, y, bb, hh in z
+                           if (k := re.sub(r"[^a-zäöü]", "", t.lower())) in KNOPF_ARTEN]
+                bt = [e for e in knoepfe if e[0] == "beitreten"]
+                if bt:                               # Discord markiert die Nachricht – die unterste ist die neueste
+                    e = max(bt, key=lambda e: e[1][1])
+                    punkt = (r[0] + int(e[1][0]), r[1] + int(e[1][1]))
+                    break
+                art = knoepfe[-1][0] if knoepfe else art
+            _warte(250)
+        try:
+            if _abbruch:
+                _setzen(ue("Abgebrochen"), "warn")
+                return
+            if not punkt:
+                _setzen(ue("Du bist schon in dieser Lobby („Beigetreten“)") if art == "drin" else
+                        ue("„Beitreten“ in Discord nicht gefunden – bitte selbst klicken"), "ok" if art == "drin" else "warn")
+                return
+            winapi.klick_senden(render, *punkt)  # Klick als Nachricht ans Fenster – deine Maus bleibt, wo sie ist
+            protokoll("Crew: „Beitreten“ geklickt (gezielt über den Spiegel, unsichtbar)")
+            _setzen(ue("„Beitreten“ geklickt – warte auf GTA …"), "ok")
+            if _warte(ZURUECK_NACH) and zurueck_nach_beitritt():
+                winapi.taste_senden(render, 0x25, alt=True, erweitert=True)   # Alt+← : zurück zum vorigen Kanal
+        finally:
+            zeit.schlafen(150)
+            if war_min or not lief:
+                winapi.minimieren(h)             # war minimiert bzw. lief nur im Tray -> wieder weg
+            elif not war_vorne and ueber:
+                winapi.unter_setzen(h, ueber)    # zurück in seine Ebene
+            zeit.schlafen(WAECHTER_NACH)         # Discord holt sich gern noch einmal nach vorne – solange aufpassen
+    if not war_vorne and vorher and vorher != h and winapi.existiert(vorher) and winapi.vordergrund() != vorher:
         winapi.aktivieren(vorher)
-    if winapi.minimiert(h):
-        winapi.ohne_fokus_zeigen(h)              # minimiert gibt es kein Bild
-    render = winapi.kind_fenster(h, "Chrome_RenderWidgetHostHWND") or h
-    punkt, ende, art = None, zeit.jetzt() + GEZIELT_SUCHEN, ""
-    while zeit.jetzt() < ende and not _abbruch:
-        b, r = _aufnahme(h, False)
-        z = ocr.zeilen(b) if b is not None else None
-        if z:
-            knoepfe = [(KNOPF_ARTEN[k], (x + bb / 2, y + hh / 2)) for t, x, y, bb, hh in z
-                       if (k := re.sub(r"[^a-zäöü]", "", t.lower())) in KNOPF_ARTEN]
-            bt = [e for e in knoepfe if e[0] == "beitreten"]
-            if bt:                                   # Discord markiert die Nachricht – die unterste ist die neueste
-                e = max(bt, key=lambda e: e[1][1])
-                punkt = (r[0] + int(e[1][0]), r[1] + int(e[1][1]))
-                break
-            art = knoepfe[-1][0] if knoepfe else art
-        _warte(250)
-    try:
-        if _abbruch:
-            _setzen(ue("Abgebrochen"), "warn")
-            return
-        if not punkt:
-            _setzen(ue("Du bist schon in dieser Lobby („Beigetreten“)") if art == "drin" else
-                    ue("„Beitreten“ in Discord nicht gefunden – bitte selbst klicken"), "ok" if art == "drin" else "warn")
-            return
-        winapi.klick_senden(render, *punkt)      # Klick als Nachricht ans Fenster – deine Maus bleibt, wo sie ist
-        protokoll("Crew: „Beitreten“ geklickt (gezielt über den Spiegel)")
-        _setzen(ue("„Beitreten“ geklickt – warte auf GTA …"), "ok")
-        if _warte(ZURUECK_NACH) and zurueck_nach_beitritt():
-            winapi.taste_senden(render, 0x25, alt=True, erweitert=True)   # Alt+← : zurück zum vorigen Kanal/Server
-    finally:
-        zeit.schlafen(150)
-        if war_min or not lief:
-            winapi.minimieren(h)                 # war minimiert bzw. lief nur im Tray -> wieder weg
-        elif not war_vorne and ueber:
-            winapi.unter_setzen(h, ueber)        # zurück in seine Ebene
-        if not war_vorne and vorher and vorher != h and winapi.existiert(vorher) and winapi.vordergrund() != vorher:
-            winapi.aktivieren(vorher)
     _gta_bestaetigen(vorher, h)
 
 
