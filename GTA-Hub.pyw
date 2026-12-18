@@ -12,6 +12,7 @@ Autostart: mit /hintergrund -> startet unsichtbar, nur Tray-Symbol.
 Das X schließt das Fenster nur – der Hub läuft im Tray weiter (Beenden: Rechtsklick).
 Umschalt+F11: Hub öffnen bzw. wieder weg und zurück zu GTA.
 Umschalt+F12: Hub neu starten (lädt geänderten Code, nicht während Cashflow/GTA-Start/Makro/Arena).
+F7 / F10 (nur in GTA): Chat-Overlay ein/aus / Crew-Lobby beitreten.
 Protokoll: Daten\\hub-protokoll.txt
 """
 import ctypes
@@ -166,7 +167,7 @@ def main() -> int:
     sprache.laden()
     from Lib.fenster import Hub
     from Module import (antisave, arenagrind, arenawar, cashflow, gtaeinstellungen, gtafenster, gtastart, gtaton,
-                        kanal, konten, makros, nacht)
+                        crew, kanal, konten, makros, nacht)
 
     # Ohne DLL bleibt nur der Tastatur-Weg (der Hauptweg: für Run/Anti-AFK GTA vorne, Eingaben gesperrt)
     if not os.path.exists(pfade.DLL):
@@ -254,6 +255,9 @@ def main() -> int:
             antisave.umschalten()
     k.neu("F9", f9, lambda: bool(winapi.gta_fenster()) or antisave.aktiv())
     k.neu("T", hub.bote.chat_eingabe.emit, lambda: kanal.an() and winapi.gta_aktiv())    # T = in den Crew-Kanal schreiben
+    # Wunsch 18.12.: nur in GTA – sonst bleiben F7/F10 für andere Programme frei
+    k.neu("F7", hub.bote.overlay_taste.emit, winapi.gta_aktiv)                          # F7 = Chat-Overlay ein/aus
+    k.neu("F10", hub.bote.beitreten_taste.emit, lambda: winapi.gta_aktiv() and bool(crew.link()))  # F10 = beitreten
     k.maus_rad(hub.bote.chat_rad.emit)                     # Mausrad, solange die T-Eingabe offen ist
     hub.chat_eingabe.rad = k.rad_setzen
     k.starten()

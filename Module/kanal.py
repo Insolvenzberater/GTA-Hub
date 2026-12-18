@@ -621,7 +621,10 @@ def beim_crew_lesen(zeilen: list, hoehe: int) -> None:
 crew.beim_lesen = beim_crew_lesen
 
 
-BEITRITT_SEITEN = 15         # Crew-Lobby beitreten: so oft im unsichtbaren Browser weiter nach oben (ältere Nachrichten)
+BEITRITT_SEITEN = 20         # Crew-Lobby beitreten: so oft im unsichtbaren Browser weiter nach oben (Wunsch 18.12.: 10–20)
+BEITRITT_LADEN = 4000        # ms: so lange je Seite auf ältere Nachrichten warten (Discord lädt manchmal 2–3 s) …
+BEITRITT_TAKT = 400          # … und so oft dabei nachsehen, ob sie schon da sind
+BEITRITT_RUHIG = 3           # so viele Seiten hintereinander nichts Neues -> Anfang des Kanals erreicht
 _beitritt = False            # sucht gerade -> Spiegel pausiert (Nachrichten bleiben stehen, Hinweis oben)
 
 
@@ -661,18 +664,22 @@ def einladung_im_browser():
                                 protokoll(f"Crew: Einladung {seite} Seite(n) weiter oben im Spiegel gefunden")
                             return art, n["id"], n.get("kanal_id") or d["kanal_id"]
             ruhig = 0 if neu else ruhig + 1
-            if seite == BEITRITT_SEITEN or ruhig >= 2 or crew._abbruch:
+            if seite == BEITRITT_SEITEN or ruhig >= BEITRITT_RUHIG or crew._abbruch:
                 break
             with _leser_lock:
-                ok = _leser.nach_oben()            # älteste in Sicht -> Discord lädt davor nach
-            if not ok:
-                break
-            zeit.schlafen(NACH_OBEN)
-            with _leser_lock:
-                d2 = _leser.lesen(h, crew.KNOPF_ARTEN, _texte(), LESEN_MAX)
-            if not d2 or d2["kanal_id"] != soll:
-                break
-            d = d2
+                _leser.nach_oben()                 # älteste in Sicht -> Discord lädt davor nach
+            # Wunsch 18.12.: länger laden lassen – warten, bis wirklich ältere Nachrichten da sind (höchstens BEITRITT_LADEN)
+            ende = zeit.jetzt() + BEITRITT_LADEN
+            while True:
+                zeit.schlafen(BEITRITT_TAKT)
+                with _leser_lock:
+                    d2 = _leser.lesen(h, crew.KNOPF_ARTEN, _texte(), LESEN_MAX)
+                if d2 and d2["kanal_id"] == soll:
+                    d = d2
+                    if any(n["id"] not in gesehen for n in d2["nachrichten"]):
+                        break
+                if zeit.jetzt() >= ende or crew._abbruch:
+                    break
         return "", "", d["kanal_id"]
     finally:
         _verlauf, _runter = False, UNTEN_VERSUCHE  # beim nächsten Lesen wieder ganz unten (neueste Nachricht)

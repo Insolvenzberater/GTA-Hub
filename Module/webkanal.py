@@ -24,7 +24,7 @@ import winreg
 import psutil
 from _ctypes import COMError
 
-from Lib import winapi, zeit
+from Lib import smileys, winapi, zeit
 from Lib.protokoll import protokoll
 
 CHROMIUM = {"brave.exe": "Brave", "chrome.exe": "Chrome", "msedge.exe": "Edge", "vivaldi.exe": "Vivaldi",
@@ -390,10 +390,16 @@ def _knoten(e) -> Knoten:
 
 def _text(k: Knoten) -> str:
     """Sichtbarer Text eines Teilbaums: Text, Knöpfe (@Erwähnungen), Links und Emoji-Bilder in Reihenfolge."""
+    if k.typ == T_KNOPF and k.name and len(k.kinder) == 1 and k.kinder[0].typ == T_BILD and k.kinder[0].name == k.name:
+        return _text(k.kinder[0])                # Emoji-Knopf (Discord: Knopf mit dem Emoji-Bild darin)
     if k.typ in (T_TEXT, T_KNOPF, T_LINK) and k.name:
         return k.name
     if k.typ == T_BILD:
-        return k.name if 0 < len(k.name) <= 40 else ""
+        if not 0 < len(k.name) <= 40:
+            return ""
+        if len(k.name) > 2 and k.name[0] == ":" and k.name[-1] == ":":
+            return smileys.smiley(k.name)        # Server-Emoji (Bild) -> passendes echtes Smiley (Wunsch 18.12.)
+        return k.name
     return "".join(_text(c) for c in k.kinder)
 
 
@@ -417,6 +423,23 @@ def _label_autor(label: str) -> str:
     """Name vorne aus Discords Beschriftung einer Nachricht (für Folge-Nachrichten ohne eigenen Namen)."""
     kopf = (label or "").split(" , ", 1)[0]
     return _LABEL_REST.split(kopf, 1)[0].strip()
+
+
+# Neue Einladungskarte (18.12.): „Spieleinladung“ + Spielname + Laufzeit + „17/32 Spieler“ – ohne „Beitreten“-Knopf
+SPIELEINLADUNG = {"spieleinladung", "gameinvite", "gameinvitation", "activityinvite", "einladungzumspiel"}
+SPIELER_ZAHL = re.compile(r"\d+\s*/\s*\d+")
+VORBEI = re.compile(r"beendet|abgelaufen|vorbei|ended|expired|no longer", re.IGNORECASE)
+
+
+def _spieleinladung(zubehoer: Knoten) -> tuple:
+    """-> (art, spieler) für die neue Karte, sonst ("", ""). Offen = Spielerzahl steht da; „beendet“ o. ä. = vorbei."""
+    namen = [k.name for k in zubehoer.alle() if k.typ == T_TEXT and k.name]
+    if not any(re.sub(r"[^a-zäöü]", "", n.lower()) in SPIELEINLADUNG for n in namen):
+        return "", ""
+    if any(VORBEI.search(n) for n in namen):
+        return "abgelaufen", ""
+    spieler = next((n for n in namen if SPIELER_ZAHL.match(n)), "")
+    return ("beitreten", spieler) if spieler else ("abgelaufen", "")
 
 
 def nachricht(li: Knoten, knopf_arten: dict, texte: dict, vorher: str = "") -> dict:
@@ -452,8 +475,11 @@ def nachricht(li: Knoten, knopf_arten: dict, texte: dict, vorher: str = "") -> d
     if zubehoer:
         art = next((knopf_arten[n] for k in zubehoer.alle() if k.typ == T_KNOPF
                     if (n := re.sub(r"[^a-zäöü]", "", k.name.lower())) in knopf_arten), "")
+        spieler = ""
+        if not art:
+            art, spieler = _spieleinladung(zubehoer)
         if art:
-            spieler = next((k.name for k in zubehoer.alle() if k.typ == T_TEXT and re.fullmatch(r"\d+/\d+.*", k.name)), "")
+            spieler = spieler or next((k.name for k in zubehoer.alle() if k.typ == T_TEXT and re.fullmatch(r"\d+/\d+.*", k.name)), "")
             zeile = texte[art] + (f" · {spieler}" if spieler else "")
             text.append(zeile)
         elif not text:

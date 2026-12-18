@@ -17,7 +17,8 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QInputDialog, QLab
 
 from Module import (antisave, arenagrind, arenawar, autos, cashflow, crew, gtaeinstellungen, gtafenster, gtastart, gtaton, kanal,
                     konten, makros, nacht, webkanal)
-from . import gta, ini, pfade, signale, sprache, timings, winapi, zeit
+from . import gta, ini, pfade, signale, sprache, timings, update, winapi, zeit
+from .version import VERSION
 from .chatoverlay import ChatEingabe, ChatOverlay
 from .protokoll import protokoll
 from .sprache import ue
@@ -88,6 +89,10 @@ AKZENT = {"crew": F.TUERKIS, "cashflow": F.GRUEN, "arena": F.VIOLETT, "makros": 
           "debug": F.GRAU, "einstellungen": F.ORANGE}
 
 
+UPDATE_ERSTE = 30           # s nach dem Start: erste Update-Prüfung
+UPDATE_NOCHMAL = 6 * 3600   # s: danach alle 6 Stunden
+UPDATE_FEHLER = 30 * 60     # s: nach einem Fehler (z. B. kein Internet) in 30 Minuten nochmal
+
 class Bote(QObject):
     """Von Hintergrund-Threads in den Oberflächen-Thread."""
     info = Signal(str, int)
@@ -98,6 +103,9 @@ class Bote(QObject):
     chat_eingabe = Signal()          # T in GTA: Eingabe für den Crew-Kanal
     chat_rad = Signal(int)           # Mausrad bei offener Eingabe (vom Maus-Hook)
     antisave_frage = Signal()        # F9 bei Anti-Save an: GTA schließen?
+    overlay_taste = Signal()         # F7 in GTA: Chat-Overlay ein/aus (Wunsch 18.12.)
+    beitreten_taste = Signal()       # F10 in GTA: Crew-Lobby beitreten (Wunsch 18.12.)
+    update_fertig = Signal()         # Update entpackt -> neu starten
 
 
 # Zahlenfelder der Seite Debug: frei = hell mit Rahmen (lädt zum Eintippen ein), gesperrt = flach und gestrichelt
@@ -747,8 +755,9 @@ class HubFenster(QWidget):
         y += hf + 6
         self.cr_link_info = s.text(CX, y, LW, None, "", groesse=8, fg=F.LEISE)
         y += je(24, 40, 46)
-        s.label(CX, y, LW, ue("MAKROS"))
+        s.label(CX, y, LW, ue("MAKROS  ·  F10 IN GTA = BEITRETEN"))
         self.cr_beitreten = s.knopf(X1, y + 18, SP, ue("🎮  Crew-Lobby beitreten"), F.BG2, F.AUS, je(40, 48), je(10, 11))
+        self.cr_beitreten.setToolTip(ue("Auch mit F10 in GTA – nochmal F10 bricht ab"))
         self.cr_beitreten.geklickt.connect(self.crew_beitreten_klick)
         self.cr_leise = s.knopf(X1 + SP + 10, y + 18, je(110, 140), "", F.BG2, F.AUS, je(40, 48), je(9, 10))
         self.cr_leise.geklickt.connect(self.crew_leise_klick)
@@ -810,7 +819,7 @@ class HubFenster(QWidget):
         self.cr_senden.setToolTip(ue("Holt Discord kurz nach vorne, tippt die Nachricht ins leere Eingabefeld und "
                                      "schickt sie ab – nur im gemerkten Crew-Kanal"))
         self.cr_s_meldung = s.text(X3, y_meld, SP, None, "", groesse=8, gewicht=600, fg=F.GEDIMMT, kuerzen=True)
-        s.text(X3, y_tipp, SP, None, ue("T in GTA: schreiben, ohne GTA zu verlassen"), groesse=8, fg=F.LEISE,
+        s.text(X3, y_tipp, SP, None, ue("In GTA: T schreiben · F7 Chat ein/aus"), groesse=8, fg=F.LEISE,
                kuerzen=True)
         self._kanal_stand = -1
         s.fuss(ue("Kein Bot, kein Discord-Token: der Hub liest wie ein Screenreader (Windows-Bedienungshilfen) und tippt wie du"))
@@ -1737,8 +1746,20 @@ class HubFenster(QWidget):
         self.es_status = s.text(CX, je(118, 164, 176), CW, None, "", groesse=9, gewicht=600, fg=F.GEDIMMT)
         y0 = je(156, 222, 246)                 # Beginn der Felder unter Reitern + Status
 
+        # Reiter „Hub“: Updates (Wunsch 18.12.) – in der Statuszeile: Version, Knopf, automatisch
+        uy = je(118, 164, 176) - 7
+        self.es_upd_auto = s.text(CX + GW - 150, uy, 150, 30, "", groesse=9, gewicht=700, fg=F.GEDIMMT, bg=F.BG2,
+                                  ausrichtung="mitte", mitte=True)
+        self.es_upd_auto.geklickt.connect(self.es_update_auto_klick)
+        self.es_upd_auto.setToolTip(ue("Neue Versionen selbst installieren – nur wenn GTA zu ist und nichts läuft"))
+        self.es_upd = s.text(CX + GW - 150 - 8 - je(170, 210), uy, je(170, 210), 30, "", groesse=9, gewicht=700,
+                             fg=F.WEISS, bg=F.BTN_BLAU, ausrichtung="mitte", mitte=True)
+        self.es_upd.geklickt.connect(self.hub.update_klick)
+        self.es_upd_text = s.text(CX, uy + 6, GW - 150 - 16 - je(170, 210), None, "", groesse=9, gewicht=600,
+                                  fg=F.GEDIMMT, kuerzen=True)
+
         # Reiter „Hub“: Fenstergröße
-        self.es_hub = [s.label(CX, y0 - 28, CW, ue("FENSTERGRÖSSE"))]
+        self.es_hub = [s.label(CX, y0 - 28, CW, ue("FENSTERGRÖSSE")), self.es_upd, self.es_upd_auto, self.es_upd_text]
         hy = y0 - 10
         self.es_groesse = []
         for x, name, unter in ((X1, "klein", "Kompakt – wie bis Version 1.0.0"), (X2, "mittel", "Standard"),
@@ -2781,6 +2802,29 @@ class HubFenster(QWidget):
             self.es_tab_wechsel(self.es_tab)
         self.aktualisieren()
 
+    def _update_text(self) -> tuple:
+        st, v = update.stand, VERSION
+        if st == "git":
+            return ue("GTA Hub {1} · {2} ist da – dieser Ordner ist ein Git-Ordner: per git aktualisieren", v,
+                      update.neueste), F.GEDIMMT
+        if st == "neu":
+            warte = "" if self.hub.update_darf() else ue(" – automatisch, sobald GTA zu ist und nichts läuft") \
+                if update.automatisch() else ""
+            return ue("GTA Hub {1} · Neue Version {2} verfügbar", v, update.neueste) + warte, F.GELB
+        if st == "laedt":
+            return ue("GTA Hub {1} · Lade {2} …", v, update.neueste), F.TUERKIS
+        if st == "fertig":
+            return ue("{1} installiert – der Hub startet neu …", update.neueste), F.GRUEN
+        if st == "fehler":
+            return ue("GTA Hub {1} · Update-Prüfung fehlgeschlagen: {2}", v, update.fehler), F.ROT
+        if st == "aktuell":
+            return ue("✓ GTA Hub {1} – aktuell", v), F.GRUEN
+        return ue("GTA Hub {1}", v), F.GEDIMMT
+
+    def es_update_auto_klick(self) -> None:
+        update.automatisch_setzen(not update.automatisch())
+        self.aktualisieren()
+
     def es_tab_wechsel(self, tab: str) -> None:
         self.es_tab = tab
         if self.seite != "einstellungen":
@@ -3195,8 +3239,23 @@ class HubFenster(QWidget):
             t, f = ue("● Wird in GTA geschrieben, sobald der Hub merkt, dass GTA zu ist"), F.GEDIMMT
         else:
             t, f = ue("✓ Gespeichert – genau so steht es auch in GTAs settings.xml"), F.GRUEN
+        if self.es_tab == "hub":
+            ut, uf = self._update_text()
+            self.es_upd_text.setzen(ut)
+            self.es_upd_text.farbe(uf)
+            self.es_upd_text.setToolTip(ut)
         self.es_status.farbe(f)
         self.es_status.setzen(t)
+        if self.es_tab == "hub":
+            st = update.stand
+            self.es_upd.setzen({"neu": ue("⬇  Update {1} installieren", update.neueste),
+                                "laedt": ue("Lädt …"), "sucht": ue("Sucht …"),
+                                "fertig": ue("Startet neu …")}.get(st, ue("↻  Nach Updates suchen")))
+            geht = st not in ("laedt", "sucht", "fertig", "git")
+            self.es_upd.farbe(F.WEISS if geht else F.AUS, F.BTN_START if st == "neu" else F.BTN_BLAU if geht else F.BG2)
+            auto = update.automatisch()
+            self.es_upd_auto.setzen(ue("●  Automatisch") if auto else ue("○  Automatisch"))
+            self.es_upd_auto.farbe(F.ORANGE_HELL if auto else F.GEDIMMT, F.ORANGE_BG if auto else F.BG2)
         for tab, w in (("grund", self.es_tab_grund), ("erw", self.es_tab_erw), ("hub", self.es_tab_hub)):
             an = self.es_tab == tab
             w.farbe(F.ORANGE_HELL if an else F.LEISE, F.ORANGE_BG if an else F.BG2)
@@ -3389,6 +3448,8 @@ class Hub(QObject):
         self.bote.neu_laden.connect(self.neu_laden)
         self.bote.chat_eingabe.connect(self.chat_eingabe_oeffnen)
         self.bote.antisave_frage.connect(self.antisave_frage)
+        self.bote.overlay_taste.connect(lambda: self.fenster.crew_overlay_klick())
+        self.bote.beitreten_taste.connect(self.beitreten_taste)
         signale.bote.info = self.bote.info.emit
         signale.bote.meldung = self.bote.meldung.emit
         signale.bote.aktualisieren = self.bote.aktualisieren.emit
@@ -3419,6 +3480,8 @@ class Hub(QObject):
         self.takt = QTimer(self)
         self.takt.timeout.connect(self._takt)
         self.takt.start(500)
+        self._upd_naechste = time.monotonic() + UPDATE_ERSTE
+        self.bote.update_fertig.connect(self.update_neustart)
 
     # --- Anzeige ---------------------------------------------------------------
     def _takt(self) -> None:
@@ -3433,8 +3496,47 @@ class Hub(QObject):
             self.overlay.aktualisieren()
             self.antisave_overlay()
             self.kanal_overlay()
+            self.update_takt()
         except Exception as e:
             protokoll(f"Anzeige: Fehler {e!r}")
+
+    # --- Updates (Wunsch 18.12.) ----------------------------------------------------
+    def update_darf(self) -> bool:
+        """Automatisch nur, wenn GTA zu ist und nichts läuft – ein Neustart mitten im Spiel stört."""
+        return not (gta.gta_da() or cashflow.aktiv() or gtastart.laeuft or makros.laeuft or arenagrind.laeuft()
+                    or antisave.aktiv() or gtaeinstellungen.geaendert or crew.laeuft or kanal.sendet)
+
+    def update_takt(self) -> None:
+        jetzt = time.monotonic()
+        if jetzt >= self._upd_naechste and update.stand not in ("sucht", "laedt", "fertig"):
+            self._upd_naechste = jetzt + (UPDATE_NOCHMAL if update.stand != "fehler" else UPDATE_FEHLER)
+            threading.Thread(target=update.pruefen, daemon=True, name="Update-Prüfung").start()
+        elif update.stand == "neu" and update.automatisch() and self.update_darf():
+            self._update_starten()
+
+    def update_klick(self) -> None:
+        if update.stand == "neu":
+            if cashflow.aktiv() or gtastart.laeuft or makros.laeuft or arenagrind.laeuft() or crew.laeuft:
+                self.info(ue("Update geht erst, wenn kein Skript mehr läuft"), 3000)
+                return
+            self._update_starten()
+        elif update.stand not in ("sucht", "laedt", "fertig", "git"):
+            threading.Thread(target=update.pruefen, daemon=True, name="Update-Prüfung").start()
+        self.fenster.aktualisieren()
+
+    def _update_starten(self) -> None:
+        def los():
+            if update.installieren():
+                self.bote.update_fertig.emit()
+        threading.Thread(target=los, daemon=True, name="Update").start()
+
+    def update_neustart(self) -> None:
+        fehler = self.neu_starten(not self.fenster.isVisible())
+        if fehler:
+            update.stand, update.fehler = "fehler", ue("Neustart: Fehler im Code – ") + fehler.replace("\n", " ")
+            protokoll("Update: Neustart abgebrochen – " + fehler.replace("\n", " | "))
+        else:
+            protokoll(f"Update: Hub startet neu ({update.neueste})")
 
     def kanal_overlay(self) -> None:
         """Crew-Kanal über GTA: nur wenn eingeschaltet, GTA (oder die T-Eingabe) vorne ist und kein Skript freie
@@ -3561,6 +3663,17 @@ class Hub(QObject):
         m.addAction(b)
         self._tray_menue = m
         self.tray.setContextMenu(m)
+
+    def beitreten_taste(self) -> None:
+        """F10 in GTA: wie der Knopf „Crew-Lobby beitreten“ (nochmal F10 = abbrechen) – Meldungen nur auf der Seite
+        Crew bzw. im Overlay, nie ein Fenster über GTA."""
+        if crew.laeuft:
+            crew.abbrechen()
+        elif cashflow.sequenz_aktiv or arenagrind.laeuft() or gtastart.laeuft or gtafenster.laeuft or makros.laeuft:
+            crew._setzen(ue("Geht nicht, solange ein Skript Tasten schickt"), "warn")
+        else:
+            crew.beitreten()
+        self.fenster.aktualisieren()
 
     def overlay_umschalten(self) -> None:
         if self.overlay.isVisible():
