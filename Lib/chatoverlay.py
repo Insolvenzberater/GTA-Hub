@@ -264,6 +264,8 @@ class ChatOverlay(QWidget):
     ALT_GROESSE = 0.78           # … und werden so viel kleiner (neue fallen auf, alte nehmen weniger Platz)
     MAX_ZEILEN = 3               # ohne T: lange Nachrichten nach so vielen Zeilen mit „…“ kürzen (mit T: ganz)
     OFFEN_ZU = 160               # ms: T zu -> Nachrichten schrumpfen so weich zurück
+    TEXT_BREITE = 0.72           # Nachrichten höchstens so breit (Anteil der Chat-Fläche) – lange brechen um
+    SCROLL_ZEIT = 140            # ms: Blättern (Pfeile/Rad) gleitet so lange statt zu springen
     ZITAT_BREITE = 0.66          # Antwort-Zitat / Name höchstens so breit (Anteil) – nie unter „↩ ANTWORTEN“
     KANTE_ZEIT = 200             # ms: breitere Nachricht kommt -> linke Kante schnellt in dieser Zeit hin und steht
     PUNKT_PULS = 4000            # eingeklappt (F7): so lange pulsiert der Punkt nach einer neuen Nachricht
@@ -296,6 +298,8 @@ class ChatOverlay(QWidget):
         self._x0 = None                          # gemeinsame linke Kante (gleitet, wenn eine breitere Nachricht kommt)
         self._x0_ziel = 0.0
         self._x0_von, self._x0_seit = 0.0, 0.0
+        self._scroll_alt = None                  # Lage vor dem Blättern (key -> y) – daraus wird ein weiches Gleiten
+        self._scroll_von, self._scroll_seit = 0.0, 0.0
         self.ausblenden = kanal.alte_ausblenden()
         self.auswahl = ""                        # Schlüssel der Nachricht, auf die geantwortet wird
         self.gesendet_um = 0.0                   # Eingabe hat gesendet -> Meldung oben zeigen
@@ -434,6 +438,8 @@ class ChatOverlay(QWidget):
         else:
             neu = schluessel(self._gefiltert[max(0, i)])
         if neu != self.ende:
+            self._scroll_alt = {b["key"]: b.get("y", 0.0) + self._scroll_rest(zeit.jetzt()) for b in self._bloecke
+                                if b.get("hs")}
             self.ende = neu
             kanal.verlauf_setzen(neu is not None)
             self._bauen()
@@ -452,6 +458,16 @@ class ChatOverlay(QWidget):
         while e > i and not any(b["key"] == key for b in self._bloecke):
             e -= 1
             self._ende_setzen(e)
+
+    def _scroll_rest(self, jetzt: float) -> float:
+        """Versatz, der vom letzten Blättern noch übrig ist (gleitet in SCROLL_ZEIT auf 0, schnell hin, dann steht)."""
+        if not self._scroll_seit:
+            return 0.0
+        a = (jetzt - self._scroll_seit) / self.SCROLL_ZEIT
+        if a >= 1:
+            self._scroll_seit = 0.0
+            return 0.0
+        return self._scroll_von * (1 - a) ** 3
 
     def ganz_oben(self) -> bool:
         return bool(self._bloecke and self._gefiltert and self._bloecke[0]["key"] == schluessel(self._gefiltert[0]))
@@ -542,7 +558,8 @@ class ChatOverlay(QWidget):
         self._f = {"text": gta_schrift(17 * s), "name": gta_schrift(16 * s, "fett"), "zeit": gta_schrift(12.5 * s),
                    "klein": gta_schrift(13.5 * s), "chip": gta_schrift(11.5 * s, "kopf"), "kopf": gta_schrift(13 * s, "kopf")}
         links, rechts = 16 * s, 6 * s
-        breite = w - links - rechts
+        # Wunsch 18.12.: eine lange Nachricht soll den Chat nicht breit machen – sie bricht lieber um
+        breite = (w - links - rechts) * self.TEXT_BREITE
         self._gefiltert = liste = self._liste()
         keys = [schluessel(x) for x in liste]
         if self.ende is not None and self.ende not in keys:
@@ -795,9 +812,10 @@ class ChatOverlay(QWidget):
         if zu:                                   # eingeklappt: nur der Punkt zählt
             werte, bewegt = (round(jetzt / 16) if puls else bool(neu),), bool(puls)
         oa = 0.0 if zu else self._offen_anteil(jetzt)          # T auf/zu: Größe/Farbe gleiten (Wunsch 18.12.)
-        bewegt = bewegt or 0 < oa < 1 or bool(self._x0_seit)
+        bewegt = bewegt or 0 < oa < 1 or bool(self._x0_seit) or bool(self._scroll_seit)
         sig = (werte, self.offen, self.auswahl, meld, info, bool(self._lade_bis), self._neuere, kanal.sendet,
                round(self._dunkel(jetzt) * 255), round(oa * 2000), self.ausblenden, round(self._x0 or 0, 1),
+               round(self._scroll_rest(jetzt), 1), self._scroll_alt is not None,
                kanal.daten["kanal"], kanal.daten["hinweis"])
         if erzwingen or sig != self._sig:
             self._sig = sig
@@ -836,12 +854,25 @@ class ChatOverlay(QWidget):
                 b["hs"] = 0                              # passt oben nicht mehr hin
                 continue
             lagen.append((b, a, dy, f, sk, y))
+        if self._scroll_alt is not None:                 # gerade geblättert: von der alten Lage aus hingleiten
+            alt, self._scroll_alt = self._scroll_alt, None
+            d = next((alt[b["key"]] - y for b, _a, _dy, _f, _sk, y in lagen if b["key"] in alt), 0.0)
+            if abs(d) >= 1:
+                self._scroll_von, self._scroll_seit = d, jetzt
+                if self._uhr.isActive() and self._uhr.interval() != 16:
+                    self._uhr.setInterval(16)            # sofort flüssig, nicht erst beim nächsten Takt
+        versatz = self._scroll_rest(jetzt)
+        if versatz:
+            lagen = [(b, a, dy, f, sk, y + versatz) for b, a, dy, f, sk, y in lagen]
+            for b, *_r, y in lagen:
+                b["y"] = y
         # Wunsch 18.12.: linksbündig mit EINER gemeinsamen Kante – so weit rechts, wie die breiteste Nachricht erlaubt
         # (kein leerer Streifen rechts, kein Zickzack). Kommt eine breitere, gleitet die Kante weich nach links.
         sichtbar = [(b, sk) for b, a, _dy, _f, sk, _y in lagen if a > 0.01]
         ziel = max(0.0, min((rechts - b.get("inhalt", self.width()) * sk for b, sk in sichtbar), default=0.0))
         waechst = any(0.001 < sk < 0.999 for _b, sk in sichtbar)
-        if self._x0 is None or waechst:
+        if self._x0 is None or waechst or getattr(self, "_x0_offen", None) != self.offen:
+            self._x0_offen = self.offen                  # T auf/zu: Kante springt mit (nie über den Rand hinaus)
             # Größen gleiten gerade (T auf/zu, Ausgrauen) – die sind schon weich: Kante folgt direkt, ohne Nachlauf
             self._x0 = self._x0_ziel = ziel
             self._x0_seit = 0.0
@@ -1439,12 +1470,12 @@ class KartenLeiste(QWidget):
         s, f = self._s, gta_schrift(14 * self._s, "fett")
         fm = QFontMetricsF(f)
         an = getattr(self, "minimap_an", False)
-        pin = ue("📌  Minimap: an") if an else ue("📌  Als Minimap anheften")
+        pin = ue("📌  Angeheftet") if an else ue("📌  Als Minimap anheften")
         if an and self._hover == "pin":
             pin = ue("✕  Minimap lösen")
-        breit = max(fm.horizontalAdvance(ue(t)) for t in ("📌  Minimap: an", "📌  Als Minimap anheften",
+        breit = max(fm.horizontalAdvance(ue(t)) for t in ("📌  Angeheftet", "📌  Als Minimap anheften",
                                                             "✕  Minimap lösen")) + 22 * s
-        felder = [("pin", QRectF(0, 0, breit, self.height()), pin)]
+        felder = [("pin", QRectF(0, 0, breit, self.height()), pin)]    # ✕ gibt es nicht mehr – T schließt mit Esc
         x = breit + 6 * s
         t = ue("✓  Ränder fertig") if getattr(self, "rand_an", False) else ue("⬚  Ränder")
         bw = max(fm.horizontalAdvance(ue("✓  Ränder fertig")), fm.horizontalAdvance(ue("⬚  Ränder"))) + 22 * s
@@ -1455,7 +1486,6 @@ class KartenLeiste(QWidget):
             bw = max(fm.horizontalAdvance(ue("✓  Ausschnitt fertig")), fm.horizontalAdvance(ue("✂  Ausschnitt"))) + 22 * s
             felder.append(("rahmen", QRectF(x, 0, bw, self.height()), t))
             x += bw + 6 * s
-        felder.append(("zu", QRectF(x, 0, fm.horizontalAdvance("✕") + 22 * s, self.height()), "✕"))
         return felder
 
     def paintEvent(self, e) -> None:
@@ -1467,10 +1497,10 @@ class KartenLeiste(QWidget):
         an = getattr(self, "minimap_an", False)
         for k, r, t in self._felder:
             hov = self._hover == k
-            if k == "pin" and an:                       # an: grün; beim Drüberfahren rot = „lösen“
-                grund, schr = ("C2410C", WEISS) if hov else (GRUEN, "0B1220")
-            elif k == "pin":
-                grund, schr = (hell(TUERKIS, 0.25).name()[1:] if hov else TUERKIS), "0B1220"
+            if k == "pin" and an:                       # angeheftet: kräftig (klebt); drüberfahren rot = „lösen“
+                grund, schr = ("C2410C", WEISS) if hov else (TUERKIS, "0B1220")
+            elif k == "pin":                             # noch nichts angeheftet: neutral wie die anderen Knöpfe
+                grund, schr = ("3A4150" if hov else "2A2F3A"), WEISS
             elif (k == "rahmen" and getattr(self, "rahmen_an", False)) or (k == "rand" and getattr(self, "rand_an", False)):
                 grund, schr = (hell(GRUEN, 0.2).name()[1:] if hov else GRUEN), "0B1220"
             else:
@@ -1637,7 +1667,12 @@ class AusschnittRahmen(QWidget):
         k = ("o" if o and drin_x else "u" if u and drin_x else "") + ("l" if l and drin_y else "r" if rr and drin_y else "")
         return k or ("m" if r.contains(pos) else "")
 
+    def _vorne(self) -> None:
+        if self.isVisible():
+            winapi.immer_oben(int(self.winId()), True)
+
     def mousePressEvent(self, e) -> None:
+        self._vorne()
         if self.bearbeiten:
             w = self._wo(e.position())
             if w:
@@ -1675,6 +1710,7 @@ class AusschnittRahmen(QWidget):
         self.update()
 
     def mouseReleaseEvent(self, e) -> None:
+        self._vorne()
         if self._zug:
             self._zug = None
             self.geaendert(self.a)

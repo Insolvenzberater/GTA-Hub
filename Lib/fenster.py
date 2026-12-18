@@ -3652,7 +3652,9 @@ class Hub(QObject):
         """Minimap an: gestrichelter Rahmen über der Karte = was in die Minimap kommt (klickt durch)."""
         k = karte.fenster()
         rand = getattr(self.karten_leiste, "rand_an", False)
-        r = karte.voll if k and karte.offen and (karte.angeheftet() or rand) else None
+        # Wunsch 18.12.: Rahmen nur beim Einstellen (✂ Ausschnitt / ⬚ Ränder) – sonst nichts über der Karte
+        bearb = rand or getattr(self.karten_leiste, "rahmen_an", False)
+        r = karte.voll if k and karte.offen and bearb else None
         if not r:
             if self.karten_rahmen.isVisible():
                 self.karten_rahmen.hide()
@@ -3664,6 +3666,15 @@ class Hub(QObject):
             self.karten_rahmen.a = karte.ausschnitt()
         # Ränder einstellen: über der ganzen Seite; Minimap-Ausschnitt: nur über dem sichtbaren Teil
         self.karten_rahmen.setGeometry(*(r if rand else (karte.rechteck or r)))
+        self.karten_rahmen.bearbeiten_setzen(True)
+        self._rahmen_vorne()
+
+    def _rahmen_vorne(self) -> None:
+        """Rahmen über der Karte halten – ein Klick in die Karte schiebt sonst deren Halter darüber."""
+        if self.karten_rahmen.isVisible():
+            winapi.immer_oben(int(self.karten_rahmen.winId()), True)
+        if self.karten_leiste.isVisible():
+            winapi.immer_oben(int(self.karten_leiste.winId()), True)
         if not self.karten_rahmen.isVisible():
             self.karten_rahmen.show()
         self.karten_rahmen.raise_()
@@ -3756,11 +3767,14 @@ class Hub(QObject):
             self.karten_leiste.rahmen_an = an
             self.karten_rahmen.bearbeiten_setzen(an)
             if an:
+                self.karten_rahmen.art = "mini"
+                self.karten_rahmen.a = karte.ausschnitt()
                 self.karten_leiste.hinweis = ue("Rahmen ziehen – nur das kommt in die Minimap")
             else:
                 karte.ausschnitt_setzen(*self.karten_rahmen.a)
                 self._minimap_bild()
                 self.karten_leiste.hinweis = ue("✓ Ausschnitt gespeichert")
+            self._rahmen_zeigen()
             self.karten_leiste.update()
             return
         if was != "pin":
@@ -3784,6 +3798,8 @@ class Hub(QObject):
     def minimap_takt(self) -> None:
         """Angeheftete Karte über GTA – nur wenn GTA vorne ist, T zu und kein Skript freie Sicht braucht."""
         karte.ruhen(gta.gta_da())
+        if karte.offen:
+            self._rahmen_vorne()
         soll = karte.angeheftet() and self.minimap.bild is not None and not self.vorher and not karte.offen \
             and not self.chat_eingabe.isVisible() and winapi.gta_aktiv()
         r = winapi.innen_rechteck(winapi.vordergrund()) if soll else None
