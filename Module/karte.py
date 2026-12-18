@@ -7,6 +7,7 @@ Technik wie beim Kanal-Spiegel: dein Chromium-Browser (Brave …) mit einem EIGE
 Solange T zu ist, steht das Fenster außerhalb aller Bildschirme, ohne Taskleisten-Knopf.
 Kein Einbau in GTA (BattlEye): nur normale Fenster darüber – also nur in „Randloses Fenster“ sichtbar.
 """
+import ctypes
 import os
 import subprocess
 import tempfile
@@ -29,6 +30,7 @@ _lock = threading.RLock()
 _hwnd = 0
 offen = False                # gerade über GTA (T)
 rechteck = None              # (x, y, b, h) der Karte über GTA – Mausrad dort geht an die Karte (Wunsch 18.12.)
+voll = None                  # (x, y, b, h) des ganzen Fensters über GTA (größer als rechteck, wenn Ränder weg sind)
 angemeldet_zeigen = False    # gerade sichtbar zum Anmelden
 _startet = False
 _gta_weg_seit = 0.0
@@ -65,6 +67,112 @@ def minimap_datei() -> str:
 
 def angeheftet() -> bool:
     return ini.lesen(crew.INI, "Karte", "Angeheftet", "0") == "1" and os.path.exists(minimap_datei())
+
+
+# Wunsch 18.12.: bei T nur die Karte zeigen – Titelleiste, Kopf und Fuß der Seite, Bildlaufleiste weg.
+# Pixel bei 100 % (96 dpi): oben (Kopf der Seite – die Titelleiste fällt eingebettet ganz weg), unten (Fußzeile),
+# links, rechts (Bildlaufleiste).
+SCHNITT_STANDARD = (52, 58, 0, 17)
+
+
+def schnitt() -> tuple:
+    try:
+        w = tuple(max(0, int(float(v))) for v in ini.lesen(crew.INI, "Karte", "Schnitt", "").split(","))
+        return w if len(w) == 4 else SCHNITT_STANDARD
+    except ValueError:
+        return SCHNITT_STANDARD
+
+
+def schnitt_setzen(oben: int, unten: int, links: int, rechts: int) -> None:
+    pfade.daten_anlegen()
+    ini.schreiben(crew.INI, "Karte", "Schnitt", ",".join(str(max(0, int(round(v)))) for v in (oben, unten, links, rechts)))
+
+
+def _skala(h) -> float:
+    try:
+        return (ctypes.windll.user32.GetDpiForWindow(h) or 96) / 96
+    except Exception:
+        return 1.0
+
+
+# Brave setzt eine Fenster-Region sofort zurück (live geprüft 18.12.) – darum steckt die Karte bei T als
+# Kind-Fenster in einem Halter des Hubs: der Halter ist so groß wie der sichtbare Teil und schneidet den Rest ab.
+# Der Halter nimmt nie den Fokus (NOACTIVATE) – Maus geht an die Karte, die Tastatur bleibt im Chat-Feld.
+halter = 0
+_u = ctypes.WinDLL("user32")
+_u.SetParent.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+_u.SetParent.restype = ctypes.c_void_p
+_u.GetParent.argtypes = [ctypes.c_void_p]
+_u.GetParent.restype = ctypes.c_void_p
+_u.GetWindowLongPtrW.argtypes = [ctypes.c_void_p, ctypes.c_int]
+_u.GetWindowLongPtrW.restype = ctypes.c_ssize_t
+_u.SetWindowLongPtrW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_ssize_t]
+_u.SetWindowLongPtrW.restype = ctypes.c_ssize_t
+_u.SetWindowPos.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                            ctypes.c_uint]
+WS_CHILD, WS_POPUP, WS_CAPTION, WS_THICKFRAME, WS_VISIBLE = 0x40000000, 0x80000000, 0x00C00000, 0x00040000, 0x10000000
+_alter_stil = None
+
+
+def eingebettet(h) -> bool:
+    return bool(h and halter and (_u.GetParent(h) or 0) == halter)
+
+
+def einbetten(h) -> None:
+    """Karte als Kind in den Halter (ohne Titelleiste/Rand)."""
+    global _alter_stil
+    if not halter or eingebettet(h):
+        return
+    stil = _u.GetWindowLongPtrW(h, -16) & 0xFFFFFFFF
+    _alter_stil = stil
+    _u.SetWindowLongPtrW(h, -16, (stil & ~(WS_POPUP | WS_CAPTION | WS_THICKFRAME)) | WS_CHILD | WS_VISIBLE)
+    _u.SetParent(h, halter)
+
+
+def loesen(h) -> None:
+    """Zurück als normales Fenster (zum Anmelden, Beenden)."""
+    if not eingebettet(h):
+        return
+    _u.SetParent(h, None)
+    stil = _alter_stil if _alter_stil is not None else ((_u.GetWindowLongPtrW(h, -16) & 0xFFFFFFFF) & ~WS_CHILD
+                                                        | WS_POPUP | WS_CAPTION | WS_THICKFRAME)
+    _u.SetWindowLongPtrW(h, -16, stil & ~WS_CHILD)
+    _u.SetWindowPos(h, None, 0, 0, 0, 0, 0x0027)     # NOSIZE|NOMOVE|NOZORDER|FRAMECHANGED
+
+
+def _region(h, rechteck_im_fenster) -> None:
+    """Rest der alten Lösung: nichts mehr zu tun (Brave ignoriert Regionen)."""
+
+
+def ausschnitt() -> tuple:
+    """Teil der Karte für die Minimap (Wunsch 18.12.): (x, y, b, h) als Anteil der Webseite, Standard = alles."""
+    try:
+        x, y, b, h = (float(v) for v in ini.lesen(crew.INI, "Karte", "Ausschnitt", "0,0,1,1").split(","))
+    except ValueError:
+        return 0.0, 0.0, 1.0, 1.0
+    b, h = max(0.05, min(1.0, b)), max(0.05, min(1.0, h))
+    return max(0.0, min(1 - b, x)), max(0.0, min(1 - h, y)), b, h
+
+
+def ausschnitt_setzen(x: float, y: float, b: float, h: float) -> None:
+    pfade.daten_anlegen()
+    ini.schreiben(crew.INI, "Karte", "Ausschnitt", ",".join(f"{v:.4f}" for v in (x, y, b, h)))
+
+
+def zuschneiden(a, skala: float | None = None):
+    """Bild der Webseite (BGRA) -> erst die Ränder weg (wie bei T), dann der Minimap-Ausschnitt davon."""
+    if a is None:
+        return None
+    k = skala if skala is not None else _skala(fenster() or 0)
+    o, u, l, rr = (int(round(v * k)) for v in schnitt())
+    H, W = a.shape[:2]
+    if o + u < H - 16 and l + rr < W - 16:
+        a = a[o:H - u, l:W - rr]
+    x, y, b, h = ausschnitt()
+    H, W = a.shape[:2]
+    x0, y0 = int(round(x * W)), int(round(y * H))
+    x1, y1 = max(x0 + 8, int(round((x + b) * W))), max(y0 + 8, int(round((y + h) * H)))
+    return a[y0:min(H, y1), x0:min(W, x1)]
 
 
 def angeheftet_setzen(wert: bool) -> None:
@@ -159,8 +267,13 @@ def verstecken(h=0) -> None:
     h = h or fenster()
     if not h:
         return
-    global rechteck
-    rechteck = None
+    global rechteck, voll
+    rechteck = voll = None
+    if eingebettet(h):                                   # eingebettet bleibt sie – nur der Halter geht weg
+        winapi.ausblenden(halter)
+        winapi.immer_oben(halter, False)
+        offen = angemeldet_zeigen = False
+        return
     x, y = _versteck_lage()
     winapi.ausblenden(h)
     winapi.immer_oben(h, False)
@@ -175,16 +288,40 @@ def lage(r) -> tuple:
     return x + int(b * LAGE[0]), y + int(h * LAGE[1]), int(b * LAGE[2]), int(h * LAGE[3])
 
 
-def ueber_gta(r) -> bool:
-    """T geöffnet: Karte links über GTA, ganz oben, OHNE Fokus (der bleibt im Chat-Feld)."""
-    global offen, rechteck
+def ueber_gta(r, ganz: bool = False) -> bool:
+    """T geöffnet: Karte links über GTA, ganz oben, OHNE Fokus (der bleibt im Chat-Feld).
+    Ränder (Titelleiste, Kopf/Fuß der Seite) liegen außerhalb und werden per Fenster-Region weggeschnitten –
+    die Karte selbst bleibt genau so groß wie die Lage. ganz=True: ohne Schnitt (zum Einstellen der Ränder)."""
+    global offen, rechteck, voll
     h = fenster()
     if not h:
         return False
     x, y, b, hh = lage(r)
-    winapi.platzieren(h, x, y, b, hh, 4)                 # SW_SHOWNOACTIVATE
-    winapi.immer_oben(h, True)
-    rechteck = winapi.fenster_rechteck(h) or (x, y, b, hh)
+    if ganz:
+        o = u = l = rr = 0
+    else:
+        k = _skala(h)
+        o, u, l, rr = (int(round(v * k)) for v in schnitt())
+    vx, vy, vb, vh = x - l, y - o, b + l + rr, hh + o + u
+    if halter:
+        try:
+            einbetten(h)
+        except Exception as e:
+            protokoll(f"Karte: Einbetten ging nicht ({e!r})")
+    if eingebettet(h):
+        # Halter = sichtbarer Teil (bzw. ganze Seite beim Einstellen); Karte darin um die Ränder nach links/oben versetzt
+        if ganz:
+            winapi.platzieren(halter, vx, vy, vb, vh, 4)
+            _u.SetWindowPos(h, None, 0, 0, vb, vh, 0x0014)              # NOZORDER|NOACTIVATE
+        else:
+            winapi.platzieren(halter, x, y, b, hh, 4)
+            _u.SetWindowPos(h, None, -l, -o, vb, vh, 0x0014)
+        winapi.immer_oben(halter, True)
+    else:                                               # ohne Halter (Test/alt): ganzes Fenster, Ränder sichtbar
+        winapi.platzieren(h, x, y, b, hh, 4)              # SW_SHOWNOACTIVATE
+        winapi.immer_oben(h, True)
+        vx, vy, vb, vh = x, y, b, hh
+    rechteck, voll = (x, y, b, hh), ((vx, vy, vb, vh) if ganz or eingebettet(h) else (x, y, b, hh))
     offen = True
     return True
 
@@ -205,6 +342,12 @@ def anmelden() -> bool:
     b, hh = min(BREITE, bw - 80), min(HOEHE, bh - 120)
     winapi.ausblenden(h)
     winapi.ex_style_setzen(h, (winapi.ex_style(h) & ~0x80) | 0x40000)
+    try:
+        loesen(h)                                         # zum Anmelden wieder ein normales Fenster
+        if halter:
+            winapi.ausblenden(halter)
+    except Exception:
+        pass
     winapi.platzieren(h, (bw - b) // 2, (bh - hh) // 2, b, hh, 1)
     winapi.aktivieren(h)
     angemeldet_zeigen = True
@@ -215,6 +358,14 @@ def beenden() -> None:
     global _hwnd, offen, angemeldet_zeigen
     with _lock:
         pids = _prozesse()
+        try:
+            if _hwnd and eingebettet(_hwnd):
+                loesen(_hwnd)
+                winapi.schliessen(_hwnd)
+            if halter:
+                winapi.ausblenden(halter)
+        except Exception:
+            pass
         for h in winapi.fenster_liste(nur_sichtbare=False):
             if winapi.fenster_pid(h) in pids and winapi.fenster_klasse(h) == "Chrome_WidgetWin_1" \
                     and not winapi.hat_besitzer(h):

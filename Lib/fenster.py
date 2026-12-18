@@ -19,7 +19,7 @@ from Module import (antisave, arenagrind, arenawar, autos, cashflow, crew, gtaei
                     konten, makros, nacht, webkanal)
 from . import gta, ini, pfade, signale, sprache, timings, update, winapi, zeit
 from .version import VERSION
-from .chatoverlay import ChatEingabe, ChatOverlay, KartenLeiste, Minimap, schluessel as chat_schluessel
+from .chatoverlay import AusschnittRahmen, KartenHalter, ChatEingabe, ChatOverlay, KartenLeiste, Minimap, schluessel as chat_schluessel
 from .protokoll import protokoll
 from .sprache import ue
 from .ui import (F, Balken, Feld, InfoTipp, Liste, MonitorAnsicht, StringFeld, Text, auswahl, dunkel, frage, hinweis, schrift,
@@ -106,6 +106,7 @@ class Bote(QObject):
     overlay_taste = Signal()         # F7 in GTA: Chat-Overlay ein/aus (Wunsch 18.12.)
     beitreten_taste = Signal()       # F10 in GTA: Crew-Lobby beitreten (Wunsch 18.12.)
     update_fertig = Signal()         # Update entpackt -> neu starten
+    neustart_ohne_update = Signal()  # Umschalt+F12: nachgesehen, kein Update -> normal neu starten
     commend_taste = Signal()         # F11 in GTA: Crew commenden (Wunsch 18.12.)
 
 
@@ -701,6 +702,9 @@ class HubFenster(QWidget):
         self.sprache_de = Text(self, 22, y, 26, None, "DE", groesse=9, fg=F.GEDIMMT)
         Text(self, 48, y, 14, None, "|", groesse=9, fg=F.AUS, ausrichtung="mitte")
         self.sprache_en = Text(self, 62, y, 26, None, "EN", groesse=9, fg=F.GEDIMMT, ausrichtung="mitte")
+        # Wunsch 18.12.: Version immer sichtbar (Klick -> Einstellungen, dort Update)
+        self.version_text = Text(self, 92, y, 80, None, "v" + VERSION, groesse=8, fg=F.LEISE, ausrichtung="rechts")
+        self.version_text.geklickt.connect(lambda: self.seite_zeigen("einstellungen"))
         self.sprache_de.geklickt.connect(lambda: self.hub.sprache_wechseln("de"))
         self.sprache_en.geklickt.connect(lambda: self.hub.sprache_wechseln("en"))
 
@@ -1791,7 +1795,7 @@ class HubFenster(QWidget):
         self.es_upd_auto = s.text(CX + GW - 150, uy, 150, 30, "", groesse=9, gewicht=700, fg=F.GEDIMMT, bg=F.BG2,
                                   ausrichtung="mitte", mitte=True)
         self.es_upd_auto.geklickt.connect(self.es_update_auto_klick)
-        self.es_upd_auto.setToolTip(ue("Neue Versionen selbst installieren – nur wenn GTA zu ist und nichts läuft"))
+        self.es_upd_auto.setToolTip(ue("Neue Versionen selbst installieren, sobald nichts läuft (auch mit offenem GTA)"))
         self.es_upd = s.text(CX + GW - 150 - 8 - je(170, 210), uy, je(170, 210), 30, "", groesse=9, gewicht=700,
                              fg=F.WEISS, bg=F.BTN_BLAU, ausrichtung="mitte", mitte=True)
         self.es_upd.geklickt.connect(self.hub.update_klick)
@@ -2848,7 +2852,7 @@ class HubFenster(QWidget):
             return ue("GTA Hub {1} · {2} ist da – dieser Ordner ist ein Git-Ordner: per git aktualisieren", v,
                       update.neueste), F.GEDIMMT
         if st == "neu":
-            warte = "" if self.hub.update_darf() else ue(" – automatisch, sobald GTA zu ist und nichts läuft") \
+            warte = "" if self.hub.update_darf() else ue(" – automatisch, sobald nichts mehr läuft") \
                 if update.automatisch() else ""
             return ue("GTA Hub {1} · Neue Version {2} verfügbar", v, update.neueste) + warte, F.GELB
         if st == "laedt":
@@ -3050,6 +3054,15 @@ class HubFenster(QWidget):
         en = sprache.aktiv == "en"
         self.sprache_de.farbe(F.AUS if en else F.TEXT)
         self.sprache_en.farbe(F.TEXT if en else F.AUS)
+        if update.stand == "neu":
+            self.version_text.farbe(F.GELB)
+            self.version_text.setzen(f"v{VERSION} → {update.neueste}")
+        elif update.stand == "laedt":
+            self.version_text.farbe(F.TUERKIS)
+            self.version_text.setzen(f"↓ {update.neueste}")
+        else:
+            self.version_text.farbe(F.LEISE)
+            self.version_text.setzen("v" + VERSION)
 
     def _cf_fluessig(self) -> None:
         if self.seite != "cashflow" or not self.isVisible():
@@ -3503,6 +3516,9 @@ class Hub(QObject):
         # Karte bei T (Wunsch 18.12.)
         self.karten_leiste = KartenLeiste(self.karte_klick)
         self.minimap = Minimap()
+        self.karten_rahmen = AusschnittRahmen(lambda a: karte.ausschnitt_setzen(*a))
+        self.karten_halter = KartenHalter()
+        karte.halter = self.karten_halter.hwnd()          # Karte bei T steckt hier drin (Ränder abgeschnitten)
         if karte.angeheftet():
             self.minimap.laden(karte.minimap_datei())
         self.chat_eingabe.erlaubt = self.karte_erlaubt
@@ -3530,6 +3546,7 @@ class Hub(QObject):
         self.takt.start(500)
         self._upd_naechste = time.monotonic() + UPDATE_ERSTE
         self.bote.update_fertig.connect(self.update_neustart)
+        self.bote.neustart_ohne_update.connect(lambda: self.neu_laden(nachgesehen=True))
 
     # --- Anzeige ---------------------------------------------------------------
     def _takt(self) -> None:
@@ -3551,8 +3568,8 @@ class Hub(QObject):
 
     # --- Updates (Wunsch 18.12.) ----------------------------------------------------
     def update_darf(self) -> bool:
-        """Automatisch nur, wenn GTA zu ist und nichts läuft – ein Neustart mitten im Spiel stört."""
-        return not (gta.gta_da() or cashflow.aktiv() or gtastart.laeuft or makros.laeuft or arenagrind.laeuft()
+        """Automatisch, sobald nichts läuft (Wunsch 18.12.: auch mit offenem GTA – der Hub startet nur kurz neu)."""
+        return not (cashflow.aktiv() or gtastart.laeuft or makros.laeuft or arenagrind.laeuft()
                     or antisave.aktiv() or gtaeinstellungen.geaendert or crew.laeuft or kanal.sendet)
 
     def update_takt(self) -> None:
@@ -3628,7 +3645,29 @@ class Hub(QObject):
 
     # --- Karte bei T (Wunsch 18.12.) ------------------------------------------------------------------------------
     def karte_erlaubt(self, h) -> bool:
-        return bool(h) and (karte.gehoert(h) or h == int(self.karten_leiste.winId()))
+        return bool(h) and (karte.gehoert(h) or h in (int(self.karten_leiste.winId()), int(self.karten_rahmen.winId()),
+                                                       karte.halter))
+
+    def _rahmen_zeigen(self) -> None:
+        """Minimap an: gestrichelter Rahmen über der Karte = was in die Minimap kommt (klickt durch)."""
+        k = karte.fenster()
+        rand = getattr(self.karten_leiste, "rand_an", False)
+        r = karte.voll if k and karte.offen and (karte.angeheftet() or rand) else None
+        if not r:
+            if self.karten_rahmen.isVisible():
+                self.karten_rahmen.hide()
+            self.karten_leiste.rahmen_an = False
+            self.karten_rahmen.bearbeiten_setzen(False)
+            return
+        if not rand:
+            self.karten_rahmen.art = "mini"
+            self.karten_rahmen.a = karte.ausschnitt()
+        # Ränder einstellen: über der ganzen Seite; Minimap-Ausschnitt: nur über dem sichtbaren Teil
+        self.karten_rahmen.setGeometry(*(r if rand else (karte.rechteck or r)))
+        if not self.karten_rahmen.isVisible():
+            self.karten_rahmen.show()
+        self.karten_rahmen.raise_()
+        self.karten_leiste.raise_()
 
     def karte_auf(self, r) -> None:
         """T: Karte links über GTA (ohne Fokus) + Leiste darüber. Läuft der Karten-Browser noch nicht: starten."""
@@ -3637,6 +3676,7 @@ class Hub(QObject):
         if not karte.fenster():
             threading.Thread(target=karte.starten, daemon=True, name="Karte-Start").start()
             return
+        self._karte_r = r
         if karte.ueber_gta(r):
             x, y, b, _h = karte.lage(r)
             self.karten_leiste.minimap_an = karte.angeheftet()
@@ -3644,40 +3684,102 @@ class Hub(QObject):
             self.karten_leiste.ueber(x, y, b, max(0.75, r[3] / 1080))
             self.karten_leiste.show()
             self.karten_leiste.raise_()
+            self.karten_leiste.rahmen_an = False
+            self.karten_leiste.rand_an = False
+            self.karten_rahmen.art = "mini"
+            self.karten_rahmen.bearbeiten_setzen(False)
+            self._rahmen_zeigen()
             if self.minimap.isVisible():
                 self.minimap.hide()
 
     def karte_zu(self) -> None:
+        if karte.offen and karte.angeheftet():
+            self._minimap_bild()                         # Minimap an: was du zuletzt gesehen hast, wird die Minimap
         if self.karten_leiste.isVisible():
             self.karten_leiste.hide()
+        if self.karten_rahmen.isVisible():
+            self.karten_rahmen.hide()
+        self.karten_rahmen.bearbeiten_setzen(False)
         if karte.offen:
             threading.Thread(target=karte.verstecken, daemon=True).start()
         g = self.chat_eingabe.gta
         if g and winapi.existiert(g) and karte.gehoert(winapi.vordergrund()):
             winapi.aktivieren(g)                         # aus der Karte heraus geschlossen: zurück in GTA
 
+    def _minimap_bild(self) -> bool:
+        import cv2
+        a = karte.zuschneiden(karte.bild())                # nur der gewählte Ausschnitt (Wunsch 18.12.)
+        if a is None or not a.size:
+            return False
+        pfade.daten_anlegen()
+        cv2.imwrite(karte.minimap_datei(), cv2.cvtColor(a, cv2.COLOR_BGRA2BGR))
+        self.minimap.laden(karte.minimap_datei())
+        return True
+
     def karte_klick(self, was: str) -> None:
+        """Wunsch 18.12.: EIN Schalter. An = Bild jetzt + bei jedem T-Schließen neu (was du zuletzt gesehen hast).
+        Aus = Minimap weg (auch die Datei bleibt, aber nichts wird mehr gezeigt)."""
         if was == "zu":
             self.chat_eingabe.abbrechen()
-        elif was == "loesen":
+            return
+        if was == "rand":                                 # Ränder (Titelleiste/Kopf/Fuß) einstellen an/aus
+            r = getattr(self, "_karte_r", None)
+            if not r:
+                return
+            an = not getattr(self.karten_leiste, "rand_an", False)
+            self.karten_leiste.rand_an = an
+            self.karten_leiste.rahmen_an = False
+            if an:
+                karte.ueber_gta(r, ganz=True)             # ganze Seite zeigen, Rahmen = was bleibt
+                v = karte.voll
+                k = karte._skala(karte.fenster())
+                o, u, l, rr = (x * k for x in karte.schnitt())
+                b, h = v[2], v[3]
+                self.karten_rahmen.art = "rand"
+                self.karten_rahmen.a = (l / b, o / h, max(0.1, 1 - (l + rr) / b), max(0.1, 1 - (o + u) / h))
+                self.karten_rahmen.bearbeiten_setzen(True)
+                self.karten_leiste.hinweis = ue("Rahmen auf die Karte ziehen – der Rest ist bei T weg")
+            else:
+                v = karte.voll
+                k = karte._skala(karte.fenster())
+                x, y, bb, hh = self.karten_rahmen.a
+                karte.schnitt_setzen(y * v[3] / k, (1 - y - hh) * v[3] / k, x * v[2] / k, (1 - x - bb) * v[2] / k)
+                self.karten_rahmen.art = "mini"
+                self.karten_rahmen.bearbeiten_setzen(False)
+                karte.ueber_gta(r)
+                self.karten_leiste.hinweis = ue("✓ Ränder gespeichert")
+            self._rahmen_zeigen()
+            self.karten_leiste.update()
+            return
+        if was == "rahmen":                               # Ausschnitt bearbeiten an/aus
+            an = not getattr(self.karten_leiste, "rahmen_an", False)
+            self.karten_leiste.rahmen_an = an
+            self.karten_rahmen.bearbeiten_setzen(an)
+            if an:
+                self.karten_leiste.hinweis = ue("Rahmen ziehen – nur das kommt in die Minimap")
+            else:
+                karte.ausschnitt_setzen(*self.karten_rahmen.a)
+                self._minimap_bild()
+                self.karten_leiste.hinweis = ue("✓ Ausschnitt gespeichert")
+            self.karten_leiste.update()
+            return
+        if was != "pin":
+            return
+        if karte.angeheftet():
             karte.angeheftet_setzen(False)
             self.minimap.hide()
             self.karten_leiste.minimap_an = False
-            self.karten_leiste.update()
-        elif was == "anheften":
-            import cv2
-            a = karte.bild()
-            if a is None or not a.size:
-                self.karten_leiste.hinweis = ue("Kein Bild – Karte lädt noch?")
-            else:
-                pfade.daten_anlegen()
-                cv2.imwrite(karte.minimap_datei(), cv2.cvtColor(a, cv2.COLOR_BGRA2BGR))
-                karte.angeheftet_setzen(True)
-                self.minimap.laden(karte.minimap_datei())
-                self.karten_leiste.minimap_an = True
-                self.karten_leiste.hinweis = ue("✓ Angeheftet")
-                protokoll("Karte: Bild als Minimap angeheftet")
-            self.karten_leiste.update()
+            self.karten_leiste.hinweis = ue("Minimap aus – nichts mehr über GTA")
+            protokoll("Karte: Minimap gelöst")
+        elif self._minimap_bild():
+            karte.angeheftet_setzen(True)
+            self.karten_leiste.minimap_an = True
+            self.karten_leiste.hinweis = ue("✓ Was du hier zuletzt siehst, bleibt als Minimap über GTA")
+            protokoll("Karte: Minimap angeheftet")
+        else:
+            self.karten_leiste.hinweis = ue("Kein Bild – Karte lädt noch?")
+        self._rahmen_zeigen()
+        self.karten_leiste.update()
 
     def minimap_takt(self) -> None:
         """Angeheftete Karte über GTA – nur wenn GTA vorne ist, T zu und kein Skript freie Sicht braucht."""
@@ -4602,7 +4704,7 @@ class Hub(QObject):
             subprocess.Popen(["msiexec.exe", "/i", pfade.TREIBER_MSI])
 
     # --- Neu laden / Beenden ---------------------------------------------------
-    def neu_laden(self) -> None:
+    def neu_laden(self, nachgesehen: bool = False) -> None:
         """Umschalt+F12: Hub neu starten, damit geänderte Dateien geladen werden. Nie mitten in
         etwas Laufendem."""
         if cashflow.aktiv() or gtastart.laeuft or makros.laeuft or arenagrind.laeuft():
@@ -4617,6 +4719,18 @@ class Hub(QObject):
         if update.stand == "neu" and not update.git_ordner():
             protokoll(f"Umschalt+F12: installiere erst das Update auf {update.neueste}")
             self._update_starten()                       # startet danach selbst neu (update_fertig)
+            return
+        if not nachgesehen and not update.git_ordner() and update.stand not in ("laedt", "fertig"):
+            # Wunsch 18.12.: Umschalt+F12 holt die neueste Version – erst kurz bei GitHub nachsehen
+            self.info(ue("Sehe nach Updates …"), 2500)
+            def nachsehen():
+                if update.pruefen() == "neu":
+                    protokoll(f"Umschalt+F12: Update auf {update.neueste} gefunden – installiere")
+                    if update.installieren():
+                        self.bote.update_fertig.emit()
+                        return
+                self.bote.neustart_ohne_update.emit()
+            threading.Thread(target=nachsehen, daemon=True, name="Update-Umschalt-F12").start()
             return
         fehler = self.neu_starten(not self.fenster.isVisible())
         if fehler:

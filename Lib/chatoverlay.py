@@ -264,6 +264,8 @@ class ChatOverlay(QWidget):
     ALT_GROESSE = 0.78           # … und werden so viel kleiner (neue fallen auf, alte nehmen weniger Platz)
     MAX_ZEILEN = 3               # ohne T: lange Nachrichten nach so vielen Zeilen mit „…“ kürzen (mit T: ganz)
     OFFEN_ZU = 160               # ms: T zu -> Nachrichten schrumpfen so weich zurück
+    ZITAT_BREITE = 0.66          # Antwort-Zitat / Name höchstens so breit (Anteil) – nie unter „↩ ANTWORTEN“
+    KANTE_ZEIT = 200             # ms: breitere Nachricht kommt -> linke Kante schnellt in dieser Zeit hin und steht
     PUNKT_PULS = 4000            # eingeklappt (F7): so lange pulsiert der Punkt nach einer neuen Nachricht
     EINBLENDEN = 380
     MELDUNG = 5000               # „Gesendet …“ oben so lange
@@ -293,6 +295,7 @@ class ChatOverlay(QWidget):
         self._unten = 0.0                        # Unterkante der untersten Nachricht (Aufbau von unten)
         self._x0 = None                          # gemeinsame linke Kante (gleitet, wenn eine breitere Nachricht kommt)
         self._x0_ziel = 0.0
+        self._x0_von, self._x0_seit = 0.0, 0.0
         self.ausblenden = kanal.alte_ausblenden()
         self.auswahl = ""                        # Schlüssel der Nachricht, auf die geantwortet wird
         self.gesendet_um = 0.0                   # Eingabe hat gesendet -> Meldung oben zeigen
@@ -642,14 +645,15 @@ class ChatOverlay(QWidget):
         y = abstand
         if n.get("antwort"):
             fk = QFontMetricsF(f["klein"])
-            t = fk.elidedText("↪ " + n["antwort"], Qt.TextElideMode.ElideRight, breite)
+            # Wunsch 18.12.: Zitat nicht bis zum Rand – rechts bleibt Platz (dort sitzt beim Auswählen „↩ ANTWORTEN“)
+            t = fk.elidedText("↪ " + n["antwort"], Qt.TextElideMode.ElideRight, breite * self.ZITAT_BREITE)
             y += fk.ascent()
             teile.append(("t", _T(links, y, t, f["klein"], "C3CBD6")))
             y += fk.descent() + 2 * s
         if autor and not folge:
             fn, fz = QFontMetricsF(f["name"]), QFontMetricsF(f["zeit"])
             y += fn.ascent()
-            name = fn.elidedText(autor, Qt.TextElideMode.ElideRight, breite * 0.75)
+            name = fn.elidedText(autor, Qt.TextElideMode.ElideRight, breite * self.ZITAT_BREITE)
             tn = _T(links, y, name, f["name"], farbe, verlauf=farbe)
             teile.append(("t", tn))
             if n.get("zeit"):
@@ -745,7 +749,7 @@ class ChatOverlay(QWidget):
         if self._zu_seit:
             a = (jetzt - self._zu_seit) / self.OFFEN_ZU
             if a < 1:
-                return 1 - a * a
+                return (1 - a) ** 3                      # spiegelbildlich: schnell klein, dann stehen
         return 0.0
 
     # --- Eingeklappt (F7): nur ein Punkt ------------------------------------------------------------------------
@@ -791,9 +795,9 @@ class ChatOverlay(QWidget):
         if zu:                                   # eingeklappt: nur der Punkt zählt
             werte, bewegt = (round(jetzt / 16) if puls else bool(neu),), bool(puls)
         oa = 0.0 if zu else self._offen_anteil(jetzt)          # T auf/zu: Größe/Farbe gleiten (Wunsch 18.12.)
-        bewegt = bewegt or 0 < oa < 1 or (self._x0 is not None and abs(self._x0 - self._x0_ziel) >= 0.5)
+        bewegt = bewegt or 0 < oa < 1 or bool(self._x0_seit)
         sig = (werte, self.offen, self.auswahl, meld, info, bool(self._lade_bis), self._neuere, kanal.sendet,
-               round(self._dunkel(jetzt) * 255), round(oa * 100), self.ausblenden,
+               round(self._dunkel(jetzt) * 255), round(oa * 2000), self.ausblenden, round(self._x0 or 0, 1),
                kanal.daten["kanal"], kanal.daten["hinweis"])
         if erzwingen or sig != self._sig:
             self._sig = sig
@@ -824,7 +828,7 @@ class ChatOverlay(QWidget):
         for b in reversed(self._bloecke):
             a, dy, f = self._zustand(b, jetzt)
             sk = self.ALT_GROESSE + (1 - self.ALT_GROESSE) * f
-            hs = round(b["h"] * sk)
+            hs = b["h"] * sk if sk < 0.999 else b["h"]   # beim Gleiten nicht auf ganze Pixel runden (sonst ruckelt es)
             y = unten - hs
             unten = y
             b["y"], b["hs"] = y, hs
@@ -835,11 +839,22 @@ class ChatOverlay(QWidget):
         # Wunsch 18.12.: linksbündig mit EINER gemeinsamen Kante – so weit rechts, wie die breiteste Nachricht erlaubt
         # (kein leerer Streifen rechts, kein Zickzack). Kommt eine breitere, gleitet die Kante weich nach links.
         sichtbar = [(b, sk) for b, a, _dy, _f, sk, _y in lagen if a > 0.01]
-        self._x0_ziel = max(0.0, min((rechts - b.get("inhalt", self.width()) * sk for b, sk in sichtbar), default=0.0))
-        if self._x0 is None or abs(self._x0 - self._x0_ziel) < 0.5:
-            self._x0 = self._x0_ziel
+        ziel = max(0.0, min((rechts - b.get("inhalt", self.width()) * sk for b, sk in sichtbar), default=0.0))
+        waechst = any(0.001 < sk < 0.999 for _b, sk in sichtbar)
+        if self._x0 is None or waechst:
+            # Größen gleiten gerade (T auf/zu, Ausgrauen) – die sind schon weich: Kante folgt direkt, ohne Nachlauf
+            self._x0 = self._x0_ziel = ziel
+            self._x0_seit = 0.0
         else:
-            self._x0 += (self._x0_ziel - self._x0) * 0.22
+            if abs(ziel - self._x0_ziel) >= 0.5:         # Sprung (neue breitere Nachricht): weich, aber zügig hin
+                self._x0_von, self._x0_ziel, self._x0_seit = self._x0, ziel, jetzt
+            if self._x0_seit:
+                a = min(1.0, (jetzt - self._x0_seit) / self.KANTE_ZEIT)
+                self._x0 = self._x0_von + (self._x0_ziel - self._x0_von) * (1 - (1 - a) ** 3)
+                if a >= 1:
+                    self._x0, self._x0_seit = self._x0_ziel, 0.0
+            else:
+                self._x0 = self._x0_ziel
         x0 = self._x0
         if self.offen:                                   # unsichtbare Fläche: Klicks zwischen den Zeilen landen hier
             p.fillRect(self.rect(), QColor(0, 0, 0, 1))
@@ -861,7 +876,7 @@ class ChatOverlay(QWidget):
             if f < 0.999:
                 grau = b.get("grau") or self._grau_bild(b)
             if sk >= 0.999:
-                ziele = [(round(x0), y - b["rand"])]
+                ziele = [(round(x0), round(y) - b["rand"])]
             else:
                 ziele = None
             for pm, deck in ((bild, a * f), (grau if f < 0.999 else None, a * (1 - f))):
@@ -887,7 +902,7 @@ class ChatOverlay(QWidget):
         if not self.offen or not self._dunkel_seit:
             return 0.0
         a = max(0.0, min(1.0, (jetzt - self._dunkel_seit) / self.DUNKEL_EIN))
-        return 1 - (1 - a) ** 2
+        return 1 - (1 - a) ** 3                          # schnell hin, dann stehen (kein Nachzuckeln)
 
     def _dunkel_malen(self, p: QPainter, a: float, x0: float = 0.0) -> None:
         """Mit T: leicht dunkle, durchsichtige Fläche hinter dem Chat (besser lesbar) – nach oben weich auslaufend,
@@ -1399,9 +1414,8 @@ class ChatEingabe(QWidget):
 
 # --- Karte bei T (Wunsch 18.12.) -----------------------------------------------------------------------------------
 class KartenLeiste(QWidget):
-    """Schmale Leiste über der Karte: 📌 Anheften (Bild als Minimap), Minimap aus, ✕. Nimmt nie den Fokus –
-    Klicks gehen trotzdem (WS_EX_NOACTIVATE), das Chat-Feld bleibt aktiv."""
-    KNOEPFE = (("anheften", "📌  Als Minimap anheften"), ("loesen", "Minimap aus"), ("zu", "✕"))
+    """Schmale Leiste über der Karte: EIN Schalter „📌 Minimap“ (an = was du bei T zuletzt auf der Karte siehst, steht
+    danach als Minimap über GTA) und ✕. Nimmt nie den Fokus – Klicks gehen trotzdem (WS_EX_NOACTIVATE)."""
 
     def __init__(self, klick):
         super().__init__(None, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
@@ -1424,13 +1438,24 @@ class KartenLeiste(QWidget):
     def _bauen(self) -> list:
         s, f = self._s, gta_schrift(14 * self._s, "fett")
         fm = QFontMetricsF(f)
-        x, felder = 0.0, []
-        for k, t in self.KNOEPFE:
-            if k == "loesen" and not getattr(self, "minimap_an", False):
-                continue
-            w = fm.horizontalAdvance(ue(t)) + 22 * s
-            felder.append((k, QRectF(x, 0, w, self.height()), ue(t)))
-            x += w + 6 * s
+        an = getattr(self, "minimap_an", False)
+        pin = ue("📌  Minimap: an") if an else ue("📌  Als Minimap anheften")
+        if an and self._hover == "pin":
+            pin = ue("✕  Minimap lösen")
+        breit = max(fm.horizontalAdvance(ue(t)) for t in ("📌  Minimap: an", "📌  Als Minimap anheften",
+                                                            "✕  Minimap lösen")) + 22 * s
+        felder = [("pin", QRectF(0, 0, breit, self.height()), pin)]
+        x = breit + 6 * s
+        t = ue("✓  Ränder fertig") if getattr(self, "rand_an", False) else ue("⬚  Ränder")
+        bw = max(fm.horizontalAdvance(ue("✓  Ränder fertig")), fm.horizontalAdvance(ue("⬚  Ränder"))) + 22 * s
+        felder.append(("rand", QRectF(x, 0, bw, self.height()), t))
+        x += bw + 6 * s
+        if an:                                           # Ausschnitt nur, wenn es eine Minimap gibt
+            t = ue("✓  Ausschnitt fertig") if getattr(self, "rahmen_an", False) else ue("✂  Ausschnitt")
+            bw = max(fm.horizontalAdvance(ue("✓  Ausschnitt fertig")), fm.horizontalAdvance(ue("✂  Ausschnitt"))) + 22 * s
+            felder.append(("rahmen", QRectF(x, 0, bw, self.height()), t))
+            x += bw + 6 * s
+        felder.append(("zu", QRectF(x, 0, fm.horizontalAdvance("✕") + 22 * s, self.height()), "✕"))
         return felder
 
     def paintEvent(self, e) -> None:
@@ -1439,17 +1464,25 @@ class KartenLeiste(QWidget):
         s, f = self._s, gta_schrift(14 * self._s, "fett")
         fm = QFontMetricsF(f)
         self._felder = self._bauen()
+        an = getattr(self, "minimap_an", False)
         for k, r, t in self._felder:
-            grund = (TUERKIS if k == "anheften" else "2A2F3A") if self._hover != k else (hell(TUERKIS, 0.25).name()[1:]
-                                                                                      if k == "anheften" else "3A4150")
+            hov = self._hover == k
+            if k == "pin" and an:                       # an: grün; beim Drüberfahren rot = „lösen“
+                grund, schr = ("C2410C", WEISS) if hov else (GRUEN, "0B1220")
+            elif k == "pin":
+                grund, schr = (hell(TUERKIS, 0.25).name()[1:] if hov else TUERKIS), "0B1220"
+            elif (k == "rahmen" and getattr(self, "rahmen_an", False)) or (k == "rand" and getattr(self, "rand_an", False)):
+                grund, schr = (hell(GRUEN, 0.2).name()[1:] if hov else GRUEN), "0B1220"
+            else:
+                grund, schr = ("3A4150" if hov else "2A2F3A"), WEISS
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(farbe_a(grund, 235))
             p.drawRoundedRect(r, 6 * s, 6 * s)
-            schrift(p, r.left() + 11 * s, r.top() + (r.height() + fm.ascent() - fm.descent()) / 2, t, f,
-                    "0B1220" if k == "anheften" else WEISS)
+            schrift(p, r.left() + 11 * s, r.top() + (r.height() + fm.ascent() - fm.descent()) / 2, t, f, schr)
         if self.hinweis:
             x = (self._felder[-1][1].right() + 12 * s) if self._felder else 0
-            schrift(p, x, (self.height() + fm.ascent() - fm.descent()) / 2, self.hinweis, f, GRUEN)
+            schrift(p, x, (self.height() + fm.ascent() - fm.descent()) / 2, self.hinweis, f,
+                    GRUEN if self.hinweis.startswith("✓") else "C3CBD6")
         p.end()
 
     def _wo(self, pos) -> str:
@@ -1525,3 +1558,144 @@ class Minimap(QWidget):
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawRoundedRect(r, 8, 8)
         p.end()
+
+
+class AusschnittRahmen(QWidget):
+    """Rahmen über der Karte (Wunsch 18.12.): zeigt, welcher Teil der Webseite in die Minimap kommt. Normal klickt er
+    durch (die Karte bleibt bedienbar); mit „✂ Ausschnitt“ kann man ihn an Kanten/Ecken ziehen und verschieben."""
+    RAND = 10
+
+    def __init__(self, geaendert):
+        super().__init__(None, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
+                         | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.WindowDoesNotAcceptFocus)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setWindowTitle("GTA Hub Minimap-Ausschnitt")
+        self.setMouseTracking(True)
+        self.geaendert = geaendert
+        self.a = (0.0, 0.0, 1.0, 1.0)
+        self.bearbeiten = False
+        self.art = "mini"                    # "mini" = Minimap-Ausschnitt, "rand" = was bei T von der Seite bleibt
+        self._zug = None
+
+    def bearbeiten_setzen(self, an: bool) -> None:
+        self.bearbeiten = an
+        if self.testAttribute(Qt.WidgetAttribute.WA_WState_Created):
+            h = int(self.winId())
+            ex = winapi.ex_style(h) | 0x08000000 | 0x80000          # NOACTIVATE, LAYERED
+            winapi.ex_style_setzen(h, (ex & ~0x20) if an else (ex | 0x20))   # TRANSPARENT = Klicks gehen durch
+        self.update()
+
+    def showEvent(self, e) -> None:
+        super().showEvent(e)
+        self.bearbeiten_setzen(self.bearbeiten)
+
+    def _r(self) -> QRectF:
+        x, y, b, h = self.a
+        return QRectF(x * self.width(), y * self.height(), b * self.width(), h * self.height())
+
+    def paintEvent(self, e) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        r = self._r()
+        if self.bearbeiten:                              # außerhalb abdunkeln, damit der Ausschnitt klar ist
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(0, 0, 0, 120))
+            weg = QPainterPath()
+            weg.addRect(QRectF(self.rect()))
+            innen = QPainterPath()
+            innen.addRect(r)
+            p.drawPath(weg.subtracted(innen))
+        else:
+            p.fillRect(self.rect(), QColor(0, 0, 0, 1))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(farbe_a(GRUEN if self.bearbeiten else TUERKIS, 230 if self.bearbeiten else 150), 2,
+                      Qt.PenStyle.SolidLine if self.bearbeiten else Qt.PenStyle.DashLine))
+        p.drawRect(r.adjusted(1, 1, -1, -1))
+        if self.bearbeiten:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(farbe_a(GRUEN, 255))
+            for px, py in ((r.left(), r.top()), (r.right(), r.top()), (r.left(), r.bottom()), (r.right(), r.bottom()),
+                           (r.center().x(), r.top()), (r.center().x(), r.bottom()), (r.left(), r.center().y()),
+                           (r.right(), r.center().y())):
+                p.drawEllipse(QPointF(px, py), 5, 5)
+            f = gta_schrift(15, "fett")
+            t = QFontMetricsF(f).elidedText(ue("Minimap-Ausschnitt – Ecken/Kanten ziehen, Mitte verschieben")
+                                            if self.art == "mini" else
+                                            ue("Was bei T bleibt – Kanten ziehen (Titelleiste, Kopf, Fuß weg)"),
+                                            Qt.TextElideMode.ElideRight, max(0.0, r.width() - 20))
+            schrift(p, r.left() + 10, r.top() + 22, t, f, WEISS)
+        p.end()
+
+    def _wo(self, pos) -> str:
+        r, d = self._r(), self.RAND
+        x, y = pos.x(), pos.y()
+        l, rr = abs(x - r.left()) <= d, abs(x - r.right()) <= d
+        o, u = abs(y - r.top()) <= d, abs(y - r.bottom()) <= d
+        drin_x = r.left() - d <= x <= r.right() + d
+        drin_y = r.top() - d <= y <= r.bottom() + d
+        k = ("o" if o and drin_x else "u" if u and drin_x else "") + ("l" if l and drin_y else "r" if rr and drin_y else "")
+        return k or ("m" if r.contains(pos) else "")
+
+    def mousePressEvent(self, e) -> None:
+        if self.bearbeiten:
+            w = self._wo(e.position())
+            if w:
+                self._zug = (w, e.position(), self.a)
+
+    def mouseMoveEvent(self, e) -> None:
+        if not self.bearbeiten:
+            return
+        pos = e.position()
+        if not self._zug:
+            w = self._wo(pos)
+            form = {"l": Qt.CursorShape.SizeHorCursor, "r": Qt.CursorShape.SizeHorCursor, "o": Qt.CursorShape.SizeVerCursor,
+                    "u": Qt.CursorShape.SizeVerCursor, "ol": Qt.CursorShape.SizeFDiagCursor, "ur": Qt.CursorShape.SizeFDiagCursor,
+                    "or": Qt.CursorShape.SizeBDiagCursor, "ul": Qt.CursorShape.SizeBDiagCursor, "m": Qt.CursorShape.SizeAllCursor}
+            self.setCursor(form.get(w, Qt.CursorShape.ArrowCursor))
+            return
+        w, start, (x, y, b, h) = self._zug
+        dx = (pos.x() - start.x()) / max(1, self.width())
+        dy = (pos.y() - start.y()) / max(1, self.height())
+        mini = 0.08
+        l, o, r_, u = x, y, x + b, y + h
+        if w == "m":
+            l, r_ = l + dx, r_ + dx
+            o, u = o + dy, u + dy
+            if l < 0: r_, l = r_ - l, 0.0
+            if r_ > 1: l, r_ = l - (r_ - 1), 1.0
+            if o < 0: u, o = u - o, 0.0
+            if u > 1: o, u = o - (u - 1), 1.0
+        else:
+            if "l" in w: l = max(0.0, min(r_ - mini, l + dx))
+            if "r" in w: r_ = min(1.0, max(l + mini, r_ + dx))
+            if "o" in w: o = max(0.0, min(u - mini, o + dy))
+            if "u" in w: u = min(1.0, max(o + mini, u + dy))
+        self.a = (l, o, r_ - l, u - o)
+        self.update()
+
+    def mouseReleaseEvent(self, e) -> None:
+        if self._zug:
+            self._zug = None
+            self.geaendert(self.a)
+
+
+class KartenHalter(QWidget):
+    """Rahmen für die Karte bei T (Wunsch 18.12.): die Karte steckt als Kind darin, alles außerhalb (Titelleiste,
+    Kopf/Fuß der Seite) wird abgeschnitten. Nimmt nie den Fokus – Klicks/Mausrad gehen an die Karte."""
+
+    def __init__(self):
+        super().__init__(None, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
+                         | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.WindowDoesNotAcceptFocus)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self.setAttribute(Qt.WidgetAttribute.WA_NativeWindow)
+        self.setWindowTitle("GTA Hub Karte")
+        self.setStyleSheet("background:#1b1b1b;")
+        self.resize(400, 300)
+
+    def hwnd(self) -> int:
+        h = int(self.winId())
+        ex = winapi.ex_style(h)
+        if not ex & 0x08000000:
+            winapi.ex_style_setzen(h, ex | 0x08000000 | 0x80)          # NOACTIVATE, TOOLWINDOW
+        return h
