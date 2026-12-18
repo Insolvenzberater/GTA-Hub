@@ -15,11 +15,11 @@ from PySide6.QtGui import QAction, QIcon
 from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QInputDialog, QLabel, QLineEdit, QMenu, QProgressBar, QStyledItemDelegate,
                                QStyleOptionViewItem, QSystemTrayIcon, QTextBrowser, QWidget)
 
-from Module import (antisave, arenagrind, arenawar, autos, cashflow, crew, gtaeinstellungen, gtafenster, gtastart, gtaton, kanal,
+from Module import (antisave, arenagrind, arenawar, autos, cashflow, crew, gtaeinstellungen, gtafenster, gtastart, gtaton, kanal, karte,
                     konten, makros, nacht, webkanal)
 from . import gta, ini, pfade, signale, sprache, timings, update, winapi, zeit
 from .version import VERSION
-from .chatoverlay import ChatEingabe, ChatOverlay, schluessel as chat_schluessel
+from .chatoverlay import ChatEingabe, ChatOverlay, KartenLeiste, Minimap, schluessel as chat_schluessel
 from .protokoll import protokoll
 from .sprache import ue
 from .ui import (F, Balken, Feld, InfoTipp, Liste, MonitorAnsicht, StringFeld, Text, auswahl, dunkel, frage, hinweis, schrift,
@@ -718,6 +718,9 @@ class HubFenster(QWidget):
     # --------------------------------------------------------------------------
     CREW_SCHRITTE = '1.  In Discord: Rechtsklick auf den Kanal → „Link kopieren“ und unten einfügen. Mehrere Kanäle (Session 1, Session 2, dein Server …) wählst du im Dropdown\n2.  „Crew-Lobby beitreten“: Mit Kanal-Spiegel sucht der Hub die neueste Einladung unsichtbar im Browser, sonst in Discord. Discord kommt nur kurz für den Klick auf „Beitreten“, danach ist alles wie vorher\n3.  Nach der Ladeschnecke bestätigt er die Beitrittsfrage in GTA mit Enter\nLeise: gelesen und geklickt wird im Hintergrund, deine Maus bleibt, wo sie ist. Im Zweifel klickt er nichts.'
 
+    # kleines Fenster (18.12.: Platz für „Karte bei T“): dasselbe kürzer
+    CREW_SCHRITTE_KURZ = '1.  Discord: Rechtsklick auf den Kanal → „Link kopieren“, unten einfügen\n2.  „Beitreten“ / F10: tritt der neuesten Einladung bei, bestätigt mit Enter'
+
     def _seite_crew(self) -> None:
         s = self.seiten["crew"] = Seite(self)
         s.titel("Crew", ue("Crew-Lobby beitreten – über die GTA-Einladung im Discord-Kanal"), AKZENT["crew"])
@@ -726,9 +729,9 @@ class HubFenster(QWidget):
         self.cr_status = s.text(CX, y, LW, None, ue("● Bereit"), groesse=15, gewicht=700, fg=F.GEDIMMT)
         y0 = y = je(140, 196, 222)
         s.label(CX, y, LW, ue("SO GEHT'S"))
-        s.text(CX, y + 18, LW, je(150, 118, 128), ue(self.CREW_SCHRITTE), groesse=8 if GROESSE == "klein" else 9,
-               fg=F.TEXT, umbruch=True)
-        y += je(148, 136, 150)
+        s.text(CX, y + 18, LW, je(36, 118, 128), ue(self.CREW_SCHRITTE_KURZ if GROESSE == "klein" else self.CREW_SCHRITTE),
+               groesse=8 if GROESSE == "klein" else 9, fg=F.TEXT, umbruch=True)
+        y += je(58, 136, 150)
         # Wunsch 15.12.: mehrere Kanäle (Session 1, Session 2, Kumpel-Server …) – Dropdown + Link einfügen
         s.label(CX, y, LW, ue("DISCORD-KANAL"))
         hf = je(30, 36)
@@ -775,6 +778,24 @@ class HubFenster(QWidget):
         # Wunsch 18.12.: /commend geht immer in den gespiegelten Crew-Kanal (kein eigener Link mehr)
         yb = y + 18 + je(34, 40) + 8
         self.cr_c_meldung = s.text(CX, yb, LW, None, "", groesse=9, gewicht=600, fg=F.GEDIMMT)
+        # Wunsch 18.12.: Karte bei T (z. B. gtaweb.eu mit deinen Sammelobjekten), anheften als Minimap
+        y = yb + je(22, 34)
+        s.label(CX, y, LW, ue("KARTE BEI T  ·  WEBSEITE ÜBER GTA, 📌 ANHEFTEN = MINIMAP"))
+        hk2 = je(32, 38)
+        self.cr_kt = s.knopf(X1, y + 18, je(150, 190), "", F.BG2, F.AUS, hk2, je(9, 10))
+        self.cr_kt.geklickt.connect(self.crew_karte_klick)
+        self.cr_kt.setToolTip(ue("Mit T geht links neben dem Chat diese Webseite auf – scrollen, zoomen, abhaken. "
+                                    "„📌 Als Minimap anheften“ zeigt ein Bild davon dauerhaft über GTA"))
+        self.cr_karte_login = s.knopf(X1 + je(150, 190) + 8, y + 18, je(170, 210), ue("Anmelden / einrichten"),
+                                      F.BTN_NORM, F.TEXT, hk2, je(9, 10))
+        self.cr_karte_login.geklickt.connect(self.crew_karte_login)
+        self.cr_karte_login.setToolTip(ue("Zeigt die Karte als normales Fenster – dort einmal auf der Webseite anmelden, "
+                                          "dann lädt sie deine gesammelten Sachen. Der Login bleibt gespeichert"))
+        self.cr_karte_link = Feld(s, CX - s.OX, y + 18 + hk2 + 6, LW, je(28, 32), groesse=je(8, 10))
+        self.cr_karte_link.setStyleSheet(DB_FELD_STIL)
+        self.cr_karte_link.setPlaceholderText(ue("Link der Karte (leer = {1})", karte.STANDARD_LINK))
+        self.cr_karte_link.setText(ini.lesen(crew.INI, "Karte", "Link", ""))
+        self.cr_karte_link.textChanged.connect(lambda t: karte.link_setzen(t))
         self._commend_stand = ""
 
         # --- rechts: Kanal-Spiegel (Wunsch 13.12.) ----------------------------------------------------------
@@ -856,6 +877,9 @@ class HubFenster(QWidget):
                                else ue("👏  Crew commenden"))
         self.cr_nurlesen.farbe(F.TEXT if c_geht else F.AUS, F.BTN_NORM if c_geht else F.BG2)
         self.cr_c_meldung.setzen(crew.commend_meldung)
+        ka = karte.an()
+        self.cr_kt.setzen(ue("●  Karte bei T") if ka else ue("○  Karte bei T"))
+        self.cr_kt.farbe(F.TUERKIS if ka else F.GEDIMMT, F.TUERKIS_BG if ka else F.BG2)
         self.cr_c_meldung.farbe({"ok": F.GRUEN, "warn": F.GELB, "fehler": F.ROT}.get(crew.commend_art, F.GEDIMMT))
         # Kanal-Spiegel
         sp, ov = kanal.an(), kanal.overlay_an()
@@ -1020,6 +1044,22 @@ class HubFenster(QWidget):
         else:
             crew._setzen(ue("Keine settings.xml gefunden – GTA einmal starten"), "warn")
         self.hub.gta_exklusiv = False
+        self.aktualisieren()
+
+    def crew_karte_klick(self) -> None:
+        karte.an_setzen(not karte.an())
+        if karte.an() and gta.gta_da():
+            threading.Thread(target=karte.starten, daemon=True, name="Karte-Start").start()
+        self.aktualisieren()
+
+    def crew_karte_login(self) -> None:
+        if not karte.an():
+            karte.an_setzen(True)
+        if winapi.gta_aktiv():
+            crew._setzen(ue("Erst aus GTA heraus (Alt+Tab) – das Fenster käme sonst über GTA"), "warn")
+            return
+        threading.Thread(target=karte.anmelden, daemon=True, name="Karte-Anmelden").start()
+        crew._setzen(ue("Karte geht auf – auf der Webseite anmelden, dann einfach schließen oder offen lassen"), "ok")
         self.aktualisieren()
 
     def crew_commend_klick(self, senden: bool = False) -> None:
@@ -3460,6 +3500,13 @@ class Hub(QObject):
         self.chat_overlay = ChatOverlay()
         self.chat_eingabe = ChatEingabe(self.chat_overlay)
         self.bote.chat_rad.connect(self.chat_overlay.rad)       # Mausrad bei offener Eingabe (Maus-Hook)
+        # Karte bei T (Wunsch 18.12.)
+        self.karten_leiste = KartenLeiste(self.karte_klick)
+        self.minimap = Minimap()
+        if karte.angeheftet():
+            self.minimap.laden(karte.minimap_datei())
+        self.chat_eingabe.erlaubt = self.karte_erlaubt
+        self.chat_eingabe.bei_zu = self.karte_zu
         kanal.pause_wenn = lambda: (cashflow.sequenz_aktiv or arenagrind.laeuft() or arenawar.laeuft() or bool(autos.laeuft)
                                     or bool(gtafenster.laeuft) or gtastart.laeuft or crew.laeuft or crew.commend_laeuft
                                     or self.gta_modus_laeuft or self.db_test_laeuft)
@@ -3497,6 +3544,7 @@ class Hub(QObject):
             self.overlay.aktualisieren()
             self.antisave_overlay()
             self.kanal_overlay()
+            self.minimap_takt()
             self.update_takt()
         except Exception as e:
             protokoll(f"Anzeige: Fehler {e!r}")
@@ -3546,7 +3594,7 @@ class Hub(QObject):
         g = 0
         if soll:
             vorne = winapi.vordergrund()
-            if self.chat_eingabe.isVisible() and (vorne == int(self.chat_eingabe.winId()) or (
+            if self.chat_eingabe.isVisible() and (vorne == int(self.chat_eingabe.winId()) or self.karte_erlaubt(vorne) or (
                     self.chat_overlay.isVisible() and vorne == int(self.chat_overlay.winId()))):
                 g = self.chat_eingabe.gta                # Eingabe offen (auch: gerade aufs Overlay geklickt)
             elif winapi.gta_aktiv():
@@ -3576,6 +3624,74 @@ class Hub(QObject):
         r = winapi.innen_rechteck(g)
         if r and r[2] >= 400:
             self.chat_eingabe.oeffnen(g, r)
+            self.karte_auf(r)
+
+    # --- Karte bei T (Wunsch 18.12.) ------------------------------------------------------------------------------
+    def karte_erlaubt(self, h) -> bool:
+        return bool(h) and (karte.gehoert(h) or h == int(self.karten_leiste.winId()))
+
+    def karte_auf(self, r) -> None:
+        """T: Karte links über GTA (ohne Fokus) + Leiste darüber. Läuft der Karten-Browser noch nicht: starten."""
+        if not karte.an():
+            return
+        if not karte.fenster():
+            threading.Thread(target=karte.starten, daemon=True, name="Karte-Start").start()
+            return
+        if karte.ueber_gta(r):
+            x, y, b, _h = karte.lage(r)
+            self.karten_leiste.minimap_an = karte.angeheftet()
+            self.karten_leiste.hinweis = ""
+            self.karten_leiste.ueber(x, y, b, max(0.75, r[3] / 1080))
+            self.karten_leiste.show()
+            self.karten_leiste.raise_()
+            if self.minimap.isVisible():
+                self.minimap.hide()
+
+    def karte_zu(self) -> None:
+        if self.karten_leiste.isVisible():
+            self.karten_leiste.hide()
+        if karte.offen:
+            threading.Thread(target=karte.verstecken, daemon=True).start()
+        g = self.chat_eingabe.gta
+        if g and winapi.existiert(g) and karte.gehoert(winapi.vordergrund()):
+            winapi.aktivieren(g)                         # aus der Karte heraus geschlossen: zurück in GTA
+
+    def karte_klick(self, was: str) -> None:
+        if was == "zu":
+            self.chat_eingabe.abbrechen()
+        elif was == "loesen":
+            karte.angeheftet_setzen(False)
+            self.minimap.hide()
+            self.karten_leiste.minimap_an = False
+            self.karten_leiste.update()
+        elif was == "anheften":
+            import cv2
+            a = karte.bild()
+            if a is None or not a.size:
+                self.karten_leiste.hinweis = ue("Kein Bild – Karte lädt noch?")
+            else:
+                pfade.daten_anlegen()
+                cv2.imwrite(karte.minimap_datei(), cv2.cvtColor(a, cv2.COLOR_BGRA2BGR))
+                karte.angeheftet_setzen(True)
+                self.minimap.laden(karte.minimap_datei())
+                self.karten_leiste.minimap_an = True
+                self.karten_leiste.hinweis = ue("✓ Angeheftet")
+                protokoll("Karte: Bild als Minimap angeheftet")
+            self.karten_leiste.update()
+
+    def minimap_takt(self) -> None:
+        """Angeheftete Karte über GTA – nur wenn GTA vorne ist, T zu und kein Skript freie Sicht braucht."""
+        karte.ruhen(gta.gta_da())
+        soll = karte.angeheftet() and self.minimap.bild is not None and not self.vorher and not karte.offen \
+            and not self.chat_eingabe.isVisible() and winapi.gta_aktiv()
+        r = winapi.innen_rechteck(winapi.vordergrund()) if soll else None
+        if not r or r[2] < 400 or r[3] < 300:
+            if self.minimap.isVisible():
+                self.minimap.hide()
+            return
+        self.minimap.platzieren(r, karte.MINI)
+        if not self.minimap.isVisible():
+            self.minimap.show()
 
     def antisave_overlay(self) -> None:
         """Solange Anti-Save an ist: kleines rotes Overlay. Außer ein Skript braucht freie Sicht auf
@@ -4571,7 +4687,9 @@ class _ChatVorschau(QWidget):
         jetzt = zeit.jetzt()
         self.ov._kanal = kanal.daten.get("kanal") or "Vorschau"
         self.ov._n = n
-        self.ov._erst = {chat_schluessel(x): jetzt - 1000 for x in n}
+        # wie im Spiel: die zwei neuesten frisch, der Rest schon alt (grau/klein oder ausgeblendet)
+        self.ov._erst = {chat_schluessel(x): jetzt - (1000 if i >= len(n) - 2 else 600000) for i, x in enumerate(n)}
+        self.ov.ausblenden = kanal.alte_ausblenden()
         self.ov._geo = None
         self.ov.platzieren((0, 0, 1920, 1080))
         self.ov._bauen()
@@ -4716,7 +4834,10 @@ class ChatGroesseDialog(QDialog):
             sl.valueChanged.connect(lambda v, k=k: self._von_regler(k, v))
             self.regler[k] = (sl, lab, namen[k])
             y += 30
-        y += 8
+        self.haken = Text(self, x, y + 2, w, 26, "", groesse=10, gewicht=600, fg=F.TEXT)
+        self.haken.geklickt.connect(self._haken_klick)
+        self._haken_zeigen()
+        y += 34
         zu = Text(self, x, y, 200, 36, ue("Standard"), groesse=10, gewicht=700, fg=F.TEXT, bg=F.BTN_NORM,
                   ausrichtung="mitte", mitte=True)
         zu.geklickt.connect(lambda: self.vor.setzen(dict(kanal.GROESSE_STANDARD)))
@@ -4734,6 +4855,19 @@ class ChatGroesseDialog(QDialog):
     def closeEvent(self, e) -> None:
         ChatGroesseDialog.offen = None
         super().closeEvent(e)
+
+    def _haken_zeigen(self) -> None:
+        an = kanal.alte_ausblenden()
+        self.haken.setzen(("☑  " if an else "☐  ") + ue("Alte Nachrichten ganz ausblenden (sonst klein und grau)"))
+        self.haken.farbe(F.TUERKIS if an else F.TEXT, None)
+
+    def _haken_klick(self) -> None:
+        an = not kanal.alte_ausblenden()
+        kanal.alte_ausblenden_setzen(an)
+        self.hub.chat_overlay.ausblenden = an
+        self.hub.chat_overlay._tick(erzwingen=True)
+        self._haken_zeigen()
+        self.vor.neu()
 
     def _regler_zeigen(self, g: dict) -> None:
         for k, (sl, lab, name) in self.regler.items():

@@ -141,7 +141,7 @@ def overlay_an() -> bool:
 
 
 # Wunsch 18.12.: Größe des Chats über GTA – in % des GTA-Bilds, Schrift in % (Seite Crew -> „Chat-Größe“)
-GROESSE_STANDARD = {"breite": 27, "hoehe": 55, "oben": 22, "schrift": 90}
+GROESSE_STANDARD = {"breite": 22, "hoehe": 42, "oben": 26, "schrift": 100}   # wie bis 1.0.11 (Wunsch 18.12.)
 GROESSE_GRENZEN = {"breite": (15, 50), "hoehe": (20, 76), "oben": (2, 70), "schrift": (65, 140)}
 _INI_GROESSE = {"breite": "OverlayBreite", "hoehe": "OverlayHoehe", "oben": "OverlayOben", "schrift": "OverlaySchrift"}
 
@@ -164,6 +164,16 @@ def overlay_groesse() -> dict:
     g["oben"] = min(g["oben"], 98 - g["hoehe"])
     _groesse = g
     return dict(g)
+
+
+def alte_ausblenden() -> bool:
+    """Wunsch 18.12.: alte Nachrichten ganz ausblenden statt grau/klein stehen lassen."""
+    return ini.lesen(crew.INI, "Crew", "AlteAusblenden", "0") == "1"
+
+
+def alte_ausblenden_setzen(wert: bool) -> None:
+    pfade.daten_anlegen()
+    ini.schreiben(crew.INI, "Crew", "AlteAusblenden", "1" if wert else "0")
 
 
 def overlay_groesse_setzen(**werte) -> None:

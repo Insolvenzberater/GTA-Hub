@@ -333,6 +333,11 @@ def main() -> int:
             pass
         if app.property("grund") != "neue Instanz":
             kanal.beenden()                  # unsichtbarer Kanal-Browser nie ohne Hub (beim Neustart übernimmt ihn der neue)
+            try:
+                from Module import karte
+                karte.beenden()              # Karten-Browser ebenso
+            except Exception:
+                pass
         cashflow.pad_trennen(True)
         if antisave.aktiv():
             antisave.aus("Hub beendet")     # sonst speichert GTA nie mehr

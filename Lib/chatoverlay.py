@@ -260,7 +260,10 @@ class ChatOverlay(QWidget):
     LETZTE = 14
     SICHTBAR = 30000             # so lange bleibt eine neue Nachricht voll sichtbar …
     AUSBLENDEN = 2500            # … dann blendet sie so weich aus …
-    RUHE = 0.32                  # … bis auf diese Deckkraft: alte Nachrichten bleiben schwach lesbar (Wunsch 18.12.)
+    RUHE = 0.42                  # … bis auf diese Deckkraft: alte Nachrichten bleiben grau lesbar (Wunsch 18.12.) …
+    ALT_GROESSE = 0.78           # … und werden so viel kleiner (neue fallen auf, alte nehmen weniger Platz)
+    MAX_ZEILEN = 3               # ohne T: lange Nachrichten nach so vielen Zeilen mit „…“ kürzen (mit T: ganz)
+    OFFEN_ZU = 160               # ms: T zu -> Nachrichten schrumpfen so weich zurück
     PUNKT_PULS = 4000            # eingeklappt (F7): so lange pulsiert der Punkt nach einer neuen Nachricht
     EINBLENDEN = 380
     MELDUNG = 5000               # „Gesendet …“ oben so lange
@@ -286,6 +289,9 @@ class ChatOverlay(QWidget):
         self._rad = 0
         self._klick = False
         self._dunkel_seit = 0.0                  # Eingabe offen: dunkle Fläche hinter dem Chat blendet ein
+        self._zu_seit = 0.0                      # Eingabe gerade zu: alte Nachrichten schrumpfen zurück
+        self._unten = 0.0                        # Unterkante der untersten Nachricht (Aufbau von unten)
+        self.ausblenden = kanal.alte_ausblenden()
         self.auswahl = ""                        # Schlüssel der Nachricht, auf die geantwortet wird
         self.gesendet_um = 0.0                   # Eingabe hat gesendet -> Meldung oben zeigen
         self.eingeklappt = kanal.eingeklappt()   # F7: nur ein dezenter Punkt, der neue Nachrichten anzeigt
@@ -398,9 +404,11 @@ class ChatOverlay(QWidget):
             self.offen = offen
             self._klickbar(offen)
             self._dunkel_seit = zeit.jetzt() if offen else 0.0
+            self._zu_seit = 0.0 if offen else zeit.jetzt()
             if not offen:                        # Eingabe zu: wieder unten, Browser wieder ganz nach unten
                 self._hover = ""
                 self._ende_setzen(None)
+            self._bauen()                        # mit T: lange Nachrichten ganz, ohne T: gekürzt
         if auswahl is not None:
             self.auswahl = auswahl
             if auswahl:
@@ -477,7 +485,7 @@ class ChatOverlay(QWidget):
 
     def _block_bei(self, y: float):
         for b in self._bloecke:
-            if b["y"] <= y < b["y"] + b["h"]:
+            if b["y"] <= y < b["y"] + b.get("hs", b["h"]):
                 return b
         return None
 
@@ -544,18 +552,22 @@ class ChatOverlay(QWidget):
             if folge[i + 1]:
                 letzter[i] = letzter[i + 1]
 
+        kurz = not self.offen
+
         def block(i, als_folge):
             weiter = i + 1 < len(liste) and folge[i + 1]
-            ck = (keys[i], _inhalt_sig(liste[i]), als_folge, weiter, autor_farbe(liste[i].get("autor", "")))
-            b = self._bcache.get(ck) or self._block(liste[i], links, breite, als_folge, weiter)
+            ck = (keys[i], _inhalt_sig(liste[i]), als_folge, weiter, autor_farbe(liste[i].get("autor", "")), kurz)
+            b = self._bcache.get(ck) or self._block(liste[i], links, breite, als_folge, weiter, kurz)
             genutzt[ck] = b
             b["letzter"] = letzter[i]
             return b
 
         bloecke, summe, genutzt = [], 0.0, {}
+        # ohne T dürfen alte (kleinere) Nachrichten mehr Platz nutzen – gemalt wird von unten, was oben nicht passt, fällt weg
+        platz_aufbau = platz if self.offen else platz / self.ALT_GROESSE
         for i in range(e, -1, -1):
             b = block(i, folge[i])
-            if summe + b["h"] > platz and bloecke:
+            if summe + b["h"] > platz_aufbau and bloecke:
                 break
             bloecke.insert(0, (i, b))
             summe += b["h"]
@@ -564,7 +576,7 @@ class ChatOverlay(QWidget):
         while bloecke and bloecke[0][1]["folge"]:        # oben abgeschnitten: der oberste bekommt den Namen
             i, alt = bloecke[0]
             b = block(i, False)
-            if summe - alt["h"] + b["h"] <= platz or len(bloecke) == 1:
+            if summe - alt["h"] + b["h"] <= platz_aufbau or len(bloecke) == 1:
                 bloecke[0] = (i, b)
                 summe += b["h"] - alt["h"]
                 break
@@ -579,6 +591,14 @@ class ChatOverlay(QWidget):
         for b in bloecke:
             b["y"] = y
             y += b["h"]
+        # Wunsch 18.12.: bündig am rechten Rand (sonst hängt der Chat mitten im Bild) – eine Gruppe gemeinsam
+        rechts_x = {}
+        for b in bloecke:
+            g = b.get("letzter") or b["key"]
+            rechts_x[g] = max(rechts_x.get(g, 0.0), b.get("inhalt", w))
+        for b in bloecke:
+            b["rechts"] = rechts_x[b.get("letzter") or b["key"]]
+        self._unten = round(h - 4 * s - unten)
         self._bloecke = bloecke
         self._neuere = len(liste) - 1 - e
         self._sig = None
@@ -590,7 +610,8 @@ class ChatOverlay(QWidget):
     def _kopf_hoehe(self) -> float:
         return 22 * self._s
 
-    def _block(self, n: dict, links: float, breite: float, folge: bool = False, weiter: bool = False) -> dict:
+    def _block(self, n: dict, links: float, breite: float, folge: bool = False, weiter: bool = False,
+               kurz: bool = False) -> dict:
         """folge = hängt an der Nachricht davor (gleicher Name: kein Kopf, Schiene geht oben weiter);
         weiter = die nächste hängt hier dran (Schiene geht unten weiter)."""
         s, f = self._s, self._f
@@ -616,9 +637,11 @@ class ChatOverlay(QWidget):
             base2 = y0 + (ch_h + fk.ascent() - fk.descent()) / 2
             rest = fk.elidedText(rest, Qt.TextElideMode.ElideRight, breite - ch_b - 8 * s)
             teile.append(("chip", chip, st_farbe, _T(links + 7 * s, base, chip_t, f["chip"], "0B1220")))
-            teile.append(("t", _T(links + ch_b + 8 * s, base2, rest, f["klein"], GRAU)))
+            t_rest = _T(links + ch_b + 8 * s, base2, rest, f["klein"], GRAU)
+            teile.append(("t", t_rest))
             return {"key": schluessel(n), "n": n, "h": math.ceil(y0 + ch_h + 2 * s), "teile": teile, "farbe": st_farbe,
-                    "waehlbar": False, "y": 0, "einladung": True, "folge": False}
+                    "waehlbar": False, "y": 0, "einladung": True, "folge": False,
+                    "inhalt": t_rest.x + t_rest.breite + 4 * s}
         if folge:
             abstand = 2 * s
         y = abstand
@@ -638,15 +661,30 @@ class ChatOverlay(QWidget):
                 teile.append(("t", _T(links + tn.breite + 8 * s, y, n["zeit"], f["zeit"], "AEB6C2")))
             y += fn.descent() + 1 * s
         ft = QFontMetricsF(f["text"])
+        zeilen_n = 0
         for z in n.get("text") or []:
+            if kurz and zeilen_n >= self.MAX_ZEILEN:
+                break
             if ist_einladung(z):
                 fk = QFontMetricsF(f["klein"])
                 y += fk.ascent()
                 teile.append(("t", _T(links, y, fk.elidedText(z.lstrip("🎮").strip(), Qt.TextElideMode.ElideRight, breite),
                                       f["klein"], GRAU)))
                 y += fk.descent()
+                zeilen_n += 1
                 continue
-            for zeile in umbrechen(woerter(z), ft, breite):
+            alle = umbrechen(woerter(z), ft, breite)
+            if kurz and zeilen_n + len(alle) > self.MAX_ZEILEN:
+                # Wunsch 18.12.: seltene lange Nachrichten nicht endlos – Rest mit „…“ (mit T steht alles da)
+                alle = alle[:max(1, self.MAX_ZEILEN - zeilen_n)]
+                letzte = list(alle[-1])
+                fb0 = letzte[-1][1] if letzte else "FFFFFF"
+                while letzte and sum(ft.horizontalAdvance(w_) for w_, _f in letzte) + ft.horizontalAdvance(" …") > breite:
+                    letzte.pop()
+                letzte.append(("…", fb0))
+                alle[-1] = letzte
+            for zeile in alle:
+                zeilen_n += 1
                 y += ft.ascent()
                 x = links
                 for wort, fb in zeile:
@@ -657,35 +695,63 @@ class ChatOverlay(QWidget):
                         x += t.breite
                 y += ft.descent() + 1 * s
         h = math.ceil(y + 2 * s)
+        inhalt = max((t[1].x + t[1].breite for t in teile if t[0] == "t"), default=links) + 4 * s
         oben = 0.0 if folge else abstand + 1 * s
         unten = float(h) if weiter else h - 1 * s
         teile.insert(0, ("schiene", QRectF(links - 11 * s, oben, 3 * s, max(4 * s, unten - oben)), farbe, folge, weiter))
         return {"key": schluessel(n), "n": n, "h": h, "teile": teile, "farbe": farbe,
-                "waehlbar": bool(autor and n.get("id")), "y": 0, "einladung": False, "folge": folge}
+                "waehlbar": bool(autor and n.get("id")), "y": 0, "einladung": False, "folge": folge, "inhalt": inhalt}
 
     # --- Zeit / Ausblenden --------------------------------------------------------------------------------------
     def _alpha(self, b: dict, jetzt: float) -> tuple:
         """-> (Deckkraft, Versatz nach unten beim Einblenden). Eine Gruppe (gleicher Name hintereinander) bleibt
         so lange stehen wie ihre neueste Nachricht – und blendet mit ihr wieder ein."""
-        a, dy = self._alpha_t(jetzt - self._erst.get(b["key"], 0))
-        l = b.get("letzter")
-        if l and l != b["key"]:
-            a = max(a, self._alpha_t(jetzt - self._erst.get(l, 0))[0])
+        a, dy, _f = self._zustand(b, jetzt)
         return a, dy
 
-    def _alpha_t(self, t: float) -> tuple:
+    def _zustand(self, b: dict, jetzt: float) -> tuple:
+        """-> (Deckkraft, Versatz beim Einblenden, Frische 1 = neu … 0 = alt). Frische steuert Größe und Farbe:
+        neu = groß und bunt, alt = kleiner und grau (Wunsch 18.12.) – mit T alles groß und bunt."""
+        t = jetzt - self._erst.get(b["key"], 0)
+        l = b.get("letzter")
+        t_gruppe = min(t, jetzt - self._erst.get(l, 0)) if l and l != b["key"] else t
+        fg = self._frische_t(t_gruppe)
+        if t_gruppe < self.EINBLENDEN <= t:              # neue Nachricht in der Gruppe: die alten wachsen weich mit
+            fg = max(self._frische_t(t), 1 - (1 - max(0.0, t_gruppe / self.EINBLENDEN)) ** 3)
+        f = max(fg, self._offen_anteil(jetzt))
         if t < self.EINBLENDEN:
-            a = max(0.0, t / self.EINBLENDEN)
-            a = 1 - (1 - a) ** 3
+            a = 1 - (1 - max(0.0, t / self.EINBLENDEN)) ** 3
+            return a, (1 - a) * 10 * self._s, f
+        rest = 0.0 if self.ausblenden else self.RUHE
+        return rest + (1 - rest) * f, 0.0, f
+
+    def _frische_t(self, t: float) -> float:
+        if t < self.SICHTBAR:
+            return 1.0
+        if t < self.SICHTBAR + self.AUSBLENDEN:
+            a = 1 - (t - self.SICHTBAR) / self.AUSBLENDEN
+            return a * a * (3 - 2 * a)
+        return 0.0
+
+    def _alpha_t(self, t: float) -> tuple:
+        """(für Tests/alte Aufrufer) Deckkraft einer Nachricht nach t ms."""
+        if t < self.EINBLENDEN:
+            a = 1 - (1 - max(0.0, t / self.EINBLENDEN)) ** 3
             return a, (1 - a) * 10 * self._s
         if self.offen:
             return 1.0, 0.0
-        if t < self.SICHTBAR:
-            return 1.0, 0.0
-        if t < self.SICHTBAR + self.AUSBLENDEN:
-            a = 1 - (t - self.SICHTBAR) / self.AUSBLENDEN
-            return self.RUHE + (1 - self.RUHE) * a * a * (3 - 2 * a), 0.0
-        return self.RUHE, 0.0
+        rest = 0.0 if self.ausblenden else self.RUHE
+        return rest + (1 - rest) * self._frische_t(t), 0.0
+
+    def _offen_anteil(self, jetzt: float) -> float:
+        """T offen: 0 -> 1 in DUNKEL_EIN ms; T gerade zu: 1 -> 0 in OFFEN_ZU ms (kein Springen)."""
+        if self.offen:
+            return self._dunkel(jetzt) if self._dunkel_seit else 1.0
+        if self._zu_seit:
+            a = (jetzt - self._zu_seit) / self.OFFEN_ZU
+            if a < 1:
+                return 1 - a * a
+        return 0.0
 
     # --- Eingeklappt (F7): nur ein Punkt ------------------------------------------------------------------------
     def einklappen(self, an: bool) -> None:
@@ -729,8 +795,10 @@ class ChatOverlay(QWidget):
         puls = zu and neu and jetzt - neu < self.PUNKT_PULS
         if zu:                                   # eingeklappt: nur der Punkt zählt
             werte, bewegt = (round(jetzt / 16) if puls else bool(neu),), bool(puls)
+        oa = 0.0 if zu else self._offen_anteil(jetzt)          # T auf/zu: Größe/Farbe gleiten (Wunsch 18.12.)
+        bewegt = bewegt or 0 < oa < 1
         sig = (werte, self.offen, self.auswahl, meld, info, bool(self._lade_bis), self._neuere, kanal.sendet,
-               round(self._dunkel(jetzt) * 255),
+               round(self._dunkel(jetzt) * 255), round(oa * 100), self.ausblenden,
                kanal.daten["kanal"], kanal.daten["hinweis"])
         if erzwingen or sig != self._sig:
             self._sig = sig
@@ -756,21 +824,54 @@ class ChatOverlay(QWidget):
         if self.offen:                                   # unsichtbare Fläche: Klicks zwischen den Zeilen landen hier
             p.fillRect(self.rect(), QColor(0, 0, 0, 1))
             self._dunkel_malen(p, self._dunkel(jetzt))
-        for b in self._bloecke:
-            a, dy = self._alpha(b, jetzt)
+        # von unten nach oben: alte Nachrichten sind kleiner (weich, über die Ausblendzeit) – die Lage ergibt sich
+        # jedes Bild neu, so rutscht beim Schrumpfen nichts, und neue unten fallen auf
+        unten, oben_min = self._unten, self._kopf_hoehe() - 2 * self._s
+        rechts = self.width() - 6 * self._s
+        lagen = []
+        for b in reversed(self._bloecke):
+            a, dy, f = self._zustand(b, jetzt)
+            sk = self.ALT_GROESSE + (1 - self.ALT_GROESSE) * f
+            hs = round(b["h"] * sk)
+            y = unten - hs
+            unten = y
+            b["y"], b["hs"] = y, hs
+            if y < oben_min and lagen:
+                b["hs"] = 0                              # passt oben nicht mehr hin
+                continue
+            lagen.append((b, a, dy, f, sk, y))
+        for b, a, dy, f, sk, y in reversed(lagen):
             if a <= 0.01:
                 continue
-            p.setOpacity(a)
-            y = b["y"] + round(dy)
+            y += round(dy)
+            x0 = rechts - b.get("rechts", self.width()) * sk
             if self.offen and b["key"] == self.auswahl:
                 p.save()
+                p.setOpacity(a)
                 p.translate(0, y)
                 self._auswahl_malen(p, b)
                 p.restore()
             elif self.offen and b["key"] == self._hover:
+                p.setOpacity(a)
                 self._hover_malen(p, b, y)
             bild = b.get("bild") or self._block_bild(b)
-            p.drawPixmap(0, y - b["rand"], bild)
+            if f < 0.999:
+                grau = b.get("grau") or self._grau_bild(b)
+            if sk >= 0.999:
+                ziele = [(round(x0), y - b["rand"])]
+            else:
+                ziele = None
+            for pm, deck in ((bild, a * f), (grau if f < 0.999 else None, a * (1 - f))):
+                if pm is None or deck <= 0.01:
+                    continue
+                p.setOpacity(deck)
+                if ziele:
+                    p.drawPixmap(ziele[0][0], ziele[0][1], pm)
+                else:
+                    w0 = pm.width() / pm.devicePixelRatio()
+                    h0 = pm.height() / pm.devicePixelRatio()
+                    p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+                    p.drawPixmap(QRectF(x0, y - b["rand"] * sk, w0 * sk, h0 * sk), pm, QRectF(pm.rect()))
         p.setOpacity(1.0)
         if self._neuere:
             self._neuere_malen(p)
@@ -839,6 +940,25 @@ class ChatOverlay(QWidget):
         q.end()
         b["bild"], b["rand"] = bild, rand
         return bild
+
+    def _grau_bild(self, b: dict) -> QPixmap:
+        """Dasselbe Bild in Grau (alte Nachrichten ohne Farben, Wunsch 18.12.) – Helligkeit bleibt, Alpha bleibt."""
+        import numpy as np
+        from PySide6.QtGui import QImage
+        bild = b.get("bild") or self._block_bild(b)
+        img = bild.toImage().convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
+        w, h = img.width(), img.height()
+        a = np.frombuffer(img.constBits(), np.uint8, count=img.sizeInBytes()).reshape(h, img.bytesPerLine())[:, :w * 4]
+        a = a.reshape(h, w, 4).astype(np.float32)
+        l = (a[:, :, 2] * 0.30 + a[:, :, 1] * 0.59 + a[:, :, 0] * 0.11) * 0.92
+        g = np.empty((h, w, 4), np.uint8)
+        g[:, :, 0] = g[:, :, 1] = g[:, :, 2] = np.clip(l, 0, 255)
+        g[:, :, 3] = a[:, :, 3]
+        neu = QImage(g.data, w, h, w * 4, QImage.Format.Format_ARGB32_Premultiplied).copy()
+        pm = QPixmap.fromImage(neu)
+        pm.setDevicePixelRatio(bild.devicePixelRatio())
+        b["grau"] = pm
+        return pm
 
     def _hover_malen(self, p: QPainter, b: dict, y: float) -> None:
         s = self._s
@@ -960,6 +1080,8 @@ class ChatEingabe(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setWindowTitle("GTA Hub Kanal – schreiben")
         self.overlay = overlay
+        self.erlaubt = lambda h: False           # Karte bei T: diese Fenster dürfen vorne sein, ohne dass T zugeht
+        self.bei_zu = None                       # Hub: Karte wieder verstecken
         if overlay is not None:
             overlay.eingabe = self
         self.feld = _EingabeFeld(self, self._taste)
@@ -1017,6 +1139,8 @@ class ChatEingabe(QWidget):
         self.hide()
         if self.overlay:
             self.overlay.setzen(offen=False, auswahl="")
+        if self.bei_zu:
+            self.bei_zu()
 
     def _wache_pruefen(self) -> None:
         """Weder Eingabe noch Overlay vorne (Alt+Tab, Win-Taste …) -> zu. Sonst bliebe ein Feld ohne Fokus über GTA
@@ -1031,6 +1155,8 @@ class ChatEingabe(QWidget):
             return
         ov = self.overlay
         if ov is not None and ov.isVisible() and vorne == int(ov.winId()):
+            return
+        if self.erlaubt(vorne):
             return
         if vorne == self.gta and zeit.jetzt() - self._offen_seit < 600:
             return
@@ -1070,6 +1196,8 @@ class ChatEingabe(QWidget):
         ov = self.overlay
         if ov is not None and ov.isVisible() and winapi.vordergrund() == int(ov.winId()):
             self._fokus()
+            return
+        if self.erlaubt(winapi.vordergrund()):           # in die Karte geklickt: T bleibt offen
             return
         self._zu()
 
@@ -1261,4 +1389,134 @@ class ChatEingabe(QWidget):
         else:
             hilfe = ue("↑↓ / Rechtsklick antworten  ·  Klick / @ + Tab erwähnen  ·  Rad blättern")
             text_malen(p, _T(x, base_k, fmk.elidedText(hilfe, Qt.TextElideMode.ElideRight, w - 12 * s), fk, "DCE2EA"), s, 0.7)
+        p.end()
+
+
+# --- Karte bei T (Wunsch 18.12.) -----------------------------------------------------------------------------------
+class KartenLeiste(QWidget):
+    """Schmale Leiste über der Karte: 📌 Anheften (Bild als Minimap), Minimap aus, ✕. Nimmt nie den Fokus –
+    Klicks gehen trotzdem (WS_EX_NOACTIVATE), das Chat-Feld bleibt aktiv."""
+    KNOEPFE = (("anheften", "📌  Als Minimap anheften"), ("loesen", "Minimap aus"), ("zu", "✕"))
+
+    def __init__(self, klick):
+        super().__init__(None, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
+                         | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.WindowDoesNotAcceptFocus)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setWindowTitle("GTA Hub Karte")
+        self.setMouseTracking(True)
+        self.klick = klick
+        self._s = 1.0
+        self._hover = ""
+        self._felder = []
+        self.hinweis = ""
+
+    def ueber(self, x: int, y: int, b: int, s: float) -> None:
+        self._s = s
+        h = round(34 * s)
+        self.setGeometry(x, y - h - round(4 * s), b, h)
+
+    def _bauen(self) -> list:
+        s, f = self._s, gta_schrift(14 * self._s, "fett")
+        fm = QFontMetricsF(f)
+        x, felder = 0.0, []
+        for k, t in self.KNOEPFE:
+            if k == "loesen" and not getattr(self, "minimap_an", False):
+                continue
+            w = fm.horizontalAdvance(ue(t)) + 22 * s
+            felder.append((k, QRectF(x, 0, w, self.height()), ue(t)))
+            x += w + 6 * s
+        return felder
+
+    def paintEvent(self, e) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        s, f = self._s, gta_schrift(14 * self._s, "fett")
+        fm = QFontMetricsF(f)
+        self._felder = self._bauen()
+        for k, r, t in self._felder:
+            grund = (TUERKIS if k == "anheften" else "2A2F3A") if self._hover != k else (hell(TUERKIS, 0.25).name()[1:]
+                                                                                      if k == "anheften" else "3A4150")
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(farbe_a(grund, 235))
+            p.drawRoundedRect(r, 6 * s, 6 * s)
+            schrift(p, r.left() + 11 * s, r.top() + (r.height() + fm.ascent() - fm.descent()) / 2, t, f,
+                    "0B1220" if k == "anheften" else WEISS)
+        if self.hinweis:
+            x = (self._felder[-1][1].right() + 12 * s) if self._felder else 0
+            schrift(p, x, (self.height() + fm.ascent() - fm.descent()) / 2, self.hinweis, f, GRUEN)
+        p.end()
+
+    def _wo(self, pos) -> str:
+        return next((k for k, r, _t in self._felder if r.contains(pos)), "")
+
+    def mouseMoveEvent(self, e) -> None:
+        h = self._wo(e.position())
+        if h != self._hover:
+            self._hover = h
+            self.setCursor(Qt.CursorShape.PointingHandCursor if h else Qt.CursorShape.ArrowCursor)
+            self.update()
+
+    def leaveEvent(self, e) -> None:
+        self._hover = ""
+        self.update()
+
+    def mousePressEvent(self, e) -> None:
+        k = self._wo(e.position())
+        if k:
+            self.klick(k)
+
+
+class Minimap(QWidget):
+    """Angeheftetes Bild der Karte über GTA – klickt durch, nimmt nie den Fokus (wie der Chat)."""
+
+    def __init__(self):
+        super().__init__(None, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
+                         | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.WindowDoesNotAcceptFocus
+                         | Qt.WindowType.WindowTransparentForInput)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.setWindowTitle("GTA Hub Minimap")
+        self.bild = None
+        self._geo = None
+
+    def laden(self, datei: str) -> bool:
+        from PySide6.QtGui import QPixmap
+        pm = QPixmap(datei)
+        self.bild = pm if not pm.isNull() else None
+        self._geo = None
+        self.update()
+        return self.bild is not None
+
+    def platzieren(self, r, lage) -> None:
+        if self.bild is None:
+            return
+        x, y, b, h = r
+        w = int(b * lage[2])
+        hh = int(w * self.bild.height() / max(1, self.bild.width()))
+        hh = min(hh, int(h * 0.6))
+        geo = (x + int(b * lage[0]), y + int(h * lage[1]), w, hh)
+        if geo != self._geo:
+            self._geo = geo
+            self.setGeometry(*geo)
+            self.update()
+
+    def paintEvent(self, e) -> None:
+        if self.bild is None:
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        weg = QPainterPath()
+        weg.addRoundedRect(r, 8, 8)
+        p.setClipPath(weg)
+        p.setOpacity(0.93)
+        p.drawPixmap(r, self.bild, QRectF(self.bild.rect()))
+        p.setClipping(False)
+        p.setOpacity(1.0)
+        p.setPen(QPen(farbe_a(WEISS, 90), 1.2))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawRoundedRect(r, 8, 8)
         p.end()

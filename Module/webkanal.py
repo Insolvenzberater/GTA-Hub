@@ -113,18 +113,29 @@ def kanal_id(text: str) -> str:
 
 
 # --- Fenster -----------------------------------------------------------------------------------------------------------
-def _prozesse() -> set:
-    """Hauptprozess(e) unseres Browsers (am eigenen Profil-Ordner zu erkennen)."""
-    p_klein = profil().lower()
+def prozesse_mit_profil(ordner: str) -> set:
+    """Hauptprozess(e) eines Browsers mit GENAU diesem Profil-Ordner (--user-data-dir=…). Genau, nicht „enthält“:
+    das Karten-Profil „…-GTA-Hub-Karte“ beginnt mit dem Discord-Profil „…-GTA-Hub“ (18.12.)."""
+    ziel = "--user-data-dir=" + os.path.normcase(os.path.normpath(ordner))
     erg = set()
     for p in psutil.process_iter(["pid", "cmdline"]):
         try:
-            s = " ".join(p.info["cmdline"] or []).lower()
+            args = p.info["cmdline"] or []
         except (psutil.Error, TypeError):
             continue
-        if p_klein in s and "--type=" not in s:
-            erg.add(p.info["pid"])
+        if any(a.startswith("--type=") for a in args):
+            continue
+        for a in args:
+            if a.lower().startswith("--user-data-dir=") and \
+                    "--user-data-dir=" + os.path.normcase(os.path.normpath(a.split("=", 1)[1].strip('"'))) == ziel:
+                erg.add(p.info["pid"])
+                break
     return erg
+
+
+def _prozesse() -> set:
+    """Hauptprozess(e) unseres Browsers (am eigenen Profil-Ordner zu erkennen)."""
+    return prozesse_mit_profil(profil())
 
 
 def _hauptfenster(pids: set) -> list:
