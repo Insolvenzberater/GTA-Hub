@@ -633,10 +633,7 @@ def _gta_bestaetigen(vorher, discord) -> None:
         finally:
             winapi.eingaben_sperren(False)
         _setzen(ue("Beitritt in GTA bestätigt"), "ok")
-        zeit.schlafen(500)
-        if vorher and vorher not in (g, discord) and winapi.existiert(vorher):
-            winapi.aktivieren(vorher)
-        return
+        return                                   # Wunsch 17.12.: danach in GTA bleiben (nicht zurück zum Hub)
     _setzen(ue("Keine Beitrittsfrage in GTA erkannt – bitte selbst mit Enter bestätigen"), "warn")
 
 
