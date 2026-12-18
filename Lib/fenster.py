@@ -19,7 +19,7 @@ from Module import (antisave, arenagrind, arenawar, autos, cashflow, crew, gtaei
                     konten, makros, nacht, webkanal)
 from . import gta, ini, pfade, signale, sprache, timings, update, winapi, zeit
 from .version import VERSION
-from .chatoverlay import AusschnittRahmen, KartenHalter, ChatEingabe, ChatOverlay, KartenLeiste, Minimap, schluessel as chat_schluessel
+from .chatoverlay import AusschnittRahmen, KartenGriff, KartenHalter, ChatEingabe, ChatOverlay, KartenLeiste, Minimap, schluessel as chat_schluessel
 from .protokoll import protokoll
 from .sprache import ue
 from .ui import (F, Balken, Feld, InfoTipp, Liste, MonitorAnsicht, StringFeld, Text, auswahl, dunkel, frage, hinweis, schrift,
@@ -807,14 +807,14 @@ class HubFenster(QWidget):
         s.label(X3, y, SP, ue("KANAL-SPIEGEL"))
         hk = je(32, 40)
         halb = (SP - 8) // 2
-        self.cr_spiegel = s.knopf(X3, y + 18, halb, "", F.BG2, F.AUS, hk, je(9, 10))
+        self.cr_spiegel = s.knopf(X3, y + 18, SP, "", F.BG2, F.AUS, hk, je(9, 10))   # 18.12.: ganze Breite
         self.cr_spiegel.geklickt.connect(self.crew_spiegel_klick)
         self.cr_spiegel.setToolTip(ue("Liest den Crew-Kanal alle 2 s – aus deinem Standardbrowser (eigenes Discord-Profil, unsichtbar) "
                                       "oder aus der Discord-App (Quelle darunter)"))
         # Wunsch 18.12.: kein Overlay-Knopf mehr (F7 klappt ein) – stattdessen Größe des Chats mit Vorschau
         self.cr_overlay = s.knopf(X3 + halb + 8, y + 18, SP - halb - 8, ue("⤢  Chat-Größe"), F.BG2, F.TEXT, hk, je(9, 10))
         self.cr_overlay.geklickt.connect(lambda: ChatGroesseDialog(self.hub).show())
-        self.cr_overlay.setToolTip(ue("Wie groß der Chat über GTA ist und wie groß die Schrift – mit Vorschau zum Ziehen"))
+        self.cr_overlay.hide()                           # Wunsch 18.12.: keine Chat-Größe mehr – ein fester, guter Chat
         y += 18 + hk + 6
         hz = je(24, 28)
         self.cr_kanal = s.text(X3, y, SP, hz, "", groesse=8, gewicht=600, fg=F.GEDIMMT, kuerzen=True)
@@ -3515,6 +3515,8 @@ class Hub(QObject):
         self.bote.chat_rad.connect(self.chat_overlay.rad)       # Mausrad bei offener Eingabe (Maus-Hook)
         # Karte bei T (Wunsch 18.12.)
         self.karten_leiste = KartenLeiste(self.karte_klick)
+        self.karten_leiste.ziehen = self.karte_ziehen        # Leiste ziehen = Karte verschieben (Wunsch 18.12.)
+        self.karten_griff = KartenGriff(self.karte_ziehen)   # Ecke ziehen = Karte größer/kleiner
         self.minimap = Minimap()
         self.karten_rahmen = AusschnittRahmen(lambda a: karte.ausschnitt_setzen(*a))
         self.karten_halter = KartenHalter()
@@ -3646,7 +3648,7 @@ class Hub(QObject):
     # --- Karte bei T (Wunsch 18.12.) ------------------------------------------------------------------------------
     def karte_erlaubt(self, h) -> bool:
         return bool(h) and (karte.gehoert(h) or h in (int(self.karten_leiste.winId()), int(self.karten_rahmen.winId()),
-                                                       karte.halter))
+                                                       int(self.karten_griff.winId()), karte.halter))
 
     def _rahmen_zeigen(self) -> None:
         """Minimap an: gestrichelter Rahmen über der Karte = was in die Minimap kommt (klickt durch)."""
@@ -3673,8 +3675,9 @@ class Hub(QObject):
         """Rahmen über der Karte halten – ein Klick in die Karte schiebt sonst deren Halter darüber."""
         if self.karten_rahmen.isVisible():
             winapi.immer_oben(int(self.karten_rahmen.winId()), True)
-        if self.karten_leiste.isVisible():
-            winapi.immer_oben(int(self.karten_leiste.winId()), True)
+        for w in (self.karten_leiste, self.karten_griff):
+            if w.isVisible():
+                winapi.immer_oben(int(w.winId()), True)
         if not self.karten_rahmen.isVisible():
             self.karten_rahmen.show()
         self.karten_rahmen.raise_()
@@ -3688,13 +3691,11 @@ class Hub(QObject):
             threading.Thread(target=karte.starten, daemon=True, name="Karte-Start").start()
             return
         self._karte_r = r
+        karte.halter = self.karten_halter.hwnd()          # Qt kann das Fenster neu anlegen – immer das aktuelle
         if karte.ueber_gta(r):
-            x, y, b, _h = karte.lage(r)
             self.karten_leiste.minimap_an = karte.angeheftet()
             self.karten_leiste.hinweis = ""
-            self.karten_leiste.ueber(x, y, b, max(0.75, r[3] / 1080))
-            self.karten_leiste.show()
-            self.karten_leiste.raise_()
+            self._karte_beiwerk(r)
             self.karten_leiste.rahmen_an = False
             self.karten_leiste.rand_an = False
             self.karten_rahmen.art = "mini"
@@ -3703,11 +3704,47 @@ class Hub(QObject):
             if self.minimap.isVisible():
                 self.minimap.hide()
 
+    def _karte_beiwerk(self, r) -> None:
+        """Leiste über der Karte und Griff an ihrer Ecke an die aktuelle Lage setzen."""
+        x, y, b, h = karte.lage(r)
+        s = max(0.75, r[3] / 1080)
+        self.karten_leiste.ueber(x, y, b, s)
+        self.karten_griff.an_ecke(x, y, b, h, s)
+        for w in (self.karten_leiste, self.karten_griff):
+            if not w.isVisible():
+                w.show()
+            winapi.immer_oben(int(w.winId()), True)
+
+    def karte_ziehen(self, art: str, dx: int, dy: int) -> None:
+        """Leiste ziehen = verschieben, Ecke ziehen = größer/kleiner. Live, gespeichert beim Loslassen."""
+        r = getattr(self, "_karte_r", None)
+        if not r or not karte.offen:
+            return
+        if art == "start":
+            self._zug_lage = karte.lage(r)
+            return
+        if art == "ende":
+            x, y, b, h = karte.lage(r)
+            karte.lage_setzen(r, x, y, b, h)             # jetzt erst in die ini
+            self._zug_lage = None
+            return
+        if not getattr(self, "_zug_lage", None):
+            return
+        x, y, b, h = self._zug_lage
+        if art == "bewegen":
+            karte.lage_setzen(r, x + dx, y + dy, b, h, speichern=False)
+        else:
+            karte.lage_setzen(r, x, y, b + dx, h + dy, speichern=False)
+        karte.ueber_gta(r)
+        self._karte_beiwerk(r)
+
     def karte_zu(self) -> None:
         if karte.offen and karte.angeheftet():
             self._minimap_bild()                         # Minimap an: was du zuletzt gesehen hast, wird die Minimap
         if self.karten_leiste.isVisible():
             self.karten_leiste.hide()
+        if self.karten_griff.isVisible():
+            self.karten_griff.hide()
         if self.karten_rahmen.isVisible():
             self.karten_rahmen.hide()
         self.karten_rahmen.bearbeiten_setzen(False)

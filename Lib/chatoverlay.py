@@ -264,9 +264,9 @@ class ChatOverlay(QWidget):
     ALT_GROESSE = 0.78           # … und werden so viel kleiner (neue fallen auf, alte nehmen weniger Platz)
     MAX_ZEILEN = 3               # ohne T: lange Nachrichten nach so vielen Zeilen mit „…“ kürzen (mit T: ganz)
     OFFEN_ZU = 160               # ms: T zu -> Nachrichten schrumpfen so weich zurück
-    TEXT_BREITE = 0.72           # Nachrichten höchstens so breit (Anteil der Chat-Fläche) – lange brechen um
+    TEXT_BREITE = 1.0            # Nachrichten höchstens so breit (Anteil der Chat-Fläche) – lange brechen um
     SCROLL_ZEIT = 140            # ms: Blättern (Pfeile/Rad) gleitet so lange statt zu springen
-    ZITAT_BREITE = 0.66          # Antwort-Zitat / Name höchstens so breit (Anteil) – nie unter „↩ ANTWORTEN“
+    ZITAT_BREITE = 0.92          # Antwort-Zitat / Name höchstens so breit (Anteil)
     KANTE_ZEIT = 200             # ms: breitere Nachricht kommt -> linke Kante schnellt in dieser Zeit hin und steht
     PUNKT_PULS = 4000            # eingeklappt (F7): so lange pulsiert der Punkt nach einer neuen Nachricht
     EINBLENDEN = 380
@@ -871,6 +871,7 @@ class ChatOverlay(QWidget):
         sichtbar = [(b, sk) for b, a, _dy, _f, sk, _y in lagen if a > 0.01]
         ziel = max(0.0, min((rechts - b.get("inhalt", self.width()) * sk for b, sk in sichtbar), default=0.0))
         waechst = any(0.001 < sk < 0.999 for _b, sk in sichtbar)
+        ziel = 0.0                                       # Wunsch 18.12.: schlicht linksbündig, feste Breite
         if self._x0 is None or waechst or getattr(self, "_x0_offen", None) != self.offen:
             self._x0_offen = self.offen                  # T auf/zu: Kante springt mit (nie über den Rand hinaus)
             # Größen gleiten gerade (T auf/zu, Ausgrauen) – die sind schon weich: Kante folgt direkt, ohne Nachlauf
@@ -1047,12 +1048,9 @@ class ChatOverlay(QWidget):
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QBrush(g))
         p.drawRoundedRect(r, 6 * s, 6 * s)
-        fk = QFontMetricsF(self._f["chip"])
-        t = "↩ " + ue("ANTWORTEN")
-        tb = fk.horizontalAdvance(t) + 12 * s
-        chip = QRectF(self.width() - tb - 6 * s, o + (2 * s if b.get("folge") else 3 * s), tb, fk.height() + 2 * s)
-        pille_malen(p, chip, b["farbe"], hell(b["farbe"], 0.4).name()[1:], 235)
-        schrift(p, chip.left() + 6 * s, chip.top() + (chip.height() + fk.ascent() - fk.descent()) / 2, t, self._f["chip"], "0B1220")
+        p.setBrush(farbe_a(b["farbe"], 230))              # ausgewählt: kräftige Kante links
+        p.drawRoundedRect(QRectF(r.left(), r.top(), 3 * s, r.height()), 1.5 * s, 1.5 * s)
+        # kein „↩ ANTWORTEN“-Schild mehr (überdeckte Text) – die Zeile über dem Feld zeigt, worauf du antwortest
 
     def _kopf_malen(self, p: QPainter, alpha: float, jetzt: float) -> None:
         """Kein Kanalname, keine Pille – nur kurze Hinweise, wenn etwas los ist: sendet …, ✓ Gesendet, Warnung."""
@@ -1157,12 +1155,12 @@ class ChatEingabe(QWidget):
         g = kanal.overlay_groesse()
         self._s = s = max(0.6, r[3] / 1080 * g["schrift"] / 100)
         x, y, w, h = (self.overlay or ChatOverlay()).flaeche(r)
-        self._kz = round(28 * s)                 # Zeile über dem Feld (Antwort / Vorschläge / Hilfe)
-        self._fh = round(42 * s)
+        self._kz = round(26 * s)                 # Zeile über dem Feld (Antwort / Vorschläge / Hilfe)
+        self._fh = round(36 * s)                 # Wunsch 18.12.: Feld schlanker, passt zur Chat-Schrift
         hoch = self._kz + self._fh + round(4 * s)
         self.setGeometry(x, min(y + h + round(4 * s), r[1] + r[3] - hoch - 4), w, hoch)
         self.feld.setGeometry(round(16 * s), self._kz + round(3 * s), w - round(32 * s), self._fh - round(6 * s))
-        self.feld.setFont(gta_schrift(17 * s, "fett"))
+        self.feld.setFont(gta_schrift(16 * s))
         self.feld.setStyleSheet("QLineEdit { background: transparent; border: none; color: #FFFFFF; "
                                 "selection-background-color: #6D28D9; }")
         pal = self.feld.palette()
@@ -1460,6 +1458,8 @@ class KartenLeiste(QWidget):
         self._hover = ""
         self._felder = []
         self.hinweis = ""
+        self.ziehen = None               # ziehen(art, dx, dy): "start" / "bewegen" / "ende" – der Hub verschiebt die Karte
+        self._zug = None
 
     def ueber(self, x: int, y: int, b: int, s: float) -> None:
         self._s = s
@@ -1477,15 +1477,13 @@ class KartenLeiste(QWidget):
                                                             "✕  Minimap lösen")) + 22 * s
         felder = [("pin", QRectF(0, 0, breit, self.height()), pin)]    # ✕ gibt es nicht mehr – T schließt mit Esc
         x = breit + 6 * s
-        t = ue("✓  Ränder fertig") if getattr(self, "rand_an", False) else ue("⬚  Ränder")
-        bw = max(fm.horizontalAdvance(ue("✓  Ränder fertig")), fm.horizontalAdvance(ue("⬚  Ränder"))) + 22 * s
-        felder.append(("rand", QRectF(x, 0, bw, self.height()), t))
-        x += bw + 6 * s
         if an:                                           # Ausschnitt nur, wenn es eine Minimap gibt
             t = ue("✓  Ausschnitt fertig") if getattr(self, "rahmen_an", False) else ue("✂  Ausschnitt")
             bw = max(fm.horizontalAdvance(ue("✓  Ausschnitt fertig")), fm.horizontalAdvance(ue("✂  Ausschnitt"))) + 22 * s
             felder.append(("rahmen", QRectF(x, 0, bw, self.height()), t))
             x += bw + 6 * s
+        if x < self.width() - 40 * s:                    # Rest der Leiste: Griff zum Verschieben der Karte
+            felder.append(("ziehen", QRectF(x, 0, self.width() - x, self.height()), ue("⠿  ziehen = verschieben")))
         return felder
 
     def paintEvent(self, e) -> None:
@@ -1497,6 +1495,18 @@ class KartenLeiste(QWidget):
         an = getattr(self, "minimap_an", False)
         for k, r, t in self._felder:
             hov = self._hover == k
+            if k == "ziehen":                            # Griff: dezent, Text mittig (oder Hinweis)
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(farbe_a("2A2F3A", 150 if hov or self._zug else 90))
+                p.drawRoundedRect(r, 6 * s, 6 * s)
+                t2 = self.hinweis or t
+                fk = gta_schrift(13 * s)
+                fmk = QFontMetricsF(fk)
+                t2 = fmk.elidedText(t2, Qt.TextElideMode.ElideRight, r.width() - 16 * s)
+                schrift(p, r.center().x() - fmk.horizontalAdvance(t2) / 2,
+                        r.top() + (r.height() + fmk.ascent() - fmk.descent()) / 2, t2, fk,
+                        GRUEN if t2.startswith("✓") else "C3CBD6")
+                continue
             if k == "pin" and an:                       # angeheftet: kräftig (klebt); drüberfahren rot = „lösen“
                 grund, schr = ("C2410C", WEISS) if hov else (TUERKIS, "0B1220")
             elif k == "pin":                             # noch nichts angeheftet: neutral wie die anderen Knöpfe
@@ -1509,30 +1519,95 @@ class KartenLeiste(QWidget):
             p.setBrush(farbe_a(grund, 235))
             p.drawRoundedRect(r, 6 * s, 6 * s)
             schrift(p, r.left() + 11 * s, r.top() + (r.height() + fm.ascent() - fm.descent()) / 2, t, f, schr)
-        if self.hinweis:
-            x = (self._felder[-1][1].right() + 12 * s) if self._felder else 0
-            schrift(p, x, (self.height() + fm.ascent() - fm.descent()) / 2, self.hinweis, f,
-                    GRUEN if self.hinweis.startswith("✓") else "C3CBD6")
         p.end()
 
     def _wo(self, pos) -> str:
         return next((k for k, r, _t in self._felder if r.contains(pos)), "")
 
     def mouseMoveEvent(self, e) -> None:
+        if self._zug is not None:
+            g = e.globalPosition()
+            if self.ziehen:
+                self.ziehen("bewegen", round(g.x() - self._zug.x()), round(g.y() - self._zug.y()))
+            return
         h = self._wo(e.position())
         if h != self._hover:
             self._hover = h
-            self.setCursor(Qt.CursorShape.PointingHandCursor if h else Qt.CursorShape.ArrowCursor)
+            self.setCursor(Qt.CursorShape.SizeAllCursor if h == "ziehen" else
+                           Qt.CursorShape.PointingHandCursor if h else Qt.CursorShape.ArrowCursor)
             self.update()
 
     def leaveEvent(self, e) -> None:
-        self._hover = ""
-        self.update()
+        if self._zug is None:
+            self._hover = ""
+            self.update()
 
     def mousePressEvent(self, e) -> None:
         k = self._wo(e.position())
-        if k:
+        if k == "ziehen":
+            self._zug = e.globalPosition()
+            if self.ziehen:
+                self.ziehen("start", 0, 0)
+        elif k:
             self.klick(k)
+
+    def mouseReleaseEvent(self, e) -> None:
+        if self._zug is not None:
+            self._zug = None
+            if self.ziehen:
+                self.ziehen("ende", 0, 0)
+            self.update()
+
+
+class KartenGriff(QWidget):
+    """Ecke unten rechts an der Karte: ziehen = Karte größer/kleiner (Wunsch 18.12.). Nimmt nie den Fokus."""
+
+    def __init__(self, ziehen):
+        super().__init__(None, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
+                         | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.WindowDoesNotAcceptFocus)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setWindowTitle("GTA Hub Karte")
+        self.setCursor(Qt.CursorShape.SizeFDiagCursor)
+        self.ziehen = ziehen
+        self._zug = None
+
+    def an_ecke(self, x: int, y: int, b: int, h: int, s: float) -> None:
+        g = round(26 * s)
+        self.setGeometry(x + b - g, y + h - g, g, g)
+
+    def paintEvent(self, e) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        w = self.width()
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(farbe_a("1B1F27", 200))
+        weg = QPainterPath()
+        weg.moveTo(w, 0)
+        weg.lineTo(w, w)
+        weg.lineTo(0, w)
+        weg.closeSubpath()
+        p.drawPath(weg)
+        p.setPen(QPen(farbe_a(TUERKIS, 230 if self._zug else 170), max(1.5, w / 14)))
+        for k in (0.35, 0.6, 0.85):
+            p.drawLine(QPointF(w * k, w - 3), QPointF(w - 3, w * k))
+        p.end()
+
+    def mousePressEvent(self, e) -> None:
+        self._zug = e.globalPosition()
+        self.ziehen("start", 0, 0)
+        self.update()
+
+    def mouseMoveEvent(self, e) -> None:
+        if self._zug is not None:
+            g = e.globalPosition()
+            self.ziehen("groesse", round(g.x() - self._zug.x()), round(g.y() - self._zug.y()))
+
+    def mouseReleaseEvent(self, e) -> None:
+        if self._zug is not None:
+            self._zug = None
+            self.ziehen("ende", 0, 0)
+            self.update()
 
 
 class Minimap(QWidget):

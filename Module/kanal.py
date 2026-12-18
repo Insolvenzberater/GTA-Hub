@@ -150,6 +150,11 @@ _groesse = None                                  # gemerkt (der Hub fragt jeden 
 
 
 def overlay_groesse() -> dict:
+    """Wunsch 18.12.: keine Chat-Größe zum Einstellen mehr – ein fester, guter Chat (Werte wie 1.0.11)."""
+    return dict(GROESSE_STANDARD)
+
+
+def _overlay_groesse_alt() -> dict:
     global _groesse
     if _groesse is not None:
         return dict(_groesse)
@@ -168,7 +173,7 @@ def overlay_groesse() -> dict:
 
 def alte_ausblenden() -> bool:
     """Wunsch 18.12.: alte Nachrichten ganz ausblenden statt grau/klein stehen lassen."""
-    return ini.lesen(crew.INI, "Crew", "AlteAusblenden", "0") == "1"
+    return False                                         # fest: alte klein und grau (keine Einstellung mehr)
 
 
 def alte_ausblenden_setzen(wert: bool) -> None:

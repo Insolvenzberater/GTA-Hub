@@ -102,6 +102,9 @@ halter = 0
 _u = ctypes.WinDLL("user32")
 _u.SetParent.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
 _u.SetParent.restype = ctypes.c_void_p
+_u.ShowWindow.argtypes = [ctypes.c_void_p, ctypes.c_int]
+_u.GetWindow.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+_u.GetWindow.restype = ctypes.c_void_p
 _u.GetParent.argtypes = [ctypes.c_void_p]
 _u.GetParent.restype = ctypes.c_void_p
 _u.GetWindowLongPtrW.argtypes = [ctypes.c_void_p, ctypes.c_int]
@@ -123,20 +126,36 @@ def einbetten(h) -> None:
     global _alter_stil
     if not halter or eingebettet(h):
         return
+    for alt in _kinder_im_halter():                      # altes Fenster im Halter (z. B. nach dem Anmelden): weg damit,
+        if alt != h:                                     # sonst liegt es über der richtigen Karte
+            try:
+                loesen(alt)
+                winapi.schliessen(alt)
+            except Exception:
+                pass
     stil = _u.GetWindowLongPtrW(h, -16) & 0xFFFFFFFF
     _alter_stil = stil
     _u.SetWindowLongPtrW(h, -16, (stil & ~(WS_POPUP | WS_CAPTION | WS_THICKFRAME)) | WS_CHILD | WS_VISIBLE)
     _u.SetParent(h, halter)
 
 
+def uebergeben() -> None:
+    """Hub startet neu: Karte aus dem Halter holen und versteckt lassen – sonst stirbt sie mit dem alten Halter,
+    und der neue Hub muss Brave noch einmal starten."""
+    h = _hwnd
+    if h and winapi.existiert(h) and eingebettet(h):
+        loesen(h)
+        verstecken(h)
+
+
 def loesen(h) -> None:
     """Zurück als normales Fenster (zum Anmelden, Beenden)."""
     if not eingebettet(h):
         return
-    _u.SetParent(h, None)
     stil = _alter_stil if _alter_stil is not None else ((_u.GetWindowLongPtrW(h, -16) & 0xFFFFFFFF) & ~WS_CHILD
                                                         | WS_POPUP | WS_CAPTION | WS_THICKFRAME)
-    _u.SetWindowLongPtrW(h, -16, stil & ~WS_CHILD)
+    _u.SetWindowLongPtrW(h, -16, stil & ~WS_CHILD)        # erst Stil (kein Kind mehr), dann Eltern weg
+    _u.SetParent(h, None)
     _u.SetWindowPos(h, None, 0, 0, 0, 0, 0x0027)     # NOSIZE|NOMOVE|NOZORDER|FRAMECHANGED
 
 
@@ -201,8 +220,23 @@ def fenster() -> int:
         alle = [h for h in winapi.fenster_liste(nur_sichtbare=False)
                 if winapi.fenster_pid(h) in pids and winapi.fenster_klasse(h) == "Chrome_WidgetWin_1"
                 and not winapi.hat_besitzer(h) and winapi.fenster_titel(h)]
+        if not alle:                                     # steckt sie im Halter (bei T eingebettet)? Nicht verlieren –
+            alle = [h for h in _kinder_im_halter() if winapi.fenster_pid(h) in pids]   # sonst startet ein zweiter
         _hwnd = alle[0] if alle else 0
         return _hwnd
+
+
+def _kinder_im_halter() -> list:
+    """Brave-Fenster, die direkt im Halter stecken."""
+    if not halter or not winapi.existiert(halter):
+        return []
+    kinder = []
+    h = _u.GetWindow(halter, 5)                          # GW_CHILD
+    while h:
+        if winapi.fenster_klasse(h) == "Chrome_WidgetWin_1":
+            kinder.append(h)
+        h = _u.GetWindow(h, 2)                           # GW_HWNDNEXT
+    return kinder
 
 
 def gehoert(h) -> bool:
@@ -282,10 +316,40 @@ def verstecken(h=0) -> None:
     offen = angemeldet_zeigen = False
 
 
+_lage = None
+
+
+def lage_anteil() -> tuple:
+    """Wo die Karte bei T steht (Anteil des GTA-Bilds: x, y, b, h) – Wunsch 18.12.: verschieb- und ziehbar."""
+    global _lage
+    if _lage is None:
+        try:
+            w = tuple(float(v) for v in ini.lesen(crew.INI, "Karte", "Lage", "").split(","))
+            _lage = w if len(w) == 4 else LAGE
+        except ValueError:
+            _lage = LAGE
+    return _lage
+
+
+def lage_setzen(r, x: int, y: int, b: int, h: int, speichern: bool = True) -> None:
+    """Neue Lage in Pixeln (Bildschirm) -> als Anteil von r merken, immer ganz im GTA-Bild."""
+    global _lage
+    gx, gy, gb, gh = r
+    b = max(320, min(gb, b))
+    h = max(240, min(gh, h))
+    x = max(gx, min(gx + gb - b, x))
+    y = max(gy, min(gy + gh - h, y))
+    _lage = ((x - gx) / gb, (y - gy) / gh, b / gb, h / gh)
+    if speichern:
+        pfade.daten_anlegen()
+        ini.schreiben(crew.INI, "Karte", "Lage", ",".join(f"{v:.4f}" for v in _lage))
+
+
 def lage(r) -> tuple:
-    """GTA-Innenbereich -> Lage der Karte (links, damit rechts der Chat frei bleibt)."""
+    """GTA-Innenbereich -> Lage der Karte (Standard links, damit rechts der Chat frei bleibt)."""
     x, y, b, h = r
-    return x + int(b * LAGE[0]), y + int(h * LAGE[1]), int(b * LAGE[2]), int(h * LAGE[3])
+    a = lage_anteil()
+    return x + int(b * a[0]), y + int(h * a[1]), int(b * a[2]), int(h * a[3])
 
 
 def ueber_gta(r, ganz: bool = False) -> bool:
@@ -309,6 +373,7 @@ def ueber_gta(r, ganz: bool = False) -> bool:
         except Exception as e:
             protokoll(f"Karte: Einbetten ging nicht ({e!r})")
     if eingebettet(h):
+        _u.ShowWindow(h, 8)                              # SW_SHOWNA: Brave darf sein Fenster nie unsichtbar lassen
         # Halter = sichtbarer Teil (bzw. ganze Seite beim Einstellen); Karte darin um die Ränder nach links/oben versetzt
         if ganz:
             winapi.platzieren(halter, vx, vy, vb, vh, 4)
@@ -359,9 +424,9 @@ def beenden() -> None:
     with _lock:
         pids = _prozesse()
         try:
-            if _hwnd and eingebettet(_hwnd):
-                loesen(_hwnd)
-                winapi.schliessen(_hwnd)
+            for k in set(_kinder_im_halter()) | ({_hwnd} if _hwnd and eingebettet(_hwnd) else set()):
+                loesen(k)                                # auch verwaiste Fenster im Halter
+                winapi.schliessen(k)
             if halter:
                 winapi.ausblenden(halter)
         except Exception:
