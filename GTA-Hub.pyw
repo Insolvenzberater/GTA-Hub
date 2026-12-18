@@ -261,6 +261,8 @@ def main() -> int:
     k.neu("F11", hub.bote.commend_taste.emit, winapi.gta_aktiv)                       # F11 = Crew commenden
     k.maus_rad(hub.bote.chat_rad.emit)                     # Mausrad, solange die T-Eingabe offen ist
     hub.chat_eingabe.rad = k.rad_setzen
+    from Module import karte
+    k.rad_frei = karte.unter_maus                          # Maus über der Karte (T): Rad geht an die Karte
     k.starten()
 
     # --- Taktgeber (wie im alten Hub) ---------------------------------------------------

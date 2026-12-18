@@ -28,6 +28,7 @@ MINI = (0.012, 0.045, 0.21)  # Minimap: links, oben, Breite (Anteil) – Höhe n
 _lock = threading.RLock()
 _hwnd = 0
 offen = False                # gerade über GTA (T)
+rechteck = None              # (x, y, b, h) der Karte über GTA – Mausrad dort geht an die Karte (Wunsch 18.12.)
 angemeldet_zeigen = False    # gerade sichtbar zum Anmelden
 _startet = False
 _gta_weg_seit = 0.0
@@ -158,6 +159,8 @@ def verstecken(h=0) -> None:
     h = h or fenster()
     if not h:
         return
+    global rechteck
+    rechteck = None
     x, y = _versteck_lage()
     winapi.ausblenden(h)
     winapi.immer_oben(h, False)
@@ -174,15 +177,22 @@ def lage(r) -> tuple:
 
 def ueber_gta(r) -> bool:
     """T geöffnet: Karte links über GTA, ganz oben, OHNE Fokus (der bleibt im Chat-Feld)."""
-    global offen
+    global offen, rechteck
     h = fenster()
     if not h:
         return False
     x, y, b, hh = lage(r)
     winapi.platzieren(h, x, y, b, hh, 4)                 # SW_SHOWNOACTIVATE
     winapi.immer_oben(h, True)
+    rechteck = winapi.fenster_rechteck(h) or (x, y, b, hh)
     offen = True
     return True
+
+
+def unter_maus(x: int, y: int) -> bool:
+    """Steht die Maus über der offenen Karte? (Maus-Hook: dann bekommt die Karte das Rad – zoomen/scrollen.)"""
+    r = rechteck
+    return bool(offen and r) and r[0] <= x < r[0] + r[2] and r[1] <= y < r[1] + r[3]
 
 
 def anmelden() -> bool:

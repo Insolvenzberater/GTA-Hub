@@ -96,6 +96,7 @@ class Kuerzel:
         self._m3_unten = False
         self.rad = None            # aktion(delta) – Mausrad, solange rad_an (Crew-Eingabe offen)
         self.rad_an = False
+        self.rad_frei = None       # rad_frei(x, y) -> True: Rad NICHT abfangen (z. B. Maus über der Karte bei T)
 
     def neu(self, taste: str, aktion, bedingung=None, mods=(), auch_gesperrt=False) -> None:
         """taste z. B. "F1" oder "T", mods z. B. ("shift",). aktion läuft in einem eigenen Thread.
@@ -267,7 +268,8 @@ class Kuerzel:
             if info is not None and info.dwExtraInfo != winapi.MARKE:
                 if self.gesperrt:
                     return 1
-                if wparam == WM_MOUSEWHEEL and self.rad_an and self.rad is not None:
+                if wparam == WM_MOUSEWHEEL and self.rad_an and self.rad is not None and not (
+                        self.rad_frei is not None and self.rad_frei(info.pt.x, info.pt.y)):
                     self.rad(ctypes.c_short((info.mouseData >> 16) & 0xFFFF).value)
                     return 1
                 if wparam == WM_MBUTTONDOWN and self.m3 and self.m3[1]():

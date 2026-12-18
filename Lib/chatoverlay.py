@@ -291,6 +291,8 @@ class ChatOverlay(QWidget):
         self._dunkel_seit = 0.0                  # Eingabe offen: dunkle Fläche hinter dem Chat blendet ein
         self._zu_seit = 0.0                      # Eingabe gerade zu: alte Nachrichten schrumpfen zurück
         self._unten = 0.0                        # Unterkante der untersten Nachricht (Aufbau von unten)
+        self._x0 = None                          # gemeinsame linke Kante (gleitet, wenn eine breitere Nachricht kommt)
+        self._x0_ziel = 0.0
         self.ausblenden = kanal.alte_ausblenden()
         self.auswahl = ""                        # Schlüssel der Nachricht, auf die geantwortet wird
         self.gesendet_um = 0.0                   # Eingabe hat gesendet -> Meldung oben zeigen
@@ -591,13 +593,6 @@ class ChatOverlay(QWidget):
         for b in bloecke:
             b["y"] = y
             y += b["h"]
-        # Wunsch 18.12.: bündig am rechten Rand (sonst hängt der Chat mitten im Bild) – eine Gruppe gemeinsam
-        rechts_x = {}
-        for b in bloecke:
-            g = b.get("letzter") or b["key"]
-            rechts_x[g] = max(rechts_x.get(g, 0.0), b.get("inhalt", w))
-        for b in bloecke:
-            b["rechts"] = rechts_x[b.get("letzter") or b["key"]]
         self._unten = round(h - 4 * s - unten)
         self._bloecke = bloecke
         self._neuere = len(liste) - 1 - e
@@ -796,7 +791,7 @@ class ChatOverlay(QWidget):
         if zu:                                   # eingeklappt: nur der Punkt zählt
             werte, bewegt = (round(jetzt / 16) if puls else bool(neu),), bool(puls)
         oa = 0.0 if zu else self._offen_anteil(jetzt)          # T auf/zu: Größe/Farbe gleiten (Wunsch 18.12.)
-        bewegt = bewegt or 0 < oa < 1
+        bewegt = bewegt or 0 < oa < 1 or (self._x0 is not None and abs(self._x0 - self._x0_ziel) >= 0.5)
         sig = (werte, self.offen, self.auswahl, meld, info, bool(self._lade_bis), self._neuere, kanal.sendet,
                round(self._dunkel(jetzt) * 255), round(oa * 100), self.ausblenden,
                kanal.daten["kanal"], kanal.daten["hinweis"])
@@ -821,9 +816,6 @@ class ChatOverlay(QWidget):
             self._punkt_malen(p, jetzt)
             p.end()
             return
-        if self.offen:                                   # unsichtbare Fläche: Klicks zwischen den Zeilen landen hier
-            p.fillRect(self.rect(), QColor(0, 0, 0, 1))
-            self._dunkel_malen(p, self._dunkel(jetzt))
         # von unten nach oben: alte Nachrichten sind kleiner (weich, über die Ausblendzeit) – die Lage ergibt sich
         # jedes Bild neu, so rutscht beim Schrumpfen nichts, und neue unten fallen auf
         unten, oben_min = self._unten, self._kopf_hoehe() - 2 * self._s
@@ -840,11 +832,22 @@ class ChatOverlay(QWidget):
                 b["hs"] = 0                              # passt oben nicht mehr hin
                 continue
             lagen.append((b, a, dy, f, sk, y))
+        # Wunsch 18.12.: linksbündig mit EINER gemeinsamen Kante – so weit rechts, wie die breiteste Nachricht erlaubt
+        # (kein leerer Streifen rechts, kein Zickzack). Kommt eine breitere, gleitet die Kante weich nach links.
+        sichtbar = [(b, sk) for b, a, _dy, _f, sk, _y in lagen if a > 0.01]
+        self._x0_ziel = max(0.0, min((rechts - b.get("inhalt", self.width()) * sk for b, sk in sichtbar), default=0.0))
+        if self._x0 is None or abs(self._x0 - self._x0_ziel) < 0.5:
+            self._x0 = self._x0_ziel
+        else:
+            self._x0 += (self._x0_ziel - self._x0) * 0.22
+        x0 = self._x0
+        if self.offen:                                   # unsichtbare Fläche: Klicks zwischen den Zeilen landen hier
+            p.fillRect(self.rect(), QColor(0, 0, 0, 1))
+            self._dunkel_malen(p, self._dunkel(jetzt), x0)
         for b, a, dy, f, sk, y in reversed(lagen):
             if a <= 0.01:
                 continue
             y += round(dy)
-            x0 = rechts - b.get("rechts", self.width()) * sk
             if self.offen and b["key"] == self.auswahl:
                 p.save()
                 p.setOpacity(a)
@@ -886,13 +889,13 @@ class ChatOverlay(QWidget):
         a = max(0.0, min(1.0, (jetzt - self._dunkel_seit) / self.DUNKEL_EIN))
         return 1 - (1 - a) ** 2
 
-    def _dunkel_malen(self, p: QPainter, a: float) -> None:
+    def _dunkel_malen(self, p: QPainter, a: float, x0: float = 0.0) -> None:
         """Mit T: leicht dunkle, durchsichtige Fläche hinter dem Chat (besser lesbar) – nach oben weich auslaufend,
         keine harte Kante, GTA bleibt durchsichtig dahinter."""
         if a <= 0:
             return
         s = self._s
-        r = QRectF(2 * s, 0, self.width() - 4 * s, self.height() - 2 * s)
+        r = QRectF(max(2 * s, x0), 0, self.width() - max(2 * s, x0) - 2 * s, self.height() - 2 * s)
         g = QLinearGradient(0, r.top(), 0, r.bottom())
         g.setColorAt(0.0, QColor(6, 8, 14, 0))
         g.setColorAt(0.16, QColor(6, 8, 14, round(92 * a)))
@@ -963,7 +966,8 @@ class ChatOverlay(QWidget):
     def _hover_malen(self, p: QPainter, b: dict, y: float) -> None:
         s = self._s
         o = 1 * s if b.get("folge") else 4 * s
-        r = QRectF(2 * s, y + o, self.width() - 4 * s, b["h"] - o + 1 * s)
+        lx = max(2 * s, (self._x0 or 0.0) + 2 * s)
+        r = QRectF(lx, y + o, self.width() - lx - 2 * s, b["h"] - o + 1 * s)
         g = QLinearGradient(r.left(), 0, r.right(), 0)
         g.setColorAt(0, QColor(255, 255, 255, 34))
         g.setColorAt(1, QColor(255, 255, 255, 0))
@@ -988,7 +992,8 @@ class ChatOverlay(QWidget):
     def _auswahl_malen(self, p: QPainter, b: dict) -> None:
         s = self._s
         o = 1 * s if b.get("folge") else 4 * s
-        r = QRectF(2 * s, o, self.width() - 4 * s, b["h"] - o + 1 * s)
+        lx = max(2 * s, (self._x0 or 0.0) + 2 * s)
+        r = QRectF(lx, o, self.width() - lx - 2 * s, b["h"] - o + 1 * s)
         g = QLinearGradient(r.left(), 0, r.right(), 0)
         g.setColorAt(0, farbe_a(b["farbe"], 120))
         g.setColorAt(0.55, farbe_a(b["farbe"], 40))
