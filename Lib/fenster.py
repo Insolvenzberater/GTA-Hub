@@ -50,6 +50,11 @@ def masse_setzen(name: str) -> None:
     OBEN = 18 if klein else 34                      # y der Seitentitel
 
 
+HUB_TASTEN = (("T", "Chat schreiben + Karte"), ("F7", "Chat-Overlay ein/aus"), ("F9", "Anti-Save an/aus"),
+              ("F10", "Crew-Lobby beitreten"), ("F11", "Crew commenden"),
+              ("Umschalt+F11", "Hub zeigen / zurück zu GTA"), ("Umschalt+F12", "Hub neu starten + Update"))
+
+
 def je(klein, sonst, gross=None):
     """Layout-Wert: der alte für 860 x 620, sonst der für 1600 x 900 (und 1920 x 1080, wenn nicht eigens
     angegeben). Die großen Werte verteilen die Zeilen über die ganze Höhe, statt unten Fläche frei zu lassen."""
@@ -655,7 +660,7 @@ class HubFenster(QWidget):
         self.nav = {}
         schritt, nh = je(30, 40), je(28, 34)      # 8 Seiten – im kleinen Fenster enger, sonst stößt es an „Vollbild“
         # Wunsch 14.12.: die AFK-Skripte unten, direkt über Debug
-        for i, (key, text) in enumerate((("crew", "Crew"), ("makros", "Makros"), ("autos", "Autos"),
+        for i, (key, text) in enumerate((("crew", "Crew"), ("makros", "Hotkeys"), ("autos", "Autos"),
                                          ("antisave", "Anti-Save"), ("cashflow", "Cashflow"), ("arena", "Arena-Grind"),
                                          ("debug", "Debug"), ("einstellungen", "Einstellungen"))):
             y = je(142, 168) + i * schritt
@@ -692,6 +697,11 @@ class HubFenster(QWidget):
                             ausrichtung="mitte", mitte=True)
         self.gta_ton.geklickt.connect(self.hub.gta_ton_klick)
 
+        # Wunsch 18.12.: Update-Knopf links in der Leiste – nur da, wenn es eine neue Version gibt (Klick = installieren)
+        self.upd_knopf = Text(self, 16, HOEHE - 119, 152, 28, "", groesse=9, gewicht=700, fg=F.WEISS,
+                              bg=F.BTN_START, ausrichtung="mitte", mitte=True)
+        self.upd_knopf.geklickt.connect(self.hub.update_klick)
+        self.upd_knopf.hide()
         y = HOEHE - 83                    # Mini-Overlay-Knopf vorerst raus (Wunsch 11.12.) -> Rest rutscht runter
         self.pad_status = Text(self, 22, y, 150, None, "○  Controller", groesse=9, fg=F.GEDIMMT)
         self.pad_status.geklickt.connect(self.hub.controller_klick)
@@ -763,7 +773,7 @@ class HubFenster(QWidget):
         y += hf + 6
         self.cr_link_info = s.text(CX, y, LW, None, "", groesse=8, fg=F.LEISE)
         y += je(24, 40, 46)
-        s.label(CX, y, LW, ue("MAKROS  ·  F10 IN GTA = BEITRETEN"))
+        s.label(CX, y, LW, ue("HOTKEYS  ·  F10 IN GTA = BEITRETEN"))
         self.cr_beitreten = s.knopf(X1, y + 18, SP, ue("🎮  Crew-Lobby beitreten"), F.BG2, F.AUS, je(40, 48), je(10, 11))
         self.cr_beitreten.setToolTip(ue("Auch mit F10 in GTA – nochmal F10 bricht ab"))
         self.cr_beitreten.geklickt.connect(self.crew_beitreten_klick)
@@ -1455,15 +1465,37 @@ class HubFenster(QWidget):
         self.btn_safes.setToolTip(ue("Nur die 7 Safes leeren – sofort, leere überspringt der Hub"))
         self.btn_personal.geklickt.connect(lambda: self.hub.manuell_klick("personal"))
         self.btn_safes.geklickt.connect(lambda: self.hub.manuell_klick("safes"))
+        # Anti-AFK-Abstand (18.12.): Dropdown rechts in derselben Reihe
+        self.cf_afk_box = s.text(X3, ym, SP, hm, "", bg=F.BG2)
+        self.cf_afk_wahl = s.text(X3 + 10, ym, SP - 36, hm, "", groesse=je(9, 10), gewicht=600, fg=F.TEXT, bg=F.BG2,
+                                  kuerzen=True, mitte=True)
+        cf_pfeil = s.text(X3 + SP - 26, ym, 18, hm, "▾", groesse=11, fg=F.GEDIMMT, bg=F.BG2, ausrichtung="mitte",
+                          mitte=True)
+        for w in (self.cf_afk_box, self.cf_afk_wahl, cf_pfeil):
+            w.geklickt.connect(self.cashflow_afk_menue)
+            w.setToolTip(ue("Anti-AFK-Abstand. Bis 90 s geht GTA dazwischen in den Hintergrund, darüber bleibt "
+                            "GTA vorne (im Hintergrund wirft GTA dich nach ~90 s raus)"))
         self._nacht_zeile(s, "cashflow")
 
         self.btn_abbr = s.knopf(CX, BY, HALB, ue("✕  Run abbrechen"), F.BG2, F.AUS)
         self.btn_stopp = s.knopf(XH, BY, HALB, ue("■  Stoppen"), F.BG2, F.AUS)
         self.btn_abbr.geklickt.connect(self.hub.cashflow_abbr_klick)      # pausiert: Fortsetzen
         self.btn_stopp.geklickt.connect(lambda: (cashflow.stopp(), self.aktualisieren()))
-        s.fuss(ue("Alle {1} min ein Run  ·  Safes jeden {2}. Run  ·  Anti-AFK alle {3}–{4} s (GTA im Hintergrund: "
-                  "AFK nach 90 s)", cashflow.INTERVALL // 60000, cashflow.SAFE_ALLE, cashflow.AFK_MIN // 1000,
-                  cashflow.AFK_MAX // 1000))
+        s.fuss(ue("Alle {1} min ein Run  ·  Safes jeden {2}. Run  ·  Anti-AFK bis 90 s: GTA im Hintergrund, "
+                  "darüber bleibt GTA vorne", cashflow.INTERVALL // 60000, cashflow.SAFE_ALLE))
+
+    def cashflow_afk_menue(self) -> None:
+        """Dropdown Anti-AFK-Abstand – ein zweiter Klick aufs Feld schließt es."""
+        if dropdown_zu_gerade("cf_afk"):
+            return
+        m = QMenu(self)
+        m.setMinimumWidth(self.cf_afk_box.width())
+        for st in cashflow.AFK_STUFEN:
+            zeichen = "●" if st == cashflow.afk_abstand else "   "
+            wo = ue("Hintergrund") if st * 1000 <= cashflow.AFK_GRENZE else ue("GTA bleibt vorne")
+            m.addAction(f"{zeichen}   {cashflow.afk_text(st)}  ·  {wo}").triggered.connect(
+                lambda _=False, st=st: (cashflow.afk_setzen(st), self.aktualisieren()))
+        dropdown_zeigen("cf_afk", m, self.cf_afk_box)
 
     # --------------------------------------------------------------------------
     # SEITE: Arena-Grind
@@ -1698,20 +1730,29 @@ class HubFenster(QWidget):
     # --------------------------------------------------------------------------
     def _seite_makros(self) -> None:
         s = self.seiten["makros"] = Seite(self)
-        s.titel(ue("Makros"), ue("F-Tasten fürs Interaktionsmenü · F1–F3 1:1 aus GTAHotkeys.ahk · F5/F6 Sparrow · "
-                                  "M3 Instant Stop"), AKZENT["makros"])
+        # Wunsch 18.12.: „Makros“ heißt jetzt „Hotkeys“ und zeigt alle Tasten des Hubs (links: Makros, rechts: Hub)
+        s.titel(ue("Hotkeys"), ue("Alle Tasten des Hubs · die Makros links lassen sich unten ausschalten"),
+                AKZENT["makros"])
         self.hk_status = s.text(CX, je(86, 122, 130), CW, None, ue("● An"), groesse=15, gewicht=700, fg=F.GEDIMMT)
-        y = je(140, 196, 214)
-        for taste, text in makros.LISTE:
-            s.text(CX, y, 64, 40, taste, groesse=12, gewicht=700, fg=F.BLAU_HELL, bg=F.BLAU_BG,
-                   ausrichtung="mitte", mitte=True)
-            s.text(CX + 80, y, GW - 80, 40, ue(text), groesse=11, fg=F.TEXT, mitte=True)
-            y += je(46, 74, 98)
-        s.text(CX, y + je(6, 12), GW, je(34, 40), ue("Greift nur, wenn GTA läuft – sonst bleiben die F-Tasten für andere Programme "
-                                      "frei. M3 (mittlere Maustaste) nur, solange GTA vorne ist. Pausiert, solange "
-                                      "Arena-Grind läuft; während Cashflow kassiert, werden Makros übersprungen."),
+        sp = (GW - 24) // 2
+        kw = je(96, 110)                                   # Breite des Tasten-Schilds („Umschalt+F12“)
+        schritt, hoch = je(40, 58, 72), je(32, 40)
+        y0 = je(128, 180, 196)
+        for x, titel, liste in ((CX, ue("MAKROS  ·  NUR IN GTA"), makros.LISTE),
+                                (CX + sp + 24, ue("HUB  ·  IMMER DA"), HUB_TASTEN)):
+            s.label(x, y0, sp, titel)
+            y = y0 + 20
+            for taste, text in liste:
+                s.text(x, y, kw, hoch, ue(taste), groesse=10 if len(taste) > 3 else 12, gewicht=700,
+                       fg=F.BLAU_HELL, bg=F.BLAU_BG, ausrichtung="mitte", mitte=True)
+                s.text(x + kw + 12, y, sp - kw - 12, hoch, ue(text), groesse=10, fg=F.TEXT, mitte=True, kuerzen=True)
+                y += schritt
+        y = y0 + 20 + len(HUB_TASTEN) * schritt + je(2, 10)
+        s.text(CX, y, GW, je(34, 40), ue("Die Tasten greifen nur, wenn GTA läuft bzw. vorne ist – sonst bleiben sie für "
+                                         "andere Programme frei. Makros pausieren bei Arena-Grind und werden übersprungen, "
+                                         "während Cashflow kassiert. Im Arena War ist F2 der Notaus."),
                groesse=8, fg=F.LEISE, umbruch=True)
-        s.label(CX, BY - 18, CW, ue("MAKROS"))
+        s.label(CX, BY - 18, CW, ue("MAKROS  F1–F6 · M3"))
         self.hk_an = s.knopf(CX, BY, HALB, ue("An"), F.BG2, F.LEISE)
         self.hk_aus = s.knopf(XH, BY, HALB, ue("Aus"), F.BG2, F.LEISE)
         self.hk_an.geklickt.connect(lambda: self.hub.makros_setzen(True))
@@ -3054,15 +3095,14 @@ class HubFenster(QWidget):
         en = sprache.aktiv == "en"
         self.sprache_de.farbe(F.AUS if en else F.TEXT)
         self.sprache_en.farbe(F.TEXT if en else F.AUS)
-        if update.stand == "neu":
-            self.version_text.farbe(F.GELB)
-            self.version_text.setzen(f"v{VERSION} → {update.neueste}")
-        elif update.stand == "laedt":
-            self.version_text.farbe(F.TUERKIS)
-            self.version_text.setzen(f"↓ {update.neueste}")
-        else:
-            self.version_text.farbe(F.LEISE)
-            self.version_text.setzen("v" + VERSION)
+        st = update.stand
+        self.version_text.farbe(F.LEISE)
+        self.version_text.setzen("v" + VERSION)
+        if st in ("neu", "laedt", "fertig"):
+            self.upd_knopf.setzen({"neu": ue("⬇  Update {1}", update.neueste), "laedt": ue("Lädt {1} …", update.neueste),
+                                   "fertig": ue("Startet neu …")}[st])
+            self.upd_knopf.farbe(F.WEISS if st == "neu" else F.TUERKIS, F.BTN_START if st == "neu" else F.BG2)
+        self.upd_knopf.setVisible(st in ("neu", "laedt", "fertig"))
 
     def _cf_fluessig(self) -> None:
         if self.seite != "cashflow" or not self.isVisible():
@@ -3121,6 +3161,11 @@ class HubFenster(QWidget):
         self.btn_fenster_afk.setzen(ue("🖥  Fenster beim AFK: {1}", ue("an") if an else ue("aus")))
         self.btn_fenster_afk.farbe((F.GRUEN if an else F.LEISE) if f_geht else F.AUS,
                                    (F.GRUEN_BG if an else F.BTN_NORM) if f_geht else F.BG2)
+        lang = cashflow.vorne_bleiben()
+        kurz = cashflow.afk_text().replace(" min", "")
+        self.cf_afk_wahl.setzen("⏱  AFK " + cashflow.afk_text(0) + "  ·  Controller" if cashflow.modus != "tastatur"
+                                else "⏱  AFK " + kurz + "  ·  " + (ue("GTA vorne") if lang else ue("Hintergrund")))
+        self.cf_afk_wahl.farbe(F.GELB if lang else F.TEXT)
 
         fehl = cashflow.status == "start_fehler" and gtastart.stufe_nr
         sicht = bool(hoch or fehl)
@@ -3147,6 +3192,9 @@ class HubFenster(QWidget):
         elif gtafenster.laeuft == "raus":
             h, hf = ue("Maus und Tastatur sind kurz gesperrt – GTA geht zurück ins Vollbild. "
                        "Esc 1 Sekunde halten = abbrechen."), F.GELB
+        elif lauf and tastatur and cashflow.vorne_bleiben() and not cashflow.einmal:
+            h = ue("Anti-AFK alle {1}: GTA bleibt vorne (im Hintergrund wirft GTA dich nach ~90 s raus). "
+                   "Tabbst du raus, holt der Hub GTA nach spätestens 60 s zurück.", cashflow.afk_text())
         elif lauf and tastatur:
             h = ue("Maus und Tastatur sind frei – gesperrt nur während eines Runs und kurz beim Anti-AFK. "
                    "Dazwischen ist GTA minimiert und stumm.")

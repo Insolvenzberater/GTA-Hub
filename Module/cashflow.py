@@ -39,6 +39,12 @@ AFK_MIN = 45000
 AFK_MAX = 75000
 AFK_GRENZE = 90000
 assert AFK_MAX + 5000 < AFK_GRENZE
+# Dropdown „Anti-AFK“ (Wunsch 18.12.): 0 = Standard 45–75 s, GTA im Hintergrund. Über 90 s darf GTA nicht in
+# den Hintergrund (sonst AFK-Kick nach ~90 s): GTA bleibt vorne. Vorne kickt GTA erst nach ~15 min -> max 14:30.
+AFK_STUFEN = (0, 120, 180, 300, 450, 600, 750, 870)      # Sekunden
+AFK_STREUUNG = 15000             # lange Abstände: zufällig bis 15 s früher (nie über der Stufe)
+AFK_WEG_MAX = 60000              # langer Abstand, GTA trotzdem ohne Fokus: spätestens nach 60 s Anti-AFK
+AFK_TAKT = 5000                  # so oft schaut der lange Abstand nach, ob GTA noch vorne ist
 # Laufen im Run (Controller "w"): 1 s. Ein 0,1-s-Antippen hat GTA nicht als Aktivität gezählt -> Kick (06.12.)
 AFK_BEWEGUNG = 1000
 # Anti-AFK: 0,5 s vor, 0,5 s zurück (endet am Startpunkt) – Test vom 12.12.: reicht das? Dann ist GTA nur
@@ -75,6 +81,13 @@ einmal = False                   # „Einmal einsammeln“: ein Run, dann frei +
 manuell = ""                     # Knöpfe „Personal bestellen“ / „Safes leeren“ (12.12.): "personal" | "safes"
 _manuell_faellig = False         # Personal von Hand: war der Cooldown um? (nur dann Zeit merken)
 fenster_beim_afk = ini.lesen(INI, "Cashflow", "FensterAFK", "1") != "0"   # AFK: GTA ins Fenster (Strom sparen)
+try:                             # Anti-AFK-Abstand in s (0 = Standard 45–75 s, Hintergrund)
+    afk_abstand = int(ini.lesen(INI, "Cashflow", "AntiAFK", "0"))
+except ValueError:
+    afk_abstand = 0
+if afk_abstand not in AFK_STUFEN:
+    afk_abstand = 0
+_afk_weg_seit = 0.0              # langer Abstand: seit wann GTA ohne Fokus ist (0 = hat Fokus)
 erinnerung = 0.0                 # time.time(), wann die Erinnerung „wieder fällig“ kommt (0 = keine)
 skip_wartet = False              # erster Run wartet auf den Cooldown (letztes Einsammeln < 50 min her)
 warte_dauer = 1
@@ -167,6 +180,8 @@ def _nach_eingaben() -> None:
     global _vorher
     zurueck, _vorher = _vorher, 0
     tasten.kuerzel.entsperren("cashflow", leise=True)
+    if gestartet and not pausiert and not hochfahren and not einmal and vorne_bleiben():
+        return                           # Anti-AFK über 90 s: GTA bleibt vorne und behält den Fokus
     if gestartet and not pausiert and not hochfahren and not einmal:   # Einmal: GTA bleibt vorne (deins)
         from Module import gtafenster
         if gtafenster.verschoben():
@@ -312,6 +327,29 @@ def loslegen(mindestens: float) -> bool:
               f"{', nach GTA-Start' if mit_gta_start else ''}), erster Run in {wann}"
               f"  [GTA {'hat Fokus' if winapi.gta_aktiv() else 'im Hintergrund'}]")
     return True
+
+
+def vorne_bleiben() -> bool:
+    """Anti-AFK-Abstand über 90 s (nur Tastatur): GTA darf nicht in den Hintergrund."""
+    return modus == "tastatur" and afk_abstand * 1000 > AFK_GRENZE
+
+
+def afk_text(s: int = -1) -> str:
+    s = afk_abstand if s < 0 else s
+    if not s:
+        return ue("45–75 s")
+    return f"{s // 60}:{s % 60:02d} min"
+
+
+def afk_setzen(s: int) -> None:
+    """Dropdown „Anti-AFK“. Läuft AFK schon, gilt der neue Abstand ab sofort."""
+    global afk_abstand
+    afk_abstand = s if s in AFK_STUFEN else 0
+    pfade.daten_anlegen()
+    ini.schreiben(INI, "Cashflow", "AntiAFK", str(afk_abstand))
+    protokoll(f"Cashflow: Anti-AFK alle {afk_text()}" + (" – GTA bleibt vorne" if vorne_bleiben() else ""))
+    if gestartet and not einmal and not pausiert and not hochfahren:
+        plan_anti_afk()
 
 
 def fenster_setzen(an: bool) -> None:
@@ -1025,10 +1063,42 @@ def menues_schliessen(tastatur: bool) -> None:
 # ==============================================================================
 
 def plan_anti_afk() -> None:
-    global naechster_afk
+    global naechster_afk, _afk_weg_seit
+    _afk_weg_seit = 0.0
+    if vorne_bleiben():
+        ms = afk_abstand * 1000
+        naechster_afk = zeit.jetzt() + random.randint(ms - AFK_STREUUNG, ms)
+        timer.starten("Cashflow-AFK", min(AFK_TAKT, naechster_afk - zeit.jetzt()), _afk_takt)
+        return
     delay = random.randint(AFK_MIN, AFK_MAX)
     naechster_afk = zeit.jetzt() + delay
     timer.starten("Cashflow-AFK", delay, anti_afk)
+
+
+def _afk_takt() -> None:
+    """Langer Abstand: alle 5 s nachsehen. Fällig -> Anti-AFK. Hat GTA den Fokus verloren (du hast
+    rausgetabbt), zählt GTA nach ~90 s als AFK -> spätestens nach 60 s ohne Fokus Anti-AFK, das GTA
+    wieder nach vorne holt."""
+    global _afk_weg_seit
+    if pausiert or not gestartet:
+        return
+    jetzt = zeit.jetzt()
+    if not vorne_bleiben():                  # inzwischen kurzer Abstand gewählt
+        plan_anti_afk()
+        return
+    if _gta() and not winapi.gta_aktiv() and not (sequenz_aktiv or afk_aktiv or fenster_aktiv):
+        _afk_weg_seit = _afk_weg_seit or jetzt
+    else:
+        _afk_weg_seit = 0.0
+    if jetzt >= naechster_afk:
+        anti_afk()
+        return
+    if _afk_weg_seit and jetzt - _afk_weg_seit >= AFK_WEG_MAX:
+        protokoll(f"Cashflow: GTA seit {round((jetzt - _afk_weg_seit) / 1000)} s ohne Fokus – Anti-AFK holt es "
+                  "nach vorne (sonst AFK nach 90 s)")
+        anti_afk()
+        return
+    timer.starten("Cashflow-AFK", min(AFK_TAKT, max(0.0, naechster_afk - jetzt)), _afk_takt)
 
 
 def anti_afk() -> None:

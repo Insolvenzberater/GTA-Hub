@@ -38,6 +38,8 @@ MAX_ZEICHEN = 500
 UNTEN_VERSUCHE = 3
 NACH_OBEN = 700             # ms: so lange lädt Discord ältere Nachrichten nach, dann neu lesen          # so oft pro Lesen nach unten (Discord lädt beim Scrollen ans Ende ggf. nach)
 NACH_UNTEN = 350            # danach neu lesen (Discord braucht kurz zum Nachladen)
+BEITRITT_WECKEN = 45000     # 18.12.: so lange auf den geweckten Browser warten (Start + Discord laden ~10–25 s)
+BEITRITT_TAKT = 700         # dabei alle 0,7 s nachsehen (ein Lesen dauert selbst ~0,1–0,3 s)
 NACHRICHTEN_MAX = 40        # so viele stehen im Spiegel (daten["nachrichten"])
 LESEN_MAX = 200             # so viele liest der Browser-Spiegel (alles, was Discord bereithält, ~60) – für den Verlauf
 ARCHIV_MAX = 400            # so viele ältere merkt sich der Verlauf (Overlay: ↑ blättert dorthin)
@@ -728,17 +730,33 @@ def einladung_im_browser():
     „Crew-Lobby wird beigetreten …“; danach steht der Browser wieder ganz unten.
     -> (art, nachricht_id, kanal_id) – art „beitreten“/„drin“/„abgelaufen“, "" = keine Einladung gefunden –
     oder None, wenn der Browser-Spiegel gerade nicht bereit ist (dann sucht Crew wie früher in Discord)."""
-    global _beitritt, _verlauf, _runter
+    global _beitritt, _verlauf, _runter, _ruht, _start_erlaubt, _gta_weg_seit
     if not (an() and quelle() == "browser") or webkanal.gezeigt:
         return None
     soll = webkanal.kanal_id(crew.link())
-    h = webkanal.fenster()
-    if not h or not soll:
+    if not soll:
         return None
-    with _leser_lock:
-        d = _leser.lesen(h, crew.KNOPF_ARTEN, _texte(), LESEN_MAX)
-    if not d or d["kanal_id"] != soll or not d["liste"]:
-        return None
+    # 18.12.: Schläft der Browser (GTA war zu / startet gerade) oder lädt er noch, erst wecken und warten –
+    # sonst ging es über das sichtbare Discord. Erst nach BEITRITT_WECKEN ohne fertigen Spiegel wie früher.
+    ende, geweckt = zeit.jetzt() + BEITRITT_WECKEN, False
+    while True:
+        h, d = webkanal.fenster(), None
+        if h:
+            with _leser_lock:
+                d = _leser.lesen(h, crew.KNOPF_ARTEN, _texte(), LESEN_MAX)
+        if d and d["kanal_id"] == soll and d["liste"]:
+            break
+        if zeit.jetzt() >= ende or crew._abbruch:
+            if geweckt:
+                protokoll("Crew: Spiegel nicht rechtzeitig bereit – suche in Discord")
+            return None
+        if not geweckt:
+            geweckt = True
+            _ruht, _start_erlaubt, _gta_weg_seit = False, True, 0.0   # Browser darf jetzt starten, auch mit GTA vorne
+            _wecken.set()
+            protokoll("Crew: Spiegel schläft bzw. lädt noch – wecke ihn und warte")
+            crew._setzen(ue("Spiegel startet – warte auf den unsichtbaren Browser …"))
+        zeit.schlafen(BEITRITT_TAKT)
     _beitritt = True
     _setzen_daten(hinweis=ue("🎮 Crew-Lobby wird beigetreten …"), art="info")
     t = _texte()
