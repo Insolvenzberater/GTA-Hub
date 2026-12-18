@@ -259,7 +259,9 @@ class ChatOverlay(QWidget):
     solange GTA (oder die T-Eingabe) vorne ist. Sichtbar über GTA in „Vollbild ohne Rand“ / Fenster."""
     LETZTE = 14
     SICHTBAR = 30000             # so lange bleibt eine neue Nachricht voll sichtbar …
-    AUSBLENDEN = 2500            # … dann blendet sie so weich aus
+    AUSBLENDEN = 2500            # … dann blendet sie so weich aus …
+    RUHE = 0.32                  # … bis auf diese Deckkraft: alte Nachrichten bleiben schwach lesbar (Wunsch 18.12.)
+    PUNKT_PULS = 4000            # eingeklappt (F7): so lange pulsiert der Punkt nach einer neuen Nachricht
     EINBLENDEN = 380
     MELDUNG = 5000               # „Gesendet …“ oben so lange
 
@@ -286,6 +288,8 @@ class ChatOverlay(QWidget):
         self._dunkel_seit = 0.0                  # Eingabe offen: dunkle Fläche hinter dem Chat blendet ein
         self.auswahl = ""                        # Schlüssel der Nachricht, auf die geantwortet wird
         self.gesendet_um = 0.0                   # Eingabe hat gesendet -> Meldung oben zeigen
+        self.eingeklappt = kanal.eingeklappt()   # F7: nur ein dezenter Punkt, der neue Nachrichten anzeigt
+        self._geklappt_um = zeit.jetzt()
         self._n = []
         self._erst = {}                          # Schlüssel -> zuerst gesehen (ms)
         self._kanal = None
@@ -299,21 +303,25 @@ class ChatOverlay(QWidget):
         self._uhr.timeout.connect(self._tick)
 
     # --- Lage ---------------------------------------------------------------------------------------------------
-    @staticmethod
-    def flaeche(r) -> tuple:
-        """GTA-Innenbereich (x, y, b, h) -> Lage des Overlays: rechts, unter der Geld-Anzeige."""
+    groesse = None                               # Vorschau: eigene Werte statt der gespeicherten
+
+    def flaeche(self, r) -> tuple:
+        """GTA-Innenbereich (x, y, b, h) -> Lage des Overlays: rechts, unter der Geld-Anzeige. Breite, Höhe und
+        Abstand oben stellt man auf der Seite Crew ein („Chat-Größe“, % des GTA-Bilds)."""
         x, y, b, h = r
-        w = max(300, int(b * 0.22))
-        hh = max(220, int(h * 0.42))
-        return x + b - w - max(6, int(b * 0.004)), y + int(h * 0.26), w, hh
+        g = self.groesse or kanal.overlay_groesse()
+        w = max(240, int(b * g["breite"] / 100))
+        hh = max(160, int(h * g["hoehe"] / 100))
+        return x + b - w - max(6, int(b * 0.004)), y + int(h * g["oben"] / 100), w, hh
 
     def platzieren(self, r) -> None:
         geo = self.flaeche(r)
-        if geo == self._geo:
+        g = self.groesse or kanal.overlay_groesse()
+        s = max(0.6, r[3] / 1080 * g["schrift"] / 100)
+        if geo == self._geo and s == self._s:
             return
-        self._geo = geo
+        self._geo, self._s = geo, s
         self.setGeometry(*geo)
-        self._s = max(0.75, r[3] / 1080)
         self._bauen()
 
     def showEvent(self, e) -> None:
@@ -676,16 +684,51 @@ class ChatOverlay(QWidget):
             return 1.0, 0.0
         if t < self.SICHTBAR + self.AUSBLENDEN:
             a = 1 - (t - self.SICHTBAR) / self.AUSBLENDEN
-            return a * a * (3 - 2 * a), 0.0
-        return 0.0, 0.0
+            return self.RUHE + (1 - self.RUHE) * a * a * (3 - 2 * a), 0.0
+        return self.RUHE, 0.0
+
+    # --- Eingeklappt (F7): nur ein Punkt ------------------------------------------------------------------------
+    def einklappen(self, an: bool) -> None:
+        self.eingeklappt = an
+        self._geklappt_um = zeit.jetzt()            # beim Auf- wie Zuklappen gilt alles bis jetzt als gesehen
+        self._tick(erzwingen=True)
+
+    def _neu_seit_zu(self) -> float:
+        """Eingeklappt: Zeit der neuesten Nachricht seit dem Einklappen (0 = nichts Neues). Eigene zählen nicht."""
+        neu = [t for k, t in self._erst.items() if t > self._geklappt_um]
+        return max(neu) if neu and not (self.gesendet_um and max(neu) - self.gesendet_um < 20000) else 0.0
+
+    def _punkt_malen(self, p: QPainter, jetzt: float) -> None:
+        """Dezenter Punkt oben rechts: grau = nichts Neues, türkis (kurz pulsierend) = neue Nachricht -> F7."""
+        s = self._s
+        neu = self._neu_seit_zu()
+        r = 4.5 * s
+        mx, my = self.width() - 12 * s, 9 * s
+        if neu:
+            ab = jetzt - neu
+            puls = 0.5 + 0.5 * math.cos(ab / 260) if ab < self.PUNKT_PULS else 1.0
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(farbe_a(TUERKIS, round(70 * puls)))
+            p.drawEllipse(QPointF(mx, my), r * 2.1, r * 2.1)          # weicher Schein
+            p.setBrush(farbe_a(TUERKIS, 235))
+        else:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(farbe_a(GRAU, 110))
+        p.drawEllipse(QPointF(mx, my), r, r)
 
     def _tick(self, erzwingen: bool = False) -> None:
         jetzt = zeit.jetzt()
         werte = tuple((round(a * 255), round(dy)) for a, dy in (self._alpha(b, jetzt) for b in self._bloecke))
-        bewegt = any(0 < a < 255 or dy for a, dy in werte)
+        ruhe = round(self.RUHE * 255)
+        bewegt = any((0 < a < 255 and a != ruhe) or dy for a, dy in werte)   # schwach stehende = ruhig (250 ms)
         ab = jetzt - self._meldung[2]
         meld = round(255 * max(0.0, min(1.0, (self.MELDUNG - ab) / 600))) if self._meldung[0] and ab < self.MELDUNG else 0
         info = round(255 * max(0.0, min(1.0, (self._info[2] - jetzt) / 400))) if self._info[0] and jetzt < self._info[2] else 0
+        zu = self.eingeklappt and not self.offen
+        neu = self._neu_seit_zu() if zu else 0.0
+        puls = zu and neu and jetzt - neu < self.PUNKT_PULS
+        if zu:                                   # eingeklappt: nur der Punkt zählt
+            werte, bewegt = (round(jetzt / 16) if puls else bool(neu),), bool(puls)
         sig = (werte, self.offen, self.auswahl, meld, info, bool(self._lade_bis), self._neuere, kanal.sendet,
                round(self._dunkel(jetzt) * 255),
                kanal.daten["kanal"], kanal.daten["hinweis"])
@@ -706,6 +749,10 @@ class ChatOverlay(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
         jetzt = zeit.jetzt()
+        if self.eingeklappt and not self.offen:          # F7: ganz versteckt – nur der Punkt
+            self._punkt_malen(p, jetzt)
+            p.end()
+            return
         if self.offen:                                   # unsichtbare Fläche: Klicks zwischen den Zeilen landen hier
             p.fillRect(self.rect(), QColor(0, 0, 0, 1))
             self._dunkel_malen(p, self._dunkel(jetzt))
@@ -933,12 +980,14 @@ class ChatEingabe(QWidget):
 
     # --- öffnen / schließen -------------------------------------------------------------------------------------
     def oeffnen(self, gta: int, r) -> None:
-        self.gta = gta
-        self._s = s = max(0.75, r[3] / 1080)
-        x, y, w, h = ChatOverlay.flaeche(r)
+        self.gta, self.gta_rechteck = gta, r
+        g = kanal.overlay_groesse()
+        self._s = s = max(0.6, r[3] / 1080 * g["schrift"] / 100)
+        x, y, w, h = (self.overlay or ChatOverlay()).flaeche(r)
         self._kz = round(28 * s)                 # Zeile über dem Feld (Antwort / Vorschläge / Hilfe)
         self._fh = round(42 * s)
-        self.setGeometry(x, y + h + round(4 * s), w, self._kz + self._fh + round(4 * s))
+        hoch = self._kz + self._fh + round(4 * s)
+        self.setGeometry(x, min(y + h + round(4 * s), r[1] + r[3] - hoch - 4), w, hoch)
         self.feld.setGeometry(round(16 * s), self._kz + round(3 * s), w - round(32 * s), self._fh - round(6 * s))
         self.feld.setFont(gta_schrift(17 * s, "fett"))
         self.feld.setStyleSheet("QLineEdit { background: transparent; border: none; color: #FFFFFF; "
@@ -999,12 +1048,14 @@ class ChatEingabe(QWidget):
     def _enter(self) -> None:
         t = self.feld.text().strip()
         antwort = {"id": self.antwort.get("id", ""), "autor": self.antwort.get("autor", "")} if self.antwort else None
+        if t and not antwort and self.gta and winapi.existiert(self.gta):
+            winapi.aktivieren(self.gta)              # erst GTA vorne, dann Eingabe zu -> Overlay bleibt durchgehend stehen
         self._zu()
         if t and self.overlay:
             self.overlay.gesendet_um = zeit.jetzt()
-        if not t or not kanal.senden(t, self.gta, antwort):
+        if not t or not kanal.senden(t, self.gta, antwort) or not antwort:
             if self.gta and winapi.existiert(self.gta):
-                winapi.aktivieren(self.gta)
+                winapi.aktivieren(self.gta)          # Senden läuft im Hintergrund – du bist sofort wieder in GTA
 
     def changeEvent(self, e) -> None:
         from PySide6.QtCore import QEvent

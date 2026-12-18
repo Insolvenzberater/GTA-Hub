@@ -136,7 +136,53 @@ def beenden() -> None:
 
 
 def overlay_an() -> bool:
-    return ini.lesen(crew.INI, "Crew", "Overlay", "0") == "1"
+    """Seit 18.12. kein eigener Knopf mehr: Overlay ist an, solange gespiegelt wird – F7 klappt es zum Punkt ein."""
+    return True
+
+
+# Wunsch 18.12.: Größe des Chats über GTA – in % des GTA-Bilds, Schrift in % (Seite Crew -> „Chat-Größe“)
+GROESSE_STANDARD = {"breite": 27, "hoehe": 55, "oben": 22, "schrift": 90}
+GROESSE_GRENZEN = {"breite": (15, 50), "hoehe": (20, 76), "oben": (2, 70), "schrift": (65, 140)}
+_INI_GROESSE = {"breite": "OverlayBreite", "hoehe": "OverlayHoehe", "oben": "OverlayOben", "schrift": "OverlaySchrift"}
+
+
+_groesse = None                                  # gemerkt (der Hub fragt jeden Takt)
+
+
+def overlay_groesse() -> dict:
+    global _groesse
+    if _groesse is not None:
+        return dict(_groesse)
+    g = {}
+    for k, std in GROESSE_STANDARD.items():
+        try:
+            w = int(ini.lesen(crew.INI, "Crew", _INI_GROESSE[k], str(std)))
+        except ValueError:
+            w = std
+        lo, hi = GROESSE_GRENZEN[k]
+        g[k] = max(lo, min(hi, w))
+    g["oben"] = min(g["oben"], 98 - g["hoehe"])
+    _groesse = g
+    return dict(g)
+
+
+def overlay_groesse_setzen(**werte) -> None:
+    global _groesse
+    _groesse = None
+    pfade.daten_anlegen()
+    for k, w in werte.items():
+        lo, hi = GROESSE_GRENZEN[k]
+        ini.schreiben(crew.INI, "Crew", _INI_GROESSE[k], str(max(lo, min(hi, int(round(w))))))
+
+
+def eingeklappt() -> bool:
+    """F7 (Wunsch 18.12.): Overlay eingeklappt – nur ein Punkt, der neue Nachrichten anzeigt."""
+    return ini.lesen(crew.INI, "Crew", "OverlayZu", "0") == "1"
+
+
+def eingeklappt_setzen(wert: bool) -> None:
+    pfade.daten_anlegen()
+    ini.schreiben(crew.INI, "Crew", "OverlayZu", "1" if wert else "0")
 
 
 def overlay_setzen(wert: bool) -> None:
@@ -463,7 +509,7 @@ def _ruhen() -> bool:
 
 def _lesen_browser() -> dict:
     global _anmelde_modus, _neustart_bis, _letzter_link, _uia_aktiv, _start_erlaubt, _war_login
-    if _beitritt:                                  # Crew-Lobby beitreten sucht gerade im Browser -> Spiegel steht
+    if _beitritt or _commend:                                  # Crew-Lobby beitreten sucht gerade im Browser -> Spiegel steht
         return {}
     if _ruhen():
         return {}
@@ -727,6 +773,202 @@ def einladung_im_browser():
 
 
 crew.browser_einladung = einladung_im_browser
+
+
+# --- /commend unsichtbar (Wunsch 18.12.) -----------------------------------------------------------------------
+# Discord will die Namen aus seinem Menü (blau mit @) – kopierter Text gilt als „ungültig“. Der Hub tippt deshalb im
+# unsichtbaren Browser wie du: /commend, Enter, Name tippen, den passenden Eintrag im Menü wählen, Kategorie, user2 …
+# Alles per Nachricht ans Browserfenster, ohne Fokus – GTA bleibt vorne. Jeder Schritt wird geprüft; passt etwas
+# nicht, wird das Feld geleert und nichts geschickt.
+C_MENUE_MAX = 3000           # ms: so lange auf Discords Vorschlagsliste warten
+C_MENUE_TAKT = 100
+C_NACH_WAHL = 600            # ms: nach Enter im Menü, bis das Feld den Eintrag zeigt
+C_NACH_TASTE = 60            # ms zwischen Pfeiltasten
+C_GESENDET_MAX = 4000        # ms: so lange, bis das Feld nach dem Abschicken leer ist
+_commend = False
+H_NACH_KLICK = 150          # ms: nach dem Klick ins Feld (im Hintergrund), bis getippt wird
+H_ZEICHEN = 8               # ms je Zeichen beim Tippen im Hintergrund
+
+
+def _c_menue(h, wie, ms: int = C_MENUE_MAX) -> list:
+    """Warten, bis Discords Menü passende Einträge zeigt. wie(liste) -> True = passt."""
+    ende = zeit.jetzt() + ms
+    while True:
+        with _leser_lock:
+            m = _leser.menue()
+        if m and wie(m):
+            return m
+        if zeit.jetzt() >= ende:
+            return []
+        zeit.schlafen(C_MENUE_TAKT)
+
+
+def _c_feld() -> str:
+    with _leser_lock:
+        return _leser.feld_text() or ""
+
+
+def _c_waehlen(r, index: int) -> None:
+    for _ in range(index):
+        winapi.taste_senden(r, 0x28)                 # Pfeil runter
+        zeit.schlafen(C_NACH_TASTE)
+    winapi.taste_senden(r, 0x0D)                     # Enter = Eintrag übernehmen (im Menü schickt Enter nichts ab)
+    zeit.schlafen(C_NACH_WAHL)
+
+
+def _c_leeren(r) -> None:
+    winapi.taste_senden(r, 0x1B)
+    for _ in range(3):
+        n = len(_c_feld())
+        if not n:
+            return
+        for _ in range(n + 10):
+            winapi.taste_senden(r, 0x08)
+            zeit.schlafen(8)
+        zeit.schlafen(250)
+
+
+def _c_mitglied(m: list, name: str) -> int:
+    """Index des Menüeintrags, der zum GTA-Namen passt (Discord zeigt „Anzeigename Benutzername“), sonst -1."""
+    for i, eintrag in enumerate(m):
+        teile = [eintrag] + eintrag.split()
+        if any(crew.gleicher_spieler(t, name) for t in teile):
+            return i
+    return -1
+
+
+def commend_senden(namen: list) -> None:
+    """Im Hintergrund: /commend mit diesen GTA-Namen im gespiegelten Crew-Kanal abschicken (Wunsch 18.12.: Commend
+    gehört immer zur Crew, deren Kanal gerade gespiegelt wird). Ergebnis in crew.commend_meldung."""
+    threading.Thread(target=_commend_los, args=(list(namen),), daemon=True, name="Commend-Senden").start()
+
+
+def _commend_los(namen: list) -> None:
+    global _commend, _runter, sendet
+    c = crew._c_setzen
+    ziel = webkanal.kanal_id(crew.link())
+    if not ziel:
+        c(ue("Erst einen Crew-Kanal eintragen (Seite Crew)"), "warn")
+        return
+    if not (an() and quelle() == "browser"):
+        c(ue("/commend schickt der Hub über den Kanal-Spiegel – „Spiegeln“ mit Quelle Brave einschalten"), "warn")
+        return
+    h = webkanal.fenster()
+    if not h or webkanal.gezeigt or sendet or _beitritt:
+        c(ue("Der unsichtbare Browser ist gerade nicht bereit – gleich nochmal"), "warn")
+        return
+    r = winapi.kind_fenster(h, "Chrome_RenderWidgetHostHWND") or h
+    _commend, sendet = True, True
+    _setzen_daten(hinweis=ue("📣 Commend wird gesendet …"), art="info")
+    getippt, gewaehlt, fehlt = False, [], []
+    try:
+        # 1. Der Spiegel steht schon im Crew-Kanal – nur prüfen
+        with _leser_lock:
+            d = _leser.lesen(h, crew.KNOPF_ARTEN, _texte(), 3)
+        if not d or d["kanal_id"] != ziel:
+            c(ue("Der Spiegel steht gerade nicht im Crew-Kanal – nichts gesendet"), "warn")
+            return
+        if not d["feld_frei"]:
+            c(ue("Im Discord-Eingabefeld steht schon Text – nichts gesendet"), "warn")
+            return
+        # 2. Feld anklicken (Nachricht ans Fenster), /commend wählen
+        with _leser_lock:
+            p = _leser.feld_mitte()
+        if not p:
+            c(ue("Eingabefeld nicht gefunden – nichts gesendet"), "warn")
+            return
+        winapi.klick_senden(r, *p)
+        zeit.schlafen(250)
+        getippt = True
+        winapi.zeichen_senden(r, "/commend")
+        m = _c_menue(h, lambda m: any(x.startswith("/commend user1") for x in m))
+        if not m:
+            c(ue("Discord zeigt /commend nicht an – nichts gesendet"), "warn")
+            return
+        _c_waehlen(r, next(i for i, x in enumerate(m) if x.startswith("/commend user1")))
+        if "user1" not in _c_feld():
+            c(ue("/commend ließ sich nicht wählen – nichts gesendet"), "warn")
+            return
+        # 3. Spieler: Name tippen, passenden Eintrag im Menü wählen (blau mit @)
+        platz = 1
+        for name in namen:
+            if platz > crew.COMMEND_MAX:
+                break
+            if platz > 1:
+                opt = f"user{platz}"
+                winapi.zeichen_senden(r, opt)
+                m = _c_menue(h, lambda m, o=opt: any(x.split()[0] == o for x in m if x.split()))
+                k = next((i for i, x in enumerate(m) if x.split() and x.split()[0] == opt), -1)
+                if k < 0:
+                    c(ue("Feld {1} nicht gefunden – nichts gesendet", opt), "warn")
+                    return
+                _c_waehlen(r, k)
+                if f"{opt}\u200b" not in _c_feld() and opt not in _c_feld():
+                    c(ue("Feld {1} ließ sich nicht öffnen – nichts gesendet", opt), "warn")
+                    return
+            vorher_at = _c_feld().count("@")
+            winapi.zeichen_senden(r, name)
+            m = _c_menue(h, lambda m, n=name: _c_mitglied(m, n) >= 0, C_MENUE_MAX)
+            k = _c_mitglied(m, name) if m else -1
+            if k < 0:
+                fehlt.append(name)                       # nicht in Discord gefunden -> wieder löschen, weiter
+                for _ in range(len(name)):
+                    winapi.taste_senden(r, 0x08)
+                    zeit.schlafen(8)
+                zeit.schlafen(200)
+                if platz > 1:
+                    winapi.taste_senden(r, 0x08)         # leeres Zusatzfeld wieder entfernen
+                    zeit.schlafen(300)
+                    if f"user{platz}\u200b" in _c_feld():
+                        c(ue("Leeres Feld user{1} ließ sich nicht entfernen – nichts gesendet", platz), "warn")
+                        return
+                continue
+            _c_waehlen(r, k)
+            if _c_feld().count("@") <= vorher_at:
+                c(ue("{1} ließ sich nicht auswählen – nichts gesendet", name), "warn")
+                return
+            gewaehlt.append(name)
+            if platz == 1:                               # Discord springt jetzt in „category“
+                kat = crew.COMMEND_KATEGORIE
+                m = _c_menue(h, lambda m: any(kat in x for x in m))
+                k = next((i for i, x in enumerate(m) if kat in x), -1)
+                if k < 0:
+                    c(ue("Kategorie {1} nicht gefunden – nichts gesendet", kat), "warn")
+                    return
+                _c_waehlen(r, k)
+                if kat.split()[-1] not in _c_feld():
+                    c(ue("Kategorie ließ sich nicht wählen – nichts gesendet"), "warn")
+                    return
+            platz += 1
+        if not gewaehlt:
+            c(ue("Niemand aus deiner CEO/MC in Discord gefunden – nichts gesendet"), "warn")
+            return
+        # 4. Abschicken und prüfen
+        winapi.taste_senden(r, 0x0D)
+        ende = zeit.jetzt() + C_GESENDET_MAX
+        while _c_feld() and zeit.jetzt() < ende:
+            zeit.schlafen(100)
+        if _c_feld():
+            c(ue("Discord hat /commend nicht abgeschickt – nichts gesendet"), "warn")
+            return
+        getippt = False
+        protokoll(f"Crew-Commend: /commend gesendet ({len(gewaehlt)} Spieler, unsichtbar)")
+        c(ue("✓ Commend gesendet: {1}", ", ".join(gewaehlt))
+          + (ue(" – nicht in Discord gefunden: {1}", ", ".join(fehlt)) if fehlt else ""), "ok")
+    except Exception as ex:
+        c(ue("Fehler: {1}", repr(ex)), "fehler")
+    finally:
+        try:
+            if getippt:
+                _c_leeren(r)                             # nie einen halben Befehl im Feld stehen lassen
+        except Exception:
+            pass
+        _commend, sendet, _runter = False, False, UNTEN_VERSUCHE
+        _setzen_daten(hinweis="", art="info")
+        _wecken.set()
+
+
+crew.commend_absenden = commend_senden
 crew.zurueck_nach_beitritt = lambda: not (an() and quelle() == "app")   # Spiegel liest die App: im Kanal bleiben
 
 
@@ -844,7 +1086,10 @@ def _senden(text: str, zurueck: int, antwort: dict | None = None) -> None:
             if not h:
                 _meldung(ue("Der Browser läuft nicht – nichts gesendet"), "fehler")
                 return
-            _senden_uia(h, text, antwort)
+            if not antwort:
+                _senden_hintergrund(h, text)         # Wunsch 18.12.: ohne Fokus – Overlay bleibt stehen, GTA vorne
+                return
+            _senden_uia(h, text, antwort)            # „Antworten“ braucht Discord kurz vorne (Knopf nur beim Drüberfahren)
             return
         h = crew.discord_fenster()
         if not h:
@@ -870,6 +1115,53 @@ def _senden(text: str, zurueck: int, antwort: dict | None = None) -> None:
             winapi.aktivieren(zurueck)
         zeit.schlafen(NACH_SENDEN)
         _wecken.set()
+
+
+def _senden_hintergrund(h, text: str) -> None:
+    """Nachricht im unsichtbaren Browser schicken, ohne ihn nach vorne zu holen: Feld per Nachricht anklicken,
+    Zeichen als Nachrichten tippen, prüfen, Enter, prüfen. GTA behält den Fokus, das Overlay bleibt einfach stehen."""
+    r = winapi.kind_fenster(h, "Chrome_RenderWidgetHostHWND") or h
+    with _leser_lock:
+        d = _leser.lesen(h, crew.KNOPF_ARTEN, _texte(), 5)
+        if d is None or not d["liste"] or d["kanal_id"] != webkanal.kanal_id(crew.link()):
+            _meldung(ue("Nicht im Crew-Kanal – nichts gesendet"), "warn")
+            return
+        if d["feld_frei"] is None:
+            _meldung(ue("Kein Eingabefeld (darfst du dort schreiben?) – nichts gesendet"), "warn")
+            return
+        if not d["feld_frei"]:
+            _meldung(ue("Im Discord-Eingabefeld steht schon Text – nichts gesendet"), "warn")
+            return
+        p = _leser.feld_mitte()
+    if not p:
+        _meldung(ue("Eingabefeld nicht erreichbar – nichts gesendet"), "warn")
+        return
+    winapi.klick_senden(r, *p)
+    zeit.schlafen(H_NACH_KLICK)
+    winapi.zeichen_senden(r, text, H_ZEICHEN)
+    ende = zeit.jetzt() + NACH_EINGABE_MAX
+    while not _gleich(_c_feld(), text) and zeit.jetzt() < ende:
+        zeit.schlafen(30)
+    if not _gleich(_c_feld(), text):
+        _c_leeren(r)
+        _meldung(ue("Text kam nicht richtig an – nicht abgeschickt"), "warn")
+        return
+    zeit.schlafen(VOR_ENTER)
+    winapi.taste_senden(r, 0x0D)
+    ende = zeit.jetzt() + ABGESCHICKT_MAX
+    while _c_feld() and zeit.jetzt() < ende:
+        zeit.schlafen(50)
+    if _c_feld():
+        winapi.taste_senden(r, 0x0D)                 # z. B. Vorschlagsliste (@Name, :Emoji:) offen: erst übernehmen
+        ende = zeit.jetzt() + ABGESCHICKT_MAX
+        while _c_feld() and zeit.jetzt() < ende:
+            zeit.schlafen(50)
+        if _c_feld():
+            _c_leeren(r)
+            _meldung(ue("Discord hat nicht abgeschickt – nichts gesendet"), "warn")
+            return
+    protokoll(f"Kanal-Spiegel: Nachricht gesendet ({len(text)} Zeichen, {webkanal.browser()[0]}, im Hintergrund)")
+    _meldung(ue("Gesendet"), "ok")
 
 
 def _gleich(a, b) -> bool:

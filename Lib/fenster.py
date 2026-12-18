@@ -19,7 +19,7 @@ from Module import (antisave, arenagrind, arenawar, autos, cashflow, crew, gtaei
                     konten, makros, nacht, webkanal)
 from . import gta, ini, pfade, signale, sprache, timings, update, winapi, zeit
 from .version import VERSION
-from .chatoverlay import ChatEingabe, ChatOverlay
+from .chatoverlay import ChatEingabe, ChatOverlay, schluessel as chat_schluessel
 from .protokoll import protokoll
 from .sprache import ue
 from .ui import (F, Balken, Feld, InfoTipp, Liste, MonitorAnsicht, StringFeld, Text, auswahl, dunkel, frage, hinweis, schrift,
@@ -106,6 +106,7 @@ class Bote(QObject):
     overlay_taste = Signal()         # F7 in GTA: Chat-Overlay ein/aus (Wunsch 18.12.)
     beitreten_taste = Signal()       # F10 in GTA: Crew-Lobby beitreten (Wunsch 18.12.)
     update_fertig = Signal()         # Update entpackt -> neu starten
+    commend_taste = Signal()         # F11 in GTA: Crew commenden (Wunsch 18.12.)
 
 
 # Zahlenfelder der Seite Debug: frei = hell mit Rahmen (lädt zum Eintippen ein), gesperrt = flach und gestrichelt
@@ -764,19 +765,16 @@ class HubFenster(QWidget):
         self.cr_leise.setToolTip(ue("Leise: Discord nur kurz vorne, Lesen und Klicken im Hintergrund, Maus bleibt"))
         self.cr_meldung = s.text(CX, y + 18 + je(40, 48) + 8, LW, None, "", groesse=9, gewicht=600, fg=F.GEDIMMT)
         y += 18 + je(40, 48) + je(30, 56, 64)
-        s.label(CX, y, LW, ue("COMMEND – DEINE CEO/MC"))
-        self.cr_commend = s.knopf(X1, y + 18, SP, ue("👏  Crew lesen"), F.BG2, F.AUS, je(34, 40), je(10, 11))
-        self.cr_commend.geklickt.connect(self.crew_commend_klick)
-        self.cr_commend.setToolTip(ue("Drückt in GTA Z (Spielerliste), liest die Namen und nimmt alle mit deiner Farbe"))
-        hf2 = je(30, 36)
-        bk = je(80, 110)
+        s.label(CX, y, LW, ue("COMMEND – DEINE CEO/MC  ·  F11 IN GTA = COMMENDEN"))
+        self.cr_commend = s.knopf(X1, y + 18, SP, ue("👏  Crew commenden"), F.BG2, F.AUS, je(34, 40), je(10, 11))
+        self.cr_commend.geklickt.connect(lambda: self.crew_commend_klick(True))
+        self.cr_commend.setToolTip(ue("Liest in GTA die Spielerliste (Z), nimmt alle mit deiner Farbe und schickt /commend "
+                                      "unsichtbar im gespiegelten Crew-Kanal – die Namen wählt er in Discords Menü an (blau mit @)"))
+        self.cr_nurlesen = s.knopf(X2, y + 18, je(110, 150), ue("Nur lesen"), F.BG2, F.AUS, je(34, 40), je(9, 10))
+        self.cr_nurlesen.geklickt.connect(lambda: self.crew_commend_klick(False))
+        # Wunsch 18.12.: /commend geht immer in den gespiegelten Crew-Kanal (kein eigener Link mehr)
         yb = y + 18 + je(34, 40) + 8
-        self.cr_befehl = Feld(s, CX - s.OX, yb, LW - bk - 8, hf2, groesse=je(8, 10))
-        self.cr_befehl.setStyleSheet(DB_FELD_STIL)
-        self.cr_befehl.setPlaceholderText("/commend user1:@… category:💰 Sale user2:@…")
-        self.cr_kopieren = s.knopf(CX + LW - bk, yb, bk, ue("Kopieren"), F.BG2, F.AUS, hf2, je(9, 10))
-        self.cr_kopieren.geklickt.connect(self.crew_kopieren_klick)
-        self.cr_c_meldung = s.text(CX, yb + hf2 + 6, LW, None, "", groesse=9, gewicht=600, fg=F.GEDIMMT)
+        self.cr_c_meldung = s.text(CX, yb, LW, None, "", groesse=9, gewicht=600, fg=F.GEDIMMT)
         self._commend_stand = ""
 
         # --- rechts: Kanal-Spiegel (Wunsch 13.12.) ----------------------------------------------------------
@@ -788,13 +786,14 @@ class HubFenster(QWidget):
         self.cr_spiegel.geklickt.connect(self.crew_spiegel_klick)
         self.cr_spiegel.setToolTip(ue("Liest den Crew-Kanal alle 2 s – aus deinem Standardbrowser (eigenes Discord-Profil, unsichtbar) "
                                       "oder aus der Discord-App (Quelle darunter)"))
-        self.cr_overlay = s.knopf(X3 + halb + 8, y + 18, SP - halb - 8, "", F.BG2, F.AUS, hk, je(9, 10))
-        self.cr_overlay.geklickt.connect(self.crew_overlay_klick)
-        self.cr_overlay.setToolTip(ue("Zeigt den Kanal über GTA – GTA-Stil, neue Nachrichten blenden ein und wieder aus (nur solange GTA vorne ist). "
-                                      "Klickt durch, nimmt GTA nie den Fokus"))
+        # Wunsch 18.12.: kein Overlay-Knopf mehr (F7 klappt ein) – stattdessen Größe des Chats mit Vorschau
+        self.cr_overlay = s.knopf(X3 + halb + 8, y + 18, SP - halb - 8, ue("⤢  Chat-Größe"), F.BG2, F.TEXT, hk, je(9, 10))
+        self.cr_overlay.geklickt.connect(lambda: ChatGroesseDialog(self.hub).show())
+        self.cr_overlay.setToolTip(ue("Wie groß der Chat über GTA ist und wie groß die Schrift – mit Vorschau zum Ziehen"))
         y += 18 + hk + 6
         hz = je(24, 28)
         self.cr_kanal = s.text(X3, y, SP, hz, "", groesse=8, gewicht=600, fg=F.GEDIMMT, kuerzen=True)
+        self.cr_kanal.geklickt.connect(self.crew_randlos_klick)
         y += hz + 2
         halb2 = (SP - 8) // 2
         self.cr_quelle = s.knopf(X3, y, halb2, "", F.BG2, F.AUS, hz, 8)
@@ -819,7 +818,7 @@ class HubFenster(QWidget):
         self.cr_senden.setToolTip(ue("Holt Discord kurz nach vorne, tippt die Nachricht ins leere Eingabefeld und "
                                      "schickt sie ab – nur im gemerkten Crew-Kanal"))
         self.cr_s_meldung = s.text(X3, y_meld, SP, None, "", groesse=8, gewicht=600, fg=F.GEDIMMT, kuerzen=True)
-        s.text(X3, y_tipp, SP, None, ue("In GTA: T schreiben · F7 Chat ein/aus"), groesse=8, fg=F.LEISE,
+        s.text(X3, y_tipp, SP, None, ue("In GTA: T schreiben · F7 Chat auf/zu"), groesse=8, fg=F.LEISE,
                kuerzen=True)
         self._kanal_stand = -1
         s.fuss(ue("Kein Bot, kein Discord-Token: der Hub liest wie ein Screenreader (Windows-Bedienungshilfen) und tippt wie du"))
@@ -853,27 +852,23 @@ class HubFenster(QWidget):
         c_geht = not crew.commend_laeuft and not crew.laeuft
         self.cr_commend.farbe(F.WEISS if c_geht else F.TUERKIS if crew.commend_laeuft else F.AUS,
                               F.BTN_BLAU if c_geht else F.BG2)
-        self.cr_commend.setzen(ue("●  Liest …") if crew.commend_laeuft else ue("👏  Crew lesen"))
-        if crew.commend_text != self._commend_stand:      # neues Ergebnis -> ins Feld (deine Änderungen bleiben sonst)
-            self._commend_stand = crew.commend_text
-            self.cr_befehl.setText(crew.commend_text)
-            self.cr_befehl.setCursorPosition(0)
-        hat = bool(self.cr_befehl.text().strip())
-        self.cr_kopieren.farbe(F.WEISS if hat else F.AUS, F.BTN_NORM if hat else F.BG2)
+        self.cr_commend.setzen(ue("●  Liest …") if crew.commend_laeuft else ue("●  Sendet …") if kanal._commend
+                               else ue("👏  Crew commenden"))
+        self.cr_nurlesen.farbe(F.TEXT if c_geht else F.AUS, F.BTN_NORM if c_geht else F.BG2)
         self.cr_c_meldung.setzen(crew.commend_meldung)
         self.cr_c_meldung.farbe({"ok": F.GRUEN, "warn": F.GELB, "fehler": F.ROT}.get(crew.commend_art, F.GEDIMMT))
         # Kanal-Spiegel
         sp, ov = kanal.an(), kanal.overlay_an()
         self.cr_spiegel.setzen(ue("●  Spiegeln") if sp else ue("○  Spiegeln"))
         self.cr_spiegel.farbe(F.TUERKIS if sp else F.GEDIMMT, F.TUERKIS_BG if sp else F.BG2)
-        if GROESSE == "klein":                           # schmale Spalte
-            self.cr_overlay.setzen(ue("●  Overlay") if ov else ue("○  Overlay"))
-        else:
-            self.cr_overlay.setzen(ue("●  Overlay über GTA") if ov else ue("○  Overlay über GTA"))
-        self.cr_overlay.farbe((F.TUERKIS if sp else F.GEDIMMT) if ov else F.GEDIMMT, F.TUERKIS_BG if ov and sp else F.BG2)
+        self.cr_overlay.farbe(F.TEXT, F.BTN_NORM)
         d = kanal.daten
+        self._exklusiv_hinweis = sp and ov and getattr(self.hub, "gta_exklusiv", False)
         if not sp:
             k_text, k_farbe = ue("Aus – „Spiegeln“ einschalten"), F.LEISE
+        elif self._exklusiv_hinweis:
+            k_text, k_farbe = ue("⚠ Exklusives Vollbild: kein Overlay möglich – Klick: auf „Randloses Fenster“ umstellen "
+                                 "(sieht gleich aus, gilt ab dem nächsten GTA-Start)"), F.GELB
         elif d["hinweis"]:
             k_text, k_farbe = d["hinweis"], {"warn": F.GELB, "fehler": F.ROT}.get(d["art"], F.GEDIMMT)
         elif d["kanal"]:
@@ -1009,20 +1004,32 @@ class HubFenster(QWidget):
             self.hub.info(ue("Das ist kein Discord-Kanal-Link (https://discord.com/channels/…)"), 3000)
         self.aktualisieren()
 
-    def crew_commend_klick(self) -> None:
-        if crew.commend_laeuft or crew.laeuft:
+    def crew_randlos_klick(self) -> None:
+        """Wunsch 18.12.: Overlay im Vollbild – GTA auf „Randloses Fenster“ stellen (Windows zeigt nur darüber etwas an).
+        Der Hub schreibt es wie auf der Seite Einstellungen: läuft GTA, erst nach dem Beenden."""
+        if not getattr(self, "_exklusiv_hinweis", False):
+            return
+        b, n = gtaeinstellungen.GRUND["Modus"]
+        if gtaeinstellungen.geaendert:
+            crew._setzen(ue("Erst deine GTA-Einstellungen speichern oder verwerfen (Seite Einstellungen)"), "warn")
+        elif gtaeinstellungen.setzen(b, n, "2") or gtaeinstellungen.wert(b, n) == "2":
+            if gtaeinstellungen.geaendert:
+                wie = gtaeinstellungen.speichern()
+                protokoll(f"Crew: GTA auf „Randloses Fenster“ gestellt (Overlay im Vollbild, {wie})")
+            crew._setzen(ue("GTA steht ab dem nächsten Start auf „Randloses Fenster“ – dann ist das Overlay sichtbar"), "ok")
+        else:
+            crew._setzen(ue("Keine settings.xml gefunden – GTA einmal starten"), "warn")
+        self.hub.gta_exklusiv = False
+        self.aktualisieren()
+
+    def crew_commend_klick(self, senden: bool = False) -> None:
+        if crew.commend_laeuft or crew.laeuft or kanal._commend:
             return
         if cashflow.sequenz_aktiv or arenagrind.laeuft() or gtastart.laeuft or gtafenster.laeuft:
             self.hub.info(ue("Geht nicht, solange ein Skript Tasten schickt"), 3000)
             return
-        crew.commend()
+        crew.commend(senden)
         self.aktualisieren()
-
-    def crew_kopieren_klick(self) -> None:
-        t = self.cr_befehl.text().strip()
-        if t:
-            QApplication.clipboard().setText(t)
-            self.hub.info(ue("Kopiert – in Discord einfügen"))
 
     def crew_leise_klick(self) -> None:
         crew.leise_setzen(not crew.leise())
@@ -1030,13 +1037,6 @@ class HubFenster(QWidget):
 
     def crew_spiegel_klick(self) -> None:
         kanal.an_setzen(not kanal.an())
-        self._kanal_stand = -1
-        self.aktualisieren()
-
-    def crew_overlay_klick(self) -> None:
-        kanal.overlay_setzen(not kanal.overlay_an())
-        if kanal.overlay_an() and not kanal.an():
-            kanal.an_setzen(True)                        # Overlay braucht den Spiegel
         self._kanal_stand = -1
         self.aktualisieren()
 
@@ -3448,8 +3448,9 @@ class Hub(QObject):
         self.bote.neu_laden.connect(self.neu_laden)
         self.bote.chat_eingabe.connect(self.chat_eingabe_oeffnen)
         self.bote.antisave_frage.connect(self.antisave_frage)
-        self.bote.overlay_taste.connect(lambda: self.fenster.crew_overlay_klick())
+        self.bote.overlay_taste.connect(self.overlay_taste)
         self.bote.beitreten_taste.connect(self.beitreten_taste)
+        self.bote.commend_taste.connect(self.commend_taste)
         signale.bote.info = self.bote.info.emit
         signale.bote.meldung = self.bote.meldung.emit
         signale.bote.aktualisieren = self.bote.aktualisieren.emit
@@ -3551,7 +3552,13 @@ class Hub(QObject):
             elif winapi.gta_aktiv():
                 g = vorne
             soll = bool(g) and winapi.existiert(g) and not winapi.minimiert(g)
+            if g and g == winapi.vordergrund():
+                # Wunsch 18.12.: exklusives Vollbild -> Windows zeigt nichts darüber; Hinweis auf der Seite Crew
+                self.gta_exklusiv = winapi.vollbild_exklusiv()
         r = winapi.innen_rechteck(g) if soll else None
+        if not r and kanal.an() and kanal.overlay_an() and self.chat_eingabe.isVisible():
+            # T-Eingabe offen, GTA aber minimiert (Vollbild verliert den Fokus): Nachrichten trotzdem über der Eingabe
+            r = getattr(self.chat_eingabe, "gta_rechteck", None)
         if not r or r[2] < 400 or r[3] < 300:
             if self.chat_overlay.isVisible():
                 self.chat_overlay.hide()
@@ -3673,6 +3680,28 @@ class Hub(QObject):
             crew._setzen(ue("Geht nicht, solange ein Skript Tasten schickt"), "warn")
         else:
             crew.beitreten()
+        self.fenster.aktualisieren()
+
+    def overlay_taste(self) -> None:
+        """F7 in GTA (Wunsch 18.12.): Chat auf/zu – zu heißt nur ein dezenter Punkt, der bei Neuem aufleuchtet.
+        Ist der Spiegel aus, schaltet F7 ihn (aufgeklappt) ein."""
+        if not kanal.an():
+            kanal.an_setzen(True)
+            zu = False
+        else:
+            zu = not self.chat_overlay.eingeklappt
+        kanal.eingeklappt_setzen(zu)
+        self.chat_overlay.einklappen(zu)
+        self.fenster.aktualisieren()
+
+    def commend_taste(self) -> None:
+        """F11 in GTA: Spielerliste lesen und /commend unsichtbar schicken – Meldungen nur auf der Seite Crew."""
+        if crew.commend_laeuft or crew.laeuft or kanal._commend:
+            return
+        if cashflow.sequenz_aktiv or arenagrind.laeuft() or gtastart.laeuft or gtafenster.laeuft or makros.laeuft:
+            crew._c_setzen(ue("Geht nicht, solange ein Skript Tasten schickt"), "warn")
+            return
+        crew.commend(True)
         self.fenster.aktualisieren()
 
     def overlay_umschalten(self) -> None:
@@ -4469,6 +4498,10 @@ class Hub(QObject):
         if gtaeinstellungen.geaendert:
             self.info(ue("Erst deine GTA-Einstellungen speichern oder verwerfen"), 3000)
             return
+        if update.stand == "neu" and not update.git_ordner():
+            protokoll(f"Umschalt+F12: installiere erst das Update auf {update.neueste}")
+            self._update_starten()                       # startet danach selbst neu (update_fertig)
+            return
         fehler = self.neu_starten(not self.fenster.isVisible())
         if fehler:
             protokoll("Neu starten abgebrochen – Fehler im Code: " + fehler.replace("\n", " | "))
@@ -4506,6 +4539,220 @@ class Hub(QObject):
 # ==============================================================================
 # SPIELER-DIALOG
 # ==============================================================================
+
+class _ChatVorschau(QWidget):
+    """Vorschau eines 16:9-GTA-Bilds mit dem Chat darauf. Ziehen: links = Breite, oben/unten = Höhe,
+    innen = nach oben/unten schieben."""
+    RAND = 7
+
+    def __init__(self, eltern, b: int, h: int, geaendert):
+        super().__init__(eltern)
+        self.setFixedSize(b, h)
+        self.setMouseTracking(True)
+        self.g = kanal.overlay_groesse()
+        self.geaendert = geaendert
+        self._zug = None
+        self.ov = ChatOverlay()
+        self.ov.groesse = self.g
+        self._bild = None
+
+    # Virtuelles GTA-Bild 1920x1080 -> Vorschau
+    def _rechteck(self):
+        from PySide6.QtCore import QRectF
+        x, y, w, h = self.ov.flaeche((0, 0, 1920, 1080))
+        f = self.width() / 1920
+        return QRectF(x * f, y * f, w * f, h * f)
+
+    def neu(self) -> None:
+        from PySide6.QtGui import QPixmap
+        self.ov.groesse = self.g
+        self.ov.eingeklappt, self.ov.offen = False, False
+        n = kanal.verlauf()[-ChatOverlay.LETZTE:] or _beispiel_chat()
+        jetzt = zeit.jetzt()
+        self.ov._kanal = kanal.daten.get("kanal") or "Vorschau"
+        self.ov._n = n
+        self.ov._erst = {chat_schluessel(x): jetzt - 1000 for x in n}
+        self.ov._geo = None
+        self.ov.platzieren((0, 0, 1920, 1080))
+        self.ov._bauen()
+        pm = QPixmap(self.ov.size())
+        pm.fill(Qt.GlobalColor.transparent)
+        self.ov.render(pm)
+        self._bild = pm
+        self.update()
+
+    def paintEvent(self, e) -> None:
+        from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPen
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        g = QLinearGradient(0, 0, self.width(), self.height())
+        g.setColorAt(0, QColor(46, 64, 88))
+        g.setColorAt(0.55, QColor(28, 34, 46))
+        g.setColorAt(1, QColor(52, 40, 34))
+        p.fillRect(self.rect(), g)
+        f = self.width() / 1920
+        p.setPen(Qt.PenStyle.NoPen)                      # angedeutete GTA-Anzeigen: Geld oben rechts, Karte unten links
+        p.setBrush(QColor(255, 255, 255, 40))
+        p.drawRoundedRect(int(1600 * f), int(40 * f), int(280 * f), int(34 * f), 3, 3)
+        p.drawRoundedRect(int(1700 * f), int(86 * f), int(180 * f), int(26 * f), 3, 3)
+        p.setBrush(QColor(0, 0, 0, 90))
+        p.drawRoundedRect(int(40 * f), int(800 * f), int(330 * f), int(220 * f), 4, 4)
+        r = self._rechteck()
+        if self._bild is not None:
+            p.drawPixmap(r, self._bild, self._bild.rect())
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(QColor(34, 211, 238, 200), 1.5, Qt.PenStyle.DashLine))
+        p.drawRoundedRect(r, 4, 4)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(34, 211, 238))
+        for mx, my in ((r.left(), r.center().y()), (r.center().x(), r.top()), (r.center().x(), r.bottom())):
+            p.drawEllipse(QPoint(int(mx), int(my)), 4, 4)
+        p.end()
+
+    def _wo(self, pos) -> str:
+        r = self._rechteck()
+        x, y, d = pos.x(), pos.y(), self.RAND
+        if r.top() - d <= y <= r.bottom() + d and abs(x - r.left()) <= d:
+            return "links"
+        if r.left() - d <= x <= r.right() + d:
+            if abs(y - r.top()) <= d:
+                return "oben"
+            if abs(y - r.bottom()) <= d:
+                return "unten"
+        return "innen" if r.contains(pos.toPointF() if hasattr(pos, "toPointF") else pos) else ""
+
+    def mousePressEvent(self, e) -> None:
+        wo = self._wo(e.position().toPoint())
+        if wo:
+            self._zug = (wo, e.position().toPoint(), dict(self.g))
+
+    def mouseMoveEvent(self, e) -> None:
+        pos = e.position().toPoint()
+        if not self._zug:
+            wo = self._wo(pos)
+            self.setCursor({"links": Qt.CursorShape.SizeHorCursor, "oben": Qt.CursorShape.SizeVerCursor,
+                            "unten": Qt.CursorShape.SizeVerCursor, "innen": Qt.CursorShape.SizeAllCursor}
+                           .get(wo, Qt.CursorShape.ArrowCursor))
+            return
+        wo, start, g0 = self._zug
+        dx = (pos.x() - start.x()) / self.width() * 100
+        dy = (pos.y() - start.y()) / self.height() * 100
+        g = dict(g0)
+        if wo == "links":
+            g["breite"] = g0["breite"] - dx
+        elif wo == "unten":
+            g["hoehe"] = g0["hoehe"] + dy
+        elif wo == "oben":
+            unten = g0["oben"] + g0["hoehe"]
+            g["oben"] = min(g0["oben"] + dy, unten - kanal.GROESSE_GRENZEN["hoehe"][0])
+            g["hoehe"] = unten - g["oben"]
+        else:
+            g["oben"] = g0["oben"] + dy
+        self.setzen(g)
+
+    def mouseReleaseEvent(self, e) -> None:
+        self._zug = None
+
+    def setzen(self, g: dict) -> None:
+        for k, (lo, hi) in kanal.GROESSE_GRENZEN.items():
+            g[k] = int(round(max(lo, min(hi, g[k]))))
+        g["oben"] = max(kanal.GROESSE_GRENZEN["oben"][0], min(g["oben"], 98 - g["hoehe"]))
+        if g != self.g:
+            self.g = g
+            self.neu()
+            self.geaendert(g)
+
+
+def _beispiel_chat() -> list:
+    """Beispiel-Nachrichten für die Vorschau, solange der Spiegel noch nichts gelesen hat."""
+    z = [("Crew-Mitglied", "wer hat Lust auf Cayo? 💰"), ("Spieler 2", "bin dabei, gib mir 2 min"),
+         ("Spieler 3", "brauche Hilfe beim Verkauf, 4 Vans"), ("Crew-Mitglied", "omw 🔥"),
+         ("Spieler 4", "gg, danke an alle"), ("Spieler 5", "wer kann mir beim Bunker helfen?"),
+         ("Spieler 3", "ich komme, 5 min"), ("Crew-Mitglied", "Einladung kommt gleich"),
+         ("Spieler 6", "danke fürs Commenden 👍"), ("Spieler 4", "brb, Essen"),
+         ("Spieler 5", "Heist in 10, brauche noch einen"), ("Spieler 2", "Lobby ist voll, wechsle auf Session 2")]
+    return [{"id": str(i + 1), "autor": a, "zeit": f"21:{i:02d}", "text": [t], "antwort": ""} for i, (a, t) in enumerate(z)]
+
+
+class ChatGroesseDialog(QDialog):
+    """Wunsch 18.12.: Chat über GTA größer/kleiner – Vorschau zum Ziehen plus Schieberegler. Speichert sofort,
+    der Chat über GTA zieht beim nächsten Takt mit."""
+    offen = None
+
+    def __init__(self, hub: Hub):
+        if ChatGroesseDialog.offen is not None:
+            try:
+                ChatGroesseDialog.offen.raise_()
+                ChatGroesseDialog.offen.activateWindow()
+            except RuntimeError:
+                pass
+        super().__init__(hub.fenster)
+        ChatGroesseDialog.offen = self
+        self.hub = hub
+        self.setWindowTitle(ue("Chat-Größe über GTA"))
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        self.setStyleSheet(f"QDialog {{ background: #{F.BG}; }}")
+        from PySide6.QtWidgets import QSlider
+        x, y, w = 22, 18, 640
+        t = Text(self, x, y, w, None, ue("VORSCHAU  ·  links ziehen = Breite, oben/unten = Höhe, Mitte = verschieben"),
+                 groesse=8, gewicht=600, fg=F.LEISE)
+        y += t.height() + 6
+        self.vor = _ChatVorschau(self, w, w * 9 // 16, self._von_vorschau)
+        self.vor.move(x, y)
+        y += self.vor.height() + 14
+        self.regler = {}
+        namen = {"breite": ue("Breite"), "hoehe": ue("Höhe"), "oben": ue("Abstand oben"), "schrift": ue("Schrift")}
+        lw = 120
+        for k in ("breite", "hoehe", "oben", "schrift"):
+            lab = Text(self, x, y, lw, 26, "", groesse=9, gewicht=600, fg=F.TEXT)
+            sl = QSlider(Qt.Orientation.Horizontal, self)
+            lo, hi = kanal.GROESSE_GRENZEN[k]
+            sl.setRange(lo, hi)
+            sl.setGeometry(x + lw + 8, y + 2, w - lw - 8, 22)
+            sl.setStyleSheet(f"QSlider::groove:horizontal {{ height: 4px; background: #{F.BG2}; border-radius: 2px; }}"
+                             f"QSlider::sub-page:horizontal {{ background: #{F.TUERKIS}; border-radius: 2px; }}"
+                             f"QSlider::handle:horizontal {{ background: #{F.WEISS}; width: 14px; margin: -6px 0; border-radius: 7px; }}")
+            sl.valueChanged.connect(lambda v, k=k: self._von_regler(k, v))
+            self.regler[k] = (sl, lab, namen[k])
+            y += 30
+        y += 8
+        zu = Text(self, x, y, 200, 36, ue("Standard"), groesse=10, gewicht=700, fg=F.TEXT, bg=F.BTN_NORM,
+                  ausrichtung="mitte", mitte=True)
+        zu.geklickt.connect(lambda: self.vor.setzen(dict(kanal.GROESSE_STANDARD)))
+        ok = Text(self, x + w - 200, y, 200, 36, ue("Fertig"), groesse=10, gewicht=700, fg=F.WEISS, bg=F.BTN_START,
+                  ausrichtung="mitte", mitte=True)
+        ok.geklickt.connect(self.close)
+        self.setFixedSize(w + 2 * x, y + 36 + 18)
+        self._regler_zeigen(self.vor.g)
+        self.vor.neu()
+
+    def showEvent(self, e) -> None:
+        super().showEvent(e)
+        dunkel(self)
+
+    def closeEvent(self, e) -> None:
+        ChatGroesseDialog.offen = None
+        super().closeEvent(e)
+
+    def _regler_zeigen(self, g: dict) -> None:
+        for k, (sl, lab, name) in self.regler.items():
+            sl.blockSignals(True)
+            sl.setValue(g[k])
+            sl.blockSignals(False)
+            lab.setzen(f"{name}  {g[k]} %")
+
+    def _von_regler(self, k: str, v: int) -> None:
+        g = dict(self.vor.g)
+        g[k] = v
+        if k == "hoehe":
+            g["oben"] = min(g["oben"], 98 - v)
+        self.vor.setzen(g)
+
+    def _von_vorschau(self, g: dict) -> None:
+        self._regler_zeigen(g)
+        kanal.overlay_groesse_setzen(**g)                # sofort gespeichert – der Chat über GTA zieht mit
+
 
 class SpielerDialog(QDialog):
     """Spieler anlegen (alt_name leer) oder bearbeiten. slot 1/2: danach gleich auf der Karte einsetzen."""

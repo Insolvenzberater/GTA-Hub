@@ -682,7 +682,9 @@ Z_SC = 0x2C                   # Z auf der US-Tastatur (auf der deutschen: Y) –
 OHNE_ORG = (211, 0.58, 0.44)  # Balkenfarbe (Farbton, Sättigung, Helligkeit) = in keiner CEO/MC (Screenshot 12.12.: 2F6DB1)
 
 commend_laeuft = False
-commend_text = ""             # fertiger Befehl fürs Textfeld
+commend_text = ""             # fertiger Befehl (nur noch fürs Protokoll – Discord nimmt kopierte Namen nicht an)
+commend_namen = []            # zuletzt gelesene Spieler deiner CEO/MC
+commend_absenden = None       # vom Kanal-Spiegel gesetzt: schickt /commend unsichtbar im Browser (Wunsch 18.12.)
 commend_meldung = ""
 commend_art = "info"
 
@@ -913,13 +915,14 @@ def _c_setzen(text: str, art: str = "info") -> None:
     protokoll("Crew-Commend: " + text)
 
 
-def commend() -> bool:
+def commend(senden: bool = False) -> bool:
+    """Spielerliste lesen; senden=True (F11 / „Crew commenden“): danach /commend unsichtbar abschicken."""
     global commend_laeuft
     with _lock:
         if commend_laeuft or laeuft:
             return False
         commend_laeuft = True
-    threading.Thread(target=_commend, daemon=True, name="Crew-Commend").start()
+    threading.Thread(target=_commend, args=(senden,), daemon=True, name="Crew-Commend").start()
     return True
 
 
@@ -946,8 +949,8 @@ def _z_druecken(g) -> bool:
     return True
 
 
-def _commend() -> None:
-    global commend_laeuft, commend_text
+def _commend(senden: bool = False) -> None:
+    global commend_laeuft, commend_text, commend_namen
     vorher = winapi.vordergrund()
     try:
         ich = eigener_name()
@@ -1004,10 +1007,13 @@ def _commend() -> None:
         if not grp:
             _c_setzen(ue("Du bist allein in deiner CEO/MC – niemand zu commenden"), "warn")
             return
-        commend_text = befehl(grp)
+        commend_text, commend_namen = befehl(grp), list(grp)
         mehr = len(grp) - COMMEND_MAX
-        _c_setzen(ue("{1} Spieler in deiner Organisation", len(grp))
+        _c_setzen(ue("{1} Spieler in deiner Organisation: {2}", len(grp), ", ".join(grp[:COMMEND_MAX]))
                   + (ue(" – nur die ersten {1} passen in /commend", COMMEND_MAX) if mehr > 0 else ""), "ok")
+        if senden and commend_absenden:
+            _c_setzen(ue("Schicke /commend für {1} Spieler …", min(len(grp), COMMEND_MAX)))
+            commend_absenden(grp)
     except Exception as e:
         _c_setzen(ue("Fehler: {1}", repr(e)), "fehler")
     finally:

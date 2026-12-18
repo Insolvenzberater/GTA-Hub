@@ -653,6 +653,26 @@ def taste_senden(hwnd, vk: int, alt: bool = False, erweitert: bool = False) -> N
     user32.PostMessageW(hwnd, 0x0105 if alt else 0x0101, vk, lp | 0xC0000000)        # (SYS)KEYUP
 
 
+def vollbild_exklusiv() -> bool:
+    """Läuft gerade ein Spiel im exklusiven Direct3D-Vollbild? Darüber zeigt Windows keine anderen Fenster an."""
+    st = ctypes.c_int(0)
+    try:
+        if ctypes.windll.shell32.SHQueryUserNotificationState(ctypes.byref(st)) != 0:
+            return False
+    except (OSError, AttributeError):
+        return False
+    return st.value == 3                                  # QUNS_RUNNING_D3D_FULL_SCREEN
+
+
+def zeichen_senden(hwnd, text: str, pause_ms: int = 25) -> None:
+    """Text als WM_CHAR-Nachrichten ans Fenster – tippt im Hintergrund, ohne Fokus (Chromium nimmt das an)."""
+    import time as _t
+    roh = text.encode("utf-16-le")
+    for i in range(0, len(roh), 2):
+        user32.PostMessageW(hwnd, 0x0102, int.from_bytes(roh[i:i + 2], "little"), 1)
+        _t.sleep(pause_ms / 1000)
+
+
 def maus_position() -> tuple:
     p = wintypes.POINT()
     user32.GetCursorPos(ctypes.byref(p))

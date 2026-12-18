@@ -900,6 +900,59 @@ class Leser:
         except (OSError, COMError, AttributeError, ValueError):
             return False
 
+    # --- Slash-Befehle im Hintergrund (Wunsch 18.12.: /commend unsichtbar) -------------------------------------
+    def menue(self) -> list:
+        """Offene Discord-Vorschlagsliste (Befehle, Optionen, Mitglieder, Auswahl) -> [Name je Eintrag], oben zuerst."""
+        uia = _automation()
+        try:
+            alle = self.doc.FindAll(4, uia.CreatePropertyCondition(TYP, 50007))       # MenuItem
+        except (OSError, COMError, AttributeError):
+            return []
+        erg = []
+        for i in range(alle.Length if alle else 0):
+            e = alle.GetElement(i)
+            try:
+                a = e.CurrentAutomationId or ""
+                m = re.fullmatch(r"autocomplete-(\d+)", a)
+                if m:
+                    erg.append((int(m.group(1)), e.CurrentName or ""))
+            except (OSError, COMError):
+                pass
+        erg.sort()
+        return [n for _i, n in erg]
+
+    def feld_mitte(self):
+        """Bildschirmpunkt in der Mitte des Eingabefelds (für den Klick im Hintergrund) oder None."""
+        if not self._feld_lebt() and not self._feld_neu():
+            return None
+        try:
+            r = self.feld.CurrentBoundingRectangle
+            return (r.left + r.right) // 2, (r.top + r.bottom) // 2
+        except (OSError, COMError):
+            return None
+
+    def kanal_oeffnen(self, kid: str) -> bool:
+        """Kanal in der Seitenleiste per Bedienungshilfe anklicken (ohne Fokus). False = nicht in der Seitenleiste."""
+        from comtypes.gen import UIAutomationClient as U
+        uia = _automation()
+        try:
+            links = self.doc.FindAll(4, uia.CreatePropertyCondition(TYP, T_LINK))
+        except (OSError, COMError, AttributeError):
+            return False
+        for i in range(links.Length if links else 0):
+            e = links.GetElement(i)
+            try:
+                v = e.GetCurrentPropertyValue(WERT)
+                if isinstance(v, str) and re.search(rf"/channels/[^/]+/{kid}/?$", v):
+                    try:
+                        e.GetCurrentPattern(M_INVOKE).QueryInterface(U.IUIAutomationInvokePattern).Invoke()
+                    except (OSError, COMError, AttributeError):
+                        e.GetCurrentPattern(10018).QueryInterface(U.IUIAutomationLegacyIAccessiblePattern).DoDefaultAction()
+                    return True
+            except (OSError, COMError):
+                pass
+        return False
+
     def feld_fokus(self) -> bool:
         for versuch in range(2):
             if versuch and not self._feld_neu():
