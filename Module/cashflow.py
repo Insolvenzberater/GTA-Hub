@@ -80,7 +80,7 @@ mit_gta_start = False
 einmal = False                   # „Einmal einsammeln“: ein Run, dann frei + Erinnerung, wenn wieder fällig
 manuell = ""                     # Knöpfe „Personal bestellen“ / „Safes leeren“ (12.12.): "personal" | "safes"
 _manuell_faellig = False         # Personal von Hand: war der Cooldown um? (nur dann Zeit merken)
-fenster_beim_afk = ini.lesen(INI, "Cashflow", "FensterAFK", "1") != "0"   # AFK: GTA ins Fenster (Strom sparen)
+fenster_beim_afk = ini.lesen(INI, "Cashflow", "FensterAFK", "0") == "1"   # AFK: GTA ins Fenster (Strom sparen)
 try:                             # Anti-AFK-Abstand in s (0 = Standard 45–75 s, Hintergrund)
     afk_abstand = int(ini.lesen(INI, "Cashflow", "AntiAFK", "0"))
 except ValueError:

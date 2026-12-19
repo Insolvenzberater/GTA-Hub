@@ -14,11 +14,11 @@ Pause = hoch bis zur nächsten Taste. (Die alten AutoHotkey-Werte 1/1 dauerten i
 """
 import threading
 
-from Lib import eingabe, signale, timings, winapi, zeit
+from Lib import eingabe, ini, pfade, signale, timings, winapi, zeit
 from Lib.protokoll import protokoll
 from Lib.sprache import ue
 
-aktiv = True
+aktiv = ini.lesen(pfade.daten("hub.ini"), "Makros", "An", "0") == "1"   # 19.12.: gespeichert, neu = aus
 abbruch = False
 laeuft = False
 _zuletzt_gemeldet = 0.0

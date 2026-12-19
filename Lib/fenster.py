@@ -5,6 +5,7 @@ Navigation, rechts die Seiten (Cashflow, Arena-Grind, Makros, Anti-Save, Konten,
 Zustand der Module neu gesetzt. Die Module laufen in eigenen Threads und hängen nicht am
 Fenster – Sprachwechsel baut das Fenster einfach neu.
 """
+import math
 import os
 import subprocess
 import threading
@@ -12,12 +13,12 @@ import time
 
 from PySide6.QtCore import QObject, QPoint, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QIcon
-from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QInputDialog, QLabel, QLineEdit, QMenu, QProgressBar, QStyledItemDelegate,
+from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QFrame, QInputDialog, QLabel, QLineEdit, QMenu, QProgressBar, QStyledItemDelegate,
                                QStyleOptionViewItem, QSystemTrayIcon, QTextBrowser, QWidget)
 
 from Module import (antisave, arenagrind, arenawar, autos, cashflow, crew, gtaeinstellungen, gtafenster, gtastart, gtaton, kanal, karte,
                     konten, makros, nacht, webkanal)
-from . import gta, ini, pfade, signale, sprache, timings, update, winapi, zeit
+from . import gta, ini, pfade, sicherung, signale, sprache, timings, update, winapi, zeit
 from .version import VERSION
 from .chatoverlay import AusschnittRahmen, KartenGriff, KartenHalter, ChatEingabe, ChatOverlay, KartenLeiste, Minimap, schluessel as chat_schluessel
 from .protokoll import protokoll
@@ -715,6 +716,10 @@ class HubFenster(QWidget):
         # Wunsch 18.12.: Version immer sichtbar (Klick -> Einstellungen, dort Update)
         self.version_text = Text(self, 92, y, 80, None, "v" + VERSION, groesse=8, fg=F.LEISE, ausrichtung="rechts")
         self.version_text.geklickt.connect(lambda: self.seite_zeigen("einstellungen"))
+        # Wunsch 19.12.: Sync-Kreis – liegen alle Einstellungen aktuell im Drive? (nur da, wenn die Sicherung an ist)
+        self.sync_kreis = Text(self, 96, y - 2, 22, None, "⟳", groesse=11, gewicht=700, fg=F.LEISE, ausrichtung="mitte")
+        self.sync_kreis.geklickt.connect(self.hub.sicherung_zeigen)
+        self.sync_kreis.setVisible(False)
         self.sprache_de.geklickt.connect(lambda: self.hub.sprache_wechseln("de"))
         self.sprache_en.geklickt.connect(lambda: self.hub.sprache_wechseln("en"))
 
@@ -794,7 +799,7 @@ class HubFenster(QWidget):
         self.cr_c_meldung = s.text(CX, yb, LW, None, "", groesse=9, gewicht=600, fg=F.GEDIMMT)
         # Wunsch 18.12.: Karte bei T (z. B. gtaweb.eu mit deinen Sammelobjekten), anheften als Minimap
         y = yb + je(22, 34)
-        s.label(CX, y, LW, ue("KARTE BEI T  ·  WEBSEITE ÜBER GTA, 📌 ANHEFTEN = MINIMAP"))
+        kl = s.label(CX, y, LW, ue("KARTE BEI T  ·  WEBSEITE ÜBER GTA, 📌 ANHEFTEN = MINIMAP"))
         hk2 = je(32, 38)
         self.cr_kt = s.knopf(X1, y + 18, je(150, 190), "", F.BG2, F.AUS, hk2, je(9, 10))
         self.cr_kt.geklickt.connect(self.crew_karte_klick)
@@ -810,6 +815,7 @@ class HubFenster(QWidget):
         self.cr_karte_link.setPlaceholderText(ue("Link der Karte (leer = {1})", karte.STANDARD_LINK))
         self.cr_karte_link.setText(ini.lesen(crew.INI, "Karte", "Link", ""))
         self.cr_karte_link.textChanged.connect(lambda t: karte.link_setzen(t))
+        self.cr_karte_teile = (kl, self.cr_kt, self.cr_karte_login, self.cr_karte_link)   # 19.12.: erst mit Spiegel
         self._commend_stand = ""
 
         # --- rechts: Kanal-Spiegel (Wunsch 13.12.) ----------------------------------------------------------
@@ -858,7 +864,55 @@ class HubFenster(QWidget):
         self._kanal_stand = -1
         s.fuss(ue("Kein Bot, kein Discord-Token: der Hub liest wie ein Screenreader (Windows-Bedienungshilfen) und tippt wie du"))
 
+        # Wunsch 19.12.: Neu installiert -> nur ein leuchtender „Jetzt einrichten“-Knopf, nichts startet von selbst.
+        # Liegt über der Seite (zuletzt gebaut = obenauf) und fängt die Klicks ab, bis du einrichtest.
+        iy = je(86, 122, 130)
+        self.cr_intro = [s.text(CX, iy, BREITE - CX, HOEHE - iy, "", bg=F.BG)]
+        ty = iy + je(70, 150, 200)
+        self.cr_intro.append(s.text(CX, ty, GW, None, ue("💬  Crew-Kanal in GTA"), groesse=16, gewicht=700, fg=F.TEXT,
+                                    ausrichtung="mitte"))
+        self.cr_intro.append(s.text(CX + GW // 8, ty + 44, GW * 3 // 4, je(60, 70),
+                                    ue("Lies und schreib im Discord-Kanal deiner Crew direkt in GTA, tritt Crew-Lobbys mit "
+                                       "F10 bei und commende mit F11. Nichts davon läuft und kein Fenster geht auf, "
+                                       "bevor du es einrichtest."), groesse=10, fg=F.GEDIMMT, umbruch=True,
+                                    ausrichtung="mitte"))
+        bw = je(240, 280)
+        self.cr_intro_knopf = s.text(CX + (GW - bw) // 2, ty + 44 + je(76, 90), bw, je(44, 50), ue("✨  Jetzt einrichten"),
+                                     groesse=12, gewicht=700, fg=F.WEISS, bg=F.BTN_BLAU, ausrichtung="mitte", mitte=True)
+        self.cr_intro_knopf.geklickt.connect(self.crew_einrichten_klick)
+        self.cr_intro.append(self.cr_intro_knopf)
+        self._intro_phase = 0.0
+        self._intro_glanz = QTimer(self)
+        self._intro_glanz.setInterval(50)
+        self._intro_glanz.timeout.connect(self._intro_leuchten)
+
+    def crew_eingerichtet(self) -> bool:
+        return bool(crew.link()) or kanal.an() or ini.lesen(crew.INI, "Crew", "Eingerichtet", "0") == "1"
+
+    def crew_einrichten_klick(self) -> None:
+        pfade.daten_anlegen()
+        ini.schreiben(crew.INI, "Crew", "Eingerichtet", "1")
+        protokoll("Crew: „Jetzt einrichten“ geklickt")
+        self.aktualisieren()
+
+    def _intro_leuchten(self) -> None:
+        """Sanftes Pulsieren (2 s) zwischen Blau und Hellblau – nur solange der Knopf sichtbar ist."""
+        if not self.cr_intro_knopf.isVisible():
+            self._intro_glanz.stop()
+            return
+        self._intro_phase = (self._intro_phase + 0.05 / 2.0) % 1.0
+        t = (1 - math.cos(self._intro_phase * 2 * math.pi)) / 2
+        a, b = (0x1D, 0x4E, 0xD8), (0x60, 0xA5, 0xFA)
+        self.cr_intro_knopf.farbe(F.WEISS, "".join(f"{round(x + (y - x) * t):02X}" for x, y in zip(a, b)))
+
     def _akt_crew(self) -> None:
+        intro = not self.crew_eingerichtet()
+        for w in self.cr_intro:
+            w.setVisible(intro)
+        if intro and not self._intro_glanz.isActive():
+            self._intro_glanz.start()
+        for w in self.cr_karte_teile:
+            w.setVisible(kanal.an() or karte.an())      # 19.12.: Karte (gtaweb) erst, wenn der Spiegel an ist
         geht = not crew.laeuft and bool(crew.link())
         self.cr_beitreten.farbe(F.WEISS if geht or crew.laeuft else F.AUS,
                                 F.BTN_STOPP if crew.laeuft else F.BTN_BLAU if geht else F.BG2)
@@ -1857,15 +1911,34 @@ class HubFenster(QWidget):
         self.es_hub.append(s.text(CX, hy + je(86, 96), GW, 40, ue("Der Hub baut sich sofort in der neuen Größe auf, laufende "
                                                       "Skripte laufen weiter. Ausgegraut = passt nicht auf deinen "
                                                       "Bildschirm."), groesse=8, fg=F.LEISE, umbruch=True))
+        # Wunsch 19.12.: Nutzerdaten in einen Drive-Ordner spiegeln (überlebt ein Neuaufsetzen von Windows)
+        sy = hy + je(128, 146, 156)
+        self.es_hub.append(s.label(CX, sy, CW, ue("CLOUD-SICHERUNG  ·  DEINE DATEN IM DRIVE-ORDNER")))
+        bw1, bw2, bw3 = je(96, 120), je(118, 150), je(104, 130)
+        bx3 = CX + GW - bw3
+        bx2 = bx3 - 8 - bw2
+        bx1 = bx2 - 8 - bw1
+        self.es_sich_text = s.text(CX, sy + 18, bx1 - CX - 10, 30, "", groesse=9, fg=F.GEDIMMT, mitte=True, kuerzen=True)
+        self.es_sich_ordner = s.text(bx1, sy + 18, bw1, 30, ue("📁  Ordner"), groesse=9, gewicht=700, fg=F.TEXT,
+                                     bg=F.BG2, ausrichtung="mitte", mitte=True)
+        self.es_sich_ordner.geklickt.connect(self.hub.sicherung_ordner_klick)
+        self.es_sich_zurueck = s.text(bx2, sy + 18, bw2, 30, ue("↺  Zurückholen"), groesse=9, gewicht=700,
+                                      fg=F.TEXT, bg=F.BG2, ausrichtung="mitte", mitte=True)
+        self.es_sich_zurueck.geklickt.connect(self.hub.sicherung_zurueck_klick)
+        self.es_sich_an = s.text(bx3, sy + 18, bw3, 30, "", groesse=9, gewicht=700, fg=F.GEDIMMT, bg=F.BG2,
+                                 ausrichtung="mitte", mitte=True)
+        self.es_sich_an.geklickt.connect(self.hub.sicherung_an_klick)
+        self.es_hub += [self.es_sich_text, self.es_sich_ordner, self.es_sich_zurueck, self.es_sich_an]
+
         # GTA-Fenster beim Cashflow: Platz auf deinen Monitoren (Wunsch 12.12.) – Rechteck mit der Maus ziehen
-        my = hy + je(140, 160, 170)
+        my = sy + je(62, 70, 76)
         self.es_hub.append(s.label(CX, my, CW, ue("GTA-FENSTER BEIM CASHFLOW")))
         self.es_mon_reset = s.text(CX + GW - 150, my - 8, 150, 26, ue("Zurücksetzen"), groesse=8, gewicht=700,
                                    fg=F.GEDIMMT, bg=F.BG2, ausrichtung="mitte", mitte=True)
         self.es_mon_reset.geklickt.connect(self.hub.gta_platz_zuruecksetzen)
-        self.es_mon = MonitorAnsicht(s, CX - s.OX, my + 24, GW, je(190, 400, 540), gtafenster.FENSTER_B, gtafenster.FENSTER_H)
+        self.es_mon = MonitorAnsicht(s, CX - s.OX, my + 24, GW, je(140, 330, 470), gtafenster.FENSTER_B, gtafenster.FENSTER_H)
         self.es_mon.verschoben.connect(self.hub.gta_platz_setzen)
-        self.es_mon_text = s.text(CX, my + 24 + je(190, 400, 540) + 8, GW, 36, "", groesse=8, fg=F.LEISE, umbruch=True)
+        self.es_mon_text = s.text(CX, my + 24 + je(140, 330, 470) + 8, GW, 36, "", groesse=8, fg=F.LEISE, umbruch=True)
         self.es_hub += [self.es_mon_reset, self.es_mon, self.es_mon_text]
 
         def g(w):
@@ -2910,6 +2983,29 @@ class HubFenster(QWidget):
         update.automatisch_setzen(not update.automatisch())
         self.aktualisieren()
 
+    def _akt_sicherung(self) -> None:
+        o, an = sicherung.ordner(), sicherung.an()
+        if not o:
+            v = sicherung.vorschlag()
+            t, f = (ue("Noch kein Ordner – Vorschlag: {1}", v), F.GEDIMMT) if v else \
+                (ue("Noch kein Ordner – „📁 Ordner“ wählen (z. B. Google Drive)"), F.GEDIMMT)
+        elif sicherung.stand == "fehler":
+            t, f = ue("✕ {1} – {2}", o, sicherung.fehler), F.ROT
+        elif not an:
+            t, f = ue("○ Aus – {1}", o), F.GEDIMMT
+        elif sicherung.stand == "sichert":
+            t, f = ue("⟳ Sichert … – {1}", o), F.TUERKIS
+        elif sicherung.zuletzt:
+            t, f = ue("✓ Gesichert {1} – {2}", time.strftime("%H:%M", time.localtime(sicherung.zuletzt)), o), F.GRUEN
+        else:
+            t, f = ue("● An – {1}", o), F.GRUEN
+        self.es_sich_text.setzen(t)
+        self.es_sich_text.farbe(f)
+        self.es_sich_text.setToolTip(t)
+        self.es_sich_an.setzen(ue("●  Sync an") if an else ue("○  Sync aus"))
+        self.es_sich_an.farbe(F.TUERKIS if an else F.GEDIMMT, F.TUERKIS_BG if an else F.BG2)
+        self.es_sich_zurueck.farbe(F.TEXT if o else F.AUS, F.BG2)
+
     def es_tab_wechsel(self, tab: str) -> None:
         self.es_tab = tab
         if self.seite != "einstellungen":
@@ -3095,6 +3191,15 @@ class HubFenster(QWidget):
         en = sprache.aktiv == "en"
         self.sprache_de.farbe(F.AUS if en else F.TEXT)
         self.sprache_en.farbe(F.TEXT if en else F.AUS)
+        sz = sicherung.zustand()
+        self.sync_kreis.setVisible(bool(sz))
+        if sz:
+            self.sync_kreis.setzen({"ok": "✓", "fehler": "!"}.get(sz, "⟳"))
+            self.sync_kreis.farbe({"ok": F.GRUEN, "offen": F.GELB, "sichert": F.TUERKIS, "fehler": F.ROT}[sz])
+            self.sync_kreis.setToolTip({"ok": ue("Alle Einstellungen liegen aktuell im Drive"),
+                                        "offen": ue("Änderungen noch nicht im Drive – wird gleich gesichert"),
+                                        "sichert": ue("Sichert gerade in den Drive-Ordner …"),
+                                        "fehler": ue("Sicherung fehlgeschlagen: {1}", sicherung.fehler)}[sz])
         st = update.stand
         self.version_text.farbe(F.LEISE)
         self.version_text.setzen("v" + VERSION)
@@ -3354,6 +3459,7 @@ class HubFenster(QWidget):
                                 "fertig": ue("Startet neu …")}.get(st, ue("↻  Nach Updates suchen")))
             geht = st not in ("laedt", "sucht", "fertig", "git")
             self.es_upd.farbe(F.WEISS if geht else F.AUS, F.BTN_START if st == "neu" else F.BTN_BLAU if geht else F.BG2)
+            self._akt_sicherung()
             auto = update.automatisch()
             self.es_upd_auto.setzen(ue("●  Automatisch") if auto else ue("○  Automatisch"))
             self.es_upd_auto.farbe(F.ORANGE_HELL if auto else F.GEDIMMT, F.ORANGE_BG if auto else F.BG2)
@@ -3613,8 +3719,62 @@ class Hub(QObject):
             self.kanal_overlay()
             self.minimap_takt()
             self.update_takt()
+            sicherung.takt()                     # Wunsch 19.12.: Daten in den Drive-Ordner spiegeln
         except Exception as e:
             protokoll(f"Anzeige: Fehler {e!r}")
+
+    # --- Cloud-Sicherung (Wunsch 19.12.) --------------------------------------------
+    def sicherung_zeigen(self) -> None:
+        self.fenster.es_tab = "hub"
+        self.fenster.seite_zeigen("einstellungen")
+        self.fenster.es_tab_wechsel("hub")
+        if sicherung.zustand() in ("offen", "fehler"):
+            threading.Thread(target=lambda: sicherung.sichern(True), daemon=True, name="Sicherung").start()
+
+    def sicherung_ordner_klick(self) -> None:
+        start = sicherung.ordner() or sicherung.vorschlag() or os.path.expanduser("~")
+        p = QFileDialog.getExistingDirectory(self.fenster, ue("Ordner für die Sicherung (z. B. in Google Drive)"),
+                                             os.path.dirname(start) if not os.path.isdir(start) else start)
+        if not p:
+            return
+        p = os.path.normpath(p)
+        if os.path.basename(p).lower() != "gta-hub" and not os.path.isdir(os.path.join(p, "Daten")):
+            p = os.path.join(p, "GTA-Hub")              # eigener Unterordner, damit nichts anderes drin landet
+        sicherung.setzen(p, True)
+        protokoll(f"Sicherung: Ordner gesetzt ({p})")
+        threading.Thread(target=lambda: sicherung.sichern(True), daemon=True, name="Sicherung").start()
+        self.fenster.aktualisieren()
+
+    def sicherung_an_klick(self) -> None:
+        o = sicherung.ordner() or sicherung.vorschlag()
+        if not o:
+            self.sicherung_ordner_klick()
+            return
+        an = not sicherung.an()
+        sicherung.setzen(o, an)
+        protokoll("Sicherung " + ("eingeschaltet" if an else "ausgeschaltet") + f" ({o})")
+        if an:
+            threading.Thread(target=lambda: sicherung.sichern(True), daemon=True, name="Sicherung").start()
+        self.fenster.aktualisieren()
+
+    def sicherung_zurueck_klick(self) -> None:
+        o = sicherung.ordner() or sicherung.finden()
+        if not o:
+            self.info(ue("Keine Sicherung gefunden – erst einen Ordner wählen"), 3000)
+            return
+        if not self.update_darf():
+            self.info(ue("Zurückholen geht erst, wenn kein Skript mehr läuft"), 3000)
+            return
+        if not frage(self.fenster, "GTA Hub", ue("Deine Daten aus der Sicherung zurückholen?\n\n{1}\n\nDer jetzige "
+                                                 "Stand wird vorher nach „Daten-vorher“ gelegt. Danach startet der Hub "
+                                                 "neu.", o)):
+            return
+        n = sicherung.wiederherstellen(o)
+        if n < 0:
+            self.info(ue("Zurückholen fehlgeschlagen: {1}", sicherung.fehler), 4000)
+            return
+        self.info(ue("{1} Datei(en) zurückgeholt – Hub startet neu", n), 3000)
+        self.update_neustart()
 
     # --- Updates (Wunsch 18.12.) ----------------------------------------------------
     def update_darf(self) -> bool:
@@ -4168,6 +4328,8 @@ class Hub(QObject):
         if makros.aktiv == an:
             return
         makros.aktiv = an
+        pfade.daten_anlegen()
+        ini.schreiben(pfade.daten("hub.ini"), "Makros", "An", "1" if an else "0")    # 19.12.: Wahl bleibt
         protokoll("Makros " + ("eingeschaltet" if an else "ausgeschaltet"))
         self.fenster.aktualisieren()
 

@@ -38,7 +38,7 @@ def git_ordner() -> bool:
 
 
 def automatisch() -> bool:
-    return ini.lesen(pfade.daten("hub.ini"), "Update", "Automatisch", "1") == "1"
+    return ini.lesen(pfade.daten("hub.ini"), "Update", "Automatisch", "0") == "1"   # 19.12.: neu = aus
 
 
 def automatisch_setzen(an: bool) -> None:

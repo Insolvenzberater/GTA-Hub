@@ -28,7 +28,7 @@ def _schluessel(wer: str, was: str) -> str:
 
 def angehakt(wer: str, was: str) -> bool:
     # Vorgabe: die alte gemeinsame Einstellung (Luefter/Licht) – so bleibt, was schon angehakt war
-    alt = ini.lesen(INI, "Nacht", "Luefter" if was == "luefter" else "Licht", "1")
+    alt = ini.lesen(INI, "Nacht", "Luefter" if was == "luefter" else "Licht", "0")   # 19.12.: neu = aus
     return ini.lesen(INI, "Nacht", _schluessel(wer, was), alt) == "1"
 
 

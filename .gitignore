@@ -6,3 +6,4 @@ __pycache__/
 *.lnk
 build/
 dist/
+Daten-vorher/

@@ -54,6 +54,43 @@ def alter_ahk_hub() -> bool:
     return False
 
 
+def sicherung_anbieten(app) -> None:
+    """Wunsch 19.12.: Erster Start ohne Daten (z. B. nach Windows neu): Cloud-Sicherung suchen und anbieten."""
+    from Lib import pfade, sicherung
+    if os.path.isfile(pfade.daten("hub.ini")):
+        return
+    try:
+        quelle = sicherung.finden()
+    except Exception:
+        quelle = ""
+    if not quelle:
+        return
+    from Lib import sprache
+    from Lib.ui import frage, palette_dunkel
+    palette_dunkel(app)
+    ja = frage(None, "GTA Hub", sprache.ue("Sicherung deiner Hub-Daten gefunden:\n\n{1}\n\nJetzt zurückholen "
+                                          "(Konten, Einstellungen, Timings, Kanäle …)?", quelle))
+    if ja:
+        sicherung.wiederherstellen(quelle)
+
+
+def standards_festschreiben() -> None:
+    """Wunsch 19.12.: Alles, was sichtbar am PC oder in GTA von selbst etwas tut, ist für neue Nutzer aus
+    (anhaken = an, die Wahl wird gespeichert). Bestehende Hubs behalten, was bisher galt: dort werden die alten
+    Vorgaben einmal fest eingetragen, bevor die neuen (aus) greifen."""
+    from Lib import ini, pfade
+    h = pfade.daten("hub.ini")
+    if ini.lesen(h, "Hub", "Standards", "") == "2":
+        return
+    if os.path.isfile(h):                          # bestehender Hub: bisherige Vorgaben (an) festhalten
+        for abschnitt, schluessel in (("Cashflow", "FensterAFK"), ("Nacht", "Luefter"), ("Nacht", "Licht"),
+                                      ("Update", "Automatisch"), ("Makros", "An")):
+            if ini.lesen(h, abschnitt, schluessel, "") == "":
+                ini.schreiben(h, abschnitt, schluessel, "1")
+    pfade.daten_anlegen()
+    ini.schreiben(h, "Hub", "Standards", "2")
+
+
 def daten_uebernehmen() -> None:
     """Einmalig: deine Daten aus dem alten Hub (Daten\\) übernehmen – nur, was es hier noch nicht gibt."""
     from Lib import ini, pfade
@@ -157,6 +194,8 @@ def main() -> int:
                 warnung=True)
         return 0
 
+    sicherung_anbieten(app)
+    standards_festschreiben()
     daten_uebernehmen()
     fehler_protokollieren()
 
@@ -319,6 +358,11 @@ def main() -> int:
         for t in timer:
             t.stop()
         k.beenden()
+        try:
+            from Lib import sicherung
+            sicherung.sichern()              # Wunsch 19.12.: letzter Stand in den Drive-Ordner (nur Geändertes)
+        except Exception as e:
+            protokoll(f"Sicherung beim Beenden: Fehler {e!r}")
         server.close()
         try:
             arenawar.beenden()               # Arena War läuft jetzt im Hub mit -> sauber anhalten
