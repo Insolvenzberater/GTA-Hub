@@ -943,7 +943,10 @@ class HubFenster(QWidget):
         self.cr_ton = s.knopf(X3 + halb + 8, y + 18, SP - halb - 8, "", F.BG2, F.AUS, hk, je(9, 10))
         self.cr_ton.geklickt.connect(self.crew_ton_klick)
         self.cr_ton.setToolTip(ue("Über GTA: ein sehr leiser Ton bei neuen Nachrichten, zwei helle Glockentöne, wenn dich "
-                                  "jemand erwähnt oder dir antwortet. Deine eigenen Nachrichten klingen nicht. Klick: an/aus"))
+                                  "jemand erwähnt oder dir antwortet. Deine eigenen Nachrichten klingen nicht. Klick: an/aus"
+                                  " · Rechtsklick: Töne auswählen"))
+        self.cr_ton.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.cr_ton.customContextMenuRequested.connect(self.crew_ton_menue)
         y += 18 + hk + 6
         hz = je(24, 28)
         self.cr_kanal = s.text(X3, y, SP, hz, "", groesse=8, gewicht=600, fg=F.GEDIMMT, kuerzen=True)
@@ -1281,6 +1284,41 @@ class HubFenster(QWidget):
             klang.chat_neu()
             QTimer.singleShot(450, klang.chat_erwaehnt)
         self.aktualisieren()
+
+    def crew_ton_menue(self, pos) -> None:
+        """Wunsch 20.12.: eigene Töne – du wählst eine Datei, sie wird nach Daten\\Töne kopiert (bleibt nur bei dir)."""
+        from PySide6.QtWidgets import QMenu
+        from Lib import klang
+        m = QMenu(self)
+        for art, titel in (("neu", ue("Neue Nachricht")), ("erwaehnt", ue("Erwähnung / Antwort an dich"))):
+            jetzt = klang.wahl(art)
+            unter = m.addMenu(titel + "  ·  " + (ue("Eigene Datei") if jetzt == klang.EIGEN
+                                                 else ue(klang.TOENE[jetzt][0])))
+            for schl, (name, _e) in klang.TOENE.items():
+                a = unter.addAction(ue(name) + (ue("  (Standard)") if schl == klang.STANDARD[art] else ""))
+                a.setCheckable(True)
+                a.setChecked(schl == jetzt)
+                a.triggered.connect(lambda _c=False, ar=art, s=schl: (klang.wahl_setzen(ar, s), klang.spielen(s, ar)))
+            unter.addSeparator()
+            e = unter.addAction(ue("Eigene Datei (WAV/MP3) …"))
+            e.setCheckable(True)
+            e.setChecked(jetzt == klang.EIGEN)
+            e.triggered.connect(lambda _c=False, ar=art: self._ton_waehlen(ar))
+        m.exec(self.cr_ton.mapToGlobal(pos))
+
+    def _ton_waehlen(self, art: str) -> None:
+        from PySide6.QtWidgets import QFileDialog
+        from Lib import klang
+        datei, _f = QFileDialog.getOpenFileName(self, ue("Eigenen Ton wählen"), os.path.expanduser("~"),
+                                                ue("Töne") + " (*.wav *.mp3)")
+        if not datei:
+            return
+        try:
+            klang.eigen_setzen(art, datei)
+            protokoll(f"Chat-Ton: eigener Ton für „{art}“ gesetzt ({os.path.basename(datei)})")
+            klang.spielen(klang.EIGEN, art)
+        except Exception as e:
+            protokoll(f"Chat-Ton: Datei ging nicht ({e!r})")
 
     def crew_spiegel_klick(self) -> None:
         kanal.an_setzen(not kanal.an())
