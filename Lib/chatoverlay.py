@@ -1476,12 +1476,7 @@ class KartenLeiste(QWidget):
         breit = max(fm.horizontalAdvance(ue(t)) for t in ("📌  Angeheftet", "📌  Als Minimap anheften",
                                                             "✕  Minimap lösen")) + 22 * s
         felder = [("pin", QRectF(0, 0, breit, self.height()), pin)]    # ✕ gibt es nicht mehr – T schließt mit Esc
-        x = breit + 6 * s
-        if an:                                           # Ausschnitt nur, wenn es eine Minimap gibt
-            t = ue("✓  Ausschnitt fertig") if getattr(self, "rahmen_an", False) else ue("✂  Ausschnitt")
-            bw = max(fm.horizontalAdvance(ue("✓  Ausschnitt fertig")), fm.horizontalAdvance(ue("✂  Ausschnitt"))) + 22 * s
-            felder.append(("rahmen", QRectF(x, 0, bw, self.height()), t))
-            x += bw + 6 * s
+        x = breit + 6 * s                                # 19.12.: Ausschnitt/Ränder nur noch im Hub
         if x < self.width() - 40 * s:                    # Rest der Leiste: Griff zum Verschieben der Karte
             felder.append(("ziehen", QRectF(x, 0, self.width() - x, self.height()), ue("⠿  ziehen = verschieben")))
         return felder
@@ -1511,8 +1506,6 @@ class KartenLeiste(QWidget):
                 grund, schr = ("C2410C", WEISS) if hov else (TUERKIS, "0B1220")
             elif k == "pin":                             # noch nichts angeheftet: neutral wie die anderen Knöpfe
                 grund, schr = ("3A4150" if hov else "2A2F3A"), WEISS
-            elif (k == "rahmen" and getattr(self, "rahmen_an", False)) or (k == "rand" and getattr(self, "rand_an", False)):
-                grund, schr = (hell(GRUEN, 0.2).name()[1:] if hov else GRUEN), "0B1220"
             else:
                 grund, schr = ("3A4150" if hov else "2A2F3A"), WEISS
             p.setPen(Qt.PenStyle.NoPen)
@@ -1663,132 +1656,6 @@ class Minimap(QWidget):
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawRoundedRect(r, 8, 8)
         p.end()
-
-
-class AusschnittRahmen(QWidget):
-    """Rahmen über der Karte (Wunsch 18.12.): zeigt, welcher Teil der Webseite in die Minimap kommt. Normal klickt er
-    durch (die Karte bleibt bedienbar); mit „✂ Ausschnitt“ kann man ihn an Kanten/Ecken ziehen und verschieben."""
-    RAND = 10
-
-    def __init__(self, geaendert):
-        super().__init__(None, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
-                         | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.WindowDoesNotAcceptFocus)
-        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        self.setWindowTitle("GTA Hub Minimap-Ausschnitt")
-        self.setMouseTracking(True)
-        self.geaendert = geaendert
-        self.a = (0.0, 0.0, 1.0, 1.0)
-        self.bearbeiten = False
-        self.art = "mini"                    # "mini" = Minimap-Ausschnitt, "rand" = was bei T von der Seite bleibt
-        self._zug = None
-
-    def bearbeiten_setzen(self, an: bool) -> None:
-        self.bearbeiten = an
-        if self.testAttribute(Qt.WidgetAttribute.WA_WState_Created):
-            h = int(self.winId())
-            ex = winapi.ex_style(h) | 0x08000000 | 0x80000          # NOACTIVATE, LAYERED
-            winapi.ex_style_setzen(h, (ex & ~0x20) if an else (ex | 0x20))   # TRANSPARENT = Klicks gehen durch
-        self.update()
-
-    def showEvent(self, e) -> None:
-        super().showEvent(e)
-        self.bearbeiten_setzen(self.bearbeiten)
-
-    def _r(self) -> QRectF:
-        x, y, b, h = self.a
-        return QRectF(x * self.width(), y * self.height(), b * self.width(), h * self.height())
-
-    def paintEvent(self, e) -> None:
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        r = self._r()
-        if self.bearbeiten:                              # außerhalb abdunkeln, damit der Ausschnitt klar ist
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(0, 0, 0, 120))
-            weg = QPainterPath()
-            weg.addRect(QRectF(self.rect()))
-            innen = QPainterPath()
-            innen.addRect(r)
-            p.drawPath(weg.subtracted(innen))
-        else:
-            p.fillRect(self.rect(), QColor(0, 0, 0, 1))
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        p.setPen(QPen(farbe_a(GRUEN if self.bearbeiten else TUERKIS, 230 if self.bearbeiten else 150), 2,
-                      Qt.PenStyle.SolidLine if self.bearbeiten else Qt.PenStyle.DashLine))
-        p.drawRect(r.adjusted(1, 1, -1, -1))
-        if self.bearbeiten:
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(farbe_a(GRUEN, 255))
-            for px, py in ((r.left(), r.top()), (r.right(), r.top()), (r.left(), r.bottom()), (r.right(), r.bottom()),
-                           (r.center().x(), r.top()), (r.center().x(), r.bottom()), (r.left(), r.center().y()),
-                           (r.right(), r.center().y())):
-                p.drawEllipse(QPointF(px, py), 5, 5)
-            f = gta_schrift(15, "fett")
-            t = QFontMetricsF(f).elidedText(ue("Minimap-Ausschnitt – Ecken/Kanten ziehen, Mitte verschieben")
-                                            if self.art == "mini" else
-                                            ue("Was bei T bleibt – Kanten ziehen (Titelleiste, Kopf, Fuß weg)"),
-                                            Qt.TextElideMode.ElideRight, max(0.0, r.width() - 20))
-            schrift(p, r.left() + 10, r.top() + 22, t, f, WEISS)
-        p.end()
-
-    def _wo(self, pos) -> str:
-        r, d = self._r(), self.RAND
-        x, y = pos.x(), pos.y()
-        l, rr = abs(x - r.left()) <= d, abs(x - r.right()) <= d
-        o, u = abs(y - r.top()) <= d, abs(y - r.bottom()) <= d
-        drin_x = r.left() - d <= x <= r.right() + d
-        drin_y = r.top() - d <= y <= r.bottom() + d
-        k = ("o" if o and drin_x else "u" if u and drin_x else "") + ("l" if l and drin_y else "r" if rr and drin_y else "")
-        return k or ("m" if r.contains(pos) else "")
-
-    def _vorne(self) -> None:
-        if self.isVisible():
-            winapi.immer_oben(int(self.winId()), True)
-
-    def mousePressEvent(self, e) -> None:
-        self._vorne()
-        if self.bearbeiten:
-            w = self._wo(e.position())
-            if w:
-                self._zug = (w, e.position(), self.a)
-
-    def mouseMoveEvent(self, e) -> None:
-        if not self.bearbeiten:
-            return
-        pos = e.position()
-        if not self._zug:
-            w = self._wo(pos)
-            form = {"l": Qt.CursorShape.SizeHorCursor, "r": Qt.CursorShape.SizeHorCursor, "o": Qt.CursorShape.SizeVerCursor,
-                    "u": Qt.CursorShape.SizeVerCursor, "ol": Qt.CursorShape.SizeFDiagCursor, "ur": Qt.CursorShape.SizeFDiagCursor,
-                    "or": Qt.CursorShape.SizeBDiagCursor, "ul": Qt.CursorShape.SizeBDiagCursor, "m": Qt.CursorShape.SizeAllCursor}
-            self.setCursor(form.get(w, Qt.CursorShape.ArrowCursor))
-            return
-        w, start, (x, y, b, h) = self._zug
-        dx = (pos.x() - start.x()) / max(1, self.width())
-        dy = (pos.y() - start.y()) / max(1, self.height())
-        mini = 0.08
-        l, o, r_, u = x, y, x + b, y + h
-        if w == "m":
-            l, r_ = l + dx, r_ + dx
-            o, u = o + dy, u + dy
-            if l < 0: r_, l = r_ - l, 0.0
-            if r_ > 1: l, r_ = l - (r_ - 1), 1.0
-            if o < 0: u, o = u - o, 0.0
-            if u > 1: o, u = o - (u - 1), 1.0
-        else:
-            if "l" in w: l = max(0.0, min(r_ - mini, l + dx))
-            if "r" in w: r_ = min(1.0, max(l + mini, r_ + dx))
-            if "o" in w: o = max(0.0, min(u - mini, o + dy))
-            if "u" in w: u = min(1.0, max(o + mini, u + dy))
-        self.a = (l, o, r_ - l, u - o)
-        self.update()
-
-    def mouseReleaseEvent(self, e) -> None:
-        self._vorne()
-        if self._zug:
-            self._zug = None
-            self.geaendert(self.a)
 
 
 class KartenHalter(QWidget):

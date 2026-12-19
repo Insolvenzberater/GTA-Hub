@@ -20,7 +20,7 @@ from Module import (antisave, arenagrind, arenawar, autos, cashflow, crew, gtaei
                     konten, makros, nacht, webkanal)
 from . import gta, ini, pfade, sicherung, signale, sprache, timings, update, winapi, zeit
 from .version import VERSION
-from .chatoverlay import AusschnittRahmen, KartenGriff, KartenHalter, ChatEingabe, ChatOverlay, KartenLeiste, Minimap, schluessel as chat_schluessel
+from .chatoverlay import KartenGriff, KartenHalter, ChatEingabe, ChatOverlay, KartenLeiste, Minimap, schluessel as chat_schluessel
 from .protokoll import protokoll
 from .sprache import ue
 from .ui import (F, Balken, Feld, InfoTipp, Liste, MonitorAnsicht, StringFeld, Text, auswahl, dunkel, frage, hinweis, schrift,
@@ -661,7 +661,7 @@ class HubFenster(QWidget):
         self.nav = {}
         schritt, nh = je(30, 40), je(28, 34)      # 8 Seiten – im kleinen Fenster enger, sonst stößt es an „Vollbild“
         # Wunsch 14.12.: die AFK-Skripte unten, direkt über Debug
-        for i, (key, text) in enumerate((("crew", "Crew"), ("makros", "Hotkeys"), ("autos", "Autos"),
+        for i, (key, text) in enumerate((("crew", "Overlay"), ("makros", "Hotkeys"), ("autos", "Autos"),
                                          ("antisave", "Anti-Save"), ("cashflow", "Cashflow"), ("arena", "Arena-Grind"),
                                          ("debug", "Debug"), ("einstellungen", "Einstellungen"))):
             y = je(142, 168) + i * schritt
@@ -742,7 +742,7 @@ class HubFenster(QWidget):
 
     def _seite_crew(self) -> None:
         s = self.seiten["crew"] = Seite(self)
-        s.titel("Crew", ue("Crew-Lobby beitreten – über die GTA-Einladung im Discord-Kanal"), AKZENT["crew"])
+        s.titel(ue("Overlay"), ue("Crew-Chat, Crew-Lobby und Karte über GTA – alles aus deinem Discord-Kanal"), AKZENT["crew"])
         LW = 2 * SP + GAP                                # links: Beitreten + Commend, rechts: Kanal-Spiegel
         y = je(86, 122, 130)
         self.cr_status = s.text(CX, y, LW, None, ue("● Bereit"), groesse=15, gewicht=700, fg=F.GEDIMMT)
@@ -778,13 +778,13 @@ class HubFenster(QWidget):
         y += hf + 6
         self.cr_link_info = s.text(CX, y, LW, None, "", groesse=8, fg=F.LEISE)
         y += je(24, 40, 46)
-        s.label(CX, y, LW, ue("HOTKEYS  ·  F10 IN GTA = BEITRETEN"))
+        s.label(CX, y, LW, ue("CREW-LOBBY  ·  F10 IN GTA"))
         self.cr_beitreten = s.knopf(X1, y + 18, SP, ue("🎮  Crew-Lobby beitreten"), F.BG2, F.AUS, je(40, 48), je(10, 11))
         self.cr_beitreten.setToolTip(ue("Auch mit F10 in GTA – nochmal F10 bricht ab"))
         self.cr_beitreten.geklickt.connect(self.crew_beitreten_klick)
         self.cr_meldung = s.text(CX, y + 18 + je(40, 48) + 8, LW, None, "", groesse=9, gewicht=600, fg=F.GEDIMMT)
         y += 18 + je(40, 48) + je(30, 56, 64)
-        s.label(CX, y, LW, ue("COMMEND – DEINE CEO/MC  ·  F11 IN GTA = COMMENDEN"))
+        s.label(CX, y, LW, ue("COMMEND – DEINE CEO/MC  ·  F11 IN GTA"))
         self.cr_commend = s.knopf(X1, y + 18, SP, ue("👏  Crew commenden"), F.BG2, F.AUS, je(34, 40), je(10, 11))
         self.cr_commend.geklickt.connect(lambda: self.crew_commend_klick(True))
         self.cr_commend.setToolTip(ue("Liest in GTA die Spielerliste (Z), nimmt alle mit deiner Farbe und schickt /commend "
@@ -796,13 +796,19 @@ class HubFenster(QWidget):
         self.cr_c_meldung = s.text(CX, yb, LW, None, "", groesse=9, gewicht=600, fg=F.GEDIMMT)
         # Wunsch 18.12.: Karte bei T (z. B. gtaweb.eu mit deinen Sammelobjekten), anheften als Minimap
         y = yb + je(22, 34)
-        kl = s.label(CX, y, LW, ue("KARTE BEI T  ·  WEBSEITE ÜBER GTA, 📌 ANHEFTEN = MINIMAP"))
+        kl = s.label(CX, y, LW, ue("KARTE BEI T  ·  WEBSEITE ÜBER GTA, 📌 = MINIMAP"))
         hk2 = je(32, 38)
-        self.cr_kt = s.knopf(X1, y + 18, je(150, 190), "", F.BG2, F.AUS, hk2, je(9, 10))
+        kw = (LW - 16) // 3                              # 19.12.: drei gleich breite Knöpfe
+        self.cr_kt = s.knopf(X1, y + 18, kw, "", F.BG2, F.AUS, hk2, je(9, 10))
         self.cr_kt.geklickt.connect(self.crew_karte_klick)
         self.cr_kt.setToolTip(ue("Mit T geht links neben dem Chat diese Webseite auf – scrollen, zoomen, abhaken. "
                                     "„📌 Als Minimap anheften“ zeigt ein Bild davon dauerhaft über GTA"))
-        self.cr_karte_login = s.knopf(X1 + je(150, 190) + 8, y + 18, je(170, 210), ue("Anmelden / einrichten"),
+        self.cr_karte_bereich = s.knopf(X1 + kw + 8, y + 18, kw, ue("✂  Bereich einstellen"), F.BTN_NORM, F.TEXT, hk2,
+                                        je(9, 10))
+        self.cr_karte_bereich.geklickt.connect(self.crew_karte_bereich)
+        self.cr_karte_bereich.setToolTip(ue("Welcher Teil der Webseite bei T zu sehen ist (Kopf, Menüs, Fuß weg) und welcher "
+                                            "Ausschnitt davon die Minimap wird – über einem Bild der ganzen Seite"))
+        self.cr_karte_login = s.knopf(X1 + 2 * (kw + 8), y + 18, LW - 2 * (kw + 8), ue("🔑  Anmelden"),
                                       F.BTN_NORM, F.TEXT, hk2, je(9, 10))
         self.cr_karte_login.geklickt.connect(self.crew_karte_login)
         self.cr_karte_login.setToolTip(ue("Zeigt die Karte als normales Fenster – dort einmal auf der Webseite anmelden, "
@@ -812,7 +818,7 @@ class HubFenster(QWidget):
         self.cr_karte_link.setPlaceholderText(ue("Link der Karte (leer = {1})", karte.STANDARD_LINK))
         self.cr_karte_link.setText(ini.lesen(crew.INI, "Karte", "Link", ""))
         self.cr_karte_link.textChanged.connect(lambda t: karte.link_setzen(t))
-        self.cr_karte_teile = (kl, self.cr_kt, self.cr_karte_login, self.cr_karte_link)   # 19.12.: erst mit Spiegel
+        self.cr_karte_teile = (kl, self.cr_kt, self.cr_karte_bereich, self.cr_karte_login, self.cr_karte_link)   # 19.12.: erst mit Spiegel
         self._commend_stand = ""
 
         # --- rechts: Kanal-Spiegel (Wunsch 13.12.) ----------------------------------------------------------
@@ -950,8 +956,11 @@ class HubFenster(QWidget):
         self.cr_overlay.farbe(F.TEXT, F.BTN_NORM)
         d = kanal.daten
         self._exklusiv_hinweis = sp and ov and getattr(self.hub, "gta_exklusiv", False)
+        pause = kanal.ruht()
         if not sp:
             k_text, k_farbe = ue("Aus – „Spiegeln“ einschalten"), F.LEISE
+        elif pause:
+            k_text, k_farbe = ue("⏸  Pausiert – startet von selbst mit GTA"), F.GEDIMMT
         elif self._exklusiv_hinweis:
             k_text, k_farbe = ue("⚠ Exklusives Vollbild: kein Overlay möglich – Klick: auf „Randloses Fenster“ umstellen "
                                  "(sieht gleich aus, gilt ab dem nächsten GTA-Start)"), F.GELB
@@ -997,6 +1006,10 @@ class HubFenster(QWidget):
         if not sp:
             self.cr_karte.setzen("💬", ue("Kanal-Spiegel ist aus"), ue("„Spiegeln“ oben einschalten – dann zeigt der Hub hier deinen Crew-Kanal"),
                                  F.GEDIMMT, False)
+        elif pause:                                      # 19.12.: ruhig, ohne Ladebalken – es lädt ja nichts
+            self.cr_karte.setzen("⏸", ue("Spiegel pausiert"),
+                                 ue("GTA läuft nicht – der unsichtbare Browser ist zu und spart Strom. "
+                                    "Sobald GTA startet, liest der Hub den Crew-Kanal wieder von selbst."), F.GEDIMMT, False)
         elif d.get("anmelden"):
             self.cr_karte.setzen("🔑", ue("Bei Discord anmelden"),
                                  ue("„Anmelden“ drücken und im Browser-Fenster anmelden (am einfachsten per QR-Code mit dem Handy). "
@@ -1006,7 +1019,7 @@ class HubFenster(QWidget):
         else:
             self.cr_karte.setzen("⏳", d["hinweis"] or ue("Verbinde mit Discord …"),
                                  ue("Beim ersten Mal kann das bis zu einer Minute dauern – bitte warten"), F.TUERKIS, True)
-        self.cr_karte.setVisible(not (sp and d["nachrichten"]))
+        self.cr_karte.setVisible(not (sp and d["nachrichten"]) or pause)
         if d["stand"] != self._kanal_stand:
             self._kanal_stand = d["stand"]
             self.cr_chat.setzen(kanal.als_html(d["nachrichten"], CHAT_FARBEN) if sp else "")
@@ -1131,6 +1144,20 @@ class HubFenster(QWidget):
             self.hub.info(ue("Geht nicht, solange ein Skript Tasten schickt"), 3000)
             return
         crew.commend(senden)
+        self.aktualisieren()
+
+    def crew_karte_bereich(self) -> None:
+        """Wunsch 19.12.: sichtbaren Bereich + Minimap-Ausschnitt nur noch hier einstellen (nicht im Spiel)."""
+        from .kartenwahl import KartenDialog
+        if not karte.an():
+            karte.an_setzen(True)
+        alt = getattr(self, "_karten_dialog", None)
+        if alt is not None and alt.isVisible():
+            alt.raise_()
+            alt.activateWindow()
+            return
+        self._karten_dialog = KartenDialog(self)
+        self._karten_dialog.show()
         self.aktualisieren()
 
     def crew_spiegel_klick(self) -> None:
@@ -3662,7 +3689,6 @@ class Hub(QObject):
         self.karten_leiste.ziehen = self.karte_ziehen        # Leiste ziehen = Karte verschieben (Wunsch 18.12.)
         self.karten_griff = KartenGriff(self.karte_ziehen)   # Ecke ziehen = Karte größer/kleiner
         self.minimap = Minimap()
-        self.karten_rahmen = AusschnittRahmen(lambda a: karte.ausschnitt_setzen(*a))
         self.karten_halter = KartenHalter()
         karte.halter = self.karten_halter.hwnd()          # Karte bei T steckt hier drin (Ränder abgeschnitten)
         if karte.angeheftet():
@@ -3843,43 +3869,17 @@ class Hub(QObject):
             self.chat_eingabe.oeffnen(g, r)
             self.karte_auf(r)
 
-    # --- Karte bei T (Wunsch 18.12.) ------------------------------------------------------------------------------
+    # --- Karte bei T (Wunsch 18.12., 19.12.: Einstellen nur noch im Hub – Lib\\kartenwahl.py) --------------------
     def karte_erlaubt(self, h) -> bool:
-        return bool(h) and (karte.gehoert(h) or h in (int(self.karten_leiste.winId()), int(self.karten_rahmen.winId()),
-                                                       int(self.karten_griff.winId()), karte.halter))
+        return bool(h) and (karte.gehoert(h) or h in (int(self.karten_leiste.winId()), int(self.karten_griff.winId()),
+                                                       karte.halter))
 
-    def _rahmen_zeigen(self) -> None:
-        """Minimap an: gestrichelter Rahmen über der Karte = was in die Minimap kommt (klickt durch)."""
-        k = karte.fenster()
-        rand = getattr(self.karten_leiste, "rand_an", False)
-        # Wunsch 18.12.: Rahmen nur beim Einstellen (✂ Ausschnitt / ⬚ Ränder) – sonst nichts über der Karte
-        bearb = rand or getattr(self.karten_leiste, "rahmen_an", False)
-        r = karte.voll if k and karte.offen and bearb else None
-        if not r:
-            if self.karten_rahmen.isVisible():
-                self.karten_rahmen.hide()
-            self.karten_leiste.rahmen_an = False
-            self.karten_rahmen.bearbeiten_setzen(False)
-            return
-        if not rand:
-            self.karten_rahmen.art = "mini"
-            self.karten_rahmen.a = karte.ausschnitt()
-        # Ränder einstellen: über der ganzen Seite; Minimap-Ausschnitt: nur über dem sichtbaren Teil
-        self.karten_rahmen.setGeometry(*(r if rand else (karte.rechteck or r)))
-        self.karten_rahmen.bearbeiten_setzen(True)
-        self._rahmen_vorne()
-
-    def _rahmen_vorne(self) -> None:
-        """Rahmen über der Karte halten – ein Klick in die Karte schiebt sonst deren Halter darüber."""
-        if self.karten_rahmen.isVisible():
-            winapi.immer_oben(int(self.karten_rahmen.winId()), True)
+    def _karte_vorne(self) -> None:
+        """Leiste und Griff über der Karte halten – ein Klick in die Karte schiebt sonst deren Halter darüber."""
         for w in (self.karten_leiste, self.karten_griff):
             if w.isVisible():
                 winapi.immer_oben(int(w.winId()), True)
-        if not self.karten_rahmen.isVisible():
-            self.karten_rahmen.show()
-        self.karten_rahmen.raise_()
-        self.karten_leiste.raise_()
+                w.raise_()
 
     def karte_auf(self, r) -> None:
         """T: Karte links über GTA (ohne Fokus) + Leiste darüber. Läuft der Karten-Browser noch nicht: starten."""
@@ -3894,11 +3894,6 @@ class Hub(QObject):
             self.karten_leiste.minimap_an = karte.angeheftet()
             self.karten_leiste.hinweis = ""
             self._karte_beiwerk(r)
-            self.karten_leiste.rahmen_an = False
-            self.karten_leiste.rand_an = False
-            self.karten_rahmen.art = "mini"
-            self.karten_rahmen.bearbeiten_setzen(False)
-            self._rahmen_zeigen()
             if self.minimap.isVisible():
                 self.minimap.hide()
 
@@ -3943,9 +3938,6 @@ class Hub(QObject):
             self.karten_leiste.hide()
         if self.karten_griff.isVisible():
             self.karten_griff.hide()
-        if self.karten_rahmen.isVisible():
-            self.karten_rahmen.hide()
-        self.karten_rahmen.bearbeiten_setzen(False)
         if karte.offen:
             threading.Thread(target=karte.verstecken, daemon=True).start()
         g = self.chat_eingabe.gta
@@ -3954,7 +3946,7 @@ class Hub(QObject):
 
     def _minimap_bild(self) -> bool:
         import cv2
-        a = karte.zuschneiden(karte.bild())                # nur der gewählte Ausschnitt (Wunsch 18.12.)
+        a = karte.zuschneiden(karte.bild())                # nur der im Hub gewählte Ausschnitt
         if a is None or not a.size:
             return False
         pfade.daten_anlegen()
@@ -3964,53 +3956,9 @@ class Hub(QObject):
 
     def karte_klick(self, was: str) -> None:
         """Wunsch 18.12.: EIN Schalter. An = Bild jetzt + bei jedem T-Schließen neu (was du zuletzt gesehen hast).
-        Aus = Minimap weg (auch die Datei bleibt, aber nichts wird mehr gezeigt)."""
+        Aus = Minimap weg. Bereich/Ausschnitt gibt es im Spiel nicht mehr (19.12.: nur im Hub einstellen)."""
         if was == "zu":
             self.chat_eingabe.abbrechen()
-            return
-        if was == "rand":                                 # Ränder (Titelleiste/Kopf/Fuß) einstellen an/aus
-            r = getattr(self, "_karte_r", None)
-            if not r:
-                return
-            an = not getattr(self.karten_leiste, "rand_an", False)
-            self.karten_leiste.rand_an = an
-            self.karten_leiste.rahmen_an = False
-            if an:
-                karte.ueber_gta(r, ganz=True)             # ganze Seite zeigen, Rahmen = was bleibt
-                v = karte.voll
-                k = karte._skala(karte.fenster())
-                o, u, l, rr = (x * k for x in karte.schnitt())
-                b, h = v[2], v[3]
-                self.karten_rahmen.art = "rand"
-                self.karten_rahmen.a = (l / b, o / h, max(0.1, 1 - (l + rr) / b), max(0.1, 1 - (o + u) / h))
-                self.karten_rahmen.bearbeiten_setzen(True)
-                self.karten_leiste.hinweis = ue("Rahmen auf die Karte ziehen – der Rest ist bei T weg")
-            else:
-                v = karte.voll
-                k = karte._skala(karte.fenster())
-                x, y, bb, hh = self.karten_rahmen.a
-                karte.schnitt_setzen(y * v[3] / k, (1 - y - hh) * v[3] / k, x * v[2] / k, (1 - x - bb) * v[2] / k)
-                self.karten_rahmen.art = "mini"
-                self.karten_rahmen.bearbeiten_setzen(False)
-                karte.ueber_gta(r)
-                self.karten_leiste.hinweis = ue("✓ Ränder gespeichert")
-            self._rahmen_zeigen()
-            self.karten_leiste.update()
-            return
-        if was == "rahmen":                               # Ausschnitt bearbeiten an/aus
-            an = not getattr(self.karten_leiste, "rahmen_an", False)
-            self.karten_leiste.rahmen_an = an
-            self.karten_rahmen.bearbeiten_setzen(an)
-            if an:
-                self.karten_rahmen.art = "mini"
-                self.karten_rahmen.a = karte.ausschnitt()
-                self.karten_leiste.hinweis = ue("Rahmen ziehen – nur das kommt in die Minimap")
-            else:
-                karte.ausschnitt_setzen(*self.karten_rahmen.a)
-                self._minimap_bild()
-                self.karten_leiste.hinweis = ue("✓ Ausschnitt gespeichert")
-            self._rahmen_zeigen()
-            self.karten_leiste.update()
             return
         if was != "pin":
             return
@@ -4018,23 +3966,22 @@ class Hub(QObject):
             karte.angeheftet_setzen(False)
             self.minimap.hide()
             self.karten_leiste.minimap_an = False
-            self.karten_leiste.hinweis = ue("Minimap aus – nichts mehr über GTA")
+            self.karten_leiste.hinweis = ue("Minimap aus")
             protokoll("Karte: Minimap gelöst")
         elif self._minimap_bild():
             karte.angeheftet_setzen(True)
             self.karten_leiste.minimap_an = True
-            self.karten_leiste.hinweis = ue("✓ Was du hier zuletzt siehst, bleibt als Minimap über GTA")
+            self.karten_leiste.hinweis = ue("✓ Bleibt als Minimap über GTA")
             protokoll("Karte: Minimap angeheftet")
         else:
             self.karten_leiste.hinweis = ue("Kein Bild – Karte lädt noch?")
-        self._rahmen_zeigen()
         self.karten_leiste.update()
 
     def minimap_takt(self) -> None:
         """Angeheftete Karte über GTA – nur wenn GTA vorne ist, T zu und kein Skript freie Sicht braucht."""
         karte.ruhen(gta.gta_da())
         if karte.offen:
-            self._rahmen_vorne()
+            self._karte_vorne()
         soll = karte.angeheftet() and self.minimap.bild is not None and not self.vorher and not karte.offen \
             and not self.chat_eingabe.isVisible() and winapi.gta_aktiv()
         r = winapi.innen_rechteck(winapi.vordergrund()) if soll else None

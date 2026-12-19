@@ -461,6 +461,114 @@ def ruhen(gta_da: bool) -> None:
         _gta_weg_seit = zeit.jetzt()
 
 
+# --- Einstellen im Hub (Wunsch 19.12.) -------------------------------------------------------------------------------
+# Sichtbarer Bereich und Minimap-Ausschnitt stellst du nur noch im Hub ein – über einem Bild der ganzen Seite, in genau
+# der Größe, die sie bei T hat (Webseiten ordnen sich je nach Breite anders an). Im Spiel gibt es dafür nichts mehr.
+EINSTELLEN_WARTEN = 900      # ms: nach dem Umstellen der Größe zeichnet die Seite neu
+
+
+def _gta_flaeche() -> tuple:
+    """Fläche, auf der die Karte bei T steht: das GTA-Bild, sonst der Hauptbildschirm."""
+    g = winapi.gta_fenster()
+    r = winapi.innen_rechteck(g) if g else None
+    if r and r[2] >= 400 and r[3] >= 300:
+        return r
+    bw, bh = winapi.hauptbildschirm()
+    return 0, 0, bw, bh
+
+
+def seiten_groesse(h=0) -> tuple:
+    """(Breite, Höhe) der ganzen Seite bei T – sichtbarer Teil plus die abgeschnittenen Ränder."""
+    _x, _y, b, hh = lage(_gta_flaeche())
+    k = _skala(h or fenster() or 0)
+    o, u, l, rr = (int(round(v * k)) for v in schnitt())
+    return b + l + rr, hh + o + u
+
+
+def bild_zum_einstellen():
+    """Ganze Seite (ohne Schnitt) in der Größe bei T -> (BGRA, Skala) oder (None, Grund). Startet den Karten-Browser
+    bei Bedarf (blockiert – im Hintergrund aufrufen). Nicht, solange die Karte gerade bei T offen ist."""
+    if offen:
+        return None, "offen"
+    h = fenster() or starten()
+    if not h:
+        return None, "kein_browser"
+    if angemeldet_zeigen:
+        return None, "anmelden"
+    if eingebettet(h):
+        loesen(h)
+    vb, vh = seiten_groesse(h)
+    x, y = _versteck_lage()
+    k = _skala(h)
+    titel = _titel_hoehe(k)
+    # Live-Test 19.12.: Eingebettet zeichnet Chromium versteckt nichts, als normales Fenster außerhalb der
+    # Bildschirme schon (Start-Optionen). Also: normales Fenster, so groß wie die Seite bei T plus Chromiums eigene
+    # Titelleiste (steckt im Innenbereich) – die schneiden wir vom Bild ab.
+    alt = winapi.fenster_rechteck(h)
+    try:
+        winapi.platzieren(h, x, y, vb, vh + titel, 4)
+        zeit.schlafen(EINSTELLEN_WARTEN)
+        a = _fertiges_bild()
+    finally:
+        if alt:
+            winapi.platzieren(h, x, y, alt[2], alt[3], 4)
+    if a is None:
+        return None, "kein_bild"
+    titel = _titel_im_bild(a, titel)
+    return a[titel:].copy(), k
+
+
+EINSTELLEN_LADEN = 20000     # ms: so lange auf eine fertig gezeichnete Seite warten (frisch gestarteter Browser)
+EINSTELLEN_MIN = 1500        # ms: mindestens so lange nach dem Größe-Ändern warten (Karte zeichnet neu)
+EINSTELLEN_RUHIG = 3         # so oft hintereinander (je 0,5 s) gezeichnet und unverändert = fertig
+
+
+def _titel_hoehe(k: float) -> int:
+    """Höhe von Chromiums Titelleiste im App-Fenster: Beschriftung + Rahmen (bei 100 % 23 + 4 + 4 = 31 px)."""
+    dpi = int(round(96 * k))
+    try:
+        m = lambda i: _u.GetSystemMetricsForDpi(i, dpi)  # noqa: E731
+        return int(m(4) + m(33) + m(92))                  # SM_CYCAPTION + SM_CYSIZEFRAME + SM_CXPADDEDBORDER
+    except Exception:
+        return int(round(31 * k))
+
+
+def _titel_im_bild(a, soll: int) -> int:
+    """Nachmessen: Die Titelleiste ist eine gleichmäßige Fläche – wo die erste unruhige Zeile kommt, beginnt die
+    Seite. Nur nah am berechneten Wert, sonst der berechnete."""
+    for y in range(max(1, soll - 6), min(a.shape[0], soll + 7)):
+        if float(a[y, :, :3].std()) > 6 and float(a[y - 1, :, :3].std()) <= 6:
+            return y
+    return soll
+
+
+def _fertiges_bild():
+    """Bild erst nehmen, wenn die Seite wirklich gezeichnet ist: die Mitte ist nicht leer (kein grauer Ladekreis,
+    keine schwarze Fläche) und das Bild bleibt ein paar Mal gleich. Schneeflocken & Co. stören kaum (verkleinert)."""
+    import numpy as np
+    start = zeit.jetzt()
+    ende, letztes, a, ruhig, bestes = start + EINSTELLEN_LADEN, None, None, 0, None
+    while zeit.jetzt() < ende:
+        a = bild()
+        if a is not None and a.size:
+            hh, ww = a.shape[:2]
+            mitte = a[hh // 4: 3 * hh // 4, ww // 4: 3 * ww // 4, :3]
+            klein = a[::8, ::8, :3].astype("int16")
+            gezeichnet = float(mitte.std()) > 20
+            if gezeichnet:
+                bestes = a
+            if gezeichnet and zeit.jetzt() - start >= EINSTELLEN_MIN and letztes is not None \
+                    and letztes.shape == klein.shape and float(np.abs(klein - letztes).mean()) < 3:
+                ruhig += 1
+                if ruhig >= EINSTELLEN_RUHIG:
+                    return a
+            else:
+                ruhig = 0
+            letztes = klein
+        zeit.schlafen(500)
+    return bestes if bestes is not None else a
+
+
 def bild():
     """Was gerade auf der Karte zu sehen ist (PrintWindow, auch verdeckt) -> BGRA-Array oder None."""
     from Lib import bild as b

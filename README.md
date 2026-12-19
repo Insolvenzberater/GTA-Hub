@@ -18,24 +18,27 @@ English and German UI (switch at the bottom left, **DE | EN**).
 The hub mirrors your crew's Discord channel and lays it over the game in GTA style – no dark box, outlined
 text that stays readable on any background.
 
-- **Follow along:** new messages fade in and out again after a few seconds. Names show in their Discord role
+- **Follow along:** new messages fade in and stay fully visible for a minute, then turn grey. Names show in their Discord role
   colour, and several messages in a row hang under one name, just like in Discord.
 - **Type with T:** ↑/↓ picks a message to reply to (a real Discord reply), @ + Tab completes names, mentions
   light up blue, Enter sends. A light dark backdrop sits behind the chat while you type.
 - **Scroll back:** ↑, Page↑ or the mouse wheel bring up older messages; at the top Discord loads more.
 - **Independent of your Discord app:** the hub reads from your default browser (Brave, Chrome, Edge, Opera,
   Vivaldi), invisibly and with its own Discord profile. Your normal browser profile stays untouched, and you can
-  do whatever you like in the Discord app.
+  do whatever you like in the Discord app. While GTA isn't running, the mirror pauses and saves power.
 - **No bot, no Discord token:** the hub reads like a screen reader (Windows accessibility) and types like you do.
 
 ### 🤝 Join the crew lobby and commends
 
-<p align="center"><img src="docs/en-crew.png" width="760" alt="Crew page"></p>
+<p align="center"><img src="docs/en-crew.png" width="760" alt="Overlay page"></p>
 
-- **Join crew lobby:** one click – the channel mirror finds the newest open GTA invite invisibly in the browser
-  (invites that have ended or expired are skipped), Discord clicks *Join* invisibly in the background, and the hub
-  then confirms the join question in GTA. Nothing comes to the front, and your mouse stays where it is. Needs the
-  channel mirror.
+- **Join crew lobby:** one click – the channel mirror finds the newest GTA invite invisibly in the browser, the
+  Discord app checks it (*Join*, *Joined*, *Start game* or expired) and clicks *Join* invisibly in the background,
+  and the hub then confirms the join question in GTA. Nothing comes to the front, and your mouse stays where it is.
+  If GTA is closed, the click wakes the mirror from its pause (the invite starts GTA). Needs the channel mirror.
+- **Map on T:** a website (e.g. a collectibles map with cloud saving) next to the chat, pinned as a minimap over
+  GTA. Which part of the page shows and which section becomes the minimap you set on the Overlay page with
+  “✂ Set area” – over a picture of the whole page, not in the game.
 - **Read crew:** reads the player list in GTA and writes a ready-to-copy `/commend` line for everyone in your
   CEO/MC.
 

@@ -35,7 +35,7 @@ GEZIELT_START = 15000     # so lange darf Discord brauchen, bis sein Fenster da 
 GEZIELT_FOKUS = 1500      # so lange darf Discord brauchen, um sich nach dem Link nach vorne zu holen
 WAECHTER_TAKT = 15          # ms: so oft schaut der Wächter, ob Discord sich nach vorne geholt hat (≈ 1 Bild bei 60 FPS)
 WAECHTER_NACH = 600         # ms: nach dem Klick noch aufpassen (Discord holt sich nach Alt+← mitunter nochmal nach vorne)
-GEZIELT_SUCHEN = 5000     # so lange sucht er an der Nachricht nach „Beitreten“ (Discord springt hin und lädt)
+GEZIELT_SUCHEN = 8000     # so lange sucht er an der Nachricht nach „Beitreten“ (Discord springt hin und lädt)
 meldung = ""              # letztes Ergebnis für die Seite Crew
 meldung_art = "info"      # info | ok | warn | fehler
 _lock = threading.Lock()
@@ -179,6 +179,28 @@ def einladung_finden(zeilen: list):
     return max(treffer, key=lambda e: e[1][1]) if treffer else None
 
 
+# Text auf der Karte selbst (Discord-App, 19.12.): steht statt eines Knopfs da
+KARTEN_TEXT = ((re.compile(r"einladung\s+ist\s+abgelaufen|invite\s+(?:has\s+)?expired", re.IGNORECASE), "abgelaufen"),
+               (re.compile(r"spiel\s+ist\s+beendet|neues\s+spiel\s+starten|game\s+has\s+ended", re.IGNORECASE), "beendet"))
+
+
+def einladung_zustand(zeilen: list):
+    """OCR-Zeilen der Discord-App -> (art, Mitte) der UNTERSTEN Einladungskarte oder None.
+    art: beitreten / drin (Beigetreten) / beendet (Spiel starten) / abgelaufen. Knöpfe zählen nur, wenn die Zeile
+    genau der Knopftext ist; „Beitreten“ und „Beigetreten“ sind verschiedene Wörter (exakter Vergleich)."""
+    treffer = []
+    for t, x, y, b, h in zeilen:
+        k = re.sub(r"[^a-zäöü]", "", t.lower())
+        if k in KNOPF_ARTEN:
+            treffer.append((KNOPF_ARTEN[k], (x + b / 2, y + h / 2)))
+            continue
+        for muster, art in KARTEN_TEXT:
+            if muster.search(t):
+                treffer.append((art, (x + b / 2, y + h / 2)))
+                break
+    return max(treffer, key=lambda e: e[1][1]) if treffer else None
+
+
 def beitritt_frage(t: str) -> bool:
     """OCR-Text aus GTA -> True, wenn es die Frage „… beitreten?“ nach dem Klick auf die Einladung ist.
     Vorsichtig: Enter nur, wenn „beitreten“ UND ein Wort zur Sitzung/Einladung dasteht."""
@@ -252,18 +274,11 @@ def _beitreten() -> None:
                        "und nochmal versuchen"), "warn")
             return
         art, nid, kid = b
-        if art == "drin":
-            _setzen(ue("Du bist schon in dieser Lobby („Beigetreten“)"), "ok")
-        elif art == "abgelaufen":
-            _setzen(ue("Neueste Einladung ist abgelaufen – warte, bis jemand eine neue postet"), "warn")
-        elif art == "beendet":
-            _setzen(ue("Neueste Einladung: Spiel ist beendet („Spiel starten“) – warte, bis jemand eine neue postet"),
-                    "warn")
-        elif art == "laedt":
-            _setzen(ue("Discord hat die Einladung noch nicht fertig geladen – gleich nochmal versuchen"), "warn")
-        elif not art:
+        if not art:
             _setzen(ue("Keine Einladung im Kanal – warte, bis jemand eine postet"), "warn")
         else:
+            # 19.12.: Der Browser sagt nur, WELCHE Nachricht die neueste Einladung ist. Ob „Beitreten“, „Beigetreten“,
+            # „Spiel starten“ oder abgelaufen, entscheidet die Discord-App – nur sie kennt den echten Stand.
             m = LINK_MUSTER.search(link())
             _gezielt(f"discord://-/channels/{m.group(1)}/{kid}/{nid}", vorher)
     except Exception as e:                       # nie den Hub mitreißen
@@ -329,19 +344,23 @@ def _gezielt(ziel: str, vorher) -> None:
         if winapi.minimiert(h):
             winapi.ohne_fokus_zeigen(h)          # minimiert gibt es kein Bild (durchsichtig sieht man es nicht)
         render = winapi.kind_fenster(h, "Chrome_RenderWidgetHostHWND") or h
-        punkt, ende, art = None, zeit.jetzt() + GEZIELT_SUCHEN, ""
+        # 19.12.: Die App entscheidet (der Browser zeigt ohne laufendes GTA „abgelaufen“, wo die App „Beitreten“
+        # zeigt). Es zählt NUR die unterste Karte auf dem Bild – die gesuchte, neueste Einladung. Früher nahm er den
+        # untersten „Beitreten“-Knopf irgendwo; stand an der neuesten „Beigetreten“, traf das eine ältere darüber.
+        punkt, ende, art, gleich = None, zeit.jetzt() + GEZIELT_SUCHEN, "", 0
         while zeit.jetzt() < ende and not _abbruch:
             b, r = _aufnahme(h)
             z = ocr.zeilen(b) if b is not None else None
             if z:
-                knoepfe = [(KNOPF_ARTEN[k], (x + bb / 2, y + hh / 2)) for t, x, y, bb, hh in z
-                           if (k := re.sub(r"[^a-zäöü]", "", t.lower())) in KNOPF_ARTEN]
-                bt = [e for e in knoepfe if e[0] == "beitreten"]
-                if bt:                               # Discord markiert die Nachricht – die unterste ist die neueste
-                    e = max(bt, key=lambda e: e[1][1])
+                e = einladung_zustand(z)
+                if e and e[0] == "beitreten":
                     punkt = (r[0] + int(e[1][0]), r[1] + int(e[1][1]))
                     break
-                art = knoepfe[-1][0] if knoepfe else art
+                if e:
+                    gleich = gleich + 1 if e[0] == art else 1
+                    art = e[0]
+                    if gleich >= 3:                  # dreimal derselbe Zustand: Karte ist fertig geladen
+                        break
             _warte(250)
         try:
             if _abbruch:
@@ -353,6 +372,8 @@ def _gezielt(ziel: str, vorher) -> None:
                 elif art == "beendet":
                     _setzen(ue("Neueste Einladung: Spiel ist beendet („Spiel starten“) – warte, bis jemand eine neue "
                                "postet"), "warn")
+                elif art == "abgelaufen":
+                    _setzen(ue("Neueste Einladung ist abgelaufen – warte, bis jemand eine neue postet"), "warn")
                 else:
                     _setzen(ue("„Beitreten“ in Discord nicht gefunden – bitte selbst klicken"), "warn")
                 return

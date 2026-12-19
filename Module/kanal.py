@@ -86,6 +86,8 @@ _letzter_link = None
 _start_erlaubt = False       # Spiegel gerade im Hub eingeschaltet: Browser darf auch mit GTA vorne starten
 RUHE_NACH = 60000            # ms: so lange nach GTA-Ende läuft der unsichtbare Browser noch, dann zu (Wunsch 18.12.)
 _ruht = False                # Browser zu, weil GTA nicht läuft – startet wieder, sobald GTA da ist
+_wach_bis = 0.0              # bis dahin keine Pause: nach „Crew-Lobby beitreten“ startet GTA über die Einladung
+BEITRITT_WACH = 300000       # ms: so lange nach dem Beitreten wach bleiben, auch wenn GTA noch nicht da ist
 _gta_weg_seit = 0.0
 NEUSTART_PAUSE = 60000
 NACH_EINGABE_MAX = 600       # getippt -> so lange darauf warten, dass genau der Text im Eingabefeld steht
@@ -523,6 +525,9 @@ def _ruhen() -> bool:
         return False
     if webkanal.gezeigt or _anmelde_modus or daten["anmelden"] or _war_login:
         return False
+    if jetzt < _wach_bis:                          # Wunsch 19.12.: „Crew-Lobby beitreten“ startet ja gleich GTA
+        _gta_weg_seit = jetzt
+        return False
     if _start_erlaubt or not _gta_weg_seit:
         _gta_weg_seit = jetzt                      # gerade eingeschaltet bzw. GTA gerade weg: noch eine Minute
         if _start_erlaubt:
@@ -535,6 +540,11 @@ def _ruhen() -> bool:
     _ruht = True
     _setzen_daten(hinweis=ue("💤 Spiegel ruht, solange GTA zu ist – spart Leistung"), art="info")
     return True
+
+
+def ruht() -> bool:
+    """Spiegel an, Quelle Browser, aber pausiert, weil GTA nicht läuft (Browser zu, spart Strom) – fürs Hub-Fenster."""
+    return _ruht and an() and quelle() == "browser"
 
 
 def _lesen_browser() -> dict:
@@ -734,8 +744,6 @@ BEITRITT_SEITEN = 20         # Crew-Lobby beitreten: so oft im unsichtbaren Brow
 BEITRITT_LADEN = 4000        # ms: so lange je Seite auf ältere Nachrichten warten (Discord lädt manchmal 2–3 s) …
 BEITRITT_TAKT = 400          # … und so oft dabei nachsehen, ob sie schon da sind
 BEITRITT_RUHIG = 3           # so viele Seiten hintereinander nichts Neues -> Anfang des Kanals erreicht
-BEITRITT_KARTE_LADEN = 8000  # ms: so lange insgesamt warten, bis Discord leere Einladungskarten gefüllt hat (19.12.)
-BEITRITT_NACH_TOT = 3        # neueste Karte tot (beendet/abgelaufen): noch so viele Seiten nach einer offenen suchen
 _beitritt = False            # sucht gerade -> Spiegel pausiert (Nachrichten bleiben stehen, Hinweis oben)
 
 
@@ -745,9 +753,13 @@ def einladung_im_browser():
     „Crew-Lobby wird beigetreten …“; danach steht der Browser wieder ganz unten.
     -> (art, nachricht_id, kanal_id) – art „beitreten“/„drin“/„abgelaufen“, "" = keine Einladung gefunden –
     oder None, wenn der Browser-Spiegel gerade nicht bereit ist (dann sucht Crew wie früher in Discord)."""
-    global _beitritt, _verlauf, _runter, _ruht, _start_erlaubt, _gta_weg_seit
+    global _beitritt, _verlauf, _runter, _ruht, _start_erlaubt, _gta_weg_seit, _wach_bis
     if not (an() and quelle() == "browser") or webkanal.gezeigt:
         return None
+    _wach_bis = zeit.jetzt() + BEITRITT_WACH       # Wunsch 19.12.: Pause sofort raus, GTA startet gleich
+    if _ruht:
+        _ruht = False
+        _setzen_daten(hinweis=ue("🎮 Crew-Lobby wird beigetreten …"), art="info")
     soll = webkanal.kanal_id(crew.link())
     if not soll:
         return None
@@ -775,8 +787,7 @@ def einladung_im_browser():
     _beitritt = True
     _setzen_daten(hinweis=ue("🎮 Crew-Lobby wird beigetreten …"), art="info")
     t = _texte()
-    gesehen, ruhig, tot, tot_seiten = {}, 0, None, 0
-    laden_bis = zeit.jetzt() + BEITRITT_KARTE_LADEN
+    gesehen, ruhig = {}, 0
 
     def einladungen() -> list:
         """[(art, nachricht)] – neueste zuerst."""
@@ -794,27 +805,18 @@ def einladung_im_browser():
             for n in d["nachrichten"]:
                 neu += n["id"] not in gesehen
                 gesehen[n["id"]] = n               # immer der frischeste Stand (Karte war evtl. noch leer)
-            # 19.12.: Karten, die Discord noch füllt („lädt“), sind weder offen noch abgelaufen – kurz nachlesen
-            while any(a == "laedt" for a, _n in einladungen()) and zeit.jetzt() < laden_bis and not crew._abbruch:
-                zeit.schlafen(BEITRITT_TAKT)
-                with _leser_lock:
-                    d2 = _leser.lesen(h, crew.KNOPF_ARTEN, t, LESEN_MAX)
-                if d2 and d2["kanal_id"] == soll:
-                    for n in d2["nachrichten"]:
-                        if n["id"] in gesehen:
-                            gesehen[n["id"]] = n
-            for art, n in einladungen():           # neueste zuerst
-                if art in ("beitreten", "drin"):
-                    if seite:
-                        protokoll(f"Crew: Einladung {seite} Seite(n) weiter oben im Spiegel gefunden")
-                    if tot:
-                        protokoll(f"Crew: neuere Einladung war „{tot[0]}“ – nehme die nächstältere ({art})")
-                    return art, n["id"], n.get("kanal_id") or d["kanal_id"]
-                tot = tot or (art, n)              # beendet / abgelaufen / lädt: merken, weiter nach oben suchen
-            if tot:
-                tot_seiten += 1
+            # 19.12. (Live-Bilder Session 2): Der Browser zeigt frisch gestartet „abgelaufen“, wo die Discord-App
+            # „Beitreten · 4/32 Spieler“ zeigt – er kennt den Spielstand des Einladenden noch nicht. Darum entscheidet
+            # er nichts mehr: Er liefert nur die NEUESTE Einladung (egal welcher Zustand), die App prüft und klickt.
+            e = einladungen()
+            if e:
+                art, n = e[0]
+                if seite:
+                    protokoll(f"Crew: Einladung {seite} Seite(n) weiter oben im Spiegel gefunden")
+                protokoll(f"Crew: neueste Einladung {n.get('zeit', '')} (Browser sagt „{art}“) – die App entscheidet")
+                return art, n["id"], n.get("kanal_id") or d["kanal_id"]
             ruhig = 0 if neu else ruhig + 1
-            if seite == BEITRITT_SEITEN or ruhig >= BEITRITT_RUHIG or crew._abbruch or tot_seiten > BEITRITT_NACH_TOT:
+            if seite == BEITRITT_SEITEN or ruhig >= BEITRITT_RUHIG or crew._abbruch:
                 break
             with _leser_lock:
                 _leser.nach_oben()                 # älteste in Sicht -> Discord lädt davor nach
@@ -830,8 +832,6 @@ def einladung_im_browser():
                         break
                 if zeit.jetzt() >= ende or crew._abbruch:
                     break
-        if tot:                                    # nur tote Karten: die neueste melden
-            return tot[0], tot[1]["id"], tot[1].get("kanal_id") or d["kanal_id"]
         return "", "", d["kanal_id"]
     finally:
         _verlauf, _runter = False, UNTEN_VERSUCHE  # beim nächsten Lesen wieder ganz unten (neueste Nachricht)

@@ -18,24 +18,28 @@ Oberfläche auf Deutsch und Englisch (unten links **DE | EN**).
 Der Hub spiegelt den Discord-Kanal deiner Crew und legt ihn im GTA-Stil über das Spiel – ohne dunklen Kasten,
 mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 
-- **Mitlesen:** neue Nachrichten blenden ein und nach ein paar Sekunden wieder aus. Namen erscheinen in ihrer
+- **Mitlesen:** neue Nachrichten blenden ein und bleiben eine Minute voll sichtbar, dann werden sie grau. Namen erscheinen in ihrer
   Discord-Rollenfarbe, mehrere Nachrichten hintereinander hängen wie in Discord unter einem Namen.
 - **Schreiben mit T:** ↑/↓ wählt eine Nachricht zum Antworten (echte Discord-Antwort), @ + Tab ergänzt Namen,
   Erwähnungen leuchten blau, Enter schickt ab. Hinter dem Chat liegt dabei eine leichte dunkle Fläche.
 - **Zurückblättern:** ↑, Bild↑ oder das Mausrad holen ältere Nachrichten, ganz oben lädt Discord nach.
 - **Unabhängig von deiner Discord-App:** gelesen wird aus deinem Standardbrowser (Brave, Chrome, Edge, Opera,
   Vivaldi), unsichtbar und mit eigenem Discord-Profil. Dein normales Browser-Profil bleibt unberührt, und in
-  der Discord-App kannst du machen, was du willst.
+  der Discord-App kannst du machen, was du willst. Läuft GTA nicht, pausiert der Spiegel und spart Strom.
 - **Kein Bot, kein Discord-Token:** der Hub liest wie ein Screenreader (Windows-Bedienungshilfen) und tippt wie du.
 
 ### 🤝 Crew-Lobby beitreten und Commends
 
-<p align="center"><img src="docs/de-crew.png" width="760" alt="Seite Crew"></p>
+<p align="center"><img src="docs/de-crew.png" width="760" alt="Seite Overlay"></p>
 
-- **Crew-Lobby beitreten:** ein Klick – der Kanal-Spiegel findet die neueste offene GTA-Einladung unsichtbar im
-  Browser (beendete oder abgelaufene überspringt er), Discord klickt „Beitreten“ unsichtbar im Hintergrund, danach
-  bestätigt der Hub die Beitrittsfrage in GTA. Nichts kommt nach vorne, deine Maus bleibt, wo sie ist. Braucht den
+- **Crew-Lobby beitreten:** ein Klick – der Kanal-Spiegel findet die neueste GTA-Einladung unsichtbar im Browser,
+  die Discord-App prüft sie („Beitreten“, „Beigetreten“, „Spiel starten“ oder abgelaufen) und klickt „Beitreten“
+  unsichtbar im Hintergrund, danach bestätigt der Hub die Beitrittsfrage in GTA. Nichts kommt nach vorne, deine Maus
+  bleibt, wo sie ist. Ist GTA zu, holt der Klick den Spiegel aus der Pause (die Einladung startet GTA). Braucht den
   Kanal-Spiegel.
+- **Karte bei T:** eine Webseite (z. B. eine Sammel-Karte mit Cloud-Speicher) links neben dem Chat, angeheftet als
+  Minimap über GTA. Welcher Teil der Seite zu sehen ist und welcher Ausschnitt die Minimap wird, stellst du auf der
+  Seite Overlay mit „✂ Bereich einstellen“ ein – über einem Bild der ganzen Seite, nicht im Spiel.
 - **Crew lesen:** liest die Spielerliste in GTA und schreibt für alle in deiner CEO/MC eine fertige
   `/commend`-Zeile zum Kopieren.
 
