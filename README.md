@@ -32,9 +32,10 @@ text that stays readable on any background.
 
 <p align="center"><img src="docs/en-crew.png" width="760" alt="Crew page"></p>
 
-- **Join crew lobby:** one click – the hub opens the channel, jumps to the very bottom, finds the newest GTA
-  invite, clicks *Join* and then confirms the join question in GTA. Discord is only in front briefly, and your
-  mouse stays where it is.
+- **Join crew lobby:** one click – the channel mirror finds the newest open GTA invite invisibly in the browser
+  (invites that have ended or expired are skipped), Discord clicks *Join* invisibly in the background, and the hub
+  then confirms the join question in GTA. Nothing comes to the front, and your mouse stays where it is. Needs the
+  channel mirror.
 - **Read crew:** reads the player list in GTA and writes a ready-to-copy `/commend` line for everyone in your
   CEO/MC.
 

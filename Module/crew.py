@@ -2,13 +2,12 @@
 
 Keine Discord-Schnittstelle (Bot bräuchte Server-Admin, ein Programm mit deinem Konto verstößt gegen
 die Discord-Regeln, die lokale RPC-Schnittstelle gibt Nachrichten nicht heraus). Stattdessen bedient der
-Hub das Discord-Fenster wie du:
-1. Kanal öffnen über den Discord-Link (Rechtsklick auf den Kanal -> „Link kopieren“, im Hub eingetragen)
-2. Discord-Fenster lesen (Windows-Texterkennung, Lib\\ocr.py) und den untersten Knopf „Beitreten“ suchen
-   (= die neueste Einladung auf dem Bildschirm). Discord springt beim Öffnen zur neuesten Nachricht – steht die
-   Einladung weiter oben, blättert der Hub mit Bild-auf seitenweise hoch, bis er sie findet (Test 12.12.)
-3. Einmal draufklicken – Discord schickt GTA die Einladung. Maus zurück, voriges Fenster wieder nach vorne.
-Findet er keinen Knopf, klickt er nichts.
+Hub Discord wie du – seit 19.12. nur noch unsichtbar:
+1. Der Kanal-Spiegel (unsichtbarer Browser, Module\\kanal.py) findet die neueste offene Einladung exakt über die
+   Bedienungshilfen – von ganz unten nach oben; Karten, die Discord noch füllt, wartet er ab.
+2. Die Discord-App springt per discord://-Link direkt an diese Nachricht – durchsichtig, ohne Fokus – und der Hub
+   klickt „Beitreten“ als Nachricht ans Fenster (deine Maus bleibt, wo sie ist). Nur die App schickt GTA die Einladung.
+3. Danach bestätigt er die Beitrittsfrage in GTA. Findet er keinen Knopf, klickt er nichts.
 """
 import os
 import re
@@ -20,27 +19,8 @@ from Lib.sprache import ue
 
 INI = pfade.daten("hub.ini")
 DISCORD_EXE = ("discord.exe", "discordptb.exe", "discordcanary.exe")
-KNOPF = ("beitreten", "join")             # Text auf dem Knopf (Discord auf Deutsch / Englisch)
 LINK_MUSTER = re.compile(r"discord(?:app)?\.com/channels/(\d+|@me)/(\d+)(?:/(\d+))?", re.IGNORECASE)
 
-# Wartezeiten (ms): Discord ist eine Web-App und braucht nach dem Kanalwechsel einen Moment
-NACH_LINK = 2500          # Kanal öffnen (discord://) bis die Nachrichten stehen
-NACH_AKTIV = 400          # Discord nach vorne bis es gezeichnet ist
-SUCHEN = 4000             # so lange sucht er unten nach „Beitreten“ (Nachrichten laden nach)
-SEITEN_HOCH = 12          # Discord springt zur neuesten Nachricht – ältere Einladung: so oft eine Seite hochblättern
-NACH_BLAETTERN = 450      # nach Bild auf, bis Discord gezeichnet (und ältere Nachrichten nachgeladen) hat
-BILD_AUF = "vk21sc149"    # Bild-auf-Taste (in Discord: Chat eine Seite hoch, auch aus dem Eingabefeld)
-BILD_AB = "vk22sc151"     # Bild-ab-Taste (Chat eine Seite runter)
-# Discord öffnet den Kanal oft bei der zuletzt gelesenen Stelle – ohne Hinweis unten (13.12.: alte Einladung von vor
-# 2 h gelesen). Darum immer erst ganz nach unten: blättern, bis sich der Chat nicht mehr bewegt.
-UNTEN_MAX = 80            # höchstens so viele Seiten runter
-UNTEN_RUHIG = 2           # so oft hintereinander unbewegt = ganz unten (lädt Discord nach, steht er einmal kurz)
-NACH_RUNTER = 250         # nach einer Seite runter, bis Discord gezeichnet hat
-RAD_RUNTER = 12           # leise: so viele Rasten je Seite runter
-BEWEGT = 0.02             # Anteil geänderter Punkte im Chat darüber = hat sich bewegt (bewegte Emojis: unter 1 %)
-NACH_KLICK = 300          # nach dem Klick, bevor die Maus zurückgeht
-NACH_LINK_LEISE = 1500    # leise: Discord nur so lange vorne, dann zurück zum vorigen Fenster
-RAD_RASTEN = 8            # leise: Blättern per Mausrad-Nachricht, so viele Rasten je „Seite“
 ZURUECK_NACH = 1200       # nach dem Klick: so lange warten, dann Alt+← (zurück zum vorigen Kanal)
 GTA_WARTEN = 180000       # so lange wartet der Hub auf die Beitrittsfrage in GTA (Ladeschnecke)
 GTA_TAKT = 1000           # so oft liest er GTA
@@ -187,65 +167,16 @@ def discord_fenster() -> int:
 # Knopf unter der neuesten Einladung (Screenshots 12.12.): entscheidet, was zu tun ist
 KNOPF_ARTEN = {"beitreten": "beitreten", "join": "beitreten",
                "beigetreten": "drin", "joined": "drin",
-               "spielstarten": "abgelaufen", "launchgame": "abgelaufen", "play": "abgelaufen", "spielen": "abgelaufen"}
+               "spielstarten": "beendet", "launchgame": "beendet", "play": "beendet", "spielen": "beendet"}
 
 
 def einladung_finden(zeilen: list):
     """OCR-Zeilen -> (art, Mitte) des untersten Einladungs-Knopfs oder None.
-    art: „beitreten“ (klicken) / „drin“ (Beigetreten – schon in der Lobby) / „abgelaufen“ (Spiel starten –
-    Einladung kaputt). Nur Zeilen, die NUR aus dem Knopftext bestehen (nicht „… beitreten …“ in einer Nachricht)."""
+    art: „beitreten“ (klicken) / „drin“ (Beigetreten – schon in der Lobby) / „beendet“ (Spiel starten – die Lobby
+    gibt es nicht mehr). Nur Zeilen, die NUR aus dem Knopftext bestehen (nicht „… beitreten …“ in einer Nachricht)."""
     treffer = [(KNOPF_ARTEN[k], (x + b / 2, y + h / 2)) for t, x, y, b, h in zeilen
                if (k := re.sub(r"[^a-zäöü]", "", t.lower())) in KNOPF_ARTEN]
     return max(treffer, key=lambda e: e[1][1]) if treffer else None
-
-
-# Discord öffnet einen Kanal mit Ungelesenem an der letzten gelesenen Stelle (live 13.12.: „27+ neue Nachrichten
-# seit …“, unten „Du liest ältere Nachrichten · Zu neuen Nachrichten springen“) – erst nach unten springen
-AELTERE = re.compile(r"liest\s*[äa]ltere\s*nachrichten|viewing\s*older\s*messages", re.IGNORECASE)
-SPRUENGE = 3              # so oft versucht er, nach unten zu springen
-NACH_SPRUNG = 800         # nach dem Klick auf „Zu neuen Nachrichten springen“
-
-
-def aeltere_sichtbar(zeilen: list) -> bool:
-    return any(AELTERE.search(t) for t, *_ in zeilen)
-
-
-def springen_finden(bgr, zeilen: list):
-    """Mitte des blauen Knopfs „Zu neuen Nachrichten springen“ (rechts neben „Du liest ältere Nachrichten“;
-    den weißen Text auf Blau liest die Texterkennung nicht, deshalb über die Farbe #5865F2) oder None."""
-    import cv2
-    import numpy as np
-    H, W = bgr.shape[:2]
-    for t, x, y, b, h in zeilen:
-        if not AELTERE.search(t):
-            continue
-        ym, x0 = int(y + h / 2), int(x + b)
-        streifen = np.ascontiguousarray(bgr[max(0, ym - 3):min(H, ym + 4), x0:min(W, x0 + int(W * 0.25)), :3])
-        if streifen.size == 0:
-            return None
-        hsv = cv2.cvtColor(streifen, cv2.COLOR_BGR2HSV)
-        blau = ((hsv[..., 0] > 110) & (hsv[..., 0] < 128) & (hsv[..., 1] > 120) & (hsv[..., 2] > 150)).any(axis=0)
-        xs = np.where(blau)[0]
-        if len(xs) < 20:
-            return None
-        return x0 + int((xs.min() + xs.max()) / 2), ym
-    return None
-
-
-def knopf_finden(zeilen: list):
-    """Mitte des untersten „Beitreten“-Knopfs – nur wenn die neueste Einladung noch beitretbar ist."""
-    e = einladung_finden(zeilen)
-    return e[1] if e and e[0] == "beitreten" else None
-
-
-def leise() -> bool:
-    """Leise (Standard): Discord nur kurz vorne, Lesen/Blättern/Klicken im Hintergrund, Maus bleibt, wo sie ist."""
-    return ini.lesen(INI, "Crew", "Leise", "1") != "0"
-
-
-def leise_setzen(an: bool) -> None:
-    pfade.daten_anlegen()
-    ini.schreiben(INI, "Crew", "Leise", "1" if an else "0")
 
 
 def beitritt_frage(t: str) -> bool:
@@ -289,237 +220,52 @@ def _warte(ms: float) -> bool:
     return not _abbruch
 
 
-def _aufnahme(h, sichtbar: bool):
-    """Discord-Bild + Lage (x, y, b, h) des Innenbereichs auf dem Bildschirm. Leise: PrintWindow (geht im Hintergrund)."""
+def _aufnahme(h):
+    """Discord-Bild (PrintWindow, geht im Hintergrund) + Lage (x, y, b, h) des Innenbereichs auf dem Bildschirm."""
     r = winapi.innen_rechteck(h)
     if not r or r[2] < 50 or r[3] < 50:
         return None, None
-    if sichtbar:
-        return bild.bildschirm(*r).bgra, r
     a = bild.fenster(h)
     return (a.bgra[:, :, :3].copy() if a is not None else None), r
 
 
-def _bewegt(a, b) -> float:
-    """Anteil der Punkte im Chatbereich (ohne Server-/Kanal-/Mitgliederliste), die sich deutlich geändert haben."""
-    import numpy as np
-    if a is None or b is None or a.shape != b.shape:
-        return 1.0
-    H, W = a.shape[:2]
-    y0, y1, x0, x1 = int(H * 0.08), int(H * 0.88), int(W * 0.25), int(W * 0.75)
-    d = np.abs(a[y0:y1, x0:x1, :3].astype("int16") - b[y0:y1, x0:x1, :3].astype("int16")).max(axis=2)
-    return float((d > 30).mean())
-
-
-def _runter(h, render, r, sichtbar: bool, rasten: int = -RAD_RUNTER) -> bool:
-    """Eine Seite runter (rasten > 0: hoch). Sichtbar: Bild ab/auf, leise: Mausrad als Nachricht. False = Fokus weg."""
-    if sichtbar:
-        if winapi.vordergrund() != h:
-            return False
-        k = BILD_AB if rasten < 0 else BILD_AUF
-        winapi.taste(k, False)
-        zeit.schlafen(30)
-        winapi.taste(k, True)
-    elif r:
-        winapi.rad_senden(render, r[0] + int(r[2] * 0.45), r[1] + int(r[3] * 0.5), rasten)
-    return True
-
-
-def _nach_unten(h, render, sichtbar: bool):
-    """Ganz nach unten im Kanal. -> (sichtbar, ok); ok False = abgebrochen oder Fokus weg.
-    Leise erst prüfen, ob Discord das Mausrad im Hintergrund annimmt (einmal kurz hoch) – sonst sichtbar."""
-    b, r = _aufnahme(h, sichtbar)
-    if not sichtbar:
-        _runter(h, render, r, False, 3)
-        if not _warte(NACH_RUNTER):
-            return sichtbar, False
-        b2, r = _aufnahme(h, False)
-        if _bewegt(b, b2) < BEWEGT:
-            protokoll("Crew: Mausrad im Hintergrund wirkt nicht – sichtbar nach unten")
-            sichtbar = True
-            winapi.aktivieren(h)
-            if not _warte(NACH_AKTIV):
-                return sichtbar, False
-            b2, r = _aufnahme(h, True)
-        b = b2
-    ruhig = 0
-    for i in range(UNTEN_MAX):
-        if not _runter(h, render, r, sichtbar):
-            return sichtbar, False
-        if not _warte(NACH_RUNTER):
-            return sichtbar, False
-        b2, r = _aufnahme(h, sichtbar)
-        ruhig = ruhig + 1 if _bewegt(b, b2) < BEWEGT else 0
-        b = b2
-        if ruhig >= UNTEN_RUHIG:
-            if i >= UNTEN_RUHIG:
-                protokoll(f"Crew: Discord stand weiter oben – {i + 1 - UNTEN_RUHIG} Seite(n) nach unten")
-            return sichtbar, True
-    protokoll(f"Crew: nach {UNTEN_MAX} Seiten noch nicht ganz unten – suche trotzdem")
-    return sichtbar, True
-
-
-def _klicken(h, render, punkt, sichtbar: bool, maus) -> bool:
-    """Sichtbar: echte Maus (nur für den Klick gesperrt, danach zurück). Leise: Klick als Nachricht ans Fenster.
-    False = Discord hat den Fokus verloren (nichts geklickt)."""
-    if not sichtbar:
-        winapi.klick_senden(render, *punkt)      # deine Maus bleibt, wo sie ist
-        return True
-    if winapi.vordergrund() != h:
-        return False
-    winapi.eingaben_sperren(True)                # nur für den Klick: deine Maus darf ihn nicht verschieben
-    try:
-        winapi.maus_bewegen(*punkt)
-        zeit.schlafen(60)
-        winapi.taste("LButton", False)
-        zeit.schlafen(40)
-        winapi.taste("LButton", True)
-        zeit.schlafen(NACH_KLICK)
-        winapi.maus_bewegen(*maus)
-    finally:
-        winapi.eingaben_sperren(False)
-    return True
-
-
 def _beitreten() -> None:
+    """Wunsch 19.12.: nur noch über den unsichtbaren Browser (Kanal-Spiegel) – nie mehr Discord nach vorne holen,
+    blättern und per Texterkennung suchen wie früher. Der Spiegel findet die neueste offene Einladung exakt, dann
+    klickt _gezielt sie unsichtbar in der Discord-App (nur die App kann GTA die Einladung schicken)."""
     global laeuft
     vorher = winapi.vordergrund()
-    maus = winapi.maus_position()
     try:
-        ziel = protokoll_link(link())
-        if not ziel:
+        if not protokoll_link(link()):
             _setzen(ue("Erst den Link zum Discord-Kanal eintragen"), "warn")
             return
-        if browser_einladung:
-            _setzen(ue("Suche die neueste Einladung im Spiegel …"))
-            b = browser_einladung()
-            if b is not None:
-                art, nid, kid = b
-                if art == "drin":
-                    _setzen(ue("Du bist schon in dieser Lobby („Beigetreten“)"), "ok")
-                elif art == "abgelaufen":
-                    _setzen(ue("Neueste Einladung ist abgelaufen – warte, bis jemand eine neue postet"), "warn")
-                elif not art:
-                    _setzen(ue("Keine Einladung im Kanal – warte, bis jemand eine postet"), "warn")
-                else:
-                    m = LINK_MUSTER.search(link())
-                    _gezielt(f"discord://-/channels/{m.group(1)}/{kid}/{nid}", vorher)
-                return
-        sichtbar = not leise()
-        h = discord_fenster()
-        _setzen(ue("Öffne den Kanal in Discord …"))
-        os.startfile(ziel)                       # Discord springt in den Kanal (startet Discord, falls zu)
-        if not _warte(NACH_LINK_LEISE if not sichtbar and h else NACH_LINK):
-            _setzen(ue("Abgebrochen"), "warn")
+        if not browser_einladung:
+            _setzen(ue("Kanal-Spiegel fehlt – Crew-Lobby beitreten geht nur über den Spiegel"), "fehler")
             return
-        h = h or discord_fenster()
-        if not h:
-            _setzen(ue("Discord-Fenster nicht gefunden – läuft Discord?"), "fehler")
-            return
-        if not sichtbar:
-            if winapi.minimiert(h):
-                winapi.ohne_fokus_zeigen(h)      # minimiert gibt es kein Bild
-            if vorher and vorher != h and winapi.vordergrund() == h and winapi.existiert(vorher):
-                winapi.aktivieren(vorher)        # Discord gleich wieder nach hinten
-        else:
-            winapi.aktivieren(h)
-            _warte(NACH_AKTIV)
-        render = winapi.kind_fenster(h, "Chrome_RenderWidgetHostHWND") or h
-        _setzen(ue("Suche die neueste Einladung …"))
-        punkt, seite, ende, letztes, spruenge, unten = None, 0, zeit.jetzt() + SUCHEN, None, 0, False
-        while not _abbruch:
-            b, r = _aufnahme(h, sichtbar)
-            if b is not None:
-                z = ocr.zeilen(b)
-                if z is None:
-                    _setzen(ue("Texterkennung geht nicht"), "fehler")
-                    return
-                if beim_lesen and seite == 0:
-                    beim_lesen(z, b.shape[0])
-                if seite == 0 and aeltere_sichtbar(z):     # noch nicht unten -> erst springen, nichts entscheiden
-                    if spruenge >= SPRUENGE:
-                        _setzen(ue("Discord bleibt bei älteren Nachrichten – unten „Zu neuen Nachrichten springen“ "
-                                   "klicken und nochmal versuchen"), "warn")
-                        return
-                    if spruenge == SPRUENGE - 1 and not sichtbar:
-                        protokoll("Crew: Springen im Hintergrund nimmt Discord nicht an – jetzt sichtbar")
-                        sichtbar = True
-                        winapi.aktivieren(h)
-                        _warte(NACH_AKTIV)
-                        b, r = _aufnahme(h, sichtbar)
-                        z = (ocr.zeilen(b) if b is not None else None) or z
-                    spruenge += 1
-                    p = springen_finden(b, z) if b is not None else None
-                    if p and r:
-                        protokoll("Crew: Discord stand bei älteren Nachrichten – springe zu den neuesten")
-                        if not _klicken(h, render, (r[0] + p[0], r[1] + p[1]), sichtbar, maus):
-                            _setzen(ue("Discord hat den Fokus verloren – nichts geklickt"), "warn")
-                            return
-                    _warte(NACH_SPRUNG)
-                    ende, letztes = zeit.jetzt() + SUCHEN, None
-                    continue
-                if seite == 0 and not unten:     # erst ganz nach unten – dort steht die neueste Einladung
-                    unten = True
-                    _setzen(ue("Gehe im Kanal ganz nach unten …"))
-                    sichtbar, ok = _nach_unten(h, render, sichtbar)
-                    if not ok:
-                        _setzen(ue("Abgebrochen") if _abbruch else ue("Discord hat den Fokus verloren – nichts geklickt"),
-                                "warn")
-                        return
-                    _setzen(ue("Suche die neueste Einladung …"))
-                    ende, letztes = zeit.jetzt() + SUCHEN, None
-                    continue
-                e = einladung_finden(z)
-                if e and e[0] == "drin":
-                    _setzen(ue("Du bist schon in dieser Lobby („Beigetreten“)"), "ok")
-                    return
-                if e and e[0] == "abgelaufen":
-                    _setzen(ue("Neueste Einladung ist abgelaufen – warte, bis jemand eine neue postet"), "warn")
-                    return
-                if e:
-                    punkt = (r[0] + int(e[1][0]), r[1] + int(e[1][1]))
-                    break
-                if seite and not sichtbar and letztes is not None and b.shape == letztes.shape \
-                        and float(abs(b.astype("int16") - letztes).mean()) < 0.5:
-                    protokoll("Crew: Blättern im Hintergrund nimmt Discord nicht an – jetzt sichtbar")
-                    sichtbar = True              # Bild hat sich nicht bewegt -> wie früher, sichtbar
-                    winapi.aktivieren(h)
-                    _warte(NACH_AKTIV)
-                    continue
-                letztes = b.astype("int16")
-            if zeit.jetzt() < ende:              # erst unten warten, bis der Kanal geladen ist
-                _warte(400)
-                continue
-            if seite >= SEITEN_HOCH:
-                break
-            seite += 1                           # eine Seite hoch (ältere Nachrichten)
-            if sichtbar:
-                if winapi.vordergrund() != h:
-                    _setzen(ue("Discord hat den Fokus verloren – nichts geklickt"), "warn")
-                    return
-                winapi.taste(BILD_AUF, False)
-                zeit.schlafen(30)
-                winapi.taste(BILD_AUF, True)
-            elif r:
-                winapi.rad_senden(render, r[0] + int(r[2] * 0.45), r[1] + int(r[3] * 0.5), RAD_RASTEN)
-            _warte(NACH_BLAETTERN)
+        _setzen(ue("Suche die neueste Einladung im Spiegel …"))
+        b = browser_einladung()
         if _abbruch:
             _setzen(ue("Abgebrochen"), "warn")
             return
-        if not punkt:
-            _setzen(ue("Keine Einladung („Beitreten“) in den letzten {1} Seiten gefunden", SEITEN_HOCH), "warn")
+        if b is None:
+            _setzen(ue("Kanal-Spiegel ist nicht bereit – „Spiegeln“ mit Quelle Browser einschalten (ggf. anmelden) "
+                       "und nochmal versuchen"), "warn")
             return
-        if seite:
-            protokoll(f"Crew: Einladung {seite} Seite(n) weiter oben gefunden")
-        if not _klicken(h, render, punkt, sichtbar, maus):
-            _setzen(ue("Discord hat den Fokus verloren – nichts geklickt"), "warn")
-            return
-        _setzen(ue("„Beitreten“ geklickt – warte auf GTA …"), "ok")
-        if _warte(ZURUECK_NACH) and zurueck_nach_beitritt():
-            winapi.taste_senden(render, 0x25, alt=True, erweitert=True)   # Alt+← : zurück zum vorigen Kanal
-        if sichtbar and vorher and vorher != h and winapi.existiert(vorher):
-            winapi.aktivieren(vorher)
-        _gta_bestaetigen(vorher, h)
+        art, nid, kid = b
+        if art == "drin":
+            _setzen(ue("Du bist schon in dieser Lobby („Beigetreten“)"), "ok")
+        elif art == "abgelaufen":
+            _setzen(ue("Neueste Einladung ist abgelaufen – warte, bis jemand eine neue postet"), "warn")
+        elif art == "beendet":
+            _setzen(ue("Neueste Einladung: Spiel ist beendet („Spiel starten“) – warte, bis jemand eine neue postet"),
+                    "warn")
+        elif art == "laedt":
+            _setzen(ue("Discord hat die Einladung noch nicht fertig geladen – gleich nochmal versuchen"), "warn")
+        elif not art:
+            _setzen(ue("Keine Einladung im Kanal – warte, bis jemand eine postet"), "warn")
+        else:
+            m = LINK_MUSTER.search(link())
+            _gezielt(f"discord://-/channels/{m.group(1)}/{kid}/{nid}", vorher)
     except Exception as e:                       # nie den Hub mitreißen
         _setzen(ue("Fehler: {1}", repr(e)), "fehler")
     finally:
@@ -585,7 +331,7 @@ def _gezielt(ziel: str, vorher) -> None:
         render = winapi.kind_fenster(h, "Chrome_RenderWidgetHostHWND") or h
         punkt, ende, art = None, zeit.jetzt() + GEZIELT_SUCHEN, ""
         while zeit.jetzt() < ende and not _abbruch:
-            b, r = _aufnahme(h, False)
+            b, r = _aufnahme(h)
             z = ocr.zeilen(b) if b is not None else None
             if z:
                 knoepfe = [(KNOPF_ARTEN[k], (x + bb / 2, y + hh / 2)) for t, x, y, bb, hh in z
@@ -602,8 +348,13 @@ def _gezielt(ziel: str, vorher) -> None:
                 _setzen(ue("Abgebrochen"), "warn")
                 return
             if not punkt:
-                _setzen(ue("Du bist schon in dieser Lobby („Beigetreten“)") if art == "drin" else
-                        ue("„Beitreten“ in Discord nicht gefunden – bitte selbst klicken"), "ok" if art == "drin" else "warn")
+                if art == "drin":
+                    _setzen(ue("Du bist schon in dieser Lobby („Beigetreten“)"), "ok")
+                elif art == "beendet":
+                    _setzen(ue("Neueste Einladung: Spiel ist beendet („Spiel starten“) – warte, bis jemand eine neue "
+                               "postet"), "warn")
+                else:
+                    _setzen(ue("„Beitreten“ in Discord nicht gefunden – bitte selbst klicken"), "warn")
                 return
             winapi.klick_senden(render, *punkt)  # Klick als Nachricht ans Fenster – deine Maus bleibt, wo sie ist
             protokoll("Crew: „Beitreten“ geklickt (gezielt über den Spiegel, unsichtbar)")

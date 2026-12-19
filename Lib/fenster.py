@@ -735,7 +735,7 @@ class HubFenster(QWidget):
     # --------------------------------------------------------------------------
     # SEITE: Crew (12.12.) – Crew-Lobby über die GTA-Einladung im Discord-Kanal
     # --------------------------------------------------------------------------
-    CREW_SCHRITTE = '1.  In Discord: Rechtsklick auf den Kanal → „Link kopieren“ und unten einfügen. Mehrere Kanäle (Session 1, Session 2, dein Server …) wählst du im Dropdown\n2.  „Crew-Lobby beitreten“: Mit Kanal-Spiegel sucht der Hub die neueste Einladung unsichtbar im Browser, sonst in Discord. Discord kommt nur kurz für den Klick auf „Beitreten“, danach ist alles wie vorher\n3.  Nach der Ladeschnecke bestätigt er die Beitrittsfrage in GTA mit Enter\nLeise: gelesen und geklickt wird im Hintergrund, deine Maus bleibt, wo sie ist. Im Zweifel klickt er nichts.'
+    CREW_SCHRITTE = '1.  In Discord: Rechtsklick auf den Kanal → „Link kopieren“ und unten einfügen. Mehrere Kanäle (Session 1, Session 2, dein Server …) wählst du im Dropdown\n2.  „Crew-Lobby beitreten“: Der Kanal-Spiegel sucht die neueste offene Einladung unsichtbar im Browser, Discord klickt „Beitreten“ unsichtbar im Hintergrund – nichts kommt nach vorne\n3.  Nach der Ladeschnecke bestätigt er die Beitrittsfrage in GTA mit Enter\nBraucht den Kanal-Spiegel (rechts „Spiegeln“). Deine Maus bleibt, wo sie ist. Im Zweifel klickt er nichts.'
 
     # kleines Fenster (18.12.: Platz für „Karte bei T“): dasselbe kürzer
     CREW_SCHRITTE_KURZ = '1.  Discord: Rechtsklick auf den Kanal → „Link kopieren“, unten einfügen\n2.  „Beitreten“ / F10: tritt der neuesten Einladung bei, bestätigt mit Enter'
@@ -782,9 +782,6 @@ class HubFenster(QWidget):
         self.cr_beitreten = s.knopf(X1, y + 18, SP, ue("🎮  Crew-Lobby beitreten"), F.BG2, F.AUS, je(40, 48), je(10, 11))
         self.cr_beitreten.setToolTip(ue("Auch mit F10 in GTA – nochmal F10 bricht ab"))
         self.cr_beitreten.geklickt.connect(self.crew_beitreten_klick)
-        self.cr_leise = s.knopf(X1 + SP + 10, y + 18, je(110, 140), "", F.BG2, F.AUS, je(40, 48), je(9, 10))
-        self.cr_leise.geklickt.connect(self.crew_leise_klick)
-        self.cr_leise.setToolTip(ue("Leise: Discord nur kurz vorne, Lesen und Klicken im Hintergrund, Maus bleibt"))
         self.cr_meldung = s.text(CX, y + 18 + je(40, 48) + 8, LW, None, "", groesse=9, gewicht=600, fg=F.GEDIMMT)
         y += 18 + je(40, 48) + je(30, 56, 64)
         s.label(CX, y, LW, ue("COMMEND – DEINE CEO/MC  ·  F11 IN GTA = COMMENDEN"))
@@ -917,9 +914,6 @@ class HubFenster(QWidget):
         self.cr_beitreten.farbe(F.WEISS if geht or crew.laeuft else F.AUS,
                                 F.BTN_STOPP if crew.laeuft else F.BTN_BLAU if geht else F.BG2)
         self.cr_beitreten.setzen(ue("■  Abbrechen") if crew.laeuft else ue("🎮  Crew-Lobby beitreten"))
-        an = crew.leise()
-        self.cr_leise.setzen(ue("●  Leise") if an else ue("○  Leise"))
-        self.cr_leise.farbe(F.TUERKIS if an else F.GEDIMMT, F.BG2)
         hat = bool(crew.link())
         liste = crew.kanaele()
         gew = crew._finden(liste, crew.link())
@@ -1137,10 +1131,6 @@ class HubFenster(QWidget):
             self.hub.info(ue("Geht nicht, solange ein Skript Tasten schickt"), 3000)
             return
         crew.commend(senden)
-        self.aktualisieren()
-
-    def crew_leise_klick(self) -> None:
-        crew.leise_setzen(not crew.leise())
         self.aktualisieren()
 
     def crew_spiegel_klick(self) -> None:

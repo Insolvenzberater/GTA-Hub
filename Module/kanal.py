@@ -245,7 +245,20 @@ _uia_aktiv = False           # letztes Lesen kam über die Bedienungshilfen (Kan
 
 def _texte() -> dict:
     return {"beitreten": ue("🎮 GTA-Einladung – Beitreten"), "drin": ue("🎮 GTA-Einladung – beigetreten"),
-            "abgelaufen": ue("🎮 GTA-Einladung – abgelaufen"), "anhang": ue("📎 Anhang")}
+            "abgelaufen": ue("🎮 GTA-Einladung – abgelaufen"), "beendet": ue("🎮 GTA-Einladung – Spiel beendet"),
+            "laedt": ue("🎮 GTA-Einladung – lädt …"), "anhang": ue("📎 Anhang")}
+
+
+EINLADUNG_ARTEN = ("beitreten", "drin", "abgelaufen", "beendet", "laedt")
+
+
+def einladung_art(zeile: str, t: dict) -> str:
+    """Spiegel-Zeile -> Art der Einladung („beitreten“ …) oder "" (keine Einladungszeile). Genau vergleichen:
+    hinter dem Text darf nur „ · 4/32 Spieler“ stehen."""
+    for art in EINLADUNG_ARTEN:
+        if zeile == t[art] or zeile.startswith(t[art] + " ·"):
+            return art
+    return ""
 
 
 # --- Zerlegen ------------------------------------------------------------------------------------------------------
@@ -721,6 +734,8 @@ BEITRITT_SEITEN = 20         # Crew-Lobby beitreten: so oft im unsichtbaren Brow
 BEITRITT_LADEN = 4000        # ms: so lange je Seite auf ältere Nachrichten warten (Discord lädt manchmal 2–3 s) …
 BEITRITT_TAKT = 400          # … und so oft dabei nachsehen, ob sie schon da sind
 BEITRITT_RUHIG = 3           # so viele Seiten hintereinander nichts Neues -> Anfang des Kanals erreicht
+BEITRITT_KARTE_LADEN = 8000  # ms: so lange insgesamt warten, bis Discord leere Einladungskarten gefüllt hat (19.12.)
+BEITRITT_NACH_TOT = 3        # neueste Karte tot (beendet/abgelaufen): noch so viele Seiten nach einer offenen suchen
 _beitritt = False            # sucht gerade -> Spiegel pausiert (Nachrichten bleiben stehen, Hinweis oben)
 
 
@@ -760,23 +775,46 @@ def einladung_im_browser():
     _beitritt = True
     _setzen_daten(hinweis=ue("🎮 Crew-Lobby wird beigetreten …"), art="info")
     t = _texte()
-    gesehen, ruhig = {}, 0
+    gesehen, ruhig, tot, tot_seiten = {}, 0, None, 0
+    laden_bis = zeit.jetzt() + BEITRITT_KARTE_LADEN
+
+    def einladungen() -> list:
+        """[(art, nachricht)] – neueste zuerst."""
+        erg = []
+        for n in sorted(gesehen.values(), key=_nr, reverse=True):
+            art = next((a for z in n["text"] if (a := einladung_art(z, t))), "")
+            if art:
+                erg.append((art, n))
+        return erg
+
     try:
         d = _unten_halten(h, d)                    # erst ganz nach unten – dort steht die neueste Einladung
         for seite in range(BEITRITT_SEITEN + 1):
             neu = 0
             for n in d["nachrichten"]:
-                if n["id"] not in gesehen:
-                    gesehen[n["id"]], neu = n, neu + 1
-            for n in sorted(gesehen.values(), key=_nr, reverse=True):     # neueste zuerst
-                for z in n["text"]:
-                    for art in ("beitreten", "drin", "abgelaufen"):
-                        if z.startswith(t[art]):
-                            if seite:
-                                protokoll(f"Crew: Einladung {seite} Seite(n) weiter oben im Spiegel gefunden")
-                            return art, n["id"], n.get("kanal_id") or d["kanal_id"]
+                neu += n["id"] not in gesehen
+                gesehen[n["id"]] = n               # immer der frischeste Stand (Karte war evtl. noch leer)
+            # 19.12.: Karten, die Discord noch füllt („lädt“), sind weder offen noch abgelaufen – kurz nachlesen
+            while any(a == "laedt" for a, _n in einladungen()) and zeit.jetzt() < laden_bis and not crew._abbruch:
+                zeit.schlafen(BEITRITT_TAKT)
+                with _leser_lock:
+                    d2 = _leser.lesen(h, crew.KNOPF_ARTEN, t, LESEN_MAX)
+                if d2 and d2["kanal_id"] == soll:
+                    for n in d2["nachrichten"]:
+                        if n["id"] in gesehen:
+                            gesehen[n["id"]] = n
+            for art, n in einladungen():           # neueste zuerst
+                if art in ("beitreten", "drin"):
+                    if seite:
+                        protokoll(f"Crew: Einladung {seite} Seite(n) weiter oben im Spiegel gefunden")
+                    if tot:
+                        protokoll(f"Crew: neuere Einladung war „{tot[0]}“ – nehme die nächstältere ({art})")
+                    return art, n["id"], n.get("kanal_id") or d["kanal_id"]
+                tot = tot or (art, n)              # beendet / abgelaufen / lädt: merken, weiter nach oben suchen
+            if tot:
+                tot_seiten += 1
             ruhig = 0 if neu else ruhig + 1
-            if seite == BEITRITT_SEITEN or ruhig >= BEITRITT_RUHIG or crew._abbruch:
+            if seite == BEITRITT_SEITEN or ruhig >= BEITRITT_RUHIG or crew._abbruch or tot_seiten > BEITRITT_NACH_TOT:
                 break
             with _leser_lock:
                 _leser.nach_oben()                 # älteste in Sicht -> Discord lädt davor nach
@@ -792,6 +830,8 @@ def einladung_im_browser():
                         break
                 if zeit.jetzt() >= ende or crew._abbruch:
                     break
+        if tot:                                    # nur tote Karten: die neueste melden
+            return tot[0], tot[1]["id"], tot[1].get("kanal_id") or d["kanal_id"]
         return "", "", d["kanal_id"]
     finally:
         _verlauf, _runter = False, UNTEN_VERSUCHE  # beim nächsten Lesen wieder ganz unten (neueste Nachricht)

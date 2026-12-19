@@ -436,21 +436,30 @@ def _label_autor(label: str) -> str:
     return _LABEL_REST.split(kopf, 1)[0].strip()
 
 
-# Neue Einladungskarte (18.12.): „Spieleinladung“ + Spielname + Laufzeit + „17/32 Spieler“ – ohne „Beitreten“-Knopf
+# Neue Einladungskarte (18.12.): „Spieleinladung“ + Spielname + Laufzeit + „17/32 Spieler“ – im Browser ohne
+# „Beitreten“-Knopf in den Bedienungshilfen. Live ausgelesen 19.12., drei Zustände plus „lädt“:
+#   offen      – „4/32 Spieler“ steht da (Discord zeigt „Beitreten“)
+#   beendet    – „Spiel ist beendet. Neues Spiel starten?“ (Discord zeigt „Spiel starten“) – Lobby ist weg
+#   abgelaufen – „Diese Einladung ist abgelaufen“
+#   lädt       – nichts davon (noch): Discord füllt die Karte erst nach ein paar Sekunden (frisch gestarteter
+#                Browser, gerade nachgeladene ältere Nachrichten). Bis 19.12. galt das fälschlich als „abgelaufen“.
 SPIELEINLADUNG = {"spieleinladung", "gameinvite", "gameinvitation", "activityinvite", "einladungzumspiel"}
 SPIELER_ZAHL = re.compile(r"\d+\s*/\s*\d+")
-VORBEI = re.compile(r"beendet|abgelaufen|vorbei|ended|expired|no longer", re.IGNORECASE)
+ABGELAUFEN = re.compile(r"abgelaufen|expired", re.IGNORECASE)
+BEENDET = re.compile(r"beendet|neues\s+spiel\s+starten|ended|start\s+a\s+new|no\s+longer|vorbei", re.IGNORECASE)
 
 
 def _spieleinladung(zubehoer: Knoten) -> tuple:
-    """-> (art, spieler) für die neue Karte, sonst ("", ""). Offen = Spielerzahl steht da; „beendet“ o. ä. = vorbei."""
+    """-> (art, spieler) für die neue Karte, sonst ("", ""). art: beitreten / beendet / abgelaufen / laedt."""
     namen = [k.name for k in zubehoer.alle() if k.typ == T_TEXT and k.name]
     if not any(re.sub(r"[^a-zäöü]", "", n.lower()) in SPIELEINLADUNG for n in namen):
         return "", ""
-    if any(VORBEI.search(n) for n in namen):
+    if any(ABGELAUFEN.search(n) for n in namen):
         return "abgelaufen", ""
+    if any(BEENDET.search(n) for n in namen):
+        return "beendet", ""
     spieler = next((n for n in namen if SPIELER_ZAHL.match(n)), "")
-    return ("beitreten", spieler) if spieler else ("abgelaufen", "")
+    return ("beitreten", spieler) if spieler else ("laedt", "")
 
 
 def nachricht(li: Knoten, knopf_arten: dict, texte: dict, vorher: str = "") -> dict:

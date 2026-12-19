@@ -32,9 +32,10 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 
 <p align="center"><img src="docs/de-crew.png" width="760" alt="Seite Crew"></p>
 
-- **Crew-Lobby beitreten:** ein Klick – der Hub öffnet den Kanal, springt ganz nach unten, findet die neueste
-  GTA-Einladung, klickt „Beitreten“ und bestätigt danach die Beitrittsfrage in GTA. Discord ist dabei nur kurz
-  vorne, deine Maus bleibt, wo sie ist.
+- **Crew-Lobby beitreten:** ein Klick – der Kanal-Spiegel findet die neueste offene GTA-Einladung unsichtbar im
+  Browser (beendete oder abgelaufene überspringt er), Discord klickt „Beitreten“ unsichtbar im Hintergrund, danach
+  bestätigt der Hub die Beitrittsfrage in GTA. Nichts kommt nach vorne, deine Maus bleibt, wo sie ist. Braucht den
+  Kanal-Spiegel.
 - **Crew lesen:** liest die Spielerliste in GTA und schreibt für alle in deiner CEO/MC eine fertige
   `/commend`-Zeile zum Kopieren.
 
