@@ -13,6 +13,7 @@
 Das Overlay klickt sonst durch; die Eingabe nimmt den Fokus nur zum Tippen und gibt ihn an GTA zurück.
 """
 import math
+import time
 import unicodedata
 import zlib
 
@@ -263,7 +264,8 @@ class ChatOverlay(QWidget):
     RUHE = 0.42                  # … bis auf diese Deckkraft: alte Nachrichten bleiben grau lesbar (Wunsch 18.12.) …
     ALT_GROESSE = 0.78           # … und werden so viel kleiner (neue fallen auf, alte nehmen weniger Platz)
     MAX_ZEILEN = 3               # ohne T: lange Nachrichten nach so vielen Zeilen mit „…“ kürzen (mit T: ganz)
-    OFFEN_ZU = 160               # ms: T zu -> Nachrichten schrumpfen so weich zurück
+    OFFEN_AUF = 260              # ms: T auf -> alte Nachrichten wachsen so weich auf und werden bunt (19.12.: war 180)
+    OFFEN_ZU = 220               # ms: T zu -> Nachrichten schrumpfen so weich zurück (19.12.: war 160)
     TEXT_BREITE = 1.0            # Nachrichten höchstens so breit (Anteil der Chat-Fläche) – lange brechen um
     SCROLL_ZEIT = 140            # ms: Blättern (Pfeile/Rad) gleitet so lange statt zu springen
     ZITAT_BREITE = 0.92          # Antwort-Zitat / Name höchstens so breit (Anteil)
@@ -330,6 +332,7 @@ class ChatOverlay(QWidget):
         return x + b - w - max(6, int(b * 0.004)), y + int(h * g["oben"] / 100), w, hh
 
     def platzieren(self, r) -> None:
+        self._gta_r = r                          # für den F7-Hinweis: halbe Höhe des GTA-Bilds
         geo = self.flaeche(r)
         g = self.groesse or kanal.overlay_groesse()
         s = max(0.6, r[3] / 1080 * g["schrift"] / 100)
@@ -418,6 +421,11 @@ class ChatOverlay(QWidget):
                 self._hover = ""
                 self._ende_setzen(None)
             self._bauen()                        # mit T: lange Nachrichten ganz, ohne T: gekürzt
+            self._bilder_fertig()                # 19.12.: erst alles fertig zeichnen, DANN läuft die Animation los
+            if offen:                            # (sonst fehlen ihr die ersten Bilder – sah nach zu wenig FPS aus)
+                self._dunkel_seit = zeit.jetzt()
+            else:
+                self._zu_seit = zeit.jetzt()
         if auswahl is not None:
             self.auswahl = auswahl
             if auswahl:
@@ -616,8 +624,52 @@ class ChatOverlay(QWidget):
         self._unten = round(h - 4 * s - unten)
         self._bloecke = bloecke
         self._neuere = len(liste) - 1 - e
+        if not self.offen:                               # 19.12.: lange Fassung (T) schon im Leerlauf vorbereiten
+            self._waerm = (liste, keys, folge, letzter, links, breite, e)
+            self._waerm_i = e
         self._sig = None
         self.update()
+
+    VORWAERMEN = 16              # so viele Nachrichten (von unten) bekommen ihre T-Fassung schon im Leerlauf
+    WAERM_BUDGET = 6             # ms je Leerlauf-Takt (250 ms) – merkt man nicht
+
+    def _vorwaermen(self) -> bool:
+        """Wunsch 19.12. (ruckelt bei T): Mit T werden lange Nachrichten ganz gezeigt – diese Fassung samt farbigem
+        und grauem Bild baute der Hub bisher erst im ersten Bild der Animation (≈ 50 ms = 3 Bilder weg). Jetzt
+        stückchenweise im Leerlauf vorher. -> True, solange noch etwas zu tun ist."""
+        w = getattr(self, "_waerm", None)
+        if self.offen or not w:
+            return False
+        liste, keys, folge, letzter, links, breite, e = w
+        ende = time.perf_counter() + self.WAERM_BUDGET / 1000
+        i = self._waerm_i
+        while i >= max(0, e - self.VORWAERMEN):
+            if i < len(liste):
+                weiter = i + 1 < len(liste) and folge[i + 1]
+                for als_folge in (folge[i],):            # (oben abgeschnitten: Namens-Fassung baut _bauen selbst)
+                    ck = (keys[i], _inhalt_sig(liste[i]), als_folge, weiter, autor_farbe(liste[i].get("autor", "")), False)
+                    b = self._bcache.get(ck)
+                    if b is None:
+                        b = self._bcache[ck] = self._block(liste[i], links, breite, als_folge, weiter, False)
+                        b["letzter"] = letzter[i]
+                    if not b.get("bild"):
+                        self._block_bild(b)
+                    if not b.get("grau"):
+                        self._grau_bild(b)
+            i -= 1
+            self._waerm_i = i
+            if time.perf_counter() > ende:
+                return True
+        self._waerm = None
+        return False
+
+    def _bilder_fertig(self) -> None:
+        """Alle gezeigten Blöcke haben farbiges und graues Bild (vor dem Start einer Animation)."""
+        for b in self._bloecke:
+            if not b.get("bild"):
+                self._block_bild(b)
+            if not b.get("grau"):
+                self._grau_bild(b)
 
     def _hinweis_hoehe(self) -> float:
         return 24 * self._s
@@ -760,14 +812,24 @@ class ChatOverlay(QWidget):
         return rest + (1 - rest) * self._frische_t(t), 0.0
 
     def _offen_anteil(self, jetzt: float) -> float:
-        """T offen: 0 -> 1 in DUNKEL_EIN ms; T gerade zu: 1 -> 0 in OFFEN_ZU ms (kein Springen)."""
+        """T offen: 0 -> 1 in OFFEN_AUF ms; T gerade zu: 1 -> 0 in OFFEN_ZU ms (kein Springen).
+        19.12.: weiche S-Kurve statt steiler Anfang – vorher war das erste Bild schon fast am Ziel (wirkte ruckelig)."""
         if self.offen:
-            return self._dunkel(jetzt) if self._dunkel_seit else 1.0
-        if self._zu_seit:
-            a = (jetzt - self._zu_seit) / self.OFFEN_ZU
-            if a < 1:
-                return (1 - a) ** 3                      # spiegelbildlich: schnell klein, dann stehen
-        return 0.0
+            if not self._dunkel_seit:
+                return 1.0
+            a = (jetzt - self._dunkel_seit) / self.OFFEN_AUF
+        elif self._zu_seit:
+            a = 1 - (jetzt - self._zu_seit) / self.OFFEN_ZU
+        else:
+            return 0.0
+        a = max(0.0, min(1.0, a))
+        return a * a * a * (a * (6 * a - 15) + 10)       # „smootherstep“: sanft los, sanft an
+
+    def _offen_laeuft(self, jetzt: float) -> bool:
+        """T auf/zu gleitet gerade (auch im allerersten Bild, wo der Anteil noch genau 0 bzw. 1 ist)."""
+        if self.offen:
+            return bool(self._dunkel_seit) and jetzt - self._dunkel_seit < self.OFFEN_AUF
+        return bool(self._zu_seit) and jetzt - self._zu_seit < self.OFFEN_ZU
 
     # --- Eingeklappt (F7): nur ein Punkt ------------------------------------------------------------------------
     def einklappen(self, an: bool) -> None:
@@ -780,23 +842,75 @@ class ChatOverlay(QWidget):
         neu = [t for k, t in self._erst.items() if t > self._geklappt_um]
         return max(neu) if neu and not (self.gesendet_um and max(neu) - self.gesendet_um < 20000) else 0.0
 
+    def _neu_anzahl(self) -> int:
+        """Eingeklappt: so viele neue Nachrichten seit dem Einklappen (für die kleine Zahl am Hinweis)."""
+        if not self._neu_seit_zu():
+            return 0
+        return sum(1 for t in self._erst.values() if t > self._geklappt_um and
+                   not (self.gesendet_um and abs(t - self.gesendet_um) < 20000))
+
+    def _punkt_mitte(self) -> QPointF:
+        """Wunsch 19.12.: rechts am Rand, auf halber Höhe des GTA-Bilds (nicht mehr oben rechts im Chat)."""
+        s = self._s
+        r = getattr(self, "_gta_r", None)
+        y = (r[1] + r[3] / 2 - self._geo[1]) if r and self._geo else self.height() / 2
+        y = max(20 * s, min(self.height() - 20 * s, y))
+        return QPointF(self.width() - 22 * s, y)
+
     def _punkt_malen(self, p: QPainter, jetzt: float) -> None:
-        """Dezenter Punkt oben rechts: grau = nichts Neues, türkis (kurz pulsierend) = neue Nachricht -> F7."""
+        """F7 eingeklappt (Wunsch 19.12. „schöner“): kleine Glas-Plakette mit Sprechblase rechts auf halber Höhe.
+        Ruhig = dunkel und dezent; neue Nachricht = türkiser Schein (pulsiert kurz) und die Anzahl als kleine Zahl."""
+        from PySide6.QtGui import QRadialGradient
         s = self._s
         neu = self._neu_seit_zu()
-        r = 4.5 * s
-        mx, my = self.width() - 12 * s, 9 * s
-        if neu:
+        anzahl = self._neu_anzahl() if neu else 0
+        m = self._punkt_mitte()
+        r = 11 * s
+        p.setPen(Qt.PenStyle.NoPen)
+        if neu:                                           # weicher Schein, kurz pulsierend, dann ruhig leuchtend
             ab = jetzt - neu
-            puls = 0.5 + 0.5 * math.cos(ab / 260) if ab < self.PUNKT_PULS else 1.0
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(farbe_a(TUERKIS, round(70 * puls)))
-            p.drawEllipse(QPointF(mx, my), r * 2.1, r * 2.1)          # weicher Schein
-            p.setBrush(farbe_a(TUERKIS, 235))
-        else:
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(farbe_a(GRAU, 110))
-        p.drawEllipse(QPointF(mx, my), r, r)
+            puls = 0.55 + 0.45 * math.cos(ab / 300) if ab < self.PUNKT_PULS else 0.75
+            g = QRadialGradient(m, r * 2.6)
+            g.setColorAt(0.35, farbe_a(TUERKIS, round(95 * puls)))
+            g.setColorAt(1.0, farbe_a(TUERKIS, 0))
+            p.setBrush(QBrush(g))
+            p.drawEllipse(m, r * 2.6, r * 2.6)
+        # Glas-Scheibe: dunkel, leicht durchsichtig, oben ein Hauch heller
+        g = QLinearGradient(0, m.y() - r, 0, m.y() + r)
+        g.setColorAt(0.0, QColor(34, 40, 52, 215 if neu else 150))
+        g.setColorAt(1.0, QColor(10, 12, 18, 225 if neu else 160))
+        p.setBrush(QBrush(g))
+        p.setPen(QPen(farbe_a(TUERKIS if neu else "FFFFFF", 230 if neu else 55), 1.4 * s))
+        p.drawEllipse(m, r, r)
+        # Sprechblase
+        bw, bh = 11 * s, 8 * s
+        bx, by = m.x() - bw / 2, m.y() - bh / 2 - 1 * s
+        blase = QPainterPath()
+        blase.addRoundedRect(QRectF(bx, by, bw, bh), 2.6 * s, 2.6 * s)
+        zipfel = QPainterPath()
+        zipfel.moveTo(bx + 2.2 * s, by + bh - 0.5 * s)
+        zipfel.lineTo(bx + 2.0 * s, by + bh + 3.2 * s)
+        zipfel.lineTo(bx + 5.6 * s, by + bh - 0.5 * s)
+        zipfel.closeSubpath()
+        blase = blase.united(zipfel)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(farbe_a(TUERKIS, 245) if neu else farbe_a("C8D0DC", 150))
+        p.drawPath(blase)
+        if not neu:
+            return
+        # Anzahl: kleine Pille oben links an der Scheibe (zur Bildmitte hin, nicht über den Rand hinaus)
+        f = gta_schrift(10.5 * s, "kopf")
+        txt = "9+" if anzahl > 9 else str(max(1, anzahl))
+        fm = QFontMetricsF(f)
+        pw = max(15 * s, fm.horizontalAdvance(txt) + 9 * s)
+        ph = 15 * s
+        pr = QRectF(m.x() - r * 0.95 - pw / 2, m.y() - r * 0.85 - ph / 2, pw, ph)
+        p.setBrush(farbe_a("F8FAFC", 250))
+        p.setPen(QPen(QColor(8, 10, 16, 200), 1.2 * s))
+        p.drawRoundedRect(pr, ph / 2, ph / 2)
+        p.setFont(f)
+        p.setPen(QColor(8, 10, 16))
+        p.drawText(pr, int(Qt.AlignmentFlag.AlignCenter), txt)
 
     def _tick(self, erzwingen: bool = False) -> None:
         jetzt = zeit.jetzt()
@@ -810,9 +924,10 @@ class ChatOverlay(QWidget):
         neu = self._neu_seit_zu() if zu else 0.0
         puls = zu and neu and jetzt - neu < self.PUNKT_PULS
         if zu:                                   # eingeklappt: nur der Punkt zählt
-            werte, bewegt = (round(jetzt / 16) if puls else bool(neu),), bool(puls)
+            werte, bewegt = (round(jetzt / 16) if puls else self._neu_anzahl(),), bool(puls)
         oa = 0.0 if zu else self._offen_anteil(jetzt)          # T auf/zu: Größe/Farbe gleiten (Wunsch 18.12.)
-        bewegt = bewegt or 0 < oa < 1 or bool(self._x0_seit) or bool(self._scroll_seit)
+        bewegt = bewegt or 0 < oa < 1 or (not zu and self._offen_laeuft(jetzt)) or bool(self._x0_seit) \
+            or bool(self._scroll_seit)
         sig = (werte, self.offen, self.auswahl, meld, info, bool(self._lade_bis), self._neuere, kanal.sendet,
                round(self._dunkel(jetzt) * 255), round(oa * 2000), self.ausblenden, round(self._x0 or 0, 1),
                round(self._scroll_rest(jetzt), 1), self._scroll_alt is not None,
@@ -825,6 +940,8 @@ class ChatOverlay(QWidget):
         soll = 16 if animiert else 250
         if self._uhr.isActive() and self._uhr.interval() != soll:
             self._uhr.setInterval(soll)
+        if not animiert and not self.offen:
+            self._vorwaermen()                   # Leerlauf: T-Fassung schon vorbereiten (ruckelfreies Aufgehen)
 
     # --- Malen --------------------------------------------------------------------------------------------------
     def paintEvent(self, e) -> None:
