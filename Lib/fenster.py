@@ -11,8 +11,8 @@ import subprocess
 import threading
 import time
 
-from PySide6.QtCore import QObject, QPoint, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QAction, QIcon
+from PySide6.QtCore import QObject, QPoint, QPointF, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QAction, QBrush, QColor, QIcon, QLinearGradient, QPainter, QPen, QRadialGradient
 from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QFrame, QInputDialog, QLabel, QLineEdit, QMenu, QProgressBar, QStyledItemDelegate,
                                QStyleOptionViewItem, QSystemTrayIcon, QTextBrowser, QWidget)
 
@@ -96,7 +96,7 @@ AKZENT = {"crew": F.TUERKIS, "cashflow": F.GRUEN, "arena": F.VIOLETT, "makros": 
 
 
 UPDATE_ERSTE = 30           # s nach dem Start: erste Update-Prüfung
-UPDATE_NOCHMAL = 6 * 3600   # s: danach alle 6 Stunden
+UPDATE_NOCHMAL = 3600       # s: danach jede Stunde (Wunsch 20.12., war 6 h) – GitHub erlaubt 60 Anfragen/h
 UPDATE_FEHLER = 30 * 60     # s: nach einem Fehler (z. B. kein Internet) in 30 Minuten nochmal
 
 class Bote(QObject):
@@ -522,6 +522,114 @@ class Seite(QWidget):
         return self.text(CX, HOEHE - je(34, 46), CW, None, text, groesse=8, fg=F.LEISE)
 
 
+def _qf(hexfarbe: str, alpha: int = 255) -> QColor:
+    c = QColor("#" + hexfarbe)
+    c.setAlpha(alpha)
+    return c
+
+
+class VersionsPlakette(QWidget):
+    """Wunsch 20.12.: links in der Leiste – Version mit Ampel-Punkt. Grün = aktuell, gelb = Update da (dann rechts
+    ein kleiner Update-Knopf). Dezent: kein Blinken, keine Meldung; die stündliche Prüfung läuft unsichtbar
+    (während sie läuft, bleibt der alte Stand stehen – kein Flackern)."""
+    update_klick = Signal()
+    klick = Signal()
+    PUNKT = {"aktuell": F.GRUEN, "neu": F.GELB, "laedt": F.TUERKIS, "fertig": F.GRUEN}
+
+    def __init__(self, eltern, x, y, w, h):
+        super().__init__(eltern)
+        self.setGeometry(x, y, w, h)
+        self.setMouseTracking(True)
+        self.st, self.neueste, self._hover = "aus", "", False
+
+    def setzen(self, st: str, neueste: str, tipp: str) -> None:
+        if (st, neueste) != (self.st, self.neueste):
+            self.st, self.neueste = st, neueste
+            self.update()
+        if tipp != self.toolTip():
+            self.setToolTip(tipp)
+
+    def _knopf(self):
+        if self.st not in ("neu", "laedt", "fertig"):
+            return None
+        return QRectF(self.width() - 80, 4, 76, self.height() - 8)
+
+    def paintEvent(self, e) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        w, h = self.width(), self.height()
+        farbe = self.PUNKT.get(self.st, F.LEISE)
+        rand = {"aktuell": _qf(F.GRUEN, 50), "neu": _qf(F.GELB, 120)}.get(self.st, _qf(F.LINIE))
+        p.setPen(QPen(rand, 1))
+        p.setBrush(_qf(F.BG2))
+        p.drawRoundedRect(QRectF(0.5, 0.5, w - 1, h - 1), 8, 8)
+        m = QPointF(14, h / 2)
+        if self.st in self.PUNKT:                        # weicher Schein um den Punkt
+            g = QRadialGradient(m, 9)
+            g.setColorAt(0.0, _qf(farbe, 110))
+            g.setColorAt(1.0, _qf(farbe, 0))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QBrush(g))
+            p.drawEllipse(m, 9, 9)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(_qf(farbe))
+        p.drawEllipse(m, 3.6, 3.6)
+        f = schrift(9, 700)
+        p.setFont(f)
+        p.setPen(_qf(F.TEXT))
+        p.drawText(QRectF(26, 0, w - 30, h), int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft), "v" + VERSION)
+        k = self._knopf()
+        if k is None:
+            klein = {"aktuell": ue("aktuell"), "sucht": ue("prüft …"), "aus": ue("prüft …"), "fehler": ue("offline"),
+                     "git": "Git"}.get(self.st, "")
+            p.setFont(schrift(8))
+            p.setPen(_qf(F.GRUEN, 200) if self.st == "aktuell" else _qf(F.LEISE))
+            p.drawText(QRectF(0, 0, w - 10, h), int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight), klein)
+            p.end()
+            return
+        if self.st == "neu":
+            g = QLinearGradient(0, k.top(), 0, k.bottom())
+            g.setColorAt(0, _qf("FDE68A" if self._hover else "FCD34D"))
+            g.setColorAt(1, _qf("F59E0B" if self._hover else "E0A10E"))
+            p.setBrush(QBrush(g))
+            text, tf = "↓  " + self.neueste, _qf("1C1408")        # „⬇“ wäre eine bunte Emoji-Kachel
+        elif self.st == "laedt":
+            p.setBrush(_qf(F.TUERKIS, 45))
+            text, tf = ue("Lädt …"), _qf(F.TUERKIS)
+        else:
+            p.setBrush(_qf(F.GRUEN, 45))
+            text, tf = ue("Neustart …"), _qf(F.GRUEN)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.drawRoundedRect(k, 6, 6)
+        p.setFont(schrift(8.5, 700))
+        p.setPen(tf)
+        p.drawText(k, int(Qt.AlignmentFlag.AlignCenter), text)
+        p.end()
+
+    def mouseMoveEvent(self, e) -> None:
+        k = self._knopf()
+        hover = bool(k and self.st == "neu" and k.contains(e.position()))
+        if hover != self._hover:
+            self._hover = hover
+            self.update()
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def leaveEvent(self, e) -> None:
+        if self._hover:
+            self._hover = False
+            self.update()
+
+    def mousePressEvent(self, e) -> None:
+        if e.button() != Qt.MouseButton.LeftButton:
+            return
+        k = self._knopf()
+        if k and k.contains(e.position()):
+            if self.st == "neu":
+                self.update_klick.emit()
+        else:
+            self.klick.emit()
+
+
 CHAT_FARBEN = {"autor": F.TUERKIS, "zeit": F.LEISE, "text": F.TEXT, "antwort": F.GEDIMMT, "einladung": F.GELB}
 
 
@@ -698,11 +806,11 @@ class HubFenster(QWidget):
                             ausrichtung="mitte", mitte=True)
         self.gta_ton.geklickt.connect(self.hub.gta_ton_klick)
 
-        # Wunsch 18.12.: Update-Knopf links in der Leiste – nur da, wenn es eine neue Version gibt (Klick = installieren)
-        self.upd_knopf = Text(self, 16, HOEHE - 119, 152, 28, "", groesse=9, gewicht=700, fg=F.WEISS,
-                              bg=F.BTN_START, ausrichtung="mitte", mitte=True)
-        self.upd_knopf.geklickt.connect(self.hub.update_klick)
-        self.upd_knopf.hide()
+        # Wunsch 20.12.: Versions-Plakette statt Update-Knopf – grün = aktuell, gelb = Update da (mit Knopf)
+        self.version_plakette = VersionsPlakette(self, 16, HOEHE - 120, 152, 30)
+        self.version_plakette.update_klick.connect(self.hub.update_klick)
+        self.version_plakette.klick.connect(lambda: self.seite_zeigen("einstellungen"))
+        self._upd_anzeige = "aus"                         # letzter fertiger Stand (während „sucht“ stehen lassen)
         y = HOEHE - 83                    # Mini-Overlay-Knopf vorerst raus (Wunsch 11.12.) -> Rest rutscht runter
         self.pad_status = Text(self, 22, y, 150, None, "○  Controller", groesse=9, fg=F.GEDIMMT)
         self.pad_status.geklickt.connect(self.hub.controller_klick)
@@ -713,9 +821,6 @@ class HubFenster(QWidget):
         self.sprache_de = Text(self, 22, y, 26, None, "DE", groesse=9, fg=F.GEDIMMT)
         Text(self, 48, y, 14, None, "|", groesse=9, fg=F.AUS, ausrichtung="mitte")
         self.sprache_en = Text(self, 62, y, 26, None, "EN", groesse=9, fg=F.GEDIMMT, ausrichtung="mitte")
-        # Wunsch 18.12.: Version immer sichtbar (Klick -> Einstellungen, dort Update)
-        self.version_text = Text(self, 92, y, 80, None, "v" + VERSION, groesse=8, fg=F.LEISE, ausrichtung="rechts")
-        self.version_text.geklickt.connect(lambda: self.seite_zeigen("einstellungen"))
         # Wunsch 19.12.: Sync-Kreis – liegen alle Einstellungen aktuell im Drive? (nur da, wenn die Sicherung an ist)
         self.sync_kreis = Text(self, 96, y - 2, 22, None, "⟳", groesse=11, gewicht=700, fg=F.LEISE, ausrichtung="mitte")
         self.sync_kreis.geklickt.connect(self.hub.sicherung_zeigen)
@@ -3218,13 +3323,18 @@ class HubFenster(QWidget):
                                         "sichert": ue("Sichert gerade in den Drive-Ordner …"),
                                         "fehler": ue("Sicherung fehlgeschlagen: {1}", sicherung.fehler)}[sz])
         st = update.stand
-        self.version_text.farbe(F.LEISE)
-        self.version_text.setzen("v" + VERSION)
-        if st in ("neu", "laedt", "fertig"):
-            self.upd_knopf.setzen({"neu": ue("⬇  Update {1}", update.neueste), "laedt": ue("Lädt {1} …", update.neueste),
-                                   "fertig": ue("Startet neu …")}[st])
-            self.upd_knopf.farbe(F.WEISS if st == "neu" else F.TUERKIS, F.BTN_START if st == "neu" else F.BG2)
-        self.upd_knopf.setVisible(st in ("neu", "laedt", "fertig"))
+        if st != "sucht" or self._upd_anzeige == "aus":   # stündliche Prüfung: alten Stand stehen lassen
+            self._upd_anzeige = st
+        anz = self._upd_anzeige
+        um = time.strftime("%H:%M", time.localtime(update.geprueft_um)) if update.geprueft_um else ""
+        tipp = {"aktuell": ue("GTA Hub {1} ist aktuell · zuletzt geprüft {2} · prüft jede Stunde", VERSION, um),
+                "neu": ue("Version {1} ist da – Klick auf den gelben Knopf installiert sie (der Hub startet kurz neu)",
+                          update.neueste),
+                "laedt": ue("Lädt {1} …", update.neueste),
+                "fertig": ue("{1} installiert – der Hub startet neu …", update.neueste),
+                "fehler": ue("Update-Prüfung fehlgeschlagen: {1} · nächster Versuch in 30 Minuten", update.fehler),
+                "git": ue("Entwickler-Ordner (Git) – Updates über git pull")}.get(anz, ue("Prüft auf Updates …"))
+        self.version_plakette.setzen(anz, update.neueste, tipp)
 
     def _cf_fluessig(self) -> None:
         if self.seite != "cashflow" or not self.isVisible():

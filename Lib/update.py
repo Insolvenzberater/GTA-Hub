@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import urllib.request
 import zipfile
 
@@ -29,6 +30,7 @@ NIE = ("Daten/", ".venv/", ".git/", "__pycache__/")   # wird beim Entpacken nie 
 stand = "aus"                  # aus · sucht · aktuell · neu · laedt · fertig · fehler · git
 neueste = ""                   # z. B. "1.0.10"
 fehler = ""
+geprueft_um = 0.0              # time.time() der letzten erfolgreichen Prüfung (Anzeige links im Hub)
 _zip_url = ""
 _lock = threading.Lock()
 
@@ -65,7 +67,7 @@ def _holen(url: str, ziel=None):
 
 def pruefen() -> str:
     """Neuesten Release nachsehen -> neuer Stand („aktuell“, „neu“, „fehler“, „git“)."""
-    global stand, neueste, fehler, _zip_url
+    global stand, neueste, fehler, _zip_url, geprueft_um
     with _lock:
         if stand in ("laedt", "fertig"):
             return stand
@@ -76,6 +78,7 @@ def pruefen() -> str:
         url = next((a.get("browser_download_url", "") for a in d.get("assets", [])
                     if a.get("name", "").lower().endswith(".zip")), "")
         neueste, _zip_url, fehler = tag.lstrip("vV"), url, ""
+        geprueft_um = time.time()
         if zahl(tag) <= zahl(VERSION):
             stand = "aktuell"
         elif git_ordner():
