@@ -36,6 +36,8 @@ text that stays readable on any background.
   Discord app checks it (*Join*, *Joined*, *Start game* or expired) and clicks *Join* invisibly in the background,
   and the hub then confirms the join question in GTA. Nothing comes to the front, and your mouse stays where it is.
   If GTA is closed, the click wakes the mirror from its pause (the invite starts GTA). Needs the channel mirror.
+- **Chat sounds:** over GTA, a very quiet “pop” for new messages and two bright chimes when someone mentions you or
+  replies to you. Your own messages make no sound. Can be turned off on the Overlay page (🔔).
 - **Map on T:** a website (e.g. a collectibles map with cloud saving) next to the chat, pinned as a minimap over
   GTA. Which part of the page shows and which section becomes the minimap you set on the Overlay page with
   “✂ Set area” – over a picture of the whole page, not in the game.
@@ -79,7 +81,7 @@ text that stays readable on any background.
 
 | | |
 |---|---|
-| **Macros** | F1 snacks, F2 armor, F3 store car, F5/F6 Sparrow, middle mouse button or both controller sticks pressed in (L3 + R3) = GTA instant stop. Only active while GTA runs. |
+| **Macros** | F1 snacks, F2 armor, F3 store car, F5/F6 Sparrow, mouse button 4 (side) or R3 twice quickly on the controller = GTA instant stop. Only active while GTA runs. |
 | **Fullscreen / Window** | One click switches GTA between borderless fullscreen and a 1024 × 768 window (through GTA's own menu). |
 | **Mute / minimize GTA** | Buttons in the sidebar – mute affects only GTA, in the Windows volume mixer. |
 | **Anti-Save** | F9: a firewall rule keeps GTA away from the save server so you can replay a heist finale. Steps and heist list are on the page. This is an exploit – according to VaultOps, frequent use can lead to action against the account. |
@@ -149,8 +151,8 @@ py -3.12 -m venv .venv
 | Key | Action |
 |---|---|
 | F1 F2 F3 F5 F6 | Macros (only while GTA runs and macros are on) |
-| Middle mouse button | GTA instant stop (F5, Esc) – only while GTA is in front, otherwise a normal middle click |
-| Controller L3 + R3 | GTA instant stop – both sticks pressed in at the same time (Xbox controller, XInput), only while GTA is in front |
+| Mouse button 4 (side) | GTA instant stop (F5, Esc) – only while GTA is in front, otherwise normal (“back”). The middle button is free |
+| Controller R3 twice | GTA instant stop – press the right stick in twice quickly (Xbox controller, XInput), only while GTA is in front |
 | T | Crew chat: type (only while GTA is in front and the channel mirror is on; Shift+T stays normal) |
 | F9 | Anti-Save on/off (rising tone = on, falling = off, low = error) |
 | F2 | Panic while Arena Grind runs: closes GTA + script |

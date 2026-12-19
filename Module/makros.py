@@ -2,9 +2,10 @@
 
 F1–F3: 1:1 aus GTAHotkeys.ahk – Tasten-Codes, Halte- und Wartezeiten unverändert.
 F5/F6: Sparrow bestellen / einlagern (F4 bleibt frei für Alt+F4), Timings wie F3.
-M3:    mittlere Maustaste = "GTA Instant Stop" – vorher ein Logitech-G-Hub-Makro, jetzt hier
-       (Tasten und Zeiten 1:1 aus G Hub). Nur, solange GTA vorne ist (Lib\\tasten.py).
-       Am Controller dasselbe mit beiden Sticks gleichzeitig reingedrückt (L3 + R3, pad_starten).
+M4:    Maustaste 4 (seitlich) = "GTA Instant Stop" – vorher ein Logitech-G-Hub-Makro auf M3, jetzt hier
+       (Tasten und Zeiten 1:1 aus G Hub). Nur, solange GTA vorne ist (Lib\\tasten.py). Wunsch 20.12.: von M3
+       auf M4 umgezogen – M3 belegst du in GTA selbst (Handy).
+       Am Controller dasselbe mit R3 zweimal schnell (pad_starten).
 
 Die Zeiten stehen in Lib\\timings.py, in echten Millisekunden: Halten = Taste runter bis hoch,
 Pause = hoch bis zur nächsten Taste. (Die alten AutoHotkey-Werte 1/1 dauerten in Wahrheit je ~31 ms
@@ -27,7 +28,7 @@ _zuletzt_gemeldet = 0.0
 _lock = threading.Lock()
 
 LISTE = [("F1", "Snack-Menü"), ("F2", "Panzerungs-Menü"), ("F3", "Auto einlagern"),
-         ("F5", "Sparrow bestellen"), ("F6", "Sparrow einlagern"), ("M3 · L3+R3", "GTA Instant Stop")]
+         ("F5", "Sparrow bestellen"), ("F6", "Sparrow einlagern"), ("M4 · R3 2×", "GTA Instant Stop")]
 
 # G Hub "GTA Instant Stop" (aufgezeichnete Verzögerungen): F5 runter, 350 ms, F5 hoch, 115 ms,
 # Esc runter, 82 ms, Esc hoch – jetzt Folge "makro.m3" in Lib\timings.py.
@@ -48,7 +49,7 @@ def bereit() -> bool:
 
 
 def m3_gehoert_uns() -> bool:
-    """M3 nur, solange GTA vorne ist (und Makros an sind) – sonst normaler Mittelklick."""
+    """M4 (und R3 zweimal) nur, solange GTA vorne ist (und Makros an sind) – sonst normaler Klick."""
     return aktiv and winapi.gta_aktiv()
 
 
@@ -144,11 +145,13 @@ def sparrow_einlagern() -> None:         # F6
     _makro("f6", False)
 
 
-# --- Controller: L3 + R3 = Instant Stop (Wunsch 20.12.) ---
-# Die Share-Taste gibt Windows nicht her (nur Game Bar), die Xbox-Taste gehört Game Bar und Steam. Beide Sticks
-# gleichzeitig reindrücken hat in GTA Online keine eigene Funktion (im Story-Modus = Spezialfähigkeit).
-# Gelesen wird über XInput – nur mitlesen, GTA bekommt die Tasten wie immer.
-L3_R3 = 0x0040 | 0x0080          # XINPUT_GAMEPAD_LEFT_THUMB | RIGHT_THUMB
+# --- Controller: R3 zweimal schnell = Instant Stop (Wunsch 20.12.) ---
+# Die Share-Taste gibt Windows nicht her (nur Game Bar), die Xbox-Taste gehört Game Bar und Steam. L3 + R3 ging
+# nicht: L3 ist beim Fahren der Raketenboost (wirkt dem Stoppen entgegen). R3 = Blick nach hinten – der rechte
+# Daumen liegt beim Fahren eh auf dem Stick, kein Umgreifen. Gelesen wird über XInput – nur mitlesen, GTA bekommt
+# die Tasten wie immer.
+R3 = 0x0080                      # XINPUT_GAMEPAD_RIGHT_THUMB
+R3_DOPPEL = 350                  # ms: zweiter Klick muss so schnell nach dem ersten kommen (Druck zu Druck)
 PAD_TAKT = 16                    # ms: so oft fragen, solange GTA vorne ist (≈ 60 Hz, kostet praktisch nichts)
 PAD_RUHE = 500                   # ms: sonst so selten
 
@@ -178,39 +181,48 @@ def _pad_lesen():
 
 
 def pad_starten() -> None:
-    """Wächter-Thread: L3 + R3 gleichzeitig -> Instant Stop. Löst einmal pro Druck aus (erst wieder, wenn beide
-    Sticks losgelassen sind), nur wenn GTA vorne ist und die Makros an sind – wie M3."""
+    """Wächter-Thread: R3 zweimal schnell (innerhalb R3_DOPPEL ms) -> Instant Stop. Ein dritter Klick zählt
+    nicht gleich wieder (nach dem Auslösen beginnt es von vorn). Nur wenn GTA vorne ist und die Makros an sind –
+    wie Maustaste 4."""
     lesen = _pad_lesen()
     if not lesen:
-        protokoll("Controller: XInput nicht gefunden – L3+R3 aus")
+        protokoll("Controller: XInput nicht gefunden – R3 zweimal aus")
         return
 
     def lauf():
-        gedrueckt = [False] * 4
+        unten = [False] * 4                          # R3 gerade gedrückt
+        erster = [0.0] * 4                           # Zeit des ersten Klicks (0 = keiner offen)
         while True:
             try:
                 if not m3_gehoert_uns():
-                    gedrueckt = [False] * 4
+                    unten, erster = [False] * 4, [0.0] * 4
                     zeit.schlafen(PAD_RUHE)
                     continue
                 from Module import cashflow
                 eigener = cashflow.pad is not None       # virtueller Cashflow-Controller verbunden: nie auslösen
+                jetzt = zeit.jetzt()
                 for i in range(4):
                     t = lesen(i)
-                    beide = t is not None and (t & L3_R3) == L3_R3
-                    if beide and not gedrueckt[i] and not eigener and m3_bereit():
-                        protokoll(f"Makro: L3+R3 am Controller {i + 1} gedrückt")
-                        threading.Thread(target=makro, args=(6,), daemon=True, name="Instant-Stop").start()
-                    # gesperrt bis beide Sticks wieder los sind (kein Dauerfeuer beim Halten)
-                    gedrueckt[i] = beide or (gedrueckt[i] and t is not None and bool(t & L3_R3))
+                    r3 = t is not None and bool(t & R3)
+                    if r3 and not unten[i]:              # neuer Druck
+                        if erster[i] and jetzt - erster[i] <= R3_DOPPEL:
+                            erster[i] = 0.0
+                            if not eigener and m3_bereit():
+                                protokoll(f"Makro: R3 zweimal am Controller {i + 1}")
+                                threading.Thread(target=makro, args=(6,), daemon=True, name="Instant-Stop").start()
+                        else:
+                            erster[i] = jetzt
+                    elif erster[i] and jetzt - erster[i] > R3_DOPPEL:
+                        erster[i] = 0.0                  # zu langsam – war nur ein einzelner Blick zurück
+                    unten[i] = r3
                 zeit.schlafen(PAD_TAKT)
             except Exception as e:                   # nie den Hub mitreißen
                 protokoll(f"Controller: Fehler {e!r}")
                 zeit.schlafen(2000)
-    threading.Thread(target=lauf, daemon=True, name="Controller-L3R3").start()
+    threading.Thread(target=lauf, daemon=True, name="Controller-R3").start()
 
 
-# --- M3: GTA Instant Stop (vorher Logitech G Hub) ---
+# --- M4 / R3 zweimal: GTA Instant Stop (vorher Logitech G Hub auf M3) ---
 def instant_stop() -> None:
     """Genau wie das G-Hub-Makro: kein Fenster-Aktivieren, keine Sperre, nichts losgelassen. Echte
     Millisekunden (zeit.schlafen), keine AutoHotkey-Zeiten. Standard: F5 350 ms halten, 115 ms, Esc 82 ms."""

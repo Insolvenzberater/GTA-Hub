@@ -576,6 +576,7 @@ class Leser:
         self.doc = self.liste = self.feld = self.scroller = None
         self.tp = None
         self.farben = {}                         # Name -> Rollenfarbe "RRGGBB" ("" = keine), je Name einmal
+        self.ich = ""                            # eigener Discord-Name (Benutzerbereich unten links)
 
     def _suchen(self, uia, root) -> None:
         cr = _anfrage(uia, False)
@@ -593,6 +594,30 @@ class Leser:
             if EINGABE.match(e.CachedName or ""):
                 self.feld = e
                 break
+        if not self.ich:
+            self.ich = self._ich_lesen(uia, root)
+
+    @staticmethod
+    def _ich_lesen(uia, root) -> str:
+        """Eigener Discord-Name aus dem Benutzerbereich unten links (Klasse „accountPopoutButtonWrapper_…“,
+        sprachunabhängig) – für den Chat-Ton bei @Erwähnung / Antwort an dich (Wunsch 20.12.)."""
+        try:
+            cr = uia.CreateCacheRequest()
+            for p in (NAME, TYP, KLASSE):
+                cr.AddProperty(p)
+            gruppen = root.FindAllBuildCache(4, uia.CreatePropertyCondition(TYP, 50026), cr)
+            for i in range(gruppen.Length if gruppen else 0):
+                g = gruppen.GetElement(i)
+                if not str(g.GetCachedPropertyValue(KLASSE) or "").startswith("accountPopoutButtonWrapper"):
+                    continue
+                texte = g.FindAllBuildCache(4, uia.CreatePropertyCondition(TYP, T_TEXT), _anfrage(uia, False))
+                for j in range(texte.Length if texte else 0):
+                    n = (texte.GetElement(j).CachedName or "").strip()
+                    if n:
+                        return n
+        except (OSError, COMError, AttributeError, ValueError):
+            pass
+        return ""
 
     def lesen(self, h, knopf_arten: dict, texte: dict, max_n: int = 40):
         """-> {"url","kanal","kanal_id","feld_frei","feld_text","nachrichten"} oder None (kein Baum / Fehler)."""
@@ -630,6 +655,7 @@ class Leser:
                     if ohne_farbe:
                         self._farben_lesen(h, ohne_farbe)
                     erg["farben"] = dict(self.farben)
+                    erg["ich"] = self.ich
                 elif "/channels/" in erg["url"] and versuch == 0:
                     raise LookupError("Liste fehlt")           # vielleicht neu gezeichnet – einmal neu suchen
                 if self.feld is not None:

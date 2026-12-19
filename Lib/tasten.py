@@ -13,9 +13,9 @@ Eingabe-Sperre (solange Cashflow im Tastatur-Modus, ein GTA-Start oder Arena-Gri
   Nur was der Hub selbst schickt (markiert mit winapi.MARKE), geht durch.
 - Esc 1 Sekunde gedrückt halten = Abbruch (ruft die Abbruch-Funktion des Skripts auf).
 - Kürzel mit auch_gesperrt=True gehen trotzdem (F2-Notaus bei Arena-Grind).
-- Der Maus-Hook hängt nur während der Sperre und solange GTA vorne ist (für M3, die mittlere
-  Maustaste) – sonst läuft die Maus nie über Python. Außerhalb von GTA bleibt M3 ein normaler
-  Mittelklick; in GTA gehört M3 dem Hub (wie vorher das Logitech-Makro im GTA-Profil).
+- Der Maus-Hook hängt nur während der Sperre und solange GTA vorne ist (für M4, die seitliche
+  Maustaste 4 – bis 1.0.25 war es M3, die mittlere) – sonst läuft die Maus nie über Python. Außerhalb
+  von GTA bleibt M4 normal („zurück“); in GTA gehört M4 dem Hub.
 - Zusätzlich sperrt das Skript selbst per BlockInput, während es Tasten schickt
   (Windows-eigene Sperre; die Hooks sehen die Tasten trotzdem). Strg+Alt+Entf geht immer.
 """
@@ -55,6 +55,8 @@ WM_APP_NEU = 0x8000 + 1
 WM_APP_MAUS_AN = 0x8000 + 2
 WM_APP_MAUS_AUS = 0x8000 + 3
 WM_MBUTTONDOWN, WM_MBUTTONUP = 0x0207, 0x0208
+WM_XBUTTONDOWN, WM_XBUTTONUP = 0x020B, 0x020C
+XBUTTON1 = 1                        # Maustaste 4 (seitlich, „zurück“); 2 wäre Maustaste 5
 WM_MOUSEWHEEL = 0x020A
 ESC = 0x1B
 ABBRUCH_HALTEN = 1.0          # s – Esc so lange halten = Skript abbrechen
@@ -91,7 +93,7 @@ class Kuerzel:
         self.gesperrt = False
         self._esc_seit = 0.0
         self._abbruch_lief = False
-        self.m3 = None             # (aktion, gehoert_uns, bedingung) – mittlere Maustaste
+        self.m3 = None             # (aktion, gehoert_uns, bedingung) – Maustaste 4
         self.gta_vorne = False     # von der Hook-Wache gesetzt (Maus-Hook nur dann)
         self._m3_unten = False
         self.rad = None            # aktion(delta) – Mausrad, solange rad_an (Crew-Eingabe offen)
@@ -104,8 +106,8 @@ class Kuerzel:
         self.liste.append((VK[taste], frozenset(mods), aktion, bedingung, auch_gesperrt))
 
     def maus_m3(self, aktion, gehoert_uns, bedingung=None) -> None:
-        """Mittlere Maustaste: gehoert_uns() (z. B. GTA vorne) -> M3 wird geschluckt und
-        aktion läuft, wenn bedingung() stimmt. Sonst geht der Mittelklick ganz normal weiter."""
+        """Maustaste 4 (seitlich; Name von früher, als es M3 war): gehoert_uns() (z. B. GTA vorne) -> M4 wird
+        geschluckt und aktion läuft, wenn bedingung() stimmt. Sonst geht der Klick ganz normal weiter."""
         self.m3 = (aktion, gehoert_uns, bedingung)
 
     def maus_rad(self, aktion) -> None:
@@ -119,7 +121,7 @@ class Kuerzel:
             self._posten(WM_APP_MAUS_AN)
 
     def gta_vorne_setzen(self, an: bool) -> None:
-        """Hook-Wache: GTA ist vorne bzw. nicht mehr -> Maus-Hook (für M3) ein- bzw. aushängen."""
+        """Hook-Wache: GTA ist vorne bzw. nicht mehr -> Maus-Hook (für M4) ein- bzw. aushängen."""
         if an != self.gta_vorne:
             self.gta_vorne = an
             self._posten(WM_APP_MAUS_AN)
@@ -272,16 +274,19 @@ class Kuerzel:
                         self.rad_frei is not None and self.rad_frei(info.pt.x, info.pt.y)):
                     self.rad(ctypes.c_short((info.mouseData >> 16) & 0xFFFF).value)
                     return 1
-                if wparam == WM_MBUTTONDOWN and self.m3 and self.m3[1]():
+                # Wunsch 20.12.: Instant Stop liegt auf Maustaste 4 (seitlich, „zurück“ = XBUTTON1) – M3 ist frei
+                # (die mittlere Taste nimmst du in GTA selbst fürs Handy)
+                x1 = wparam in (WM_XBUTTONDOWN, WM_XBUTTONUP) and (info.mouseData >> 16) & 0xFFFF == XBUTTON1
+                if x1 and wparam == WM_XBUTTONDOWN and self.m3 and self.m3[1]():
                     aktion, _g, bedingung = self.m3
                     self._m3_unten = True
                     if bedingung is None or bedingung():
-                        threading.Thread(target=self._ausfuehren, args=(aktion,), name="M3", daemon=True).start()
+                        threading.Thread(target=self._ausfuehren, args=(aktion,), name="M4", daemon=True).start()
                     else:
-                        threading.Thread(target=protokoll, args=("M3: übersprungen – ein Skript läuft gerade",),
+                        threading.Thread(target=protokoll, args=("M4: übersprungen – ein Skript läuft gerade",),
                                          daemon=True).start()
                     return 1
-                if wparam == WM_MBUTTONUP and self._m3_unten:      # zum geschluckten Drücken
+                if x1 and wparam == WM_XBUTTONUP and self._m3_unten:   # zum geschluckten Drücken
                     self._m3_unten = False
                     return 1
         except Exception as e:

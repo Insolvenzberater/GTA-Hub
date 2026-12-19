@@ -368,6 +368,7 @@ class ChatOverlay(QWidget):
         neu_k = {schluessel(x) for x in n}
         weg = {_inhalt(x): self._erst[schluessel(x)] for x in self._n
                if schluessel(x) not in neu_k and schluessel(x) in self._erst}
+        ton = ""
         for x in n:
             k = schluessel(x)
             if k not in self._erst:
@@ -376,7 +377,11 @@ class ChatOverlay(QWidget):
                     self._erst[k] = weg.pop(_inhalt(x))
                 else:
                     self._erst[k] = alt if nr and nr < self._max_id else jetzt   # nachgeladene ältere blitzen nicht auf
+                    if self._erst[k] == jetzt and not kanal.von_mir(x) and not (
+                            self.gesendet_um and jetzt - self.gesendet_um < 8000 and not kanal.ich):
+                        ton = "erwaehnt" if kanal.an_mich(x) or ton == "erwaehnt" else "neu"
                 self._max_id = max(self._max_id, nr)
+        self._ton(ton, jetzt)
         if n != self._n:
             aelter = bool(n and self._n and _nr(n[0]) and _nr(n[0]) < _nr(self._n[0]))
             self._n = n
@@ -391,6 +396,23 @@ class ChatOverlay(QWidget):
         if self.gesendet_um and m[0] and m[:2] != self._meldung[:2] and jetzt - self.gesendet_um < 20000:
             self._meldung = (m[0], m[1], jetzt)
         self._tick(erzwingen=True)
+
+    TON_ABSTAND = 1500                           # ms: der leise „Plopp“ höchstens so oft (Schwall = ein Ton)
+    _ton_um = 0.0
+
+    def _ton(self, art: str, jetzt: float) -> None:
+        """Wunsch 20.12.: sehr dezenter Ton bei neuen Nachrichten, markanter bei @Erwähnung / Antwort an dich.
+        Eigene Nachrichten klingen nicht."""
+        if not art or not kanal.ton_an():
+            return
+        from Lib import klang
+        if art == "erwaehnt":
+            klang.chat_erwaehnt()
+        elif jetzt - self._ton_um >= self.TON_ABSTAND:
+            klang.chat_neu()
+        else:
+            return
+        self._ton_um = jetzt
 
     def _liste(self) -> list:
         """Alle Nachrichten fürs Overlay (alt -> neu); von den reinen Einladungen nur die neueste."""

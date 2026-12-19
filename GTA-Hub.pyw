@@ -283,8 +283,8 @@ def main() -> int:
     k.neu("F2", arenawar.panik, arenawar.laeuft, auch_gesperrt=True)    # Arena War: $F2:: Notaus
     for taste, nr in (("F1", 1), ("F2", 2), ("F3", 3), ("F5", 4), ("F6", 5)):    # F4 bleibt frei (Alt+F4)
         k.neu(taste, lambda n=nr: makros.makro(n), makros.bereit)
-    k.maus_m3(lambda: makros.makro(6), makros.m3_gehoert_uns, makros.m3_bereit)   # M3 = Instant Stop
-    makros.pad_starten()                                   # Controller: L3 + R3 = Instant Stop (Wunsch 20.12.)
+    k.maus_m3(lambda: makros.makro(6), makros.m3_gehoert_uns, makros.m3_bereit)   # Maustaste 4 = Instant Stop (Wunsch 20.12.: war M3)
+    makros.pad_starten()                                   # Controller: R3 zweimal = Instant Stop (Wunsch 20.12.)
     k.neu("F11", hub.bote.umschalten.emit, mods=("shift",))
     k.neu("F12", hub.bote.neu_laden.emit, mods=("shift",))
     def f9() -> None:
@@ -335,7 +335,7 @@ def main() -> int:
     def hook_wache():
         """Makro-Tasten auch dann, wenn GTA nach dem Hub startet (GTAs Hook kommt sonst zuerst dran)."""
         aktiv = winapi.gta_aktiv()
-        k.gta_vorne_setzen(aktiv)                # Maus-Hook (M3) nur, solange GTA vorne ist
+        k.gta_vorne_setzen(aktiv)                # Maus-Hook (M4) nur, solange GTA vorne ist
         if aktiv and not war_aktiv[0]:
             k.neu_einhaengen()
             protokoll("Tastatur-Hook neu eingehängt (GTA ist aktiv geworden)")

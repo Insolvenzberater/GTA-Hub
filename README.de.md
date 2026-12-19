@@ -37,6 +37,8 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
   unsichtbar im Hintergrund, danach bestätigt der Hub die Beitrittsfrage in GTA. Nichts kommt nach vorne, deine Maus
   bleibt, wo sie ist. Ist GTA zu, holt der Klick den Spiegel aus der Pause (die Einladung startet GTA). Braucht den
   Kanal-Spiegel.
+- **Chat-Töne:** über GTA ein sehr leiser „Plopp“ bei neuen Nachrichten und zwei helle Glockentöne, wenn dich
+  jemand erwähnt oder dir antwortet. Eigene Nachrichten klingen nicht. Abstellbar auf der Seite Overlay (🔔).
 - **Karte bei T:** eine Webseite (z. B. eine Sammel-Karte mit Cloud-Speicher) links neben dem Chat, angeheftet als
   Minimap über GTA. Welcher Teil der Seite zu sehen ist und welcher Ausschnitt die Minimap wird, stellst du auf der
   Seite Overlay mit „✂ Bereich einstellen“ ein – über einem Bild der ganzen Seite, nicht im Spiel.
@@ -80,7 +82,7 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 
 | | |
 |---|---|
-| **Makros** | F1 Snacks, F2 Panzerung, F3 Auto einlagern, F5/F6 Sparrow, mittlere Maustaste oder beide Controller-Sticks reingedrückt (L3 + R3) = GTA Instant Stop. Nur aktiv, wenn GTA läuft. |
+| **Makros** | F1 Snacks, F2 Panzerung, F3 Auto einlagern, F5/F6 Sparrow, Maustaste 4 (seitlich) oder am Controller R3 zweimal schnell = GTA Instant Stop. Nur aktiv, wenn GTA läuft. |
 | **Vollbild / Fenster** | Ein Klick schaltet GTA zwischen randlosem Vollbild und Fenster 1024 × 768 um (über GTAs eigenes Menü). |
 | **GTA stumm / minimieren** | Knöpfe in der Seitenleiste – stumm nur für GTA, im Windows-Lautstärkemixer. |
 | **Anti-Save** | F9: eine Firewall-Regel hält GTA vom Speicher-Server fern, damit du ein Heist-Finale wiederholen kannst. Ablauf und Heist-Liste stehen auf der Seite. Ist ein Exploit – häufige Nutzung kann laut VaultOps zu Maßnahmen gegen das Konto führen. |
@@ -152,8 +154,8 @@ py -3.12 -m venv .venv
 | Taste | Wirkung |
 |---|---|
 | F1 F2 F3 F5 F6 | Makros (nur wenn GTA läuft und die Makros an sind) |
-| Mittlere Maustaste | GTA Instant Stop (F5, Esc) – nur wenn GTA vorne ist, sonst normaler Mittelklick |
-| Controller L3 + R3 | GTA Instant Stop – beide Sticks gleichzeitig reindrücken (Xbox-Controller, XInput), nur wenn GTA vorne ist |
+| Maustaste 4 (seitlich) | GTA Instant Stop (F5, Esc) – nur wenn GTA vorne ist, sonst normal („zurück“). Die mittlere Maustaste ist frei |
+| Controller R3 zweimal | GTA Instant Stop – rechten Stick zweimal schnell reindrücken (Xbox-Controller, XInput), nur wenn GTA vorne ist |
 | T | Crew-Chat: schreiben (nur mit GTA vorne und Kanal-Spiegel an; Umschalt+T bleibt normal) |
 | F9 | Anti-Save an/aus (Ton hoch = an, runter = aus, tief = Fehler) |
 | F2 | Panik, solange Arena-Grind läuft: GTA + Skript zu |

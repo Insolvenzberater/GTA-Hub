@@ -931,7 +931,7 @@ class HubFenster(QWidget):
         s.label(X3, y, SP, ue("KANAL-SPIEGEL"))
         hk = je(32, 40)
         halb = (SP - 8) // 2
-        self.cr_spiegel = s.knopf(X3, y + 18, SP, "", F.BG2, F.AUS, hk, je(9, 10))   # 18.12.: ganze Breite
+        self.cr_spiegel = s.knopf(X3, y + 18, halb, "", F.BG2, F.AUS, hk, je(9, 10))   # 20.12.: halb – daneben Töne
         self.cr_spiegel.geklickt.connect(self.crew_spiegel_klick)
         self.cr_spiegel.setToolTip(ue("Liest den Crew-Kanal alle 2 s – aus deinem Standardbrowser (eigenes Discord-Profil, unsichtbar) "
                                       "oder aus der Discord-App (Quelle darunter)"))
@@ -939,6 +939,11 @@ class HubFenster(QWidget):
         self.cr_overlay = s.knopf(X3 + halb + 8, y + 18, SP - halb - 8, ue("⤢  Chat-Größe"), F.BG2, F.TEXT, hk, je(9, 10))
         self.cr_overlay.geklickt.connect(lambda: ChatGroesseDialog(self.hub).show())
         self.cr_overlay.hide()                           # Wunsch 18.12.: keine Chat-Größe mehr – ein fester, guter Chat
+        # Wunsch 20.12.: Chat-Töne – leiser „Plopp“ bei neuen Nachrichten, Glocke bei @Erwähnung / Antwort an dich
+        self.cr_ton = s.knopf(X3 + halb + 8, y + 18, SP - halb - 8, "", F.BG2, F.AUS, hk, je(9, 10))
+        self.cr_ton.geklickt.connect(self.crew_ton_klick)
+        self.cr_ton.setToolTip(ue("Über GTA: ein sehr leiser Ton bei neuen Nachrichten, zwei helle Glockentöne, wenn dich "
+                                  "jemand erwähnt oder dir antwortet. Deine eigenen Nachrichten klingen nicht. Klick: an/aus"))
         y += 18 + hk + 6
         hz = je(24, 28)
         self.cr_kanal = s.text(X3, y, SP, hz, "", groesse=8, gewicht=600, fg=F.GEDIMMT, kuerzen=True)
@@ -1059,6 +1064,9 @@ class HubFenster(QWidget):
         self.cr_spiegel.setzen(ue("●  Spiegeln") if sp else ue("○  Spiegeln"))
         self.cr_spiegel.farbe(F.TUERKIS if sp else F.GEDIMMT, F.TUERKIS_BG if sp else F.BG2)
         self.cr_overlay.farbe(F.TEXT, F.BTN_NORM)
+        ton = kanal.ton_an()
+        self.cr_ton.setzen(ue("🔔  Chat-Töne") if ton else ue("🔕  Chat-Töne"))
+        self.cr_ton.farbe(F.TUERKIS if ton else F.GEDIMMT, F.TUERKIS_BG if ton else F.BG2)
         d = kanal.daten
         self._exklusiv_hinweis = sp and ov and getattr(self.hub, "gta_exklusiv", False)
         pause = kanal.ruht()
@@ -1263,6 +1271,15 @@ class HubFenster(QWidget):
             return
         self._karten_dialog = KartenDialog(self)
         self._karten_dialog.show()
+        self.aktualisieren()
+
+    def crew_ton_klick(self) -> None:
+        an = not kanal.ton_an()
+        kanal.ton_setzen(an)
+        if an:                                           # gleich Probe hören: erst der leise, dann der markante
+            from Lib import klang
+            klang.chat_neu()
+            QTimer.singleShot(450, klang.chat_erwaehnt)
         self.aktualisieren()
 
     def crew_spiegel_klick(self) -> None:
@@ -1928,7 +1945,7 @@ class HubFenster(QWidget):
                                          "andere Programme frei. Makros pausieren bei Arena-Grind und werden übersprungen, "
                                          "während Cashflow kassiert. Im Arena War ist F2 der Notaus."),
                groesse=8, fg=F.LEISE, umbruch=True)
-        s.label(CX, BY - 18, CW, ue("MAKROS  F1–F6 · M3 · CONTROLLER L3+R3"))
+        s.label(CX, BY - 18, CW, ue("MAKROS  F1–F6 · M4 · CONTROLLER R3 2×"))
         self.hk_an = s.knopf(CX, BY, HALB, ue("An"), F.BG2, F.LEISE)
         self.hk_aus = s.knopf(XH, BY, HALB, ue("Aus"), F.BG2, F.LEISE)
         self.hk_an.geklickt.connect(lambda: self.hub.makros_setzen(True))

@@ -1,5 +1,6 @@
 """Kleine Hub-Sounds, selbst erzeugt (keine Downloads): Geld – ein Bündel Scheine blättert unter dem
-Daumen durch, dann ein helles „Ka-tsching“. Wird einmal als WAV in Daten\\ abgelegt."""
+Daumen durch, dann ein helles „Ka-tsching“. Chat – ein leiser „Plopp“ für neue Nachrichten und zwei helle
+Glockentöne, wenn du erwähnt wirst oder dir jemand antwortet. Jeweils einmal als WAV in Daten\\ abgelegt."""
 import math
 import os
 import random
@@ -54,6 +55,67 @@ def geld_datei() -> str:
             w.setframerate(RATE)
             w.writeframes(b"".join(struct.pack("<h", int(v * 32767)) for v in _geld_samples()))
     return pfad
+
+
+# --- Chat (Wunsch 20.12.): sehr dezent bei neuen Nachrichten, markanter bei @Erwähnung / Antwort an dich ---
+
+def _chat_neu_samples() -> list:
+    """Weicher, kurzer „Plopp“ (wie ein Tropfen): Sinus gleitet 1250 -> 820 Hz, 110 ms, leise."""
+    n = int(RATE * 0.11)
+    s, phase = [], 0.0
+    for k in range(n):
+        x = k / RATE
+        f = 820 + 430 * math.exp(-x * 45)
+        phase += 2 * math.pi * f / RATE
+        huelle = min(1.0, k / 90) * math.exp(-x * 38)
+        s.append(math.sin(phase) * huelle)
+    spitze = max(abs(v) for v in s)
+    return [v / spitze * 0.16 for v in s]            # bewusst leise: soll nur „flattern“, nicht stören
+
+
+def _chat_erwaehnt_samples() -> list:
+    """Zwei helle Glockentöne aufwärts (E6 -> A6) mit Obertönen – deutlich, aber nicht schrill."""
+    n = int(RATE * 0.62)
+    s = [0.0] * n
+    for beginn, f0, laut in ((0.0, 1318.5, 0.85), (0.11, 1760.0, 1.0)):
+        b = int(beginn * RATE)
+        for k in range(n - b):
+            x = k / RATE
+            ton = (math.sin(2 * math.pi * f0 * x) + 0.35 * math.sin(2 * math.pi * f0 * 2.0 * x)
+                   + 0.12 * math.sin(2 * math.pi * f0 * 3.01 * x))
+            s[b + k] += ton * laut * math.exp(-x * 7.5) * min(1.0, k / 70)
+    spitze = max(abs(v) for v in s)
+    return [v / spitze * 0.5 for v in s]
+
+
+def _datei(name: str, samples) -> str:
+    pfad = os.path.join(pfade.DATEN, name)
+    if not os.path.exists(pfad):
+        pfade.daten_anlegen()
+        with wave.open(pfad, "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(RATE)
+            w.writeframes(b"".join(struct.pack("<h", int(v * 32767)) for v in samples()))
+    return pfad
+
+
+def _spielen(name: str, samples) -> None:
+    def los():
+        try:
+            import winsound
+            winsound.PlaySound(_datei(name, samples), winsound.SND_FILENAME | winsound.SND_NODEFAULT)
+        except Exception:
+            pass
+    threading.Thread(target=los, name="Sound " + name, daemon=True).start()
+
+
+def chat_neu() -> None:
+    _spielen("chat-neu-1.wav", _chat_neu_samples)
+
+
+def chat_erwaehnt() -> None:
+    _spielen("chat-erwaehnt-1.wav", _chat_erwaehnt_samples)
 
 
 def geld() -> None:

@@ -77,6 +77,7 @@ _leiste_log = False          # Feld-Umgebung nur einmal pro Lauf ins Protokoll
 _archiv = {}                 # Nachrichten-ID -> Nachricht (Browser): Verlauf fürs Overlay
 _archiv_kanal = ""
 _farben = {}                 # Name -> Discord-Rollenfarbe "RRGGBB" (Browser; "" = keine)
+ich = ""                     # eigener Discord-Name (Browser, Benutzerbereich unten links) – für den Chat-Ton
 _war_login = False           # der Browser stand auf der Discord-Anmeldeseite (danach einmal neu starten)
 _verlauf = False             # Overlay blättert gerade im Verlauf -> Browser nicht nach unten holen
 _runter = 0                  # nach dem Blättern: so oft noch ganz nach unten holen
@@ -203,6 +204,16 @@ def eingeklappt() -> bool:
 def eingeklappt_setzen(wert: bool) -> None:
     pfade.daten_anlegen()
     ini.schreiben(crew.INI, "Crew", "OverlayZu", "1" if wert else "0")
+
+
+def ton_an() -> bool:
+    """Wunsch 20.12.: Chat-Töne (leiser „Plopp“ / Glocke bei @Erwähnung) – Standard an."""
+    return ini.lesen(crew.INI, "Crew", "Ton", "1") != "0"
+
+
+def ton_setzen(wert: bool) -> None:
+    pfade.daten_anlegen()
+    ini.schreiben(crew.INI, "Crew", "Ton", "1" if wert else "0")
 
 
 def overlay_setzen(wert: bool) -> None:
@@ -439,7 +450,7 @@ def _ersetzt(archiv: dict, gelesen: list) -> list:
 def _ziel_daten(d: dict) -> None:
     """Gelesen über die Bedienungshilfen, Kanal passt: Spiegel setzen, Kanalnamen merken (für den Rückfall).
     Alle gelesenen Nachrichten mit ID kommen in den Verlauf (Discord-IDs sind nach Zeit sortiert)."""
-    global _uia_aktiv, _archiv_kanal
+    global _uia_aktiv, _archiv_kanal, ich
     _uia_aktiv = True
     if d["kanal"] and not gleicher_kanal(d["kanal"], kanalname()):
         kanalname_setzen(d["kanal"])
@@ -462,11 +473,33 @@ def _ziel_daten(d: dict) -> None:
         if any(_farben.get(k) != v for k, v in f.items()):
             _farben.update(f)
             neu = True
+        ich = d.get("ich") or ich
     _setzen_daten(kanal=d["kanal"], nachrichten=d["nachrichten"][-NACHRICHTEN_MAX:], hinweis="", art="info",
                   anmelden=False, gelesen=zeit.jetzt())
     if neu:
         with _lock:
             daten["stand"] += 1
+
+
+def _namen_gleich(a: str, b: str) -> bool:
+    """„_wido1234_“ (Name im Chat) = „wido1234“ (Benutzerbereich): ohne Zeichen außer Buchstaben/Ziffern."""
+    na = re.sub(r"[\W_]+", "", (a or "").lower())
+    return bool(na) and na == re.sub(r"[\W_]+", "", (b or "").lower())
+
+
+def von_mir(n: dict) -> bool:
+    return bool(ich) and _namen_gleich(n.get("autor", ""), ich)
+
+
+def an_mich(n: dict) -> bool:
+    """Wunsch 20.12.: Nachricht erwähnt dich (@Name) oder antwortet auf dich (für den markanteren Chat-Ton)."""
+    if not ich or von_mir(n):
+        return False
+    wer = (n.get("antwort") or "").split(" ", 1)[0]
+    if wer.startswith("@") and _namen_gleich(wer[1:], ich):
+        return True
+    return any(w.startswith("@") and _namen_gleich(w[1:], ich)
+               for z in (n.get("text") or []) for w in z.split())
 
 
 def farbe(autor: str) -> str:
