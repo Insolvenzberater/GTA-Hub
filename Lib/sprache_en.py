@@ -1345,6 +1345,7 @@ EN.update({
     'MAKROS  ·  NUR IN GTA': 'MACROS  ·  ONLY IN GTA',
     'HUB  ·  IMMER DA': 'HUB  ·  ALWAYS ON',
     'MAKROS  F1–F6 · M3': 'MACROS  F1–F6 · M3',
+    'MAKROS  F1–F6 · M3 · CONTROLLER L3+R3': 'MACROS  F1–F6 · M3 · CONTROLLER L3+R3',
     'HOTKEYS  ·  F10 IN GTA = BEITRETEN': 'HOTKEYS  ·  F10 IN GTA = JOIN',
     'Chat schreiben + Karte': 'Write in chat + map',
     'Chat-Overlay ein/aus': 'Chat overlay on/off',

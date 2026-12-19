@@ -79,7 +79,7 @@ text that stays readable on any background.
 
 | | |
 |---|---|
-| **Macros** | F1 snacks, F2 armor, F3 store car, F5/F6 Sparrow, middle mouse button = GTA instant stop. Only active while GTA runs. |
+| **Macros** | F1 snacks, F2 armor, F3 store car, F5/F6 Sparrow, middle mouse button or both controller sticks pressed in (L3 + R3) = GTA instant stop. Only active while GTA runs. |
 | **Fullscreen / Window** | One click switches GTA between borderless fullscreen and a 1024 × 768 window (through GTA's own menu). |
 | **Mute / minimize GTA** | Buttons in the sidebar – mute affects only GTA, in the Windows volume mixer. |
 | **Anti-Save** | F9: a firewall rule keeps GTA away from the save server so you can replay a heist finale. Steps and heist list are on the page. This is an exploit – according to VaultOps, frequent use can lead to action against the account. |
@@ -150,6 +150,7 @@ py -3.12 -m venv .venv
 |---|---|
 | F1 F2 F3 F5 F6 | Macros (only while GTA runs and macros are on) |
 | Middle mouse button | GTA instant stop (F5, Esc) – only while GTA is in front, otherwise a normal middle click |
+| Controller L3 + R3 | GTA instant stop – both sticks pressed in at the same time (Xbox controller, XInput), only while GTA is in front |
 | T | Crew chat: type (only while GTA is in front and the channel mirror is on; Shift+T stays normal) |
 | F9 | Anti-Save on/off (rising tone = on, falling = off, low = error) |
 | F2 | Panic while Arena Grind runs: closes GTA + script |

@@ -80,7 +80,7 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 
 | | |
 |---|---|
-| **Makros** | F1 Snacks, F2 Panzerung, F3 Auto einlagern, F5/F6 Sparrow, mittlere Maustaste = GTA Instant Stop. Nur aktiv, wenn GTA läuft. |
+| **Makros** | F1 Snacks, F2 Panzerung, F3 Auto einlagern, F5/F6 Sparrow, mittlere Maustaste oder beide Controller-Sticks reingedrückt (L3 + R3) = GTA Instant Stop. Nur aktiv, wenn GTA läuft. |
 | **Vollbild / Fenster** | Ein Klick schaltet GTA zwischen randlosem Vollbild und Fenster 1024 × 768 um (über GTAs eigenes Menü). |
 | **GTA stumm / minimieren** | Knöpfe in der Seitenleiste – stumm nur für GTA, im Windows-Lautstärkemixer. |
 | **Anti-Save** | F9: eine Firewall-Regel hält GTA vom Speicher-Server fern, damit du ein Heist-Finale wiederholen kannst. Ablauf und Heist-Liste stehen auf der Seite. Ist ein Exploit – häufige Nutzung kann laut VaultOps zu Maßnahmen gegen das Konto führen. |
@@ -153,6 +153,7 @@ py -3.12 -m venv .venv
 |---|---|
 | F1 F2 F3 F5 F6 | Makros (nur wenn GTA läuft und die Makros an sind) |
 | Mittlere Maustaste | GTA Instant Stop (F5, Esc) – nur wenn GTA vorne ist, sonst normaler Mittelklick |
+| Controller L3 + R3 | GTA Instant Stop – beide Sticks gleichzeitig reindrücken (Xbox-Controller, XInput), nur wenn GTA vorne ist |
 | T | Crew-Chat: schreiben (nur mit GTA vorne und Kanal-Spiegel an; Umschalt+T bleibt normal) |
 | F9 | Anti-Save an/aus (Ton hoch = an, runter = aus, tief = Fehler) |
 | F2 | Panik, solange Arena-Grind läuft: GTA + Skript zu |
