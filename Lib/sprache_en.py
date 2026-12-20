@@ -965,6 +965,7 @@ EN.update({
     'Nicht im Crew-Kanal – nichts gesendet': 'Not in the crew channel – nothing sent',
     'Kein Eingabefeld (darfst du dort schreiben?) – nichts gesendet': 'No message box (are you allowed to write there?) – nothing sent',
     'Im Discord-Eingabefeld steht schon Text – nichts gesendet': 'There is already text in the Discord message box – nothing sent',
+    'Alter Text im Discord-Feld ließ sich nicht löschen – nichts gesendet': "Old text in the Discord box couldn't be cleared – nothing sent",
     'Eingabefeld nicht erreichbar – nichts gesendet': 'Message box not reachable – nothing sent',
     'Text kam nicht richtig an – nicht abgeschickt': "Text didn't arrive correctly – not sent",
     '{1} startet, sobald GTA nicht vorne ist': '{1} starts as soon as GTA is not in front',

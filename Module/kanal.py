@@ -949,14 +949,21 @@ def _c_waehlen(r, index: int) -> None:
     zeit.schlafen(C_NACH_WAHL)
 
 
-def _c_leeren(r) -> None:
-    winapi.taste_senden(r, 0x1B)
+def _c_leeren(r, feld=None) -> None:
+    """Feld leeren ohne Fokus: Backspace und Entf – so ist egal, wo der Cursor steht. Mit feld (Punkt im Feld)
+    ohne Esc, dafür vor jeder Runde ins Feld klicken (Esc nimmt Discord sonst manchmal den Fokus aus dem Feld)."""
+    if feld is None:
+        winapi.taste_senden(r, 0x1B)
     for _ in range(3):
         n = len(_c_feld())
         if not n:
             return
+        if feld is not None:
+            winapi.klick_senden(r, *feld)
+            zeit.schlafen(H_NACH_KLICK)
         for _ in range(n + 10):
             winapi.taste_senden(r, 0x08)
+            winapi.taste_senden(r, 0x2E, erweitert=True)  # Entf (erweitert – sonst ist es die Ziffernblock-Taste)
             zeit.schlafen(8)
         zeit.schlafen(250)
 
@@ -1263,15 +1270,19 @@ def _senden_hintergrund(h, text: str) -> None:
         if d["feld_frei"] is None:
             _meldung(ue("Kein Eingabefeld (darfst du dort schreiben?) – nichts gesendet"), "warn")
             return
-        if not d["feld_frei"]:
-            _meldung(ue("Im Discord-Eingabefeld steht schon Text – nichts gesendet"), "warn")
-            return
+        voll = not d["feld_frei"]                    # Wunsch 20.12.: alter Text im Feld wird gelöscht, nicht abgebrochen
         p = _leser.feld_mitte()
     if not p:
         _meldung(ue("Eingabefeld nicht erreichbar – nichts gesendet"), "warn")
         return
     winapi.klick_senden(r, *p)
     zeit.schlafen(H_NACH_KLICK)
+    if voll or _c_feld():
+        _c_leeren(r, p)
+        if _c_feld():
+            _meldung(ue("Alter Text im Discord-Feld ließ sich nicht löschen – nichts gesendet"), "warn")
+            return
+        protokoll("Kanal-Spiegel: alten Text im Discord-Eingabefeld gelöscht")
     winapi.zeichen_senden(r, text, H_ZEICHEN)
     ende = zeit.jetzt() + NACH_EINGABE_MAX
     while not _gleich(_c_feld(), text) and zeit.jetzt() < ende:
@@ -1358,9 +1369,6 @@ def _senden_uia_los(h, text: str, antwort: dict | None) -> str:
         if d["feld_frei"] is None:
             _meldung(ue("Kein Eingabefeld (darfst du dort schreiben?) – nichts gesendet"), "warn")
             return ""
-        if not d["feld_frei"]:
-            _meldung(ue("Im Discord-Eingabefeld steht schon Text – nichts gesendet"), "warn")
-            return ""
         _sperren_an()
         winapi.aktivieren(h)
         ende = zeit.jetzt() + FOKUS_MAX
@@ -1393,9 +1401,12 @@ def _senden_uia_los(h, text: str, antwort: dict | None) -> str:
         if not _leser.feld_fokus():
             _meldung(ue("Eingabefeld nicht erreichbar – nichts gesendet"), "warn")
             return art
-        if _leser.feld_text():
-            _meldung(ue("Im Discord-Eingabefeld steht schon Text – nichts gesendet"), "warn")
-            return art
+        if _leser.feld_text():                    # Wunsch 20.12.: alter Text im Feld -> löschen, dann senden
+            _feld_leeren()
+            if not _warte_leer(800):
+                _meldung(ue("Alter Text im Discord-Feld ließ sich nicht löschen – nichts gesendet"), "warn")
+                return art
+            protokoll("Kanal-Spiegel: alten Text im Discord-Eingabefeld gelöscht")
         winapi.text_unicode(text)
         ende = zeit.jetzt() + NACH_EINGABE_MAX
         while not _gleich(_leser.feld_text(), text) and zeit.jetzt() < ende:
