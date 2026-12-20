@@ -3378,6 +3378,15 @@ class HubFenster(QWidget):
         winapi.immer_oben(h, not winapi.ist_immer_oben(h))
         self.aktualisieren()
 
+    def moveEvent(self, e) -> None:
+        """Wunsch 20.12.: Stelle merken (verzögert – beim Ziehen kommen viele Bewegungen)."""
+        super().moveEvent(e)
+        if not hasattr(self, "_lage_uhr"):
+            self._lage_uhr = QTimer(self)
+            self._lage_uhr.setSingleShot(True)
+            self._lage_uhr.timeout.connect(self.hub.lage_merken)
+        self._lage_uhr.start(600)
+
     def closeEvent(self, e) -> None:
         """X am Fenster: nur ausblenden – der Hub läuft im Tray weiter."""
         if self.hub.beendet:
@@ -4368,6 +4377,8 @@ class Hub(QObject):
     # --- Fenster / Tray --------------------------------------------------------
     def zeigen(self) -> None:
         f = self.fenster
+        if not getattr(f, "_platziert", False):         # Wunsch 20.12.: gemerkte Stelle, sonst Mitte des GTA-Bildschirms
+            self._fenster_platzieren(f)
         f.show()
         f.setWindowState(f.windowState() & ~Qt.WindowState.WindowMinimized)
         dunkel(f, False)                         # normale Fenster sind unter Win 11 schon rund
@@ -4501,6 +4512,42 @@ class Hub(QObject):
         self._fenster_neu_bauen()
         protokoll("Fenstergröße: " + groesse_text(name))
 
+    def _fenster_platzieren(self, f) -> None:
+        """Wunsch 20.12.: Nach Umschalt+F12 / Neustart an derselben Stelle wie zuletzt. Ohne gemerkte Stelle (oder liegt
+        sie auf keinem Bildschirm mehr): mittig auf dem Bildschirm, auf dem GTA läuft (sonst Hauptbildschirm)."""
+        f._platziert = True
+        pos = None
+        try:
+            x, y = (int(v) for v in ini.lesen(pfade.daten("hub.ini"), "Hub", "Lage", "").split(","))
+            sc = QApplication.screenAt(QPoint(x + f.width() // 2, y + 20))
+            if sc is not None:                           # Titelleiste muss erreichbar sein
+                geo = sc.availableGeometry()
+                pos = QPoint(max(geo.left(), min(x, geo.right() + 1 - f.width())),
+                             max(geo.top(), min(y, geo.bottom() + 1 - min(f.height(), geo.height()))))
+        except ValueError:
+            pass
+        if pos is None:
+            sc = None
+            m = winapi.monitor_von(winapi.gta_fenster())  # Monitor von GTA (echte Pixel) -> passender Qt-Bildschirm
+            if m:
+                sc = next((q for q in QApplication.screens()
+                           if (q.geometry().x(), q.geometry().y()) == (m[0], m[1])), None) \
+                    or QApplication.screenAt(QPoint(m[0] + 20, m[1] + 20))
+            geo = (sc or QApplication.primaryScreen()).availableGeometry()
+            pos = QPoint(geo.x() + (geo.width() - f.width()) // 2, geo.y() + max(0, (geo.height() - f.height() - 32) // 2))
+        f.move(pos)
+
+    def lage_merken(self) -> None:
+        """Stelle des Hub-Fensters merken (nach dem Verschieben, kurz verzögert)."""
+        f = self.fenster
+        if not getattr(f, "_platziert", False) or not f.isVisible() or f.isMinimized():
+            return
+        try:
+            pfade.daten_anlegen()
+            ini.schreiben(pfade.daten("hub.ini"), "Hub", "Lage", f"{f.x()},{f.y()}")
+        except OSError:
+            pass
+
     def _fenster_neu_bauen(self) -> None:
         """Gleiche Seite, gleiche Stelle (aber ganz auf dem Bildschirm), „Immer oben“ bleibt."""
         alt = self.fenster
@@ -4511,6 +4558,7 @@ class Hub(QObject):
         geo = (QApplication.screenAt(pos + QPoint(20, 20)) or QApplication.primaryScreen()).availableGeometry()
         neu.move(max(geo.left(), min(pos.x(), geo.right() + 1 - neu.width())),
                  max(geo.top(), min(pos.y(), geo.bottom() + 1 - neu.height() - 40)))
+        neu._platziert = True
         alt.hide()
         alt.deleteLater()
         self.zeigen()

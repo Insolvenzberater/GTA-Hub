@@ -875,7 +875,7 @@ class ChatOverlay(QWidget):
             ww = woerter(z)
             # Nur Smileys (wie Discords „Jumbo“): groß – sonst etwas größer als die Schrift
             jumbo = bool(ww) and len(ww) <= 8 and all(fb_ == BILD for _w, fb_ in ww)
-            ek = ft.height() * (1.9 if jumbo else 1.08)
+            ek = ft.height() * (2.4 if jumbo else 1.45)    # Wunsch 20.12.: größer, damit man sie gut erkennt
 
             def pille(w_, fb_):                          # Breite einer @Erwähnungs-Pille samt Abstand (wie unten)
                 if fb_ == BILD:
@@ -896,7 +896,9 @@ class ChatOverlay(QWidget):
                 alle[-1] = letzte
             for zeile in alle:
                 zeilen_n += 1
-                y += ft.ascent()
+                # Zeile mit Server-Smiley: oben/unten etwas Luft, damit das größere Bild nicht in Nachbarzeilen ragt
+                luft = (ek - ft.height()) / 2 if not jumbo and any(fb_ == BILD for _w, fb_ in zeile) else 0.0
+                y += luft + ft.ascent()
                 x = links
                 for wort, fb in zeile:
                     if fb == BILD:                       # Server-Smiley als Bild, mittig auf der Zeile (Wunsch 20.12.)
@@ -926,7 +928,7 @@ class ChatOverlay(QWidget):
                             teile.append(("t", t))
                         x += t.breite
                 letzte = (x, y)
-                y += ft.descent() + 1 * s
+                y += ft.descent() + 1 * s + luft
                 if jumbo:
                     y += ek - ft.height() + 3 * s
         if n.get("bearbeitet"):
