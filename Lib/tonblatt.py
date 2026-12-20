@@ -1,0 +1,502 @@
+"""Wunsch 20.12.: Auswahl-Karten direkt im Hub-Fenster statt Windows-Menüs (QMenu).
+
+Menüs sind eigene Popup-Fenster: sie können am Bildschirmrand abgeschnitten werden, flackern beim Neuaufbau und
+fühlen sich fremd an. Diese Karten sind ein Teil des Hub-Fensters, im Stil der Commend-Meldung (dunkles Glas,
+Verlaufsrahmen Türkis → Blau), blenden weich ein und lassen sich mit Klick daneben, ✕ oder Esc schließen.
+
+- TonBlatt: Chat-Töne an/aus, Server-Smileys/Bilder an/aus und für jede Art (neue Nachricht, Erwähnung,
+  sucht Hilfe) die Ton-Auswahl als Spalte. Klick wählt und spielt vor, ▶ spielt nur vor.
+- ListenAuswahl: schlanke Liste unter einem Feld (z. B. die gespeicherten Discord-Kanäle).
+"""
+import os
+
+from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
+from PySide6.QtGui import QBrush, QColor, QFontMetricsF, QLinearGradient, QPainter, QPainterPath, QPen
+from PySide6.QtWidgets import QWidget
+
+from . import klang, zeit
+from .sprache import ue
+from .ui import schrift
+
+TUERKIS, BLAU = QColor("#22D3EE"), QColor("#3B82F6")
+ARTEN = (("neu", "NEUE NACHRICHT", "jede neue Nachricht im Kanal", QColor("#22D3EE")),
+         ("erwaehnt", "ERWÄHNUNG / ANTWORT", "@dich oder eine Antwort an dich", QColor("#60A5FA")),
+         ("gesuch", "SUCHT HILFE", "LF3, need help …", QColor("#F5B642")))
+
+
+def _glas(p: QPainter, r: QRectF, rund: float, rahmen: float = 1.6, schein: bool = True) -> None:
+    """Dunkle Glas-Karte mit Verlaufsrahmen (wie Commend-Meldung / HubHinweis)."""
+    if schein:                                            # leiser Schatten / Schein drumherum
+        for i, a in ((10, 18), (6, 26), (3, 34)):
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(0, 0, 0, a))
+            p.drawRoundedRect(r.adjusted(-i, -i + 4, i, i + 4), rund + i, rund + i)
+    g = QLinearGradient(0, r.top(), 0, r.bottom())
+    g.setColorAt(0, QColor(30, 35, 46, 252))
+    g.setColorAt(1, QColor(15, 18, 25, 252))
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QBrush(g))
+    p.drawRoundedRect(r, rund, rund)
+    rg = QLinearGradient(r.left(), r.top(), r.right(), r.bottom())
+    rg.setColorAt(0, QColor(0x22, 0xD3, 0xEE, 220))
+    rg.setColorAt(1, QColor(0x3B, 0x82, 0xF6, 160))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.setPen(QPen(QBrush(rg), rahmen))
+    p.drawRoundedRect(r, rund, rund)
+
+
+def _mit(c: QColor, a: int) -> QColor:
+    c = QColor(c)
+    c.setAlpha(max(0, min(255, int(a))))
+    return c
+
+
+class _Blatt(QWidget):
+    """Grundlage: deckt das ganze Hub-Fenster ab, blendet weich ein/aus, Klick daneben / Esc schließt."""
+    EIN, AUS = 170, 130
+    ABDUNKELN = 150
+
+    def __init__(self, eltern: QWidget):
+        super().__init__(eltern)
+        self.setMouseTracking(True)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self._a, self._seit, self._zu = 0.0, 0.0, False
+        self._hover = None
+        self._uhr = QTimer(self)
+        self._uhr.timeout.connect(self._tick)
+        self.hide()
+
+    # --- auf / zu -------------------------------------------------------------------------------------------
+    def zeigen(self) -> None:
+        self.setGeometry(self.parentWidget().rect())
+        self._zu, self._seit = False, zeit.jetzt()
+        self.show()
+        self.raise_()
+        self.setFocus()
+        self._uhr.start(16)
+        self.update()
+
+    def schliessen(self) -> None:
+        if self._zu or not self.isVisible():
+            return
+        self._zu, self._seit = True, zeit.jetzt()
+        self._uhr.start(16)
+
+    def _tick(self) -> None:
+        t = zeit.jetzt() - self._seit
+        if self._zu:
+            self._a = max(0.0, 1 - t / self.AUS)
+            if self._a <= 0:
+                self._uhr.stop()
+                self.hide()
+                self.zu()
+                return
+        else:
+            self._a = 1 - (1 - min(1.0, t / self.EIN)) ** 3
+            if t >= self.EIN:
+                self._uhr.stop()
+        self.update()
+
+    def zu(self) -> None:
+        """Nach dem Ausblenden (für Unterklassen)."""
+
+    def keyPressEvent(self, e) -> None:
+        if e.key() == Qt.Key.Key_Escape:
+            self.schliessen()
+            return
+        super().keyPressEvent(e)
+
+    def karte(self) -> QRectF:
+        raise NotImplementedError
+
+    def treffer(self, pos: QPointF):
+        return None
+
+    def klick(self, ziel) -> None:
+        pass
+
+    def mouseMoveEvent(self, e) -> None:
+        h = self.treffer(e.position())
+        if h != self._hover:
+            self._hover = h
+            self.setCursor(Qt.CursorShape.PointingHandCursor if h is not None else Qt.CursorShape.ArrowCursor)
+            self.update()
+
+    def leaveEvent(self, e) -> None:
+        self._hover = None
+        self.update()
+
+    def mousePressEvent(self, e) -> None:
+        if self._zu:
+            return
+        pos = e.position()
+        if not self.karte().contains(pos):
+            self.schliessen()
+            return
+        ziel = self.treffer(pos)
+        if ziel is not None:
+            self.klick(ziel)
+            self.update()
+
+    def resizeEvent(self, e) -> None:
+        self.update()
+
+
+class TonBlatt(_Blatt):
+    """Chat-Töne & Bilder: zwei Schalter oben, darunter je Art eine Spalte mit allen Tönen."""
+
+    def __init__(self, eltern: QWidget, ton_an, ton_umschalten, smileys_an, smileys_umschalten, eigene_datei,
+                 nach_aenderung=None):
+        super().__init__(eltern)
+        self.ton_an, self.ton_umschalten = ton_an, ton_umschalten
+        self.smileys_an, self.smileys_umschalten = smileys_an, smileys_umschalten
+        self.eigene_datei, self.nach_aenderung = eigene_datei, nach_aenderung
+        self._ziele = []                                  # (rect, ziel) – beim Zeichnen gesammelt
+
+    def zu(self) -> None:
+        if self.nach_aenderung:
+            self.nach_aenderung()
+
+    # --- Maße ------------------------------------------------------------------------------------------------
+    def _mass(self):
+        w, h = self.width(), self.height()
+        klein = h < 760
+        s = 1.0 if klein else min(1.5, h / 760)
+        zeilen = len(klang.TOENE) + 1
+        zh = 26 * s
+        kopf = 50 * s + 64 * s + 18 * s + 44 * s          # Titel, Schalter, Linie, Spaltenkopf
+        fuss = 34 * s
+        pad = 22 * s
+        noetig = pad * 2 + kopf + zeilen * (zh + 4 * s) + fuss
+        if noetig > h - 30:                               # passt nicht: Zeilen etwas enger
+            zh = max(20.0, (h - 30 - pad * 2 - kopf - fuss) / zeilen - 4 * s)
+            noetig = pad * 2 + kopf + zeilen * (zh + 4 * s) + fuss
+        kb = min(w - 40, 820 * s)
+        kh = min(h - 24, noetig)
+        r = QRectF((w - kb) / 2, (h - kh) / 2, kb, kh)
+        return r, s, zh, pad
+
+    def karte(self) -> QRectF:
+        return self._mass()[0]
+
+    def treffer(self, pos: QPointF):
+        for r, z in reversed(self._ziele):
+            if r.contains(pos):
+                if z[0] == "ton" and not self.ton_an():
+                    return None
+                return z
+        return None
+
+    def klick(self, ziel) -> None:
+        art = ziel[0]
+        if art == "zu":
+            self.schliessen()
+        elif art == "ton_an":
+            self.ton_umschalten()
+        elif art == "smileys":
+            self.smileys_umschalten()
+        elif art == "ton":
+            _a, wer, schl, nur_hoeren = ziel
+            if schl == klang.EIGEN and (not nur_hoeren or not klang.eigen_datei(wer)):
+                self.eigene_datei(wer)                    # Datei-Dialog (Windows) – danach neu zeichnen
+                self.setFocus()
+            elif nur_hoeren:
+                klang.spielen(schl, wer)
+            else:
+                klang.wahl_setzen(wer, schl)
+                klang.spielen(schl, wer)
+            if self.nach_aenderung:
+                self.nach_aenderung()
+
+    # --- Zeichnen --------------------------------------------------------------------------------------------
+    def paintEvent(self, e) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+        a = self._a
+        p.fillRect(self.rect(), QColor(6, 8, 12, int(self.ABDUNKELN * a)))
+        r, s, zh, pad = self._mass()
+        p.setOpacity(a)
+        p.translate(0, 10 * s * (1 - a))                   # gleitet beim Einblenden leicht hoch
+        self._ziele = []
+        _glas(p, r, 16 * s, 1.8)
+        x0, y = r.left() + pad, r.top() + pad
+        innen = r.width() - 2 * pad
+        hv = self._hover
+
+        # Kopf: Abzeichen, Titel, Untertitel, ✕
+        d = 34 * s
+        k = QRectF(x0, y, d, d)
+        kg = QLinearGradient(k.topLeft(), k.bottomRight())
+        kg.setColorAt(0, TUERKIS)
+        kg.setColorAt(1, BLAU)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QBrush(kg))
+        p.drawEllipse(k)
+        self._glocke(p, k, s)
+        p.setFont(schrift(13 * s, 800))
+        p.setPen(QColor("#F4F7FA"))
+        tx = x0 + d + 12 * s
+        p.drawText(QRectF(tx, y - 2 * s, innen, 22 * s), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
+                   ue("Chat-Töne & Bilder"))
+        p.setFont(schrift(9 * s))
+        p.setPen(QColor("#8C97A6"))
+        p.drawText(QRectF(tx, y + 18 * s, innen, 18 * s), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
+                   ue("Was du über GTA hörst und siehst, wenn im Crew-Kanal etwas passiert"))
+        zk = QRectF(r.right() - pad - 28 * s, y + 3 * s, 28 * s, 28 * s)
+        p.setBrush(QColor(255, 255, 255, 34 if hv == ("zu",) else 14))
+        p.setPen(QPen(QColor(255, 255, 255, 40), 1))
+        p.drawEllipse(zk)
+        p.setPen(QPen(QColor("#DCE3EA"), 1.8 * s, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        m, q = zk.center(), 5 * s
+        p.drawLine(QPointF(m.x() - q, m.y() - q), QPointF(m.x() + q, m.y() + q))
+        p.drawLine(QPointF(m.x() + q, m.y() - q), QPointF(m.x() - q, m.y() + q))
+        self._ziele.append((zk.adjusted(-4, -4, 4, 4), ("zu",)))
+        y += 50 * s
+
+        # Schalter-Karten
+        gap = 12 * s
+        sb = (innen - gap) / 2
+        an = self.ton_an()
+        for i, (ziel, titel, unter, wert) in enumerate((
+                (("ton_an",), ue("Töne über GTA"), ue("Leiser Ton bei neuen Nachrichten, markanter bei @dich"), an),
+                (("smileys",), ue("Server-Smileys & Bilder"), ue("Eigene Smileys und gepostete Bilder im Chat zeigen"),
+                 self.smileys_an()))):
+            sr = QRectF(x0 + i * (sb + gap), y, sb, 52 * s)
+            self._schalter_karte(p, sr, s, titel, unter, wert, hv == ziel)
+            self._ziele.append((sr, ziel))
+        y += 64 * s
+        p.setPen(QPen(QColor(255, 255, 255, 22), 1))
+        p.drawLine(QPointF(x0, y + 6 * s), QPointF(x0 + innen, y + 6 * s))
+        y += 18 * s
+
+        # Spalten
+        p.save()
+        if not an:
+            p.setOpacity(a * 0.38)
+        sw = (innen - 2 * gap) / 3
+        for i, (art, titel, bsp, farbe) in enumerate(ARTEN):
+            cx = x0 + i * (sw + gap)
+            self._spalte(p, QRectF(cx, y, sw, 0), s, zh, art, ue(titel), ue(bsp), farbe, an)
+        p.restore()
+        y = r.bottom() - pad - 16 * s
+        p.setFont(schrift(8.5 * s))
+        p.setPen(QColor("#6B7480"))
+        p.drawText(QRectF(x0, y, innen, 18 * s), int(Qt.AlignmentFlag.AlignCenter),
+                   ue("Klick wählt den Ton und spielt ihn vor  ·  ▶ nur anhören  ·  Esc oder Klick daneben schließt")
+                   if an else ue("Töne sind aus – oben einschalten, dann kannst du sie auswählen"))
+        p.end()
+
+    def _glocke(self, p: QPainter, k: QRectF, s: float) -> None:
+        """Kleine Glocke (gezeichnet, nicht als Emoji – sieht überall gleich aus)."""
+        c = k.center()
+        w, h = k.width() * 0.42, k.height() * 0.40
+        path = QPainterPath()
+        top = c.y() - h * 0.62
+        path.moveTo(c.x() - w / 2, c.y() + h * 0.38)
+        path.cubicTo(c.x() - w * 0.40, c.y() + h * 0.10, c.x() - w * 0.48, top, c.x(), top)
+        path.cubicTo(c.x() + w * 0.48, top, c.x() + w * 0.40, c.y() + h * 0.10, c.x() + w / 2, c.y() + h * 0.38)
+        path.closeSubpath()
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor("#FFFFFF"))
+        p.drawPath(path)
+        p.drawRoundedRect(QRectF(c.x() - w * 0.62, c.y() + h * 0.32, w * 1.24, h * 0.16), 2, 2)
+        p.drawEllipse(QRectF(c.x() - h * 0.13, c.y() + h * 0.50, h * 0.26, h * 0.26))
+
+    def _schalter_karte(self, p, r, s, titel, unter, wert, hover) -> None:
+        p.setPen(QPen(QColor(255, 255, 255, 40 if hover else 22), 1))
+        p.setBrush(QColor(255, 255, 255, 16 if hover else 8))
+        p.drawRoundedRect(r, 11 * s, 11 * s)
+        sw, sh = 40 * s, 22 * s
+        sr = QRectF(r.right() - 14 * s - sw, r.center().y() - sh / 2, sw, sh)
+        if wert:
+            g = QLinearGradient(sr.topLeft(), sr.topRight())
+            g.setColorAt(0, TUERKIS)
+            g.setColorAt(1, BLAU)
+            p.setBrush(QBrush(g))
+            p.setPen(Qt.PenStyle.NoPen)
+        else:
+            p.setBrush(QColor(255, 255, 255, 26))
+            p.setPen(QPen(QColor(255, 255, 255, 40), 1))
+        p.drawRoundedRect(sr, sh / 2, sh / 2)
+        kd = sh - 6 * s
+        kx = sr.right() - 3 * s - kd if wert else sr.left() + 3 * s
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor("#FFFFFF") if wert else QColor("#B7BEC8"))
+        p.drawEllipse(QRectF(kx, sr.top() + 3 * s, kd, kd))
+        tl = r.left() + 14 * s
+        tb = sr.left() - tl - 10 * s
+        p.setFont(schrift(10 * s, 700))
+        p.setPen(QColor("#EEF2F6") if wert else QColor("#AAB2BD"))
+        p.drawText(QRectF(tl, r.top() + 8 * s, tb, 18 * s), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
+                   titel)
+        f = schrift(8.5 * s)
+        p.setFont(f)
+        p.setPen(QColor("#7D8794"))
+        p.drawText(QRectF(tl, r.top() + 27 * s, tb, 16 * s), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
+                   QFontMetricsF(f).elidedText(unter, Qt.TextElideMode.ElideRight, tb))
+
+    def _spalte(self, p, r, s, zh, art, titel, bsp, farbe, an) -> None:
+        x, y, w = r.left(), r.top(), r.width()
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(farbe)
+        p.drawEllipse(QRectF(x + 2 * s, y + 5 * s, 8 * s, 8 * s))
+        p.setFont(schrift(8.5 * s, 800))
+        p.setPen(_mit(farbe, 235))
+        p.drawText(QRectF(x + 16 * s, y, w - 16 * s, 18 * s), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
+                   titel)
+        f = schrift(8 * s)
+        p.setFont(f)
+        p.setPen(QColor("#6F7884"))
+        p.drawText(QRectF(x + 16 * s, y + 17 * s, w - 16 * s, 16 * s),
+                   int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
+                   QFontMetricsF(f).elidedText(bsp, Qt.TextElideMode.ElideRight, w - 16 * s))
+        y += 44 * s
+        jetzt = klang.wahl(art)
+        eigen = klang.eigen_datei(art)
+        eintraege = [(schl, ue(name)) for schl, (name, _e) in klang.TOENE.items()]
+        eintraege.append((klang.EIGEN, ue("Eigene Datei: {1}", os.path.basename(eigen)) if eigen
+                          else ue("＋  Eigene Datei (WAV/MP3) …")))
+        hv = self._hover
+        for schl, name in eintraege:
+            zr = QRectF(x, y, w, zh)
+            gew = schl == jetzt
+            hover = an and hv is not None and hv[0] == "ton" and hv[1] == art and hv[2] == schl
+            rund = min(9 * s, zh / 2)
+            if gew:
+                g = QLinearGradient(zr.topLeft(), zr.topRight())
+                g.setColorAt(0, _mit(farbe, 70))
+                g.setColorAt(1, _mit(farbe, 22))
+                p.setBrush(QBrush(g))
+                p.setPen(QPen(_mit(farbe, 210), 1.3))
+            elif hover:
+                p.setBrush(QColor(255, 255, 255, 16))
+                p.setPen(QPen(QColor(255, 255, 255, 30), 1))
+            else:
+                p.setBrush(QColor(255, 255, 255, 5))
+                p.setPen(Qt.PenStyle.NoPen)
+            p.drawRoundedRect(zr.adjusted(0.5, 0.5, -0.5, -0.5), rund, rund)
+            # Auswahl-Punkt links
+            d = min(14 * s, zh - 8)
+            kr = QRectF(x + 9 * s, zr.center().y() - d / 2, d, d)
+            if gew:
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(farbe)
+                p.drawEllipse(kr)
+                p.setPen(QPen(QColor("#0B0E13"), 1.7 * s, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
+                              Qt.PenJoinStyle.RoundJoin))
+                c = kr.center()
+                p.drawPolyline([QPointF(c.x() - d * 0.24, c.y() + d * 0.02), QPointF(c.x() - d * 0.06, c.y() + d * 0.20),
+                                QPointF(c.x() + d * 0.26, c.y() - d * 0.18)])
+            else:
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.setPen(QPen(QColor(255, 255, 255, 70 if hover else 45), 1.3))
+                p.drawEllipse(kr.adjusted(1, 1, -1, -1))
+            # ▶ anhören rechts (nicht bei „Kein Ton“)
+            pr = None
+            if schl != "aus" and (schl != klang.EIGEN or eigen):
+                pd = min(20 * s, zh - 6)
+                pr = QRectF(zr.right() - 6 * s - pd, zr.center().y() - pd / 2, pd, pd)
+                ph = an and hv == ("ton", art, schl, True)
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(_mit(farbe, 90) if ph else QColor(255, 255, 255, 22 if (hover or gew) else 10))
+                p.drawEllipse(pr)
+                c, q = pr.center(), pd * 0.22
+                tri = QPainterPath()
+                tri.moveTo(c.x() - q * 0.7, c.y() - q)
+                tri.lineTo(c.x() + q, c.y())
+                tri.lineTo(c.x() - q * 0.7, c.y() + q)
+                tri.closeSubpath()
+                p.setBrush(QColor("#FFFFFF") if ph else QColor(255, 255, 255, 170 if (hover or gew) else 90))
+                p.drawPath(tri)
+            tl = kr.right() + 9 * s
+            tb = (pr.left() if pr else zr.right()) - tl - 6 * s
+            f = schrift(9 * s, 700 if gew else 400)
+            fm = QFontMetricsF(f)
+            p.setFont(f)
+            p.setPen(QColor("#FFFFFF") if gew else QColor("#C5CCD5") if hover else QColor("#A6AEB9"))
+            text = fm.elidedText(name, Qt.TextElideMode.ElideRight, tb)
+            p.drawText(QRectF(tl, zr.top(), tb, zh), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), text)
+            if schl == klang.STANDARD[art]:                   # kleines „Standard“ dahinter, wenn Platz ist
+                fs = schrift(7 * s, 700)
+                ws = QFontMetricsF(fs).horizontalAdvance(ue("STANDARD")) + 10 * s
+                xs = tl + fm.horizontalAdvance(text) + 8 * s
+                if xs + ws <= tl + tb:
+                    cr = QRectF(xs, zr.center().y() - 7 * s, ws, 14 * s)
+                    p.setPen(Qt.PenStyle.NoPen)
+                    p.setBrush(QColor(255, 255, 255, 18))
+                    p.drawRoundedRect(cr, 7 * s, 7 * s)
+                    p.setFont(fs)
+                    p.setPen(QColor("#8C96A3"))
+                    p.drawText(cr, int(Qt.AlignmentFlag.AlignCenter), ue("STANDARD"))
+            self._ziele.append((zr, ("ton", art, schl, False)))
+            if pr is not None:
+                self._ziele.append((pr.adjusted(-3, -3, 3, 3), ("ton", art, schl, True)))
+            y += zh + 4 * s
+
+
+class ListenAuswahl(_Blatt):
+    """Schlanke Liste unter einem Feld (ersetzt das Dropdown-Menü). eintraege: [(text, wert, aktiv)]."""
+    ABDUNKELN = 0
+
+    def __init__(self, eltern: QWidget, anker: QWidget, eintraege, gewaehlt, leer_text: str = ""):
+        super().__init__(eltern)
+        self.anker, self.eintraege, self.gewaehlt, self.leer_text = anker, list(eintraege), gewaehlt, leer_text
+        self.zu_seit = 0.0
+
+    def zu(self) -> None:
+        self.zu_seit = zeit.jetzt()
+        self.deleteLater()
+
+    def _zeile(self) -> float:
+        return max(30.0, self.anker.height() - 2)
+
+    def karte(self) -> QRectF:
+        tl = self.anker.mapTo(self.parentWidget(), self.anker.rect().bottomLeft())
+        n = max(1, len(self.eintraege))
+        h = n * self._zeile() + 12
+        r = QRectF(tl.x(), tl.y() + 4, self.anker.width(), h)
+        if r.bottom() > self.height() - 10:                # unten kein Platz: über dem Feld öffnen
+            ob = self.anker.mapTo(self.parentWidget(), self.anker.rect().topLeft())
+            r.moveBottom(ob.y() - 4)
+        return r
+
+    def treffer(self, pos: QPointF):
+        r = self.karte()
+        if not self.eintraege or not r.contains(pos):
+            return None
+        i = int((pos.y() - r.top() - 6) // self._zeile())
+        return i if 0 <= i < len(self.eintraege) else None
+
+    def klick(self, ziel) -> None:
+        self.schliessen()
+        self.gewaehlt(self.eintraege[ziel][1])
+
+    def paintEvent(self, e) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setOpacity(self._a)
+        r = self.karte()
+        p.translate(0, -6 * (1 - self._a))
+        _glas(p, r, 10, 1.4)
+        zh = self._zeile()
+        f = schrift(9.5, 600)
+        fm = QFontMetricsF(f)
+        p.setFont(f)
+        if not self.eintraege:
+            p.setPen(QColor("#7D8794"))
+            p.drawText(r, int(Qt.AlignmentFlag.AlignCenter), self.leer_text)
+        for i, (text, _w, aktiv) in enumerate(self.eintraege):
+            zr = QRectF(r.left() + 6, r.top() + 6 + i * zh, r.width() - 12, zh)
+            if aktiv or self._hover == i:
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(QColor(0x22, 0xD3, 0xEE, 40) if aktiv else QColor(255, 255, 255, 18))
+                p.drawRoundedRect(zr, 7, 7)
+            if aktiv:
+                p.setBrush(TUERKIS)
+                p.drawEllipse(QRectF(zr.left() + 10, zr.center().y() - 3.5, 7, 7))
+            p.setPen(QColor("#FFFFFF") if aktiv else QColor("#C5CCD5") if self._hover == i else QColor("#A6AEB9"))
+            tb = zr.width() - 38
+            p.drawText(QRectF(zr.left() + 26, zr.top(), tb, zh), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
+                       fm.elidedText(text, Qt.TextElideMode.ElideRight, tb))
+        p.end()

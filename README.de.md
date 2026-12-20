@@ -38,21 +38,21 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
   bleibt, wo sie ist. Ist GTA zu, holt der Klick den Spiegel aus der Pause (die Einladung startet GTA). Braucht den
   Kanal-Spiegel.
 - **Chat-Töne:** über GTA ein sehr leiser Tropfen bei neuen Nachrichten und zwei klare Kristall-Glocken, wenn dich
-  jemand erwähnt oder dir antwortet – in Stereo mit kleinem Raumhall. Eigene Nachrichten klingen nicht. Abstellbar auf der Seite Overlay (🔔), Rechtsklick darauf wählt andere Töne: Kristall, Ping, Akkord, Harfe, Münze oder eine eigene WAV/MP3-Datei (bleibt nur bei dir).
+  jemand erwähnt oder dir antwortet – in Stereo mit kleinem Raumhall. Eigene Nachrichten klingen nicht. Auf der Seite Overlay öffnet „🔔 Töne & Bilder“ eine Karte direkt im Hub: Töne und Server-Smileys/Bilder an- und ausschalten, und für neue Nachrichten, Erwähnungen und Helfer-Gesuche nebeneinander den Ton wählen – Klick wählt und spielt vor, ▶ spielt nur vor. Zur Wahl: Tropfen, Kristall, Wasser, Ruf, Ping, Akkord, Harfe, Münze, kein Ton oder eine eigene WAV/MP3-Datei (bleibt nur bei dir).
 - **Helfer-Gesuche im Chat:** Nachrichten wie „LF3 coke“, „lf 1-2 weed“ oder „can we sell acid lab?“ bekommen einen
-  kleinen bernsteinfarbenen Chip „SUCHT HILFE“ und einen leisen Schimmer, dazu einen eigenen Ton („Ruf“, im 🔔-Menü
+  kleinen bernsteinfarbenen Chip „SUCHT HILFE“ und einen leisen Schimmer, dazu einen eigenen Ton („Ruf“, unter 🔔 Töne & Bilder
   wählbar). Neuer Ton für alle Nachrichten: „Wasser (Blubb)“.
 - **Hinweise nie am Mauszeiger:** mit GTA vorne kommt ein Hinweis als Karte über GTA (Stil der Commend-Karte), sonst
   unten im Hub-Fenster. Auch die Erklärungen der Knöpfe (Maus darüber) stehen dort statt an der Maus.
 - **Bilder im Chat:** gepostete Bilder erscheinen als Vorschau direkt im Chat – mehrere in einer Nachricht nebeneinander wie in Discords Raster (etwa 5 Zeilen hoch, mit T größer).
   Der unsichtbare Browser fotografiert jedes Bild einmal ab, solange es zu sehen ist (`Daten\Anhaenge`, die neuesten
-  400 bleiben liegen). Schalter: 🔔-Menü, „Server-Smileys und Bilder im Chat“.
+  400 bleiben liegen). Schalter: 🔔 Töne & Bilder, „Server-Smileys & Bilder“.
 - **Chat bleibt beim Raustabben:** das Chat-Overlay bleibt über GTA stehen, auch wenn ein anderes Fenster vorne ist –
   weg nur, wenn GTA minimiert ist oder ein anderes Fenster über der Chat-Fläche liegt.
 - **Server-Smileys:** die eigenen Discord-Smileys des Servers (:kekw: …) erscheinen als echtes Bild im Chat – der
   Hub fotografiert jedes einmal aus dem unsichtbaren Browser ab (liegt in `Daten\Smileys`, bleibt bei dir). Danach findet er dasselbe Smiley im
   Zwischenspeicher des unsichtbaren Browsers und nimmt die scharfe Fassung (bis 128 px, vom öffentlichen Discord-CDN).
-  Nachrichten nur aus Smileys zeigen sie groß. Bis ein Smiley einmal zu sehen war, steht ein passendes normales da. Schalter im 🔔-Menü.
+  Nachrichten nur aus Smileys zeigen sie groß. Bis ein Smiley einmal zu sehen war, steht ein passendes normales da. Schalter unter 🔔 Töne & Bilder.
 - **Karten-Overlay:** eine Webseite (z. B. eine Sammel-Karte mit Cloud-Speicher) bei T links neben dem Chat,
   angeheftet als Minimap über GTA. Ein Schalter macht das ganze Modul an oder aus, samt Minimap. Welcher Teil der
   Seite zu sehen ist, stellst du auf der Seite Overlay mit „✂ Bereich einstellen“ ein (über einem Bild der ganzen

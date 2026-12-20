@@ -37,21 +37,21 @@ text that stays readable on any background.
   and the hub then confirms the join question in GTA. Nothing comes to the front, and your mouse stays where it is.
   If GTA is closed, the click wakes the mirror from its pause (the invite starts GTA). Needs the channel mirror.
 - **Chat sounds:** over GTA, a very quiet drop for new messages and two clear crystal bells when someone mentions you or
-  replies to you – in stereo with a little room reverb. Your own messages make no sound. Can be turned off on the Overlay page (🔔); right-click it to pick other sounds: crystal, ping, chord, harp, coin or your own WAV/MP3 file (stays on your PC only).
+  replies to you – in stereo with a little room reverb. Your own messages make no sound. On the Overlay page, “🔔 Sounds & pictures” opens a card right in the hub: switch sounds and server emojis/pictures on or off, and pick a sound for new messages, mentions and help requests side by side – a click picks and plays it, ▶ just plays it. Choices: drop, crystal, water, call, ping, chord, harp, coin, none or your own WAV/MP3 file (stays on your PC only).
 - **Help requests in the chat:** messages like “LF3 coke”, “lf 1-2 weed” or “can we sell acid lab?” get a small amber
-  “LF HELP” chip and a faint amber glow, plus their own sound (“Call”, choosable in the 🔔 menu). New sound for any
+  “LF HELP” chip and a faint amber glow, plus their own sound (“Call”, choosable under 🔔 Sounds & pictures). New sound for any
   message: “Water (bubbles)”.
 - **Hints never at the mouse pointer:** with GTA in front a hint comes as a card over GTA (same style as the commend
   card), otherwise at the bottom of the hub window. Button explanations (hover) also show there instead of at the mouse.
 - **Pictures in the chat:** pictures someone posts show as a preview right in the chat – several in one message side by side, like Discord's grid (about 5 lines high, larger
   with T). The hidden browser photographs each picture once while it is on screen (`Daten\Anhaenge`, the newest 400
-  are kept). Switch: 🔔 menu, “Server emojis and pictures in chat”.
+  are kept). Switch: 🔔 Sounds & pictures, “Server emojis & pictures”.
 - **Chat stays when you tab out:** the chat overlay stays over GTA even when another window is in front – it only
   hides when GTA is minimised or another window lies over the chat area.
 - **Server emojis:** the server's own Discord emojis (:kekw: …) show as real pictures in the chat – the hub
   photographs each one once from the hidden browser (stored in `Daten\Smileys`, stays on your PC). It then finds the same emoji in the
   hidden browser's cache and swaps in the sharp version (up to 128 px, from Discord's public emoji CDN). Emoji-only
-  messages show them large. Until an emoji has been seen, a matching normal emoji stands in. Switch in the 🔔 menu.
+  messages show them large. Until an emoji has been seen, a matching normal emoji stands in. Switch under 🔔 Sounds & pictures.
 - **Map overlay:** a website (e.g. a collectibles map with cloud saving) next to the chat on T, pinned as a minimap
   over GTA. One switch turns the whole module on or off, minimap included. Which part of the page shows you set on the
   Overlay page with “✂ Set area” (over a picture of the whole page). The minimap section can also be changed on T with

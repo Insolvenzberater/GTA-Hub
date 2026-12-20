@@ -1075,7 +1075,7 @@ class HubFenster(QWidget):
         # Wunsch 20.12.: einladender – ein normaler Klick öffnet das Menü mit allem (an/aus + beide Ton-Listen)
         self.cr_ton.geklickt.connect(lambda: self.crew_ton_menue(None))
         self.cr_ton.setToolTip(ue("Töne über GTA bei neuen Nachrichten und wenn dich jemand erwähnt oder dir antwortet – "
-                                  "Klick: an/aus, Töne auswählen (mit Vorschau) und Server-Smileys als Bild"))
+                                  "Klick: an/aus, Töne auswählen und anhören, Server-Smileys und Bilder im Chat"))
         self.cr_ton.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.cr_ton.customContextMenuRequested.connect(self.crew_ton_menue)
         y += 18 + hk + 6
@@ -1205,7 +1205,7 @@ class HubFenster(QWidget):
         self.cr_spiegel.farbe(F.TUERKIS if sp else F.GEDIMMT, F.TUERKIS_BG if sp else F.BG2)
         self.cr_overlay.farbe(F.TEXT, F.BTN_NORM)
         ton = kanal.ton_an()
-        self.cr_ton.setzen((ue("🔔  Chat-Töne") if ton else ue("🔕  Chat-Töne")) + "  ▾")
+        self.cr_ton.setzen(ue("🔔  Töne & Bilder") if ton else ue("🔕  Töne & Bilder"))
         self.cr_ton.farbe(F.TUERKIS if ton else F.GEDIMMT, F.TUERKIS_BG if ton else F.BG2)
         d = kanal.daten
         self._exklusiv_hinweis = sp and ov and getattr(self.hub, "gta_exklusiv", False)
@@ -1301,20 +1301,12 @@ class HubFenster(QWidget):
         self.aktualisieren()
 
     def crew_kanal_menue(self) -> None:
-        """Dropdown der gespeicherten Kanäle – ein zweiter Klick aufs Feld schließt es."""
-        if dropdown_zu_gerade("kanaele"):
-            return
-        m = QMenu(self)
-        m.setMinimumWidth(self.cr_kbox.width())
+        """Wunsch 20.12.: gespeicherte Kanäle als Liste im Hub-Fenster (kein Windows-Menü – clippt/flackert nicht)."""
+        from .tonblatt import ListenAuswahl
         jetzt = crew._kid(crew.link())
-        liste = crew.kanaele()
-        if not liste:
-            m.addAction(ue("Noch kein Kanal – Link unten einfügen")).setEnabled(False)
-        for e in liste:
-            zeichen = "●" if crew._kid(e["link"]) == jetzt else "   "
-            m.addAction(f"{zeichen}   {crew.kanal_anzeige(e)}").triggered.connect(
-                lambda _=False, l=e["link"]: self.crew_kanal_waehlen(l))
-        dropdown_zeigen("kanaele", m, self.cr_kbox)
+        eintraege = [(crew.kanal_anzeige(e), e["link"], crew._kid(e["link"]) == jetzt) for e in crew.kanaele()]
+        ListenAuswahl(self, self.cr_kbox, eintraege, self.crew_kanal_waehlen,
+                      ue("Noch kein Kanal – Link unten einfügen")).zeigen()
 
     def crew_kanal_waehlen(self, link_: str) -> None:
         if crew.laeuft or kanal.sendet:
@@ -1450,66 +1442,17 @@ class HubFenster(QWidget):
         self.aktualisieren()
 
     def crew_ton_menue(self, pos=None) -> None:
-        """Wunsch 20.12.: einladend statt Rechtsklick – ein Klick auf „🔔 Chat-Töne ▾“ zeigt alles auf einen Blick:
-        an/aus, darunter beide Ton-Listen nebeneinander sichtbar (keine Untermenüs). Ein Ton-Klick spielt ihn vor und
-        das Menü bleibt offen, damit man weiter durchprobieren kann. Eigene Datei: wird nach Daten\\Töne kopiert."""
-        from PySide6.QtWidgets import QMenu
-        from Lib import klang
-        stil = (f"QMenu {{ background:#{F.BG2}; color:#{F.TEXT}; border:1px solid #{F.LINIE}; border-radius:8px;"
-                f" padding:6px; }}"
-                f"QMenu::item {{ padding:6px 26px 6px 28px; border-radius:5px; }}"
-                f"QMenu::item:selected {{ background:#{F.TUERKIS_BG}; color:#{F.TUERKIS}; }}"
-                f"QMenu::item:disabled {{ color:#{F.GEDIMMT}; font-weight:700; padding:10px 26px 3px 12px; }}"
-                f"QMenu::indicator {{ width:14px; height:14px; left:8px; }}"
-                f"QMenu::separator {{ height:1px; background:#{F.LINIE}; margin:6px 8px; }}")
-        ort = self.cr_ton.mapToGlobal(pos if pos is not None else QPoint(0, self.cr_ton.height() + 4))
-        while True:
-            m = QMenu(self)
-            m.setStyleSheet(stil)
-            an = kanal.ton_an()
-            schalter = m.addAction(ue("🔔  Töne an") if an else ue("🔕  Töne aus – Klick zum Einschalten"))
-            schalter.setCheckable(True)
-            schalter.setChecked(an)
-            # Wunsch 20.12.: Server-Smileys (:kekw: …) als echtes Bild im Chat statt Ersatz-Smiley
-            from Lib import emojis
-            smil = m.addAction(ue("😀  Server-Smileys und Bilder im Chat"))
-            smil.setCheckable(True)
-            smil.setChecked(emojis.an())
-            wahl = {}
-            for art, titel in (("neu", ue("NEUE NACHRICHT")), ("erwaehnt", ue("ERWÄHNUNG / ANTWORT AN DICH")),
-                               ("gesuch", ue("SUCHT HILFE (LF3, need help …)"))):
-                m.addSeparator()
-                kopf = m.addAction(titel)
-                kopf.setEnabled(False)
-                jetzt = klang.wahl(art)
-                for schl, (name, _e) in klang.TOENE.items():
-                    a = m.addAction(ue(name) + (ue("  (Standard)") if schl == klang.STANDARD[art] else ""))
-                    a.setCheckable(True)
-                    a.setChecked(schl == jetzt)
-                    a.setEnabled(an)
-                    wahl[a] = (art, schl)
-                e = m.addAction(ue("Eigene Datei (WAV/MP3) …"))
-                e.setCheckable(True)
-                e.setChecked(jetzt == klang.EIGEN)
-                e.setEnabled(an)
-                wahl[e] = (art, klang.EIGEN)
-            gewaehlt = m.exec(ort)
-            if gewaehlt is None:
-                break
-            if gewaehlt is schalter:
-                self.crew_ton_klick()
-                continue                                 # offen lassen: gleich Töne wählen
-            if gewaehlt is smil:
+        """Wunsch 20.12.: Chat-Töne & Bilder als eigene Karte im Hub-Fenster statt Menü: zwei Schalter oben, darunter
+        für neue Nachricht / Erwähnung / sucht Hilfe je eine Spalte mit allen Tönen (Klick wählt + spielt vor)."""
+        from .tonblatt import TonBlatt
+        from Lib import emojis
+        if getattr(self, "_tonblatt", None) is None:
+            def smileys_um():
                 emojis.an_setzen(not emojis.an())
                 protokoll(f"Smileys: Server-Smileys als Bild {'an' if emojis.an() else 'aus'}")
-                continue
-            art, schl = wahl[gewaehlt]
-            if schl == klang.EIGEN:
-                self._ton_waehlen(art)
-                break
-            klang.wahl_setzen(art, schl)
-            klang.spielen(schl, art)
-        self.aktualisieren()
+            self._tonblatt = TonBlatt(self, kanal.ton_an, self.crew_ton_klick, emojis.an, smileys_um,
+                                      self._ton_waehlen, self.aktualisieren)
+        self._tonblatt.zeigen()
 
     def _ton_waehlen(self, art: str) -> None:
         from PySide6.QtWidgets import QFileDialog
