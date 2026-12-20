@@ -15,6 +15,9 @@ from PySide6.QtWidgets import QWidget
 from .ui import F, Text, schrift
 
 TUERKIS, BLAU = QColor("#22D3EE"), QColor("#3B82F6")
+from .ui import AKZENT_WAHL as _AW
+if _AW == "nacht":                                    # 1.1.14: Schalter, Ringe usw. in Nachtgrün statt Blau
+    TUERKIS, BLAU = QColor("#6EE7A0"), QColor("#2FBF8A")
 
 # 1.1.8 (Wunsch 21.12.): alle Karten im Look der Konto-Karte – Glas mit Verlauf und Verlaufsrahmen.
 # Zwei Farbwelten: „gruen“ (Nachtgrün, wie die Konto-Karte) und „blau“ (Türkis → Blau, wie die Töne-Karte).
@@ -57,20 +60,50 @@ def verlauf_rahmen(r: QRectF, a1: int = 220, a2: int = 160, name=None) -> QBrush
     return QBrush(g)
 
 
+_NACHT_CACHE = {}
+
+
+def _nacht_bild(w: int, h: int, hell: float, name=None):
+    """1.1.14: Nachtgrün-Fläche pixelgenau in Gleitkomma gerechnet und auf 8 Bit mit unsichtbarem ±½-Stufen-Rauschen
+    gerundet (Dithering) – so entstehen im Dunkeln keine Kreisringe. Wird je Größe einmal gerechnet und gemerkt."""
+    key = (w, h, round(hell, 1), name or THEMA)
+    img = _NACHT_CACHE.get(key)
+    if img is not None:
+        return img
+    import numpy as np
+    from PySide6.QtGui import QImage
+    th = thema(name)
+    c1 = np.array(th["f1"], dtype=np.float32) + np.array((6, 8, 7), dtype=np.float32) * hell
+    c2 = np.array(th["f2"], dtype=np.float32)
+    w, h = max(1, w), max(1, h)
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    m = float(max(w, h))
+    s = np.clip(np.hypot(xx - w * 0.12, yy + h * 0.08) / (m * 1.15), 0, 1)
+    k = (1 - s) ** 2.2
+    farbe = c2 + (c1 - c2) * k[..., None]
+    s2 = np.clip(np.hypot(xx - w * 0.15, yy) / (m * 0.7), 0, 1)
+    ga = (13 / 255) * (1 - s2) ** 2.5                 # leiser grüner Schein oben links, mit eingerechnet
+    farbe = farbe * (1 - ga[..., None]) + np.array((110, 231, 160), dtype=np.float32) * ga[..., None]
+    rng = np.random.default_rng(w * 7919 + h)
+    farbe += (rng.random((h, w, 1), dtype=np.float32) + rng.random((h, w, 1), dtype=np.float32) - 1.0)
+    rgb = np.clip(np.rint(farbe), 0, 255).astype(np.uint8)
+    roh = np.empty((h, w, 4), dtype=np.uint8)
+    roh[..., :3] = rgb
+    roh[..., 3] = 255
+    img = QImage(roh.data, w, h, w * 4, QImage.Format.Format_RGBA8888).copy()
+    if len(_NACHT_CACHE) > 80:
+        _NACHT_CACHE.clear()
+    _NACHT_CACHE[key] = img
+    return img
+
+
 def glas_flaeche(r: QRectF, name=None, hell: float = 0.0) -> QBrush:
     th = thema(name)
-    if th.get("glanz"):                               # Nachtgrün: weicher Kreis-Verlauf aus der Ecke, sanft auslaufend
-        from PySide6.QtGui import QRadialGradient
-        g = QRadialGradient(r.left() + r.width() * 0.12, r.top() - r.height() * 0.08,
-                            max(r.width(), r.height()) * 1.15)
-        c1, c2 = th["f1"], th["f2"]
-        for i in range(13):                           # viele Stopps auf einer Ease-Kurve -> kein sichtbarer Sprung
-            s = i / 12
-            k = (1 - s) ** 2.2
-            g.setColorAt(s, QColor(int(c2[0] + (c1[0] + 6 * hell - c2[0]) * k),
-                                   int(c2[1] + (c1[1] + 8 * hell - c2[1]) * k),
-                                   int(c2[2] + (c1[2] + 7 * hell - c2[2]) * k), 252))
-        return QBrush(g)
+    if th.get("glanz"):                               # Nachtgrün: stufenloser Verlauf als fertiges Bild (1.1.14)
+        from PySide6.QtGui import QTransform
+        br = QBrush(_nacht_bild(int(r.width() + 1.999), int(r.height() + 1.999), hell, name))
+        br.setTransform(QTransform.fromTranslate(r.left(), r.top()))
+        return br
     g = QLinearGradient(r.topLeft(), r.bottomRight())
     c1, c2 = th["f1"], th["f2"]
     g.setColorAt(0, QColor(min(255, int(c1[0] + 10 * hell)), min(255, int(c1[1] + 10 * hell)),
@@ -144,14 +177,7 @@ def glanz_malen(p: QPainter, r: QRectF, rund: float, name=None) -> None:
     """Nachtgrün: feiner heller Glanz an der Oberkante und ein leiser grüner Schein oben links."""
     if not thema(name).get("glanz"):
         return
-    from PySide6.QtGui import QRadialGradient
-    rg = QRadialGradient(r.left() + r.width() * 0.15, r.top(), max(r.width(), r.height()) * 0.7)
-    for i in range(9):                                # geheimnisvoller Schein: weich, ohne Kante
-        s = i / 8
-        rg.setColorAt(s, QColor(110, 231, 160, int(13 * (1 - s) ** 2.5)))
     p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QBrush(rg))
-    p.drawRoundedRect(r.adjusted(1, 1, -1, -1), rund, rund)
     if KORN > 0:
         p.setBrush(QBrush(_koernung()))               # feines Rauschen: bricht Farbstufen im Dunkeln auf
         p.drawRoundedRect(r.adjusted(1, 1, -1, -1), rund, rund)
@@ -203,10 +229,14 @@ def kappe_malen(p: QPainter, r: QRectF, text: str, gr: float = 10.0, aktiv: bool
     p.setPen(Qt.PenStyle.NoPen)
     p.setBrush(QColor(0, 0, 0, 90))
     p.drawRoundedRect(r.adjusted(0, 2, 0, 2), 7, 7)
-    p.setBrush(QColor(44, 50, 63) if aktiv else QColor(34, 38, 48))
+    if _AW == "nacht":
+        p.setBrush(QColor(12, 26, 20) if aktiv else QColor(7, 14, 11))
+    else:
+        p.setBrush(QColor(44, 50, 63) if aktiv else QColor(34, 38, 48))
     p.drawRoundedRect(r, 7, 7)
     p.setBrush(Qt.BrushStyle.NoBrush)
-    p.setPen(QPen(QColor(255, 255, 255, 46 if aktiv else 24), 1))
+    p.setPen(QPen(QColor(110, 231, 160, 70 if aktiv else 35) if _AW == "nacht"
+                  else QColor(255, 255, 255, 46 if aktiv else 24), 1))
     p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), 7, 7)
     f = schrift(gr, 700)
     fm = QFontMetricsF(f)

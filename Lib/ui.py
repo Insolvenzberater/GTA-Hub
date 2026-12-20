@@ -59,6 +59,13 @@ AKZENT_WAHL = _akzent()
 if AKZENT_WAHL == "nacht":                     # Nachtgrün: neutrales Tiefschwarz mit Grünstich statt Blaustich
     F.BG, F.BG2, F.LINIE, F.AKTIV = "000000", "070B0A", "111915", "17211D"   # OLED: echtes Schwarz
     F.BTN_NORM = "1A2421"
+    # 1.1.14: Akzente auf Nachtgrün statt Hellblau/Türkis/Braun (Warnfarben Orange/Rot/Gelb bleiben)
+    F.TUERKIS, F.TUERKIS_BG = "5EEAB0", "0E2A20"
+    F.BLAU, F.BLAU_BG, F.BLAU_HELL = "7DD3B0", "123326", "C8F5DD"
+    F.BTN_BLAU = "17694A"
+    F.ORANGE_BG, F.ORANGE_HELL = "123326", "C8F5DD"
+    F.GEDIMMT, F.LEISE, F.AUS = "8E9C96", "6F7D77", "4E5A55"
+    F.TEXT = "E6ECE9"
 
 
 GEWICHT = {400: QFont.Weight.Normal, 600: QFont.Weight.DemiBold, 700: QFont.Weight.Bold, 800: QFont.Weight.ExtraBold}

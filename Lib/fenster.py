@@ -26,7 +26,7 @@ from .protokoll import protokoll
 from .sprache import ue
 from .karten import (CloudKachel, Griff, Karte, Kachel, Knopf, KontoKarte, ListenTafel, Navigation, ProfilKarte, Schalter, Taste,
                      TastenKachel, TastenTafel, Titelleiste, beschriften)
-from .ui import (F, chat_hintergrund, nacht_stil, Balken, Feld, Liste, MonitorAnsicht, StringFeld, Text, auswahl, dunkel, frage, hinweis, schrift,
+from .ui import (F, AKZENT_WAHL, chat_hintergrund, nacht_stil, Balken, Feld, Liste, MonitorAnsicht, StringFeld, Text, auswahl, dunkel, frage, hinweis, schrift,
                  zeilenhoehe)
 
 # Fenstergröße (Einstellungen -> Hub, Wunsch 12.12.). "klein" = das Fenster bis 1.0.0. In den großen bleiben Schrift,
@@ -313,7 +313,7 @@ class DebugListe(Liste):
             w = max(h, fm_.horizontalAdvance(nr) + 12)
             pl = QRectF(x, r.center().y() - h / 2 + 0.5, w, h)
             maler.setPen(Qt.PenStyle.NoPen)
-            maler.setBrush(QColor("#2563EB"))
+            maler.setBrush(QColor("#17694A" if AKZENT_WAHL == "nacht" else "#2563EB"))
             maler.drawRoundedRect(pl, h / 2, h / 2)
             maler.setPen(QColor("#FFFFFF"))
             maler.drawText(pl, int(Qt.AlignmentFlag.AlignCenter), nr)
@@ -341,13 +341,14 @@ class AuswahlRahmen(QStyledItemDelegate):
         maler.save()
         maler.setRenderHint(QPainter.RenderHint.Antialiasing)
         verlauf = QLinearGradient(r.topLeft(), r.topRight())
-        verlauf.setColorAt(0.0, QColor("#2563EB"))
-        verlauf.setColorAt(0.45, QColor("#1E3A8A"))
-        verlauf.setColorAt(1.0, QColor(23, 37, 84, 110))
+        verlauf.setColorAt(0.0, QColor("#17694A" if AKZENT_WAHL == "nacht" else "#2563EB"))
+        nacht = AKZENT_WAHL == "nacht"
+        verlauf.setColorAt(0.45, QColor("#0E3A2A" if nacht else "#1E3A8A"))
+        verlauf.setColorAt(1.0, QColor(8, 30, 22, 110) if nacht else QColor(23, 37, 84, 110))
         maler.setPen(Qt.PenStyle.NoPen)
         maler.setBrush(verlauf)
         maler.drawRoundedRect(r, 6, 6)
-        maler.setBrush(QColor("#BFDBFE"))                         # Kante links
+        maler.setBrush(QColor("#C8F5DD" if nacht else "#BFDBFE"))   # Kante links
         maler.drawRoundedRect(QRectF(r.left(), r.top(), 4, r.height()), 2, 2)
         basis = QFont(maler.font())
         gross = QFont(basis)
@@ -726,7 +727,7 @@ class StatusKarte(QWidget):
         self.balken.setFixedHeight(6)
         self.balken.setStyleSheet(f"QProgressBar {{ background: #{F.BG}; border: none; border-radius: 3px; }}"
                                   f"QProgressBar::chunk {{ border-radius: 3px; background: qlineargradient(x1:0, y1:0, x2:1, "
-                                  f"y2:0, stop:0 #22D3EE, stop:0.5 #A78BFA, stop:1 #F472B6); }}")
+                                  f"y2:0, {('stop:0 #6EE7A0, stop:0.5 #34D399, stop:1 #5EEAB0' if AKZENT_WAHL == 'nacht' else 'stop:0 #22D3EE, stop:0.5 #A78BFA, stop:1 #F472B6')}); }}")
         rand = 22
         b = int(w) - 2 * rand
         hh = int(h)
@@ -839,8 +840,8 @@ class HubHinweis(QWidget):
             d = 18
             k = QRectF(12, (self.height() - d) / 2, d, d)
             kg = QLinearGradient(k.topLeft(), k.bottomRight())
-            kg.setColorAt(0, QColor("#22D3EE"))
-            kg.setColorAt(1, QColor("#3B82F6"))
+            kg.setColorAt(0, QColor("#6EE7A0" if AKZENT_WAHL == "nacht" else "#22D3EE"))
+            kg.setColorAt(1, QColor("#2FBF8A" if AKZENT_WAHL == "nacht" else "#3B82F6"))
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QBrush(kg))
             p.drawEllipse(k)
