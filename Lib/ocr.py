@@ -230,6 +230,25 @@ def safe_status(bgra: np.ndarray):
     return False if voll else None
 
 
+def safe_ergebnis(bgra: np.ndarray):
+    """Wunsch 20.12.: wie safe_status, aber MIT Namen -> (Name, leer?, sicher voll?) oder None.
+    Damit wartet der Cashflow nach dem Einsammeln, bis „(Nachtclub) ist leer“ für genau diesen Safe dasteht."""
+    global letzter_text
+    texte, erstes = [], None
+    for b in vorbereiten(menue_ausschnitt(bgra)):
+        t = text(b) or ""
+        texte.append(t)
+        e = tresor_lesen(t)
+        if not e:
+            continue
+        voll = bool(_VOLL.search(re.sub(r"\s*\|\s*", " ", t)))
+        if e[1] and not voll:
+            return e[0], True, False
+        erstes = erstes or (e[0], False, voll)
+    letzter_text = " // ".join(texte)
+    return erstes
+
+
 _BESCHAEFTIGT = re.compile(r"erledigt\s*gerade|gerade\s*einen\s*job", re.IGNORECASE)
 _FREI = re.compile(r"schicke\s*deinen|auf\s*einen\s*job", re.IGNORECASE)
 

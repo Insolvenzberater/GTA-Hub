@@ -213,6 +213,28 @@ def verborgen_uwp(hwnd) -> bool:
     return bool(cloaked.value)
 
 
+user32.GetWindow.argtypes = [HWND, wintypes.UINT]
+user32.GetWindow.restype = HWND
+
+
+def verdeckt(hwnd, rechteck, ausser=()) -> bool:
+    """Wunsch 20.12.: Liegt ein anderes sichtbares Fenster über hwnd und überlappt rechteck (x, y, b, h)?
+    Geht die Z-Reihenfolge von hwnd nach oben durch. Nicht mit: unsichtbare, minimierte, „verhüllte“ (UWP)
+    und durchklickbare Fenster (WS_EX_TRANSPARENT – Overlays von Discord, Steam, NVIDIA …) sowie ausser."""
+    x, y, b, h = rechteck
+    w = user32.GetWindow(hwnd, 3)                         # GW_HWNDPREV: das nächste Fenster darüber
+    n = 0
+    while w and n < 400:
+        n += 1
+        if w not in ausser and user32.IsWindowVisible(w) and not user32.IsIconic(w) \
+                and not (ex_style(w) & 0x20) and not verborgen_uwp(w):
+            r = fenster_rechteck(w)
+            if r and r[2] > 1 and r[3] > 1 and r[0] < x + b and x < r[0] + r[2] and r[1] < y + h and y < r[1] + r[3]:
+                return True
+        w = user32.GetWindow(w, 3)
+    return False
+
+
 def innen_rechteck(hwnd):
     """Innenbereich (ohne Rahmen) in Bildschirm-Koordinaten -> (x, y, b, h) oder None."""
     r = wintypes.RECT()

@@ -935,16 +935,32 @@ def _pruef_abspielen(schritte: list, pruef_min: int, pruefen, ueberspringen, kur
 
 def _safes_abspielen(schritte: list) -> None:
     """Safes: Steht „Dein Tresor (…) ist leer.“, kein Enter, nur cashflow.sys_leer und weiter."""
-    stand = {"vorher": None}
+    stand = {"vorher": None, "jetzt": None, "davor": None}
 
     def pruefen(frisch=False):
         e = _safe_pruefen(stand["vorher"])
+        stand["davor"], stand["jetzt"] = stand["vorher"], (e[0] if e else None)
         if e:
             stand["vorher"] = e[0]
             protokoll(f"Cashflow: Safe {e[0]} ist leer – kein Enter, weiter" if e[1] else f"Cashflow: Safe {e[0]} – einsammeln")
         return e
+
     def leer(b):
-        return ocr.safe_status(b)          # False nur bei sicher gelesenem „Hole … ab“ (13.12.)
+        """Wunsch 20.12.: erst weiter, wenn „Dein Tresor (DIESER Safe) ist leer.“ dasteht – ein noch sichtbares
+        „leer“ vom Safe davor zählt nicht. False = sicher noch „Hole … ab“ (dann ggf. Enter nachdrücken)."""
+        r = ocr.safe_ergebnis(b)
+        if r is None:
+            return None
+        name, ist_leer, voll = r
+        if stand["jetzt"]:
+            passt = ocr.gleicher_name(name, stand["jetzt"])
+        else:                                    # Name vorher nicht gelesen: nur nicht der Safe davor
+            passt = not (stand["davor"] and ocr.gleicher_name(name, stand["davor"]))
+        if not passt:
+            return None
+        if ist_leer:
+            return True
+        return False if voll else None
     _pruef_abspielen(schritte, SAFE_ENTER_MIN, pruefen, lambda e: bool(e and e[1]), "cashflow.sys_leer", "Safes",
                      ue("Safes"), SAFE_NAMEN, ue("leer – übersprungen"), fertig=leer,
                      erledigt=ocr.keine_einkuenfte, erledigt_text="Keine Einkünfte abzuholen")
@@ -1219,53 +1235,21 @@ def taste(name: str, halten: float, warten: float) -> None:
             abbruch = True
             return
         k = KEY[name]                    # BlockInput hält durchgang() den ganzen Run über
-        if name == "Down":               # Wunsch 20.12.: Runter nur antippen – länger gehalten springt die Markierung
-            halten = min(halten, RUNTER_HALTEN)
+        # 20.12.: Runter NICHT kürzer als ein Bild – 15 ms (1.0.36) verpasste GTA oft („Runter nicht angekommen“),
+        # dann lief die Folge im falschen Menü weiter. Mindestens RUNTER_HALTEN, sonst wie eingestellt.
+        if name in ("Down", "Up"):
+            halten = max(halten, RUNTER_HALTEN)
         eingabe.send(k, False)
         zeit.schlafen(halten)
         eingabe.send(k, True)
     if sequenz_aktiv:
         schritt_nr += 1
     _warten(warten)
-    if sequenz_aktiv and modus == "tastatur" and name in RUHIG_NACH and warten >= RUHIG_AB:
-        _bis_ruhig(RUHIG_EXTRA)
+    # 20.12.: das zusätzliche „Warten, bis das Bild ruhig ist“ (1.0.36) ist wieder raus – es machte jeden Run langsamer.
+    # Wo es zählt, wartet der Hub ohnehin per Texterkennung (Safe leer / Mitarbeiter auf Job / Markierung weiter).
 
 
-RUNTER_HALTEN = 15               # ms: Runter nur antippen (Wunsch 20.12.: „hält Tasten zu lange“)
-RUHIG_NACH = ("Enter", "BackSpace", "Right")    # danach wechselt GTA das Menü
-RUHIG_AB = 500                   # nur nach Tasten mit so langer Pause (Menü-Wechsel, Laden)
-RUHIG_EXTRA = 1200               # ms: höchstens so lange zusätzlich warten, bis das Bild ruhig ist
-RUHIG_GRENZE = 2.5               # mittlere Bildänderung (0–255), ab der das Bild noch „unruhig“ ist
-
-
-def _bis_ruhig(limit: float) -> None:
-    """Wunsch 20.12. („Wartezeit wichtiger, lieber mit Bilderkennung“): Nach der festen Pause zusätzlich warten,
-    bis GTA mit dem Menü-Wechsel fertig ist – zweimal hintereinander kaum Änderung im GTA-Bild (PrintWindow,
-    also unabhängig vom Chat darüber). Ist GTA schon fertig, kostet das nur ein, zwei Bilder (~0,1 s).
-    Lahmt GTA (Laden, Ruckler), wartet der Run so lange mit, statt ins Leere zu tippen."""
-    h = _gta()
-    if not h:
-        return
-    ende = zeit.jetzt() + limit
-    letztes, ruhig, warten_lang = None, 0, False
-    while not abbruch and zeit.jetzt() < ende:
-        b = bild.fenster(h)
-        if b is None:
-            return
-        klein = b.bgra[::16, ::16, :3].astype("int16")
-        if letztes is not None and letztes.shape == klein.shape:
-            if float(abs(klein - letztes).mean()) < RUHIG_GRENZE:
-                ruhig += 1
-                if ruhig >= 2:
-                    break
-            else:
-                ruhig, warten_lang = 0, True
-        letztes = klein
-        zeit.schlafen(60)
-    if warten_lang:
-        _merken("", 0, 0)
-
-
+RUNTER_HALTEN = 30               # ms: Runter/Hoch mindestens so lange – kürzer verpasst GTA den Druck
 def _merken(name: str, halten: float, warten: float) -> None:
     global schritt_taste, schritt_seit
     if sequenz_aktiv:

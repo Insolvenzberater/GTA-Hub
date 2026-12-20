@@ -4104,6 +4104,21 @@ class Hub(QObject):
                 g = self.chat_eingabe.gta                # Eingabe offen (auch: gerade aufs Overlay geklickt)
             elif winapi.gta_aktiv():
                 g = vorne
+            elif self.chat_overlay.isVisible() or self._chat_raus_pruefen():
+                # Wunsch 20.12.: auch beim Raustabben stehen lassen – weg nur, wenn GTA minimiert ist oder ein
+                # anderes Fenster über der Chat-Fläche liegt
+                g = winapi.gta_fenster()
+                r0 = winapi.innen_rechteck(g) if g else None
+                if not g or not r0 or winapi.minimiert(g):
+                    g = 0
+                elif winapi.verdeckt(g, self.chat_overlay.flaeche(r0), self._eigene_overlays()):
+                    # kurz aufpoppende Fenster (Tooltip, Benachrichtigung) lassen den Chat nicht flackern
+                    seit = getattr(self, "_verdeckt_seit", 0) or zeit.jetzt()
+                    self._verdeckt_seit = seit
+                    if zeit.jetzt() - seit >= 350 or not self.chat_overlay.isVisible():
+                        g = 0
+                else:
+                    self._verdeckt_seit = 0
             soll = bool(g) and winapi.existiert(g) and not winapi.minimiert(g)
             if g and g == winapi.vordergrund():
                 # Wunsch 18.12.: exklusives Vollbild -> Windows zeigt nichts darüber; Hinweis auf der Seite Crew
@@ -4120,6 +4135,29 @@ class Hub(QObject):
         self.chat_overlay.inhalt((kanal.daten["stand"], kanal.sendet))
         if not self.chat_overlay.isVisible():
             self.chat_overlay.show()
+
+    def _chat_raus_pruefen(self) -> bool:
+        """Chat unsichtbar und GTA nicht vorne: nur ab und zu nachsehen, ob er (wieder) frei stehen darf."""
+        jetzt = zeit.jetzt()
+        if jetzt - getattr(self, "_raus_zuletzt", 0) < 400:
+            return False
+        self._raus_zuletzt = jetzt
+        return True
+
+    def _eigene_overlays(self) -> set:
+        """Fenster des Hubs, die über GTA liegen dürfen, ohne den Chat zu „verdecken“ (das Hub-Fenster selbst zählt)."""
+        ws = [self.chat_overlay, self.chat_eingabe, getattr(self, "minimap", None), getattr(self, "overlay", None),
+              getattr(self, "karten_leiste", None), getattr(self, "karten_griff", None),
+              getattr(self, "commend_karte", None), getattr(self, "as_overlay", None),
+              getattr(self, "karten_halter", None), getattr(self, "karten_rahmen", None)]
+        erg = set()
+        for w in ws:
+            try:
+                if w is not None and w.isVisible():
+                    erg.add(int(w.winId()))
+            except RuntimeError:
+                pass
+        return erg
 
     def chat_eingabe_oeffnen(self) -> None:
         """T in GTA (Kanal-Spiegel an): Eingabefeld über GTA."""
