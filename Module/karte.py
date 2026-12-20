@@ -330,8 +330,12 @@ def verstecken(h=0) -> None:
     global rechteck, voll
     rechteck = voll = None
     if eingebettet(h):                                   # eingebettet bleibt sie – nur der Halter geht weg
-        winapi.ausblenden(halter)
+        # Wunsch 20.12. (Karte bleibt grau): den Halter NIE verstecken. Chromium zeichnet im eingehängten Fenster nach
+        # Verstecken + wieder Zeigen gar nichts mehr – live geprüft: Größe ändern, Kind neu zeigen und Neuladen helfen
+        # nicht. Sichtbar lassen und nur aus dem Bild schieben (hinter alle Monitore) – dann zeichnet sie weiter.
+        px, py = _versteck_lage()
         winapi.immer_oben(halter, False)
+        _u.SetWindowPos(halter, None, px, py, 0, 0, 0x0015)      # NOSIZE|NOZORDER|NOACTIVATE
         offen = angemeldet_zeigen = False
         return
     x, y = _versteck_lage()

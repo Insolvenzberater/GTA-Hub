@@ -12,7 +12,7 @@ import threading
 import time
 
 from PySide6.QtCore import QObject, QPoint, QPointF, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QAction, QBrush, QColor, QIcon, QLinearGradient, QPainter, QPen, QRadialGradient
+from PySide6.QtGui import QAction, QBrush, QColor, QFontMetricsF, QIcon, QLinearGradient, QPainter, QPen, QRadialGradient
 from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QFrame, QInputDialog, QLabel, QLineEdit, QMenu, QProgressBar, QStyledItemDelegate,
                                QStyleOptionViewItem, QSystemTrayIcon, QTextBrowser, QWidget)
 
@@ -20,10 +20,10 @@ from Module import (antisave, arenagrind, arenawar, autos, cashflow, crew, gtaei
                     konten, makros, nacht, webkanal)
 from . import gta, ini, klang, pfade, sicherung, signale, sprache, timings, update, winapi, zeit
 from .version import VERSION
-from .chatoverlay import CommendMeldung, KartenGriff, KartenHalter, ChatEingabe, ChatOverlay, KartenLeiste, Minimap, schluessel as chat_schluessel
+from .chatoverlay import CommendMeldung, InfoMeldung, KartenGriff, KartenHalter, ChatEingabe, ChatOverlay, KartenLeiste, Minimap, schluessel as chat_schluessel
 from .protokoll import protokoll
 from .sprache import ue
-from .ui import (F, Balken, Feld, InfoTipp, Liste, MonitorAnsicht, StringFeld, Text, auswahl, dunkel, frage, hinweis, schrift,
+from .ui import (F, Balken, Feld, Liste, MonitorAnsicht, StringFeld, Text, auswahl, dunkel, frage, hinweis, schrift,
                  zeilenhoehe)
 
 # Fenstergröße (Einstellungen -> Hub, Wunsch 12.12.). "klein" = das Fenster bis 1.0.0. In den großen bleiben Schrift,
@@ -715,6 +715,133 @@ def html_text(t: str) -> str:
 # HUB-FENSTER
 # ==============================================================================
 
+class HubHinweis(QWidget):
+    """Wunsch 20.12.: Hinweise im Hub-Fenster statt am Mauszeiger – unten mittig eine kleine Glas-Karte mit
+    Verlaufsrahmen (Stil der Commend-Meldung). Meldungen blenden ein und nach ms wieder aus; Hover-Texte der Knöpfe
+    stehen dort, solange die Maus darauf ist (ruhiger, ohne Abzeichen)."""
+    EIN, AUS = 160, 300
+
+    def __init__(self, eltern: QWidget):
+        super().__init__(eltern)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.text, self.hover, self._seit, self._stehen, self._a = "", False, 0.0, 2000, 0.0
+        self._uhr = QTimer(self)
+        self._uhr.timeout.connect(self._tick)
+        self.hide()
+
+    def zeigen(self, text: str, ms: int = 2000, hover: bool = False, oben: bool = False) -> None:
+        if hover and self.isVisible() and not self.hover and self._a > 0.05:
+            return                                       # eine Meldung läuft gerade – Hover-Text wartet
+        self.text, self.hover = str(text), hover
+        self._stehen = 10 ** 9 if hover else max(900, int(ms))
+        f = schrift(9.5 if not hover else 9)
+        fm = QFontMetricsF(f)
+        self._font = f
+        eltern = self.parentWidget()
+        platz = int(eltern.width() * 0.78)
+        r = fm.boundingRect(QRectF(0, 0, platz - 56, 400), int(Qt.TextFlag.TextWordWrap), self.text)
+        b = int(min(platz, r.width() + (64 if not hover else 36)))
+        h = int(r.height() + 22)
+        self.setGeometry((eltern.width() - b) // 2, 16 if oben else eltern.height() - h - 16, b, h)
+        if not self.isVisible() or self._a < 0.05:
+            self._seit = zeit.jetzt()
+        else:
+            self._seit = zeit.jetzt() - self.EIN          # schon da: nur Text tauschen, nicht neu einblenden
+        self.show()
+        self.raise_()
+        self._uhr.start(16)
+        self.update()
+
+    def weg(self) -> None:
+        """Maus hat den Knopf verlassen: Hover-Text ausblenden."""
+        if self.hover and self.isVisible():
+            self._stehen = max(0, zeit.jetzt() - self._seit - self.EIN)
+
+    def _tick(self) -> None:
+        t = zeit.jetzt() - self._seit
+        if t < self.EIN:
+            a = 1 - (1 - t / self.EIN) ** 3
+        elif t < self.EIN + self._stehen:
+            a = 1.0
+        elif t < self.EIN + self._stehen + self.AUS:
+            a = 1 - (t - self.EIN - self._stehen) / self.AUS
+        else:
+            self._uhr.stop()
+            self._a = 0.0
+            self.hide()
+            return
+        self._a = a
+        self.update()
+
+    def paintEvent(self, e) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setOpacity(self._a)
+        r = QRectF(1.5, 1.5, self.width() - 3, self.height() - 3)
+        rund = min(12.0, r.height() / 2)
+        g = QLinearGradient(0, r.top(), 0, r.bottom())
+        g.setColorAt(0, QColor(32, 38, 49, 246))
+        g.setColorAt(1, QColor(16, 19, 26, 248))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QBrush(g))
+        p.drawRoundedRect(r, rund, rund)
+        rg = QLinearGradient(r.left(), 0, r.right(), 0)
+        a1, a2 = (230, 170) if not self.hover else (120, 80)
+        rg.setColorAt(0, QColor(0x22, 0xD3, 0xEE, a1))
+        rg.setColorAt(1, QColor(0x3B, 0x82, 0xF6, a2))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(QBrush(rg), 1.6))
+        p.drawRoundedRect(r, rund, rund)
+        links = 14
+        if not self.hover:                               # kleines „i“-Abzeichen
+            d = 18
+            k = QRectF(12, (self.height() - d) / 2, d, d)
+            kg = QLinearGradient(k.topLeft(), k.bottomRight())
+            kg.setColorAt(0, QColor("#22D3EE"))
+            kg.setColorAt(1, QColor("#3B82F6"))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QBrush(kg))
+            p.drawEllipse(k)
+            p.setPen(QPen(QColor("#FFFFFF"), 2.2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            cx, cy = k.center().x(), k.center().y()
+            p.drawLine(QPointF(cx, cy - 0.5), QPointF(cx, cy + 4.5))
+            p.drawPoint(QPointF(cx, cy - 4.5))
+            links = 40
+        p.setFont(self._font)
+        p.setPen(QColor("#E6EBF1" if not self.hover else "#C9D1DB"))
+        p.drawText(QRectF(links, 0, self.width() - links - 14, self.height()),
+                   int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft) | int(Qt.TextFlag.TextWordWrap),
+                   self.text)
+        p.end()
+
+
+class TippFilter(QObject):
+    """Wunsch 20.12.: keine Texte am Mauszeiger – Hover-Texte (setToolTip) erscheinen unten im Hub-Fenster."""
+
+    def __init__(self, hub: "Hub"):
+        super().__init__()
+        self.hub = hub
+
+    def eventFilter(self, obj, ev) -> bool:
+        from PySide6.QtCore import QEvent
+        typ = ev.type()
+        if typ == QEvent.Type.ToolTip:
+            try:
+                text = obj.toolTip() if hasattr(obj, "toolTip") else ""
+                f = getattr(self.hub, "fenster", None)
+                if text and f is not None and isinstance(obj, QWidget) and obj.window() is f:
+                    mitte = obj.mapTo(f, obj.rect().center()).y()
+                    f.hinweis(text, hover=True, oben=mitte > f.height() * 0.7)   # nie über dem Knopf selbst
+            except RuntimeError:
+                pass
+            return True                                  # nie das Windows-Tooltip an der Maus
+        if typ == QEvent.Type.Leave:
+            f = getattr(self.hub, "fenster", None)
+            if f is not None and isinstance(obj, QWidget) and obj.toolTip() and obj.window() is f:
+                f.hinweis_weg()
+        return False
+
+
 class HubFenster(QWidget):
     def __init__(self, hub: "Hub", seite: str = "", es_tab: str = "grund"):
         super().__init__(None, Qt.WindowType.Window | Qt.WindowType.WindowMinimizeButtonHint
@@ -724,6 +851,7 @@ class HubFenster(QWidget):
         self.setWindowIcon(hub.icon)
         winapi.logo_setzen(int(self.winId()), pfade.ICON)     # Taskleiste: Logo statt Python-Symbol
         self.setFixedSize(BREITE, HOEHE)
+        self._hinweis = None
         self.setStyleSheet(f"HubFenster {{ background: #{F.BG}; }}")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.seite = ""
@@ -3378,6 +3506,16 @@ class HubFenster(QWidget):
         winapi.immer_oben(h, not winapi.ist_immer_oben(h))
         self.aktualisieren()
 
+    def hinweis(self, text: str, ms: int = 2000, hover: bool = False, oben: bool = False) -> None:
+        """Hinweis unten im Fenster (Wunsch 20.12.: nie am Mauszeiger)."""
+        if self._hinweis is None:
+            self._hinweis = HubHinweis(self)
+        self._hinweis.zeigen(text, ms, hover, oben)
+
+    def hinweis_weg(self) -> None:
+        if self._hinweis is not None:
+            self._hinweis.weg()
+
     def moveEvent(self, e) -> None:
         """Wunsch 20.12.: Stelle merken (verzögert – beim Ziehen kommen viele Bewegungen)."""
         super().moveEvent(e)
@@ -3918,7 +4056,9 @@ class Hub(QObject):
         self.db_test_system = []          # (von, bis) Anteile mit fester Systemzeit (GTA nach vorne holen)
         self._treiber = (0.0, False)
         self.icon = QIcon(pfade.ICON) if os.path.exists(pfade.ICON) else QIcon()
-        self.tipp = InfoTipp()
+        self.info_karte = InfoMeldung()           # Wunsch 20.12.: Hinweise in GTA als Karte, nie am Mauszeiger
+        self.tipp_filter = TippFilter(self)        # Wunsch 20.12.: Hover-Texte unten im Hub statt an der Maus
+        QApplication.instance().installEventFilter(self.tipp_filter)
 
         self.bote = Bote()
         self.bote.info.connect(self.info)
@@ -4288,6 +4428,8 @@ class Hub(QObject):
         a = karte.zuschneiden(karte.bild())                # nur der im Hub gewählte Ausschnitt
         if a is None or not a.size:
             return False
+        if float(a[::4, ::4, :3].std()) < karte.LEER_STREUUNG:
+            return False                                 # Wunsch 20.12.: graue/leere Karte nie zur Minimap machen
         pfade.daten_anlegen()
         cv2.imwrite(karte.minimap_datei(), cv2.cvtColor(a, cv2.COLOR_BGRA2BGR))
         self.minimap.laden(karte.minimap_datei())
@@ -4370,7 +4512,15 @@ class Hub(QObject):
             self.as_overlay.aktualisieren()
 
     def info(self, text: str, ms: int = 2000) -> None:
-        self.tipp.zeigen(text, ms)
+        """Wunsch 20.12.: Hinweise nie am Mauszeiger. GTA vorne (oder die T-Eingabe offen) -> Karte über GTA im Stil
+        der Commend-Meldung; sonst unten im Hub-Fenster."""
+        g = self.chat_eingabe.gta if self.chat_eingabe.isVisible() else (winapi.vordergrund() if winapi.gta_aktiv() else 0)
+        r = winapi.innen_rechteck(g) if g and winapi.existiert(g) and not winapi.minimiert(g) else None
+        if r and r[2] >= 400 and r[3] >= 300:
+            unter = self.commend_karte.height() + 10 if self.commend_karte.isVisible() else 0
+            self.info_karte.zeigen(r, text, ms, unter)
+            return
+        self.fenster.hinweis(text, ms)
 
     def treiber_da(self) -> bool:
         """ViGEmBus installiert? (Registry, alle 5 s neu gelesen)"""

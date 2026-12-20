@@ -38,6 +38,8 @@ text that stays readable on any background.
   If GTA is closed, the click wakes the mirror from its pause (the invite starts GTA). Needs the channel mirror.
 - **Chat sounds:** over GTA, a very quiet drop for new messages and two clear crystal bells when someone mentions you or
   replies to you – in stereo with a little room reverb. Your own messages make no sound. Can be turned off on the Overlay page (🔔); right-click it to pick other sounds: crystal, ping, chord, harp, coin or your own WAV/MP3 file (stays on your PC only).
+- **Hints never at the mouse pointer:** with GTA in front a hint comes as a card over GTA (same style as the commend
+  card), otherwise at the bottom of the hub window. Button explanations (hover) also show there instead of at the mouse.
 - **Pictures in the chat:** pictures someone posts show as a preview right in the chat (about 5 lines high, larger
   with T). The hidden browser photographs each picture once while it is on screen (`Daten\Anhaenge`, the newest 400
   are kept). Switch: 🔔 menu, “Server emojis and pictures in chat”.

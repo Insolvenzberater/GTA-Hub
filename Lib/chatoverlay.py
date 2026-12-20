@@ -2131,6 +2131,139 @@ class KartenHalter(QWidget):
         return h
 
 
+class InfoMeldung(QWidget):
+    """Wunsch 20.12.: Hinweise des Hubs nie mehr als Text am Mauszeiger – ist GTA vorne, kommt eine Karte im Stil der
+    Commend-Meldung: dunkles Glas, Verlaufsrahmen Türkis → Blau, „i“-Abzeichen, bis zu 3 Zeilen Text. Oben mittig
+    unter der Commend-Karte, blendet weich ein und aus, klickt durch, nimmt nie den Fokus."""
+    EIN, AUS = 220, 380              # ms
+    OBEN = 0.085
+
+    def __init__(self):
+        super().__init__(None, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
+                         | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.WindowDoesNotAcceptFocus
+                         | Qt.WindowType.WindowTransparentForInput)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.setWindowTitle("GTA Hub Hinweis")
+        self.zeilen, self._s, self._seit, self._stehen = [], 1.0, 0.0, 2500
+        self._uhr = QTimer(self)
+        self._uhr.setTimerType(Qt.TimerType.PreciseTimer)
+        self._uhr.timeout.connect(self._tick)
+
+    def _fonts(self):
+        s = self._s
+        return gta_schrift(13 * s, "kopf"), gta_schrift(17 * s, "fett")
+
+    def zeigen(self, r, text: str, ms: int = 2500, unter: int = 0) -> None:
+        """r = GTA-Innenbereich (x, y, b, h); unter = so weit tiefer (Platz für eine Commend-Karte darüber)."""
+        x, y, b, h = r
+        s = max(0.7, h / 1080)
+        self._s = s
+        _fk, ft = self._fonts()
+        fm = QFontMetricsF(ft)
+        platz = min(b * 0.36, 620 * s)
+        zeilen = []
+        for absatz in str(text).split("\n"):
+            zeilen += [z for _x, z in umbrechen_text(absatz, fm, platz)] or [""]
+        if len(zeilen) > 3:
+            zeilen = zeilen[:3]
+            zeilen[-1] = fm.elidedText(zeilen[-1] + " …", Qt.TextElideMode.ElideRight, platz)
+        self.zeilen = zeilen
+        breite = int(max(300 * s, max(fm.horizontalAdvance(z) for z in zeilen) + 100 * s))
+        hoehe = int(56 * s + len(zeilen) * fm.height())
+        self.setGeometry(x + (b - breite) // 2, y + int(h * self.OBEN) + unter, breite, hoehe)
+        self._stehen = max(1200, int(ms) + 400)          # in GTA etwas länger – man liest es aus dem Augenwinkel
+        self._seit = zeit.jetzt()
+        self.setWindowOpacity(0.0)
+        self.show()
+        self.raise_()
+        self._uhr.start(16)
+        self.update()
+
+    def _tick(self) -> None:
+        t = zeit.jetzt() - self._seit
+        if t < self.EIN:
+            a = 1 - (1 - t / self.EIN) ** 3
+        elif t < self.EIN + self._stehen:
+            a = 1.0
+        elif t < self.EIN + self._stehen + self.AUS:
+            a = 1 - (t - self.EIN - self._stehen) / self.AUS
+        else:
+            self._uhr.stop()
+            self.hide()
+            return
+        self.setWindowOpacity(a)
+        self.update()
+
+    def paintEvent(self, e) -> None:
+        s = self._s
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+        t = zeit.jetzt() - self._seit
+        heben = (1 - min(1.0, t / self.EIN)) ** 3 * 8 * s
+        r = QRectF(3 * s, 3 * s - heben, self.width() - 6 * s, self.height() - 6 * s)
+        rund = 14 * s
+        g = QLinearGradient(0, r.top(), 0, r.bottom())
+        g.setColorAt(0, QColor(30, 36, 46, 232))
+        g.setColorAt(1, QColor(12, 15, 21, 236))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QBrush(g))
+        p.drawRoundedRect(r, rund, rund)
+        schein = QLinearGradient(r.left(), 0, r.left() + r.width() * 0.5, 0)
+        schein.setColorAt(0, farbe_a(TUERKIS, 34))
+        schein.setColorAt(1, farbe_a(TUERKIS, 0))
+        p.setBrush(QBrush(schein))
+        p.drawRoundedRect(r, rund, rund)
+        rg = QLinearGradient(r.left(), 0, r.right(), 0)
+        rg.setColorAt(0, farbe_a(TUERKIS, 230))
+        rg.setColorAt(1, farbe_a(BLAU, 170))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(QBrush(rg), max(1.5, 2.0 * s)))
+        p.drawRoundedRect(r, rund, rund)
+        # Abzeichen: Kreis mit „i“
+        d = 30 * s
+        kreis = QRectF(r.left() + 16 * s, r.top() + 14 * s, d, d)
+        kg = QLinearGradient(kreis.topLeft(), kreis.bottomRight())
+        kg.setColorAt(0, farbe_a(TUERKIS, 255))
+        kg.setColorAt(1, farbe_a(BLAU, 255))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QBrush(kg))
+        p.drawEllipse(kreis)
+        stift = QPen(QColor("#FFFFFF"), max(2.0, 3.4 * s))
+        stift.setCapStyle(Qt.PenCapStyle.RoundCap)
+        p.setPen(stift)
+        cx, cy = kreis.center().x(), kreis.center().y()
+        p.drawLine(QPointF(cx, cy - 1 * s), QPointF(cx, cy + 7 * s))
+        p.drawPoint(QPointF(cx, cy - 7 * s))
+        fk, ft = self._fonts()
+        x = kreis.right() + 14 * s
+        tk = _T(x, r.top() + 16 * s + QFontMetricsF(fk).ascent(), "GTA HUB", fk, WEISS, verlauf=TUERKIS)
+        text_malen(p, tk, s, 0.7)
+        fm = QFontMetricsF(ft)
+        y = r.top() + 26 * s + QFontMetricsF(fk).height() + fm.ascent()
+        for z in self.zeilen:
+            schrift(p, x, y, z, ft, "E3E8EE")
+            y += fm.height()
+        p.end()
+
+
+def umbrechen_text(text: str, fm: QFontMetricsF, breite: float) -> list:
+    """Einfacher Wort-Umbruch -> [(0, Zeile), …]."""
+    zeilen, z = [], ""
+    for w in text.split(" "):
+        probe = (z + " " + w) if z else w
+        if z and fm.horizontalAdvance(probe) > breite:
+            zeilen.append((0, z))
+            z = w
+        else:
+            z = probe
+    if z:
+        zeilen.append((0, z))
+    return zeilen
+
+
 class CommendMeldung(QWidget):
     """Wunsch 20.12.: Ergebnis von F11 / „Crew commenden“ als Karte über GTA – oben mittig, mit Rahmen statt nur
     grünem Text. Gesendet = grün-türkiser Verlaufsrahmen mit ✓, sonst ein ruhiger grauer Rahmen. Blendet weich ein,

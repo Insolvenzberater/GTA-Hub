@@ -295,30 +295,6 @@ def _de() -> bool:
     return sprache.aktiv != "en"
 
 
-class InfoTipp(QLabel):
-    """Wie AutoHotkeys ToolTip: kurzer Hinweis an der Maus, verschwindet nach ms."""
-
-    def __init__(self):
-        super().__init__(None, Qt.WindowType.ToolTip | Qt.WindowType.FramelessWindowHint
-                         | Qt.WindowType.WindowStaysOnTopHint)
-        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
-        self.setFont(schrift(9))
-        self.setStyleSheet(f"background: #{F.BG2}; color: #{F.TEXT}; border: 1px solid #{F.BTN_NORM}; padding: 5px 8px;")
-        self.setTextFormat(Qt.TextFormat.PlainText)
-        self._timer = QTimer(self)
-        self._timer.setSingleShot(True)
-        self._timer.timeout.connect(self.hide)
-
-    def zeigen(self, text: str, ms: int = 2000) -> None:
-        self.setText(text)
-        self.adjustSize()
-        p = QCursor.pos()
-        self.move(p.x() + 16, p.y() + 16)
-        self.show()
-        self.raise_()
-        self._timer.start(max(100, int(ms)))
-
-
 def palette_dunkel(app) -> None:
     pal = QPalette()
     for rolle, farbe in ((QPalette.ColorRole.Window, F.BG), (QPalette.ColorRole.WindowText, F.TEXT),
