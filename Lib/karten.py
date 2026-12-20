@@ -101,15 +101,15 @@ _KORN = None
 
 
 def _korn_staerke() -> float:
-    """1.1.12: Körnung der Nachtgrün-Kacheln (hub.ini [Hub] Koernung, 0 = glatt, 1 = sandig wie 1.1.11)."""
+    """1.1.12: Körnung der Nachtgrün-Kacheln (hub.ini [Hub] Koernung, 0 = glatt (Standard seit 1.1.13), 1 = sandig)."""
     import os
     w = os.environ.get("HUB_KORN", "")
     if not w:
         try:
             from . import ini, pfade
-            w = ini.lesen(pfade.daten("hub.ini"), "Hub", "Koernung", "1")
+            w = ini.lesen(pfade.daten("hub.ini"), "Hub", "Koernung", "0")
         except Exception:
-            w = "1"
+            w = "0"
     try:
         return max(0.0, min(1.5, float(w)))
     except ValueError:
