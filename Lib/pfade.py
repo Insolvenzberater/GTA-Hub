@@ -18,7 +18,7 @@ ALT_HUB = next((p for p in (os.path.join(os.path.dirname(HUB), "GTA-Hub"),
 
 DLL = os.path.join(LIB, "ViGEmClient.dll")
 TREIBER_MSI = os.path.join(LIB, "ViGEmBusSetup_x64.msi")
-ICON = os.path.join(LIB, "GTA-Hub-Logo.ico")   # 1.1.8: neuer Dateiname, damit Windows das neue Logo lädt
+ICON = os.path.join(LIB, "GTA-Hub-Icon.ico")   # 1.1.8: neuer Dateiname, damit Windows das neue Logo lädt
 
 
 def dokumente() -> str:

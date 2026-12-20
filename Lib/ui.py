@@ -43,16 +43,16 @@ class F:
 
 
 def _akzent() -> str:
-    """1.1.8: Farbwelt der Karten (hub.ini [Hub] Akzent): blau (Standard), nacht (Nachtgrün mit tieferem Schwarz)."""
+    """1.1.8: Farbwelt der Karten (hub.ini [Hub] Akzent): nacht (Standard seit 1.1.11: Nachtgrün, OLED-Schwarz), blau."""
     import os
     w = os.environ.get("HUB_THEMA", "")
     if not w:
         try:
             from . import ini, pfade
-            w = ini.lesen(pfade.daten("hub.ini"), "Hub", "Akzent", "blau")
+            w = ini.lesen(pfade.daten("hub.ini"), "Hub", "Akzent", "nacht")
         except Exception:
-            w = "blau"
-    return w if w in ("blau", "gruen", "nacht") else "blau"
+            w = "nacht"
+    return w if w in ("blau", "gruen", "nacht") else "nacht"
 
 
 AKZENT_WAHL = _akzent()

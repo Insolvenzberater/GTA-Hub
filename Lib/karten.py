@@ -59,6 +59,18 @@ def verlauf_rahmen(r: QRectF, a1: int = 220, a2: int = 160, name=None) -> QBrush
 
 def glas_flaeche(r: QRectF, name=None, hell: float = 0.0) -> QBrush:
     th = thema(name)
+    if th.get("glanz"):                               # Nachtgrün: weicher Kreis-Verlauf aus der Ecke, sanft auslaufend
+        from PySide6.QtGui import QRadialGradient
+        g = QRadialGradient(r.left() + r.width() * 0.12, r.top() - r.height() * 0.08,
+                            max(r.width(), r.height()) * 1.15)
+        c1, c2 = th["f1"], th["f2"]
+        for i in range(13):                           # viele Stopps auf einer Ease-Kurve -> kein sichtbarer Sprung
+            s = i / 12
+            k = (1 - s) ** 2.2
+            g.setColorAt(s, QColor(int(c2[0] + (c1[0] + 6 * hell - c2[0]) * k),
+                                   int(c2[1] + (c1[1] + 8 * hell - c2[1]) * k),
+                                   int(c2[2] + (c1[2] + 7 * hell - c2[2]) * k), 252))
+        return QBrush(g)
     g = QLinearGradient(r.topLeft(), r.bottomRight())
     c1, c2 = th["f1"], th["f2"]
     g.setColorAt(0, QColor(min(255, int(c1[0] + 10 * hell)), min(255, int(c1[1] + 10 * hell)),
@@ -85,16 +97,43 @@ def glas(p: QPainter, r: QRectF, rund: float, hover: bool = False, aktiv: bool =
     glanz_malen(p, r, rund, name)
 
 
+_KORN = None
+
+
+def _koernung():
+    """Kachel 96×96 aus winzigem Hell/Dunkel-Rauschen (Dithering) – macht dunkle Verläufe stufenlos."""
+    global _KORN
+    if _KORN is None:
+        import random
+        from PySide6.QtGui import QImage, QPixmap
+        img = QImage(96, 96, QImage.Format.Format_ARGB32_Premultiplied)
+        rnd = random.Random(7)
+        for y in range(96):
+            for x in range(96):
+                v = rnd.random()
+                if v < 0.5:
+                    a = int(rnd.random() * 9)
+                    img.setPixelColor(x, y, QColor(0, 0, 0, a))
+                else:
+                    a = int(rnd.random() * 6)
+                    img.setPixelColor(x, y, QColor(170, 255, 210, a))
+        _KORN = QPixmap.fromImage(img)
+    return _KORN
+
+
 def glanz_malen(p: QPainter, r: QRectF, rund: float, name=None) -> None:
     """Nachtgrün: feiner heller Glanz an der Oberkante und ein leiser grüner Schein oben links."""
     if not thema(name).get("glanz"):
         return
     from PySide6.QtGui import QRadialGradient
-    rg = QRadialGradient(r.left() + r.width() * 0.18, r.top(), max(r.width(), r.height()) * 0.6)
-    rg.setColorAt(0, QColor(110, 231, 160, 11))
-    rg.setColorAt(1, QColor(110, 231, 160, 0))
+    rg = QRadialGradient(r.left() + r.width() * 0.15, r.top(), max(r.width(), r.height()) * 0.7)
+    for i in range(9):                                # geheimnisvoller Schein: weich, ohne Kante
+        s = i / 8
+        rg.setColorAt(s, QColor(110, 231, 160, int(13 * (1 - s) ** 2.5)))
     p.setPen(Qt.PenStyle.NoPen)
     p.setBrush(QBrush(rg))
+    p.drawRoundedRect(r.adjusted(1, 1, -1, -1), rund, rund)
+    p.setBrush(QBrush(_koernung()))                   # feines Rauschen: bricht Farbstufen im Dunkeln auf
     p.drawRoundedRect(r.adjusted(1, 1, -1, -1), rund, rund)
     lg = QLinearGradient(r.left(), 0, r.right(), 0)
     lg.setColorAt(0, QColor(255, 255, 255, 0))
@@ -1181,8 +1220,8 @@ def logo_bild(n: int, schein: bool = True):
     p = QPainter(img)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-    klein = n < 48                                    # Taskleiste/Tray: kräftiger, damit der Verlauf auch winzig wirkt
-    rand = n * (0.09 if schein and not klein else 0.035)
+    klein = n < 72                                    # Taskleiste/Tray: kräftiger und randlos, so groß wie andere Symbole
+    rand = n * (0.09 if schein and not klein else 0.012)
     k = QRectF(rand, rand, n - 2 * rand, n - 2 * rand)
     rund = k.width() * (0.28 if klein else 0.3)
     if schein and not klein:

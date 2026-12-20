@@ -162,7 +162,7 @@ def main() -> int:
     app = QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
     app.setApplicationName("GTA Hub")
-    app.setWindowIcon(QIcon(os.path.join(HIER, "Lib", "GTA-Hub-Logo.ico")))   # auch für Meldungsfenster
+    app.setWindowIcon(QIcon(os.path.join(HIER, "Lib", "GTA-Hub-Icon.ico")))   # auch für Meldungsfenster
 
     # --- nur eine Instanz: die laufende gibt ab, wenn sie gerade nichts tut -----------
     s = QLocalSocket()
