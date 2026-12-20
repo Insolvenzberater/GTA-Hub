@@ -24,8 +24,8 @@ from .version import VERSION
 from .chatoverlay import CommendMeldung, InfoMeldung, KartenGriff, KartenHalter, ChatEingabe, ChatOverlay, KartenLeiste, Minimap, schluessel as chat_schluessel
 from .protokoll import protokoll
 from .sprache import ue
-from .karten import (Griff, Karte, Kachel, Knopf, ListenTafel, Navigation, Schalter, Taste, TastenKachel, TastenTafel,
-                     Titelleiste, beschriften)
+from .karten import (CloudKachel, Griff, Karte, Kachel, Knopf, ListenTafel, Navigation, ProfilKarte, Schalter, Taste,
+                     TastenKachel, TastenTafel, Titelleiste, beschriften)
 from .ui import (F, Balken, Feld, Liste, MonitorAnsicht, StringFeld, Text, auswahl, dunkel, frage, hinweis, schrift,
                  zeilenhoehe)
 
@@ -950,8 +950,6 @@ class HubFenster(QWidget):
         for w in self.findChildren(QWidget, "", Qt.FindChildOption.FindDirectChildrenOnly):
             w.move(w.x(), w.y() + TB)
         self.titelleiste = Titelleiste(self, TB)
-        self.sync_kreis.move(158, (TB - self.sync_kreis.height()) // 2)
-        self.sync_kreis.raise_()
         self.griffe = [Griff(self, a) for a in ("l", "r", "o", "u", "lo", "ro", "lu", "ru")]
         Griff.legen(self.griffe, self.width(), self.height(), not self.isMaximized())
 
@@ -959,13 +957,9 @@ class HubFenster(QWidget):
         """1.1.0: Marke, Konto-Karte (Klick = Konten), Navigation, GTA-Karte, Version, kleine Schalter."""
         d = je(0, 12)
         ky = 10 + d
-        self.ko_box = Karte(self, 12, ky, 160, 58, klickbar=True, rund=12)
+        self.ko_box = ProfilKarte(self, 12, ky, 160, 60)          # 1.1.6: Profil als Hingucker
         self.ko_box.geklickt.connect(lambda: self.seite_zeigen("konten"))
-        self.ko_label = beschriften(self.ko_box, 12, 9, 120, None, ue("STEAM-KONTO"), groesse=7, gewicht=700, fg=F.LEISE)
-        self.ko_punkt = beschriften(self.ko_box, 12, 23, 14, None, "○", groesse=9, gewicht=700, fg=F.GEDIMMT)
-        self.ko_name = beschriften(self.ko_box, 26, 22, 112, None, "", groesse=10, gewicht=700, fg=F.TEXT, kuerzen=True)
-        self.ko_zeile = beschriften(self.ko_box, 12, 39, 126, None, "", groesse=8, fg=F.LEISE, kuerzen=True)
-        self.navi = Navigation(self, 12, ky + 70, 160, self.NAV, je(31, 40))
+        self.navi = Navigation(self, 12, ky + 72, 160, self.NAV, je(31, 40))
         self.navi.gewaehlt.connect(self.seite_zeigen)
         Text(self, 184, 0, 1, HOEHE, "", bg=F.LINIE)                    # Trennlinie
 
@@ -1001,7 +995,9 @@ class HubFenster(QWidget):
         self.gta_fen.geklickt.connect(lambda: self.hub.gta_modus_klick("fenster"))
 
         # Versions-Plakette: grün = aktuell, gelb = Update da (mit Knopf)
-        self.version_plakette = VersionsPlakette(self, 12, HOEHE - 106, 160, 30)
+        self.version_plakette = VersionsPlakette(self, 12, HOEHE - 106, 124, 30)
+        self.cloud = CloudKachel(self, 142, HOEHE - 106, 30, 30)  # 1.1.6: Cloud-Sicherung als Kachel daneben
+        self.cloud.geklickt.connect(self.hub.sicherung_zeigen)
         self.version_plakette.update_klick.connect(self.hub.update_klick)
         self.version_plakette.klick.connect(lambda: self.seite_zeigen("einstellungen"))
         self._upd_anzeige = "aus"                         # letzter fertiger Stand (während „sucht“ stehen lassen)
@@ -1013,9 +1009,6 @@ class HubFenster(QWidget):
         self.sprache_en = Knopf(self, 140, HOEHE - 68, 32, 26, "EN", groesse=8, gewicht=700, fg=F.GEDIMMT, bg=F.BG2,
                                 ausrichtung="mitte", mitte=True)
         # Sync-Kreis – liegen alle Einstellungen aktuell im Drive? (nur da, wenn die Sicherung an ist)
-        self.sync_kreis = Text(self, 152, 0, 22, None, "⟳", groesse=11, gewicht=700, fg=F.LEISE, ausrichtung="mitte")
-        self.sync_kreis.geklickt.connect(self.hub.sicherung_zeigen)
-        self.sync_kreis.setVisible(False)
         self.sprache_de.geklickt.connect(lambda: self.hub.sprache_wechseln("de"))
         self.sprache_en.geklickt.connect(lambda: self.hub.sprache_wechseln("en"))
 
@@ -2167,7 +2160,7 @@ class HubFenster(QWidget):
         tipp = ue("Klicken: Konten ansehen und wechseln")
         if k and k["rockstar"]:                          # Rockstar-Name oben, Steam im Tooltip
             tipp = ue("Rockstar: {1}  ·  Steam: {2}", k["rockstar"], k["persona"] or k["login"]) + "\n" + tipp
-        self.ko_label.setzen(ue("ROCKSTAR-NAME") if k and k["rockstar"] else ue("STEAM-KONTO"))
+        label = ue("Rockstar") if k and k["rockstar"] else ue("Steam-Konto")
         if konten.status:
             zeile, zf = konten.status, F.GELB
         elif offen:
@@ -2176,15 +2169,12 @@ class HubFenster(QWidget):
         elif not laeuft:
             zeile, zf = ue("Steam ist zu"), F.LEISE
         elif k and k["gta_zuletzt"]:
-            zeile, zf = ue("GTA {1} h  ·  {2} Runs", k["gta_minuten"] // 60, k["runs"]), F.LEISE
+            zeile, zf = ue("{1} h · {2} Runs", k["gta_minuten"] // 60, k["runs"]), F.LEISE
         else:
             zeile, zf = "", F.LEISE
         self.ko_box.setzen(aktiv=self.seite == "konten")
-        self.ko_punkt.farbe(pf)
-        self.ko_punkt.setzen(punkt)
-        self.ko_name.setzen(name)
-        self.ko_zeile.farbe(zf)
-        self.ko_zeile.setzen(zeile)
+        self.ko_box.profil(label, k["anzeige"] if k else ue("Niemand angemeldet"), zeile, zf,
+                           pf if punkt == "●" else None, bool(k and k["haupt"]))
         if self.ko_box.toolTip() != tipp:
             self.ko_box.setToolTip(tipp)
 
@@ -3789,14 +3779,12 @@ class HubFenster(QWidget):
         self.sprache_de.farbe(F.GEDIMMT if en else F.TUERKIS, F.BG2 if en else F.TUERKIS_BG)
         self.sprache_en.farbe(F.TUERKIS if en else F.GEDIMMT, F.TUERKIS_BG if en else F.BG2)
         sz = sicherung.zustand()
-        self.sync_kreis.setVisible(bool(sz))
-        if sz:
-            self.sync_kreis.setzen({"ok": "✓", "fehler": "!"}.get(sz, "⟳"))
-            self.sync_kreis.farbe({"ok": F.GRUEN, "offen": F.GELB, "sichert": F.TUERKIS, "fehler": F.ROT}[sz])
-            self.sync_kreis.setToolTip({"ok": ue("Alle Einstellungen liegen aktuell im Drive"),
-                                        "offen": ue("Änderungen noch nicht im Drive – wird gleich gesichert"),
-                                        "sichert": ue("Sichert gerade in den Drive-Ordner …"),
-                                        "fehler": ue("Sicherung fehlgeschlagen: {1}", sicherung.fehler)}[sz])
+        self.cloud.setzen(sz or "")
+        self.cloud.setToolTip({"ok": ue("Alle Einstellungen liegen aktuell im Drive"),
+                               "offen": ue("Änderungen noch nicht im Drive – wird gleich gesichert"),
+                               "sichert": ue("Sichert gerade in den Drive-Ordner …"),
+                               "fehler": ue("Sicherung fehlgeschlagen: {1}", sicherung.fehler)}.get(
+            sz, ue("Cloud-Sicherung ist aus – Klick: einrichten")))
         st = update.stand
         if st != "sucht" or self._upd_anzeige == "aus":   # stündliche Prüfung: alten Stand stehen lassen
             self._upd_anzeige = st

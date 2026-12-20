@@ -1043,47 +1043,26 @@ class Titelleiste(QWidget):
 
 
 def _titel_marke(self, p: QPainter) -> None:
-    """1.1.3: Logo-Abzeichen (das grüne V auf dunklem Glas mit grünem Schein) + „GTA HUB“, zusammen mittig über
-    der Seitenleiste."""
+    """1.1.6: „GTA HUB“ genau mittig über der Seitenleiste, das Logo (logo_bild) links daneben."""
     h = self.height()
-    d = 22.0
-    f1, f2 = schrift(10.5, 800), schrift(10.5, 800)
-    f1.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 1.2)
-    f2.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 1.2)
-    w1 = QFontMetricsF(f1).horizontalAdvance("GTA ")
-    w2 = QFontMetricsF(f2).horizontalAdvance("HUB")
-    gesamt = d + 9 + w1 + w2
-    x = (self.leiste_b - gesamt) / 2
-    k = QRectF(x, (h - d) / 2, d, d)
-    for i, a in ((5, 14), (3, 22)):                       # leiser grüner Schein
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(74, 222, 128, a))
-        p.drawRoundedRect(k.adjusted(-i, -i, i, i), 7 + i, 7 + i)
-    g = QLinearGradient(k.topLeft(), k.bottomRight())
-    g.setColorAt(0, QColor("#16352A"))
-    g.setColorAt(1, QColor("#0B1A14"))
-    p.setBrush(QBrush(g))
-    rg = QLinearGradient(k.topLeft(), k.bottomRight())
-    rg.setColorAt(0, QColor(110, 231, 160, 200))
-    rg.setColorAt(1, QColor(34, 211, 238, 120))
-    p.setPen(QPen(QBrush(rg), 1.2))
-    p.drawRoundedRect(k, 7, 7)
-    b = Marke._bild
-    if b is not None and not b.isNull():
-        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-        innen = k.adjusted(2.5, 2.5, -2.5, -2.5)
-        bb = b.scaled(int(innen.width() * 3), int(innen.height() * 3), Qt.AspectRatioMode.KeepAspectRatio,
-                      Qt.TransformationMode.SmoothTransformation)
-        bb.setDevicePixelRatio(3.0)
-        p.drawPixmap(QPointF(innen.center().x() - bb.width() / 6, innen.center().y() - bb.height() / 6), bb)
-    tx = k.right() + 9
-    p.setFont(f1)
+    d = 24
+    f = schrift(10.5, 800)
+    f.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 1.2)
+    fm = QFontMetricsF(f)
+    w1, w2 = fm.horizontalAdvance("GTA "), fm.horizontalAdvance("HUB")
+    tx = (self.leiste_b - (w1 + w2)) / 2
+    if getattr(self, "_logo", None) is None or self._logo[0] != d:
+        from PySide6.QtGui import QPixmap
+        pm = QPixmap.fromImage(logo_bild(d * 3, schein=True))
+        pm.setDevicePixelRatio(3.0)
+        self._logo = (d, pm)
+    p.drawPixmap(QPointF(tx - 8 - d, (h - d) / 2), self._logo[1])
+    p.setFont(f)
     p.setPen(QColor("#EEF2F6"))
     p.drawText(QRectF(tx, 0, w1 + 2, h), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), "GTA ")
     hg = QLinearGradient(tx + w1, 0, tx + w1 + w2, 0)
     hg.setColorAt(0, QColor("#6EE7A0"))
     hg.setColorAt(1, QColor("#22D3EE"))
-    p.setFont(f2)
     p.setPen(QPen(QBrush(hg), 1))
     p.drawText(QRectF(tx + w1, 0, w2 + 4, h), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), "HUB")
 
@@ -1127,3 +1106,228 @@ class Griff(QWidget):
             g.setGeometry(*orte[g.art])
             g.setVisible(sicht)
             g.raise_()
+
+
+# --- 1.1.6: Logo, Cloud-Kachel, Profil-Karte ----------------------------------------------------------------------------
+def logo_bild(n: int, schein: bool = True):
+    """Das Hub-Logo (grünes V auf dunklem Glas mit Verlaufsrahmen) als quadratisches Bild n×n – für Titelleiste,
+    Fenster-/Tray-Symbol und die .ico-Datei."""
+    import os
+    from PySide6.QtGui import QImage, QPixmap
+    img = QImage(n, n, QImage.Format.Format_ARGB32_Premultiplied)
+    img.fill(Qt.GlobalColor.transparent)
+    p = QPainter(img)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+    rand = n * (0.09 if schein and n >= 32 else 0.02)
+    k = QRectF(rand, rand, n - 2 * rand, n - 2 * rand)
+    rund = k.width() * 0.3
+    if schein and n >= 32:
+        for i, a in ((rand * 0.95, 16), (rand * 0.6, 26), (rand * 0.3, 36)):
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(74, 222, 128, a))
+            p.drawRoundedRect(k.adjusted(-i, -i, i, i), rund + i, rund + i)
+    g = QLinearGradient(k.topLeft(), k.bottomRight())
+    g.setColorAt(0, QColor("#18402F"))
+    g.setColorAt(1, QColor("#0A1712"))
+    rg = QLinearGradient(k.topLeft(), k.bottomRight())
+    rg.setColorAt(0, QColor(110, 231, 160, 230))
+    rg.setColorAt(1, QColor(34, 211, 238, 170))
+    p.setBrush(QBrush(g))
+    p.setPen(QPen(QBrush(rg), max(1.0, n / 24)))
+    p.drawRoundedRect(k, rund, rund)
+    if Marke._bild is None:
+        Marke._bild = QPixmap(os.path.join(os.path.dirname(os.path.abspath(__file__)), "GTA-Hub.png"))
+    b = Marke._bild
+    if b is not None and not b.isNull():
+        innen = k.adjusted(k.width() * 0.13, k.width() * 0.13, -k.width() * 0.13, -k.width() * 0.13)
+        bb = b.scaled(int(innen.width()), int(innen.height()), Qt.AspectRatioMode.KeepAspectRatio,
+                      Qt.TransformationMode.SmoothTransformation)
+        p.drawPixmap(QPointF(innen.center().x() - bb.width() / 2, innen.center().y() - bb.height() / 2), bb)
+    p.end()
+    return img
+
+
+class CloudKachel(QWidget):
+    """Kleine Kachel unten in der Seitenleiste: Wolke + Zustand der Cloud-Sicherung (Haken, Pfeile, !)."""
+    geklickt = Signal()
+    FARBEN = {"ok": "4ADE80", "offen": "FBBF24", "sichert": "22D3EE", "fehler": "F87171", "": "6B7280"}
+
+    def __init__(self, eltern, x, y, w, h):
+        super().__init__(eltern)
+        self.setGeometry(int(x), int(y), int(w), int(h))
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.zustand, self._hover = "", False
+        from PySide6.QtCore import QTimer
+        self._uhr = QTimer(self)
+        self._uhr.setInterval(33)
+        self._uhr.timeout.connect(self.update)
+
+    def setzen(self, zustand: str) -> None:
+        zustand = zustand or ""
+        if zustand != self.zustand:
+            self.zustand = zustand
+            self.update()
+        if (zustand == "sichert") != self._uhr.isActive():
+            self._uhr.start() if zustand == "sichert" else self._uhr.stop()
+
+    def enterEvent(self, e) -> None:
+        self._hover = True
+        self.update()
+
+    def leaveEvent(self, e) -> None:
+        self._hover = False
+        self.update()
+
+    def mousePressEvent(self, e) -> None:
+        if e.button() == Qt.MouseButton.LeftButton:
+            self.geklickt.emit()
+
+    def paintEvent(self, e) -> None:
+        import time
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        f = qf(self.FARBEN.get(self.zustand, "6B7280"))
+        an = bool(self.zustand)
+        p.setPen(QPen(qf(f, 110 if an else 40), 1))
+        p.setBrush(qf(f, 30 if self._hover else 18) if an else QColor(255, 255, 255, 16 if self._hover else 8))
+        p.drawRoundedRect(r, 8, 8)
+        s = min(r.width(), r.height()) / 30
+        c = QPointF(r.center().x() - 2.2 * s, r.center().y() - 1.6 * s)
+        wolke = QPainterPath()                               # Wolke aus drei Kreisen + Boden, hell
+        wolke.setFillRule(Qt.FillRule.WindingFill)
+        wolke.addEllipse(QPointF(c.x() - 5.5 * s, c.y() + 2 * s), 4.6 * s, 4.6 * s)
+        wolke.addEllipse(QPointF(c.x() + 0.5 * s, c.y() - 1.8 * s), 6.4 * s, 6.4 * s)
+        wolke.addEllipse(QPointF(c.x() + 6.2 * s, c.y() + 2.4 * s), 4.2 * s, 4.2 * s)
+        wolke.addRoundedRect(QRectF(c.x() - 10 * s, c.y() + 2 * s, 20.4 * s, 4.6 * s), 2.3 * s, 2.3 * s)
+        wolke = wolke.simplified()
+        wg = QLinearGradient(c.x(), c.y() - 8 * s, c.x(), c.y() + 7 * s)
+        wg.setColorAt(0, QColor(236, 242, 248, 240 if an else 150))
+        wg.setColorAt(1, QColor(170, 182, 196, 230 if an else 120))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QBrush(wg))
+        p.drawPath(wolke)
+        # Zustand als kleines farbiges Abzeichen unten rechts
+        bd = 10.5 * s
+        bm = QPointF(r.right() - 4 * s - bd / 2, r.bottom() - 4 * s - bd / 2)
+        p.setBrush(QColor(12, 15, 19))
+        p.drawEllipse(bm, bd / 2 + 1.6 * s, bd / 2 + 1.6 * s)
+        p.setBrush(f if an else QColor(90, 98, 110))
+        p.drawEllipse(bm, bd / 2, bd / 2)
+        st = QPen(QColor(12, 15, 19, 240), 1.6 * s)
+        st.setCapStyle(Qt.PenCapStyle.RoundCap)
+        st.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        p.setPen(st)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        m, k = bm, bd / 2
+        if self.zustand == "ok":
+            pf = QPainterPath(QPointF(m.x() - k * 0.48, m.y() + k * 0.02))
+            pf.lineTo(m.x() - k * 0.1, m.y() + k * 0.4)
+            pf.lineTo(m.x() + k * 0.5, m.y() - k * 0.38)
+            p.drawPath(pf)
+        elif self.zustand in ("sichert", "offen"):
+            w = (time.monotonic() * 300) % 360 if self.zustand == "sichert" else 40
+            p.drawArc(QRectF(m.x() - k * 0.5, m.y() - k * 0.5, k, k), int(w * 16), 270 * 16)
+        elif self.zustand == "fehler":
+            p.drawLine(QPointF(m.x(), m.y() - k * 0.48), QPointF(m.x(), m.y() + k * 0.08))
+            p.drawPoint(QPointF(m.x(), m.y() + k * 0.45))
+        else:
+            p.drawLine(QPointF(m.x() - k * 0.42, m.y()), QPointF(m.x() + k * 0.42, m.y()))
+        p.end()
+
+
+class ProfilKarte(Karte):
+    """1.1.6: Konto oben in der Seitenleiste als Hingucker – Avatar mit Verlaufsring und Anfangsbuchstaben,
+    Status-Punkt, kleines Abzeichen, Name groß, darunter eine Zeile. Klick = Seite Konten."""
+
+    def __init__(self, eltern, x, y, w, h):
+        super().__init__(eltern, x, y, w, h, klickbar=True, rund=13)
+        self.label, self.name, self.zeile = "", "", ""
+        self.zeile_farbe, self.punkt, self.haupt = "71717A", None, False
+
+    def profil(self, label: str, name: str, zeile: str, zeile_farbe: str, punkt, haupt: bool) -> None:
+        neu = (label, name, zeile, zeile_farbe, punkt, haupt)
+        if neu != (self.label, self.name, self.zeile, self.zeile_farbe, self.punkt, self.haupt):
+            self.label, self.name, self.zeile, self.zeile_farbe, self.punkt, self.haupt = neu
+            self.update()
+
+    def paintEvent(self, e) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+        r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        g = QLinearGradient(r.topLeft(), r.bottomRight())
+        g.setColorAt(0, QColor(28, 40, 38, 250))
+        g.setColorAt(1, QColor(16, 20, 26, 250))
+        rg = QLinearGradient(r.topLeft(), r.bottomRight())
+        rg.setColorAt(0, QColor(110, 231, 160, 170 if (self._hover or self.aktiv) else 120))
+        rg.setColorAt(1, QColor(34, 211, 238, 110 if (self._hover or self.aktiv) else 60))
+        p.setBrush(QBrush(g))
+        p.setPen(QPen(QBrush(rg), 1.2))
+        p.drawRoundedRect(r, self.rund, self.rund)
+        # Avatar
+        d = 34.0
+        a = QRectF(r.left() + 10, r.center().y() - d / 2, d, d)
+        ring = QLinearGradient(a.topLeft(), a.bottomRight())
+        ring.setColorAt(0, QColor("#6EE7A0"))
+        ring.setColorAt(1, QColor("#22D3EE"))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QBrush(ring))
+        p.drawEllipse(a)
+        innen = a.adjusted(2.2, 2.2, -2.2, -2.2)
+        ig = QLinearGradient(innen.topLeft(), innen.bottomRight())
+        ig.setColorAt(0, QColor("#1D4A37"))
+        ig.setColorAt(1, QColor("#0E2620"))
+        p.setBrush(QBrush(ig))
+        p.drawEllipse(innen)
+        buchst = next((ch for ch in self.name if ch.isalnum()), "?").upper()
+        p.setFont(schrift(13, 800))
+        p.setPen(QColor("#E9FFF3"))
+        p.drawText(innen, int(Qt.AlignmentFlag.AlignCenter), buchst)
+        if self.punkt:                                      # Status-Punkt unten rechts am Avatar
+            pk = QRectF(a.right() - 11, a.bottom() - 11, 11, 11)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(14, 18, 24))
+            p.drawEllipse(pk.adjusted(-1.5, -1.5, 1.5, 1.5))
+            p.setBrush(qf(self.punkt))
+            p.drawEllipse(pk)
+        # Texte
+        x = a.right() + 9
+        rb = r.right() - x - 17
+        lab = self.label.upper()
+        f0 = schrift(6.8, 800)
+        f0.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 0.8)
+        p.setFont(f0)
+        p.setPen(QColor("#7FD8B0"))
+        lw = QFontMetricsF(f0).horizontalAdvance(lab)
+        p.drawText(QRectF(x, r.top() + 8, rb, 12), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), lab)
+        if self.haupt:                                      # Hauptkonto: kleiner goldener Stern hinter dem Label
+            sx, sy, sr = x + lw + 9, r.top() + 14, 4.6
+            import math
+            stern = QPainterPath()
+            for i in range(10):
+                rr = sr if i % 2 == 0 else sr * 0.45
+                w = math.radians(-90 + i * 36)
+                pt = QPointF(sx + rr * math.cos(w), sy + rr * math.sin(w))
+                stern.moveTo(pt) if i == 0 else stern.lineTo(pt)
+            stern.closeSubpath()
+            sg = QLinearGradient(sx, sy - sr, sx, sy + sr)
+            sg.setColorAt(0, QColor("#FDE68A"))
+            sg.setColorAt(1, QColor("#F59E0B"))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QBrush(sg))
+            p.drawPath(stern)
+        f1 = schrift(10.5, 800)
+        p.setFont(f1)
+        p.setPen(QColor("#FFFFFF"))
+        p.drawText(QRectF(x, r.top() + 19, rb, 20), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
+                   QFontMetricsF(f1).elidedText(self.name, Qt.TextElideMode.ElideRight, rb))
+        f2 = schrift(7.8)
+        p.setFont(f2)
+        p.setPen(qf(self.zeile_farbe))
+        p.drawText(QRectF(x, r.top() + 38, rb, 14), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
+                   QFontMetricsF(f2).elidedText(self.zeile, Qt.TextElideMode.ElideRight, rb))
+        pfeil_rechts(p, QPointF(r.right() - 11, r.center().y()), 5,
+                     QColor(255, 255, 255, 200 if (self._hover or self.aktiv) else 100))
+        p.end()

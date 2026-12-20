@@ -1606,4 +1606,8 @@ EN.update({
     'Lobby beigetreten': 'Joined the lobby',
     'Trete der Lobby bei …': 'Joining the lobby …',
     'Suche die neueste Einladung': 'Looking for the newest invite',
+    'Rockstar': 'Rockstar',
+    'Steam-Konto': 'Steam account',
+    '{1} h · {2} Runs': '{1} h · {2} runs',
+    'Cloud-Sicherung ist aus – Klick: einrichten': 'Cloud backup is off – click to set it up',
 })
