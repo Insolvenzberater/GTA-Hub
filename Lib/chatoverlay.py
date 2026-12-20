@@ -31,8 +31,8 @@ GTA_FARBEN = ("5DB6E5", "72CC72", "F0C850", "EA8E50", "9D86F0", "E0559F", "4DD0C
 TUERKIS, BLAU, GELB, ORANGE, GRUEN, GRAU = "22D3EE", "3B82F6", "FBBF24", "F97316", "72CC72", "A3ADBA"
 WEISS = "F5F7FA"
 ERWAEHNUNG = "7FB2FF"                            # @Erwähnungen hellblau (Wunsch 13.12.) – Rand der Pille
-ERWAEHNUNG_GRUND = "3B6FE0"                      # Wunsch 20.12.: Pille dahinter (wie „EINLADUNG“, nur blau)
-ERWAEHNUNG_TEXT = "E3EEFF"                       # Schrift in der Pille: fast weiß, gut lesbar
+ERWAEHNUNG_GRUND = "5DB6E5"                      # Wunsch 20.12.: Pille wie der frühere blaue Einladungs-Chip
+ERWAEHNUNG_TEXT = "0B1220"                       # dunkle Schrift auf der Pille (wie „EINLADUNG“)
 
 
 HELL_MIN = 170                                   # so hell muss ein Name mindestens sein (mit schwarzer Kontur über GTA)
@@ -783,20 +783,22 @@ class ChatOverlay(QWidget):
                 x = links
                 for wort, fb in zeile:
                     erw = fb == ERWAEHNUNG and wort.strip()
-                    if erw:                                  # Wunsch 20.12.: @Erwähnung als blaue Pille mit Rand
-                        x += 3 * s
+                    if erw:
+                        # Wunsch 20.12.: @Erwähnung wie der Einladungs-Chip – ganz runde Pille mit Farbverlauf, dunkle
+                        # Schrift ohne Kontur (nicht „realistisch“ mit Rand)
+                        x += 5 * s
                         fb = ERWAEHNUNG_TEXT
                     for stueck, emo in _teile(wort):
                         t = _T(x, y, stueck, f["text"], fb, emoji=emo)
-                        if erw and stueck.strip():
+                        if erw and stueck.strip() and not emo:
                             b_ = ft.horizontalAdvance(stueck.rstrip())
-                            teile.append(("erw", QRectF(t.x - 4 * s, y - ft.ascent() + 1 * s, b_ + 8 * s,
-                                                        ft.ascent() + ft.descent() - 1 * s)))
-                        if stueck.strip():
+                            hoch = ft.ascent() + ft.descent() * 0.6
+                            teile.append(("erw", QRectF(t.x - 7 * s, y - ft.ascent() + 0.5 * s, b_ + 14 * s, hoch), t))
+                        elif stueck.strip():
                             teile.append(("t", t))
                         x += t.breite
                     if erw:
-                        x += 3 * s
+                        x += 5 * s
                 letzte = (x, y)
                 y += ft.descent() + 1 * s
         if n.get("bearbeitet"):
@@ -1149,11 +1151,10 @@ class ChatOverlay(QWidget):
                 q.setPen(Qt.PenStyle.NoPen)
                 q.setBrush(QBrush(g))
                 q.drawPath(pfad.simplified())
-            elif t[0] == "erw":                                    # @Erwähnung: blaue Pille mit hellem Rand
-                r = t[1]
-                q.setPen(QPen(farbe_a(ERWAEHNUNG, 255), max(1.0, 1.3 * s)))
-                q.setBrush(farbe_a(ERWAEHNUNG_GRUND, 185))           # kräftig: auch über Schnee gut zu sehen
-                q.drawRoundedRect(r, 5 * s, 5 * s)
+            elif t[0] == "erw":                                    # @Erwähnung: runde Pille wie „EINLADUNG“
+                pille_malen(q, t[1], ERWAEHNUNG_GRUND, hell(ERWAEHNUNG_GRUND, 0.35).name()[1:], 230)
+                tt = t[2]
+                schrift(q, tt.x, tt.y, tt.text.rstrip(), tt.font, tt.farbe)
             elif t[0] == "chip":
                 pille_malen(q, t[1], t[2], hell(t[2], 0.35).name()[1:], 230)
                 tt = t[3]

@@ -2014,7 +2014,7 @@ class HubFenster(QWidget):
                                          "andere Programme frei. Makros pausieren bei Arena-Grind und werden übersprungen, "
                                          "während Cashflow kassiert. Im Arena War ist F2 der Notaus."),
                groesse=8, fg=F.LEISE, umbruch=True)
-        s.label(CX, BY - 18, CW, ue("MAKROS  F1–F6 · M4 · CONTROLLER LT+R3"))
+        s.label(CX, BY - 18, CW, ue("MAKROS  F1–F6 · M4 · CONTROLLER HOME"))
         self.hk_an = s.knopf(CX, BY, HALB, ue("An"), F.BG2, F.LEISE)
         self.hk_aus = s.knopf(XH, BY, HALB, ue("Aus"), F.BG2, F.LEISE)
         self.hk_an.geklickt.connect(lambda: self.hub.makros_setzen(True))

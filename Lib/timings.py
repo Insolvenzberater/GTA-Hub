@@ -228,7 +228,7 @@ MAKRO_REITER = (
         ("Inventar", "F1 und F2", ("makro.f1", "makro.f2")),
         ("Fahrzeuge", "F3, F5 und F6", ("makro.f3", "makro.f5", "makro.f6")))),
     ("instantstop", "Instant Stop", (
-        ("Instant Stop", "Maustaste 4 · LT + R3", ("makro.m3",)),)),
+        ("Instant Stop", "Maustaste 4 · Home-Taste", ("makro.m3",)),)),
 )
 FENSTER_SATZ = {"rein": "120", "raus": "60"}   # ins Fenster startet bei 120, zurück bei 60
 
