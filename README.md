@@ -103,14 +103,15 @@ text that stays readable on any background.
 | **Macros** | F1 snacks, F2 armor, F3 store car, F5/F6 Sparrow, mouse button 4 (side) or the Home button (Xbox button) on the controller = GTA instant stop. Only active while GTA runs. |
 | **Fullscreen / Window** | One click switches GTA between borderless fullscreen and a 1024 × 768 window (through GTA's own menu). |
 | **Mute / minimize GTA** | Buttons in the sidebar – mute affects only GTA, in the Windows volume mixer. |
-| **Anti-Save** | F9: a firewall rule keeps GTA away from the save server so you can replay a heist finale. Steps and heist list are on the page. This is an exploit – according to VaultOps, frequent use can lead to action against the account. |
-| **GTA settings** | Your `settings.xml` kept safe in the hub and restored after every hub start. Hub window size: 860 × 620, 1600 × 900 or 1920 × 1080. |
+| **Settings** | Three tiles with a preview: GTA graphics, every value of your `settings.xml` (kept safe in the hub and restored after every hub start) and the hub itself. Drag the hub window's edge to any size, or pick 860 × 620, 1600 × 900 or 1920 × 1080. |
+| **Updates** | The version badge on the left checks every hour and every time you switch to the hub (at most every 10 minutes). Green = up to date, yellow = update available, one click installs it. |
 
 <details>
-<summary><b>AFK scripts: Cashflow and Arena Grind</b> (against Rockstar's terms of service)</summary>
+<summary><b>Scripts tab: Cashflow, Arena Grind and Anti-Save</b> (against Rockstar's terms of service)</summary>
 
-Both automate GTA Online while you're away from the keyboard. That's against Rockstar's terms of service – use
-at your own risk.
+All three live in the **Scripts** tab. Cashflow and Arena Grind automate GTA Online while you're away from the
+keyboard, Anti-Save is an exploit. That's against Rockstar's terms of service – use at your own risk. Arena Grind
+and Anti-Save are filed there as “paused”, but you can still open and start them.
 
 - **Cashflow** (needs GTA+): every 50 minutes it sends out your staff, empties the safes and prevents the AFK
   kick. Empty safes and busy staff are spotted with text recognition and skipped. GTA only comes to the front
@@ -118,6 +119,8 @@ at your own risk.
   monitor. *Collect once* does one run and reminds you when it's due again. Starts GTA when needed and restarts
   it after a crash.
 - **Arena Grind:** Arena War with 2–3 accounts, runs inside the hub, saved player list.
+- **Anti-Save:** a firewall rule keeps GTA away from the save server so you can replay a heist finale. Steps and
+  heist list are on the page. According to VaultOps, frequent use can lead to action against the account.
 
 </details>
 
@@ -174,7 +177,7 @@ py -3.12 -m venv .venv
 | Controller Home button | GTA instant stop – the Xbox button in the middle (Xbox controller, XInput), only while GTA is in front. If Steam or Game Bar opens an overlay too, turn the button off there |
 | T | Crew chat: type (only while GTA is in front and the channel mirror is on; Shift+T stays normal) |
 | F8 | Collect cashflow once, like the “Collect once” button (only while GTA is in front; rising tone = starts, double beep = not due yet, a reminder is set; low = busy) |
-| F9 | Anti-Save on/off (rising tone = on, falling = off, low = error) |
+| F9 | Anti-Save off – only while Anti-Save is on (falling tone = off, low = error) |
 | F2 | Panic while Arena Grind runs: closes GTA + script |
 | Hold Esc for 1 s | Abort the running script – while mouse and keyboard are locked |
 | Shift+F11 | Open the hub, or hide it and go back to GTA |

@@ -6,12 +6,13 @@ Zustand der Module neu gesetzt. Die Module laufen in eigenen Threads und hängen
 Fenster – Sprachwechsel baut das Fenster einfach neu.
 """
 import math
+import html
 import os
 import subprocess
 import threading
 import time
 
-from PySide6.QtCore import QObject, QPoint, QPointF, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QBrush, QColor, QFontMetricsF, QIcon, QLinearGradient, QPainter, QPen, QRadialGradient
 from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QFrame, QInputDialog, QLabel, QLineEdit, QMenu, QProgressBar, QStyledItemDelegate,
                                QStyleOptionViewItem, QSystemTrayIcon, QTextBrowser, QWidget)
@@ -23,6 +24,7 @@ from .version import VERSION
 from .chatoverlay import CommendMeldung, InfoMeldung, KartenGriff, KartenHalter, ChatEingabe, ChatOverlay, KartenLeiste, Minimap, schluessel as chat_schluessel
 from .protokoll import protokoll
 from .sprache import ue
+from .karten import Karte, Kachel, Knopf, Marke, Navigation, Schalter, Taste, TastenKachel, beschriften
 from .ui import (F, Balken, Feld, Liste, MonitorAnsicht, StringFeld, Text, auswahl, dunkel, frage, hinweis, schrift,
                  zeilenhoehe)
 
@@ -32,11 +34,26 @@ GROESSEN = {"klein": (860, 620), "mittel": (1600, 900), "gross": (1920, 1080)}
 GAP = 11
 
 
-def masse_setzen(name: str) -> None:
-    """Maße für das nächste Bauen setzen (das offene Fenster bleibt, bis es neu gebaut wird)."""
+MIN_B, MIN_H = GROESSEN["klein"]
+
+
+def stufe(b: int, h: int) -> str:
+    """1.1.0: frei gezogenes Fenster -> welche Layout-Stufe (Schrift, Abstände) passt."""
+    if b < 1300 or h < 840:
+        return "klein"
+    return "gross" if b >= 1880 and h >= 1040 else "mittel"
+
+
+def masse_setzen(name: str, masse: tuple = None) -> None:
+    """Maße für das nächste Bauen setzen (das offene Fenster bleibt, bis es neu gebaut wird).
+    masse = (Breite, Höhe) eines frei gezogenen Fensters – dann wählt stufe() die Layout-Werte."""
     global GROESSE, BREITE, HOEHE, CX, CW, SP, GW, X1, X2, X3, HALB, XH, BY, OBEN
-    GROESSE = name if name in GROESSEN else "mittel"
-    BREITE, HOEHE = GROESSEN[GROESSE]
+    if masse:
+        BREITE, HOEHE = max(MIN_B, int(masse[0])), max(MIN_H, int(masse[1]))
+        GROESSE = stufe(BREITE, HOEHE)
+    else:
+        GROESSE = name if name in GROESSEN else "mittel"
+        BREITE, HOEHE = GROESSEN[GROESSE]
     klein = GROESSE == "klein"
     CX = 204 if klein else 234                      # Inhalt beginnt rechts der Navigation
     CW = BREITE - CX - (28 if klein else 56)        # volle Breite: Listen, Textfelder
@@ -51,10 +68,6 @@ def masse_setzen(name: str) -> None:
     OBEN = 18 if klein else 34                      # y der Seitentitel
 
 
-HUB_TASTEN = (("T", "Chat schreiben + Karte"), ("F7", "Chat-Overlay ein/aus"), ("F8", "Cashflow einmal einsammeln"),
-              ("F9", "Anti-Save an/aus"),
-              ("F10", "Crew-Lobby beitreten"), ("F11", "Crew commenden"),
-              ("Umschalt+F11", "Hub zeigen / zurück zu GTA"), ("Umschalt+F12", "Hub neu starten + Update"))
 
 
 def je(klein, sonst, gross=None):
@@ -79,6 +92,14 @@ def groesse_passt(name: str) -> bool:
 
 def groesse_laden() -> None:
     """Gespeicherte Größe; passt sie nicht (anderer Bildschirm), die größte, die passt."""
+    try:                                                 # 1.1.0: frei gezogene Größe
+        b, h = (int(v) for v in ini.lesen(sprache.INI, "Hub", "Fenstermasse", "").split(","))
+        geo = QApplication.primaryScreen().availableGeometry()
+        if b <= geo.width() and h + 40 <= geo.height():
+            masse_setzen("", (b, h))
+            return
+    except ValueError:
+        pass
     name = ini.lesen(sprache.INI, "Hub", "Fenstergroesse", "mittel")
     reihe = ["gross", "mittel", "klein"]
     if name not in reihe:
@@ -99,6 +120,7 @@ AKZENT = {"crew": F.TUERKIS, "cashflow": F.GRUEN, "arena": F.VIOLETT, "makros": 
 UPDATE_ERSTE = 30           # s nach dem Start: erste Update-Prüfung
 UPDATE_NOCHMAL = 3600       # s: danach jede Stunde (Wunsch 20.12., war 6 h) – GitHub erlaubt 60 Anfragen/h
 UPDATE_FEHLER = 30 * 60     # s: nach einem Fehler (z. B. kein Internet) in 30 Minuten nochmal
+UPDATE_REIN = 10 * 60       # s: 1.1.0 – beim Reintabben in den Hub höchstens so oft nachsehen
 
 class Bote(QObject):
     """Von Hintergrund-Threads in den Oberflächen-Thread."""
@@ -120,10 +142,10 @@ class Bote(QObject):
 
 
 # Zahlenfelder der Seite Debug: frei = hell mit Rahmen (lädt zum Eintippen ein), gesperrt = flach und gestrichelt
-DB_FELD_STIL = (f"QLineEdit {{ background: #2A2A33; color: #{F.WEISS}; border: 1px solid #{F.AUS}; border-radius: 5px;"
-                f" font-weight: 600; }}"
-                f"QLineEdit:hover {{ border: 1px solid #{F.BLAU}; }}"
-                f"QLineEdit:focus {{ border: 2px solid #{F.BLAU}; background: #{F.BLAU_BG}; }}"
+DB_FELD_STIL = (f"QLineEdit {{ background: #1E2128; color: #{F.WEISS}; border: 1px solid #33363F; border-radius: 9px;"
+                f" font-weight: 600; padding: 0 4px; }}"
+                f"QLineEdit:hover {{ border: 1px solid #3F6F86; }}"
+                f"QLineEdit:focus {{ border: 1px solid #{F.TUERKIS}; background: #18232A; }}"
                 f"QLineEdit:disabled {{ background: transparent; color: #{F.AUS}; border: 1px dashed #{F.AKTIV}; }}")
 
 
@@ -507,22 +529,39 @@ class Seite(QWidget):
         self.hide()
 
     def text(self, x, y, w, h, text="", **k) -> Text:
+        if k.get("bg") and k.get("ausrichtung") == "mitte" and h:   # 1.1.0: Flächen mit mittigem Text = Knöpfe
+            return Knopf(self, x - self.OX, y, w, h, text, **k)
         return Text(self, x - self.OX, y, w, h, text, **k)
 
     def knopf(self, x, y, w, text, bg, fg=F.WEISS, hoch=44, groesse=10) -> Text:
-        return Text(self, x - self.OX, y, w, hoch, text, groesse=groesse, gewicht=700, fg=fg, bg=bg,
-                    ausrichtung="mitte", mitte=True)
+        return Knopf(self, x - self.OX, y, w, hoch, text, groesse=groesse, gewicht=700, fg=fg, bg=bg,
+                     ausrichtung="mitte", mitte=True)
+
+    def karte(self, x, y, w, h, titel="", symbol="", akzent=None, klickbar=False) -> Karte:
+        return Karte(self, x - self.OX, y, w, h, titel, symbol, akzent, klickbar)
+
+    def kachel(self, x, y, w, h, titel, symbol="", akzent=None, unter="") -> Kachel:
+        return Kachel(self, x - self.OX, y, w, h, titel, symbol, akzent, unter)
 
     def label(self, x, y, w, text) -> Text:
         return Text(self, x - self.OX, y, w, None, text, groesse=8, gewicht=600, fg=F.LEISE)
 
-    def titel(self, text, unter, akzent) -> None:
-        Text(self, CX - 12 - self.OX, OBEN + 4, 4, 42, "", bg=akzent)
-        t = self.text(CX, OBEN, CW, None, text, groesse=17, gewicht=700, fg=F.TEXT)
-        self.text(CX, OBEN + t.height(), CW, None, unter, groesse=9, fg=F.GEDIMMT)
+    def titel(self, text, unter, akzent, zurueck=None) -> None:
+        """Seitenkopf: Akzentstrich, Titel, eine Zeile darunter. zurueck = (Text, Seite) -> „‹ Text“ rechts oben."""
+        strich = Text(self, CX - 14 - self.OX, OBEN + 6, 4, 38, "")
+        strich.setStyleSheet(f"background: #{akzent}; border-radius: 2px;")
+        t = self.text(CX, OBEN, CW, None, text, groesse=18, gewicht=800, fg=F.TEXT)
+        self.text(CX, OBEN + t.height(), CW - 180, None, unter, groesse=9, fg=F.GEDIMMT)
+        if zurueck:
+            k = Knopf(self, CX + CW - 150 - self.OX, OBEN + 8, 150, 32, "‹   " + zurueck[0], groesse=9, gewicht=700,
+                      fg=F.TEXT, bg=F.BG2, ausrichtung="mitte", mitte=True)
+            k.geklickt.connect(lambda: self.parent().seite_zeigen(zurueck[1]))
 
     def fuss(self, text) -> Text:
-        return self.text(CX, HOEHE - je(34, 46), CW, None, text, groesse=8, fg=F.LEISE)
+        """1.1.0: keine Fußzeilen-Erklärungen mehr (was man nicht direkt versteht, ist schlechte Oberfläche)."""
+        t = self.text(CX, HOEHE - je(34, 46), CW, None, "", groesse=8, fg=F.LEISE)
+        t.hide()
+        return t
 
 
 def _qf(hexfarbe: str, alpha: int = 255) -> QColor:
@@ -843,14 +882,19 @@ class TippFilter(QObject):
 
 
 class HubFenster(QWidget):
-    def __init__(self, hub: "Hub", seite: str = "", es_tab: str = "grund"):
+    def __init__(self, hub: "Hub", seite: str = "", es_tab: str = "start"):
         super().__init__(None, Qt.WindowType.Window | Qt.WindowType.WindowMinimizeButtonHint
                          | Qt.WindowType.WindowCloseButtonHint)
         self.hub = hub
         self.setWindowTitle("GTA Hub")
         self.setWindowIcon(hub.icon)
         winapi.logo_setzen(int(self.winId()), pfade.ICON)     # Taskleiste: Logo statt Python-Symbol
-        self.setFixedSize(BREITE, HOEHE)
+        self.resize(BREITE, HOEHE)                       # 1.1.0: frei ziehbar – baut sich beim Loslassen neu auf
+        self.setMinimumSize(MIN_B, MIN_H)
+        self._groesse_uhr = QTimer(self)
+        self._groesse_uhr.setSingleShot(True)
+        self._groesse_uhr.setInterval(350)
+        self._groesse_uhr.timeout.connect(self._groesse_fertig)
         self._hinweis = None
         self.setStyleSheet(f"HubFenster {{ background: #{F.BG}; }}")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
@@ -863,6 +907,7 @@ class HubFenster(QWidget):
         self.nacht_felder = []           # (skript, was, Feld) – Häkchen auf Cashflow + Arena
         self._seitenleiste()
         self._seite_crew()
+        self._seite_skripte()
         self._seite_cashflow()
         self._seite_arena()
         self._seite_makros()
@@ -879,81 +924,74 @@ class HubFenster(QWidget):
     # --------------------------------------------------------------------------
     # SEITENLEISTE
     # --------------------------------------------------------------------------
+    NAV = (("crew", "Overlay", "💬"), ("makros", "Hotkeys", "⌨️"), ("autos", "Autos", "🚗"), ("skripte", "Skripte", "⚡"),
+           None, ("debug", "Debug", "🛠️"), ("einstellungen", "Einstellungen", "⚙️"))
+    NAV_ZU = {"cashflow": "skripte", "arena": "skripte", "antisave": "skripte"}   # Unterseiten -> Eintrag
+
     def _seitenleiste(self) -> None:
-        d = je(0, 16)                     # groß: alles etwas tiefer, auf Höhe der Seitentitel
-        t = Text(self, 22, 20 + d, 150, None, "GTA HUB", groesse=14, gewicht=800, fg=F.TEXT)
-        Text(self, 22, 20 + d + t.height(), 150, None, ue("Deine GTA-Skripte"), groesse=8, fg=F.LEISE)
-        # Steam-Konto: oben, gut sichtbar. Klick = Auswahl wie ein Dropdown (Module\\konten.py)
-        self.ko_balken = Text(self, 12, 72 + d, 3, 60, "", bg=AKZENT["konten"])
-        self.ko_balken.hide()
-        self.ko_box = Text(self, 16, 72 + d, 152, 60, "", bg=F.BG2)
-        self.ko_label = Text(self, 26, 78 + d, 110, None, ue("STEAM-KONTO"), groesse=7, gewicht=600, fg=F.LEISE,
-                             bg=F.BG2)
-        self.ko_pfeil = Text(self, 144, 76 + d, 18, None, "▾", groesse=10, fg=F.GEDIMMT, bg=F.BG2, ausrichtung="mitte")
-        self.ko_punkt = Text(self, 26, 92 + d, 14, None, "○", groesse=10, gewicht=700, fg=F.GEDIMMT, bg=F.BG2)
-        self.ko_name = Text(self, 40, 92 + d, 124, None, "", groesse=10, gewicht=700, fg=F.TEXT, bg=F.BG2,
-                            kuerzen=True)
-        self.ko_zeile = Text(self, 26, 112 + d, 138, None, "", groesse=8, fg=F.LEISE, bg=F.BG2, kuerzen=True)
-        self.ko_teile = (self.ko_box, self.ko_label, self.ko_pfeil, self.ko_punkt, self.ko_name, self.ko_zeile)
-        for w in self.ko_teile:
-            w.geklickt.connect(self.hub.konto_menue)
-        self.nav = {}
-        schritt, nh = je(30, 40), je(28, 34)      # 8 Seiten – im kleinen Fenster enger, sonst stößt es an „Vollbild“
-        # Wunsch 14.12.: die AFK-Skripte unten, direkt über Debug
-        for i, (key, text) in enumerate((("crew", "Overlay"), ("makros", "Hotkeys"), ("autos", "Autos"),
-                                         ("antisave", "Anti-Save"), ("cashflow", "Cashflow"), ("arena", "Arena-Grind"),
-                                         ("debug", "Debug"), ("einstellungen", "Einstellungen"))):
-            y = je(142, 168) + i * schritt
-            balken = Text(self, 12, y, 3, nh, "", bg=AKZENT[key])
-            balken.hide()
-            nt = Text(self, 15, y, 133, nh, "   " + ue(text), groesse=10, gewicht=600, fg=F.GEDIMMT, bg=F.BG, mitte=True)
-            np = Text(self, 148, y, 24, nh, "", groesse=9, gewicht=700, fg=F.AUS, bg=F.BG, ausrichtung="mitte", mitte=True)
-            nt.geklickt.connect(lambda k=key: self.seite_zeigen(k))
-            np.geklickt.connect(lambda k=key: self.seite_zeigen(k))
-            self.nav[key] = (nt, np, balken)
+        """1.1.0: Marke, Konto-Karte (Klick = Konten), Navigation, GTA-Karte, Version, kleine Schalter."""
+        d = je(0, 12)
+        Marke(self, 18, 20 + d, 26)
+        Text(self, 52, 20 + d, 120, 26, "GTA HUB", groesse=13, gewicht=800, fg=F.TEXT, mitte=True)
+        ky = 60 + d
+        self.ko_box = Karte(self, 12, ky, 160, 58, klickbar=True, rund=12)
+        self.ko_box.geklickt.connect(lambda: self.seite_zeigen("konten"))
+        self.ko_label = beschriften(self.ko_box, 12, 9, 120, None, ue("STEAM-KONTO"), groesse=7, gewicht=700, fg=F.LEISE)
+        self.ko_punkt = beschriften(self.ko_box, 12, 23, 14, None, "○", groesse=9, gewicht=700, fg=F.GEDIMMT)
+        self.ko_name = beschriften(self.ko_box, 26, 22, 112, None, "", groesse=10, gewicht=700, fg=F.TEXT, kuerzen=True)
+        self.ko_zeile = beschriften(self.ko_box, 12, 39, 126, None, "", groesse=8, fg=F.LEISE, kuerzen=True)
+        self.navi = Navigation(self, 12, ky + 70, 160, self.NAV, je(31, 40))
+        self.navi.gewaehlt.connect(self.seite_zeigen)
         Text(self, 184, 0, 1, HOEHE, "", bg=F.LINIE)                    # Trennlinie
 
-
-        # GTA umschalten (Wunsch 12.12.): deine Tastenfolgen von Hand – ausgegraut, was gerade nicht geht
-        self.gta_voll = Text(self, 16, HOEHE - 236, 74, 32, ue("Vollbild"), groesse=9, gewicht=700,
-                             fg=F.AUS, bg=F.BG2, ausrichtung="mitte", mitte=True)
-        self.gta_voll.setToolTip(ue("GTA zurück ins randlose Vollbild mit 120 FPS (deine Tastenfolge)"))
-        self.gta_voll.geklickt.connect(lambda: self.hub.gta_modus_klick("vollbild"))
-        self.gta_fen = Text(self, 94, HOEHE - 236, 74, 32, ue("Fenster"), groesse=9, gewicht=700,
-                            fg=F.AUS, bg=F.BG2, ausrichtung="mitte", mitte=True)
-        self.gta_fen.setToolTip(ue("GTA ins Fenster 1024×768 mit 60 FPS (deine Tastenfolge)"))
-        self.gta_fen.geklickt.connect(lambda: self.hub.gta_modus_klick("fenster"))
-        self.gta_an = Text(self, 16, HOEHE - 196, 112, 32, ue("▶  GTA starten"), groesse=9, gewicht=700,
-                           fg=F.AUS, bg=F.BG2, ausrichtung="mitte", mitte=True)
-        self.gta_an.geklickt.connect(self.hub.gta_starten_klick)
-        self.gta_min = Text(self, 132, HOEHE - 196, 36, 32, "🗕", groesse=11, fg=F.AUS, bg=F.BG2,  # über 🔊
+        # GTA: starten / schließen / Fenster-Modus – als eine Karte
+        gy = HOEHE - 292
+        self.gta_karte = Karte(self, 12, gy, 160, 142, rund=12)
+        beschriften(self.gta_karte, 12, 9, 60, None, "GTA", groesse=7, gewicht=700, fg=F.LEISE)
+        self.gta_status = beschriften(self.gta_karte, 60, 8, 88, None, "", groesse=8, gewicht=700, fg=F.LEISE,
+                                      ausrichtung="rechts")
+        kh, kx, kw = 28, 24, 98
+        self.gta_an = Knopf(self, kx, gy + 30, kw, kh, ue("▶  Starten"), groesse=9, gewicht=700, fg=F.AUS, bg=F.BG2,
                             ausrichtung="mitte", mitte=True)
+        self.gta_an.geklickt.connect(self.hub.gta_starten_klick)
+        self.gta_min = Knopf(self, kx + kw + 6, gy + 30, 32, kh, "🗕", groesse=10, fg=F.AUS, bg=F.BG2,
+                             ausrichtung="mitte", mitte=True)
         self.gta_min.setToolTip(ue("GTA minimieren"))
         self.gta_min.geklickt.connect(self.hub.gta_minimieren_klick)
-        self.gta_zu = Text(self, 16, HOEHE - 156, 112, 32, ue("⏻  GTA schließen"), groesse=9, gewicht=700,
-                           fg=F.AUS, bg=F.BG2, ausrichtung="mitte", mitte=True)
+        self.gta_zu = Knopf(self, kx, gy + 30 + kh + 6, kw, kh, ue("⏻  Schließen"), groesse=9, gewicht=700,
+                            fg=F.AUS, bg=F.BG2, ausrichtung="mitte", mitte=True)
         self.gta_zu.geklickt.connect(self.hub.gta_schliessen_klick)
-        self.gta_ton = Text(self, 132, HOEHE - 156, 36, 32, "🔊", groesse=11, fg=F.GEDIMMT, bg=F.BG2,
-                            ausrichtung="mitte", mitte=True)
+        self.gta_ton = Knopf(self, kx + kw + 6, gy + 30 + kh + 6, 32, kh, "🔊", groesse=10, fg=F.GEDIMMT, bg=F.BG2,
+                             ausrichtung="mitte", mitte=True)
         self.gta_ton.geklickt.connect(self.hub.gta_ton_klick)
+        hw = (136 - 6) // 2
+        yv = gy + 30 + 2 * (kh + 6)
+        self.gta_voll = Knopf(self, kx, yv, hw, kh, ue("Vollbild"), groesse=9, gewicht=700, fg=F.AUS, bg=F.BG2,
+                              ausrichtung="mitte", mitte=True)
+        self.gta_voll.setToolTip(ue("GTA zurück ins randlose Vollbild mit 120 FPS (deine Tastenfolge)"))
+        self.gta_voll.geklickt.connect(lambda: self.hub.gta_modus_klick("vollbild"))
+        self.gta_fen = Knopf(self, kx + hw + 6, yv, 136 - hw - 6, kh, ue("Fenster"), groesse=9, gewicht=700,
+                             fg=F.AUS, bg=F.BG2, ausrichtung="mitte", mitte=True)
+        self.gta_fen.setToolTip(ue("GTA ins Fenster 1024×768 mit 60 FPS (deine Tastenfolge)"))
+        self.gta_fen.geklickt.connect(lambda: self.hub.gta_modus_klick("fenster"))
 
-        # Wunsch 20.12.: Versions-Plakette statt Update-Knopf – grün = aktuell, gelb = Update da (mit Knopf)
-        self.version_plakette = VersionsPlakette(self, 16, HOEHE - 120, 152, 30)
+        # Versions-Plakette: grün = aktuell, gelb = Update da (mit Knopf)
+        self.version_plakette = VersionsPlakette(self, 12, HOEHE - 140, 160, 30)
         self.version_plakette.update_klick.connect(self.hub.update_klick)
         self.version_plakette.klick.connect(lambda: self.seite_zeigen("einstellungen"))
         self._upd_anzeige = "aus"                         # letzter fertiger Stand (während „sucht“ stehen lassen)
-        y = HOEHE - 83                    # Mini-Overlay-Knopf vorerst raus (Wunsch 11.12.) -> Rest rutscht runter
-        self.pad_status = Text(self, 22, y, 150, None, "○  Controller", groesse=9, fg=F.GEDIMMT)
+        self.pad_status = Knopf(self, 12, HOEHE - 100, 160, 26, "", groesse=8, gewicht=600, fg=F.GEDIMMT, bg=F.BG2,
+                                ausrichtung="mitte", mitte=True)
         self.pad_status.geklickt.connect(self.hub.controller_klick)
-        y += self.pad_status.height() + 12
-        self.oben = Text(self, 22, y, 150, None, "○  " + ue("Immer oben"), groesse=9, fg=F.GEDIMMT)
+        self.oben = Knopf(self, 12, HOEHE - 68, 88, 26, "", groesse=8, gewicht=600, fg=F.GEDIMMT, bg=F.BG2,
+                          ausrichtung="mitte", mitte=True)
         self.oben.geklickt.connect(self.oben_klick)
-        y += self.oben.height() + 8
-        self.sprache_de = Text(self, 22, y, 26, None, "DE", groesse=9, fg=F.GEDIMMT)
-        Text(self, 48, y, 14, None, "|", groesse=9, fg=F.AUS, ausrichtung="mitte")
-        self.sprache_en = Text(self, 62, y, 26, None, "EN", groesse=9, fg=F.GEDIMMT, ausrichtung="mitte")
-        # Wunsch 19.12.: Sync-Kreis – liegen alle Einstellungen aktuell im Drive? (nur da, wenn die Sicherung an ist)
-        self.sync_kreis = Text(self, 96, y - 2, 22, None, "⟳", groesse=11, gewicht=700, fg=F.LEISE, ausrichtung="mitte")
+        self.sprache_de = Knopf(self, 106, HOEHE - 68, 32, 26, "DE", groesse=8, gewicht=700, fg=F.GEDIMMT, bg=F.BG2,
+                                ausrichtung="mitte", mitte=True)
+        self.sprache_en = Knopf(self, 140, HOEHE - 68, 32, 26, "EN", groesse=8, gewicht=700, fg=F.GEDIMMT, bg=F.BG2,
+                                ausrichtung="mitte", mitte=True)
+        # Sync-Kreis – liegen alle Einstellungen aktuell im Drive? (nur da, wenn die Sicherung an ist)
+        self.sync_kreis = Text(self, 150, 20 + d + 3, 22, None, "⟳", groesse=11, gewicht=700, fg=F.LEISE, ausrichtung="mitte")
         self.sync_kreis.geklickt.connect(self.hub.sicherung_zeigen)
         self.sync_kreis.setVisible(False)
         self.sprache_de.geklickt.connect(lambda: self.hub.sprache_wechseln("de"))
@@ -982,79 +1020,90 @@ class HubFenster(QWidget):
         LW = 2 * SP + GAP                                # links: Beitreten + Commend, rechts: Kanal-Spiegel
         y = je(86, 122, 130)
         self.cr_status = s.text(CX, y, LW, None, ue("● Bereit"), groesse=15, gewicht=700, fg=F.GEDIMMT)
-        y0 = y = je(140, 196, 222)
-        s.label(CX, y, LW, ue("SO GEHT'S"))
-        s.text(CX, y + 18, LW, je(36, 118, 128), ue(self.CREW_SCHRITTE_KURZ if GROESSE == "klein" else self.CREW_SCHRITTE),
-               groesse=8 if GROESSE == "klein" else 9, fg=F.TEXT, umbruch=True)
-        y += je(58, 136, 150)
-        # Wunsch 15.12.: mehrere Kanäle (Session 1, Session 2, Kumpel-Server …) – Dropdown + Link einfügen
-        s.label(CX, y, LW, ue("DISCORD-KANAL"))
+        # 1.1.0: links vier Karten – Kanal, Crew-Lobby | Commend, Karten-Overlay (statt Erklärtext + loser Knöpfe)
+        y0 = y = je(132, 186, 210)
+        P, KO = 16, je(44, 52)                          # Innenabstand, Höhe des Kartenkopfs
         hf = je(30, 36)
-        kb = hf + 4                                      # ✎ / 🗑 neben dem Dropdown
-        dw = LW - 2 * (kb + 6)
-        self.cr_kbox = s.text(CX, y + 18, dw, hf, "", bg=F.BG2)
-        self.cr_kwahl = s.text(CX + 10, y + 18, dw - 36, hf, "", groesse=je(9, 10), gewicht=700, fg=F.TEXT, bg=F.BG2,
-                               kuerzen=True, mitte=True)
-        k_pfeil = s.text(CX + dw - 26, y + 18, 18, hf, "▾", groesse=11, fg=F.GEDIMMT, bg=F.BG2, ausrichtung="mitte",
-                         mitte=True)
-        for w in (self.cr_kbox, self.cr_kwahl, k_pfeil):
-            w.geklickt.connect(self.crew_kanal_menue)
-        self.cr_kumben = s.knopf(CX + dw + 6, y + 18, kb, "✎", F.BG2, F.GEDIMMT, hf, je(10, 11))
+        hk_ = 18 + 2 * hf + 6 + 14 + KO
+        s.karte(CX, y, LW, hk_ + P, ue("Discord-Kanal"), "💬", F.TUERKIS)
+        iw = LW - 2 * P
+        kb = hf + 4                                      # ✎ / 🗑 neben der Auswahl
+        dw = iw - 2 * (kb + 6)
+        ix, iy = CX + P, y + KO
+        self.cr_kbox = s.text(ix, iy, dw, hf, "", bg=F.BG2)
+        self.cr_kbox.hide()
+        self.cr_kwahl = Knopf(s, ix - s.OX, iy, dw, hf, "", groesse=je(9, 10), gewicht=700, fg=F.TEXT, bg=F.BG2,
+                              mitte=True, kuerzen=True)
+        self.cr_kwahl.setIndent(14)
+        self.cr_kwahl.geklickt.connect(self.crew_kanal_menue)
+        k_pfeil = s.text(ix + dw - 28, iy, 20, hf, "▾", groesse=11, fg=F.GEDIMMT, mitte=True)
+        k_pfeil.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.cr_kumben = s.knopf(ix + dw + 6, iy, kb, "✎", F.BG2, F.GEDIMMT, hf, je(10, 11))
         self.cr_kumben.geklickt.connect(self.crew_kanal_umbenennen)
         self.cr_kumben.setToolTip(ue("Namen ändern (leer = wieder automatisch aus Discord)"))
-        self.cr_kweg = s.knopf(CX + dw + kb + 12, y + 18, kb, "🗑", F.BG2, F.GEDIMMT, hf, je(10, 11))
+        self.cr_kweg = s.knopf(ix + dw + kb + 12, iy, kb, "🗑", F.BG2, F.GEDIMMT, hf, je(10, 11))
         self.cr_kweg.geklickt.connect(self.crew_kanal_entfernen)
         self.cr_kweg.setToolTip(ue("Kanal aus der Liste nehmen"))
-        y += 18 + hf + 6
-        self.cr_link = Feld(s, CX - s.OX, y, LW, hf, groesse=je(8, 10))
+        iy += hf + 6
+        self.cr_link = Feld(s, ix - s.OX, iy, iw, hf, groesse=je(8, 10))
         self.cr_link.setStyleSheet(DB_FELD_STIL)
-        self.cr_link.setPlaceholderText(ue("＋  Link zu einem weiteren Kanal hier einfügen (https://discord.com/channels/…)"))
+        self.cr_link.setPlaceholderText(ue("＋  Link zu einem weiteren Kanal einfügen (https://discord.com/channels/…)"))
         self.cr_link.returnPressed.connect(self.crew_link_speichern)
         self.cr_link.textChanged.connect(self.crew_link_getippt)
-        y += hf + 6
-        self.cr_link_info = s.text(CX, y, LW, None, "", groesse=8, fg=F.LEISE)
-        y += je(24, 40, 46)
-        s.label(CX, y, LW, ue("CREW-LOBBY  ·  F10 IN GTA"))
-        self.cr_beitreten = s.knopf(X1, y + 18, SP, ue("🎮  Crew-Lobby beitreten"), F.BG2, F.AUS, je(40, 48), je(10, 11))
+        iy += hf + 6
+        self.cr_link_info = s.text(ix, iy, iw, None, "", groesse=8, fg=F.LEISE)
+        y += hk_ + P + 14
+
+        # Crew-Lobby | Commend nebeneinander
+        hb = je(38, 46)
+        hz = KO + hb + 8 + 20 + P
+        bw2 = (LW - 14) // 2
+        kl_ = s.karte(CX, y, bw2, hz, ue("Crew-Lobby"), "🎮", F.BLAU)
+        kl_.setzen(rechts="F10")
+        self.cr_beitreten = s.knopf(CX + P, y + KO, bw2 - 2 * P, ue("🎮  Crew-Lobby beitreten"), F.BG2, F.AUS, hb,
+                                    je(10, 11))
         self.cr_beitreten.setToolTip(ue("Auch mit F10 in GTA – nochmal F10 bricht ab"))
         self.cr_beitreten.geklickt.connect(self.crew_beitreten_klick)
-        self.cr_meldung = s.text(CX, y + 18 + je(40, 48) + 8, LW, None, "", groesse=9, gewicht=600, fg=F.GEDIMMT)
-        y += 18 + je(40, 48) + je(30, 56, 64)
-        s.label(CX, y, LW, ue("COMMEND – DEINE CEO/MC  ·  F11 IN GTA"))
-        self.cr_commend = s.knopf(X1, y + 18, SP, ue("👏  Crew commenden"), F.BG2, F.AUS, je(34, 40), je(10, 11))
+        self.cr_meldung = s.text(CX + P, y + KO + hb + 8, bw2 - 2 * P, None, "", groesse=9, gewicht=600,
+                                 fg=F.GEDIMMT, kuerzen=True)
+        cx2 = CX + bw2 + 14
+        kc_ = s.karte(cx2, y, LW - bw2 - 14, hz, ue("Commend"), "👏", F.GRUEN)
+        kc_.setzen(rechts="F11")
+        nw = je(80, 130)
+        cw2 = LW - bw2 - 14 - 2 * P - nw - 8
+        self.cr_commend = s.knopf(cx2 + P, y + KO, cw2, ue("Commenden"), F.BG2, F.AUS, hb, je(10, 11))
         self.cr_commend.geklickt.connect(lambda: self.crew_commend_klick(True))
         self.cr_commend.setToolTip(ue("Liest in GTA die Spielerliste (Z), nimmt alle mit deiner Farbe und schickt /commend "
-                                      "unsichtbar im gespiegelten Crew-Kanal – die Namen wählt er in Discords Menü an (blau mit @)"))
-        self.cr_nurlesen = s.knopf(X2, y + 18, je(110, 150), ue("Nur lesen"), F.BG2, F.AUS, je(34, 40), je(9, 10))
+                                      "unsichtbar im gespiegelten Crew-Kanal"))
+        self.cr_nurlesen = s.knopf(cx2 + P + cw2 + 8, y + KO, nw, ue("Nur lesen"), F.BG2, F.AUS, hb, 9)
         self.cr_nurlesen.geklickt.connect(lambda: self.crew_commend_klick(False))
-        # Wunsch 18.12.: /commend geht immer in den gespiegelten Crew-Kanal (kein eigener Link mehr)
-        yb = y + 18 + je(34, 40) + 8
-        self.cr_c_meldung = s.text(CX, yb, LW, None, "", groesse=9, gewicht=600, fg=F.GEDIMMT)
-        # Wunsch 18.12.: Karte bei T (z. B. gtaweb.eu mit deinen Sammelobjekten), anheften als Minimap
-        y = yb + je(22, 34)
-        kl = s.label(CX, y, LW, ue("KARTEN-OVERLAY  ·  WEBSEITE BEI T ÜBER GTA, 📌 = MINIMAP"))
+        self.cr_c_meldung = s.text(cx2 + P, y + KO + hb + 8, LW - bw2 - 14 - 2 * P, None, "", groesse=9, gewicht=600,
+                                   fg=F.GEDIMMT, kuerzen=True)
+        y += hz + 14
+
+        # Karten-Overlay: Webseite bei T über GTA, 📌 = Minimap – Schalter im Kopf schaltet das ganze Modul
         hk2 = je(32, 38)
-        kw = (LW - 16) // 3                              # 19.12.: drei gleich breite Knöpfe
-        self.cr_kt = s.knopf(X1, y + 18, kw, "", F.BG2, F.AUS, hk2, je(9, 10))
-        self.cr_kt.geklickt.connect(self.crew_karte_klick)
-        self.cr_kt.setToolTip(ue("Schaltet das ganze Karten-Overlay an oder aus: die Webseite bei T (scrollen, zoomen, "
-                                    "abhaken), die angeheftete Minimap und den Karten-Browser im Hintergrund"))
-        self.cr_karte_bereich = s.knopf(X1 + kw + 8, y + 18, kw, ue("✂  Bereich einstellen"), F.BTN_NORM, F.TEXT, hk2,
-                                        je(9, 10))
+        hkk = KO + hk2 + 6 + je(28, 32) + P
+        kk = s.karte(CX, y, LW, hkk, ue("Karten-Overlay"), "🗺️", F.VIOLETT)
+        self.cr_kt = Schalter(kk, LW - P - 44, 14, 44, 24)
+        self.cr_kt.umgeschaltet.connect(lambda _w: self.crew_karte_klick())
+        self.cr_kt.setToolTip(ue("Schaltet das ganze Karten-Overlay an oder aus: die Webseite bei T, die angeheftete "
+                                 "Minimap und den Karten-Browser im Hintergrund"))
+        kw = (iw - 8) // 2
+        self.cr_karte_bereich = s.knopf(ix, y + KO, kw, ue("✂  Bereich einstellen"), F.BTN_NORM, F.TEXT, hk2, je(9, 10))
         self.cr_karte_bereich.geklickt.connect(self.crew_karte_bereich)
-        self.cr_karte_bereich.setToolTip(ue("Welcher Teil der Webseite bei T zu sehen ist (Kopf, Menüs, Fuß weg) – über einem "
-                                            "Bild der ganzen Seite. Den Minimap-Ausschnitt kannst du auch bei T mit ✂ ändern"))
-        self.cr_karte_login = s.knopf(X1 + 2 * (kw + 8), y + 18, LW - 2 * (kw + 8), ue("🔑  Anmelden"),
-                                      F.BTN_NORM, F.TEXT, hk2, je(9, 10))
+        self.cr_karte_bereich.setToolTip(ue("Welcher Teil der Webseite bei T zu sehen ist – über einem Bild der ganzen Seite"))
+        self.cr_karte_login = s.knopf(ix + kw + 8, y + KO, iw - kw - 8, ue("🔑  Anmelden"), F.BTN_NORM, F.TEXT, hk2,
+                                      je(9, 10))
         self.cr_karte_login.geklickt.connect(self.crew_karte_login)
-        self.cr_karte_login.setToolTip(ue("Zeigt die Karte als normales Fenster – dort einmal auf der Webseite anmelden, "
-                                          "dann lädt sie deine gesammelten Sachen. Der Login bleibt gespeichert"))
-        self.cr_karte_link = Feld(s, CX - s.OX, y + 18 + hk2 + 6, LW, je(28, 32), groesse=je(8, 10))
+        self.cr_karte_login.setToolTip(ue("Zeigt die Karte als normales Fenster – dort einmal auf der Webseite anmelden. "
+                                          "Der Login bleibt gespeichert"))
+        self.cr_karte_link = Feld(s, ix - s.OX, y + KO + hk2 + 6, iw, je(28, 32), groesse=je(8, 10))
         self.cr_karte_link.setStyleSheet(DB_FELD_STIL)
         self.cr_karte_link.setPlaceholderText(ue("Link der Karte (leer = {1})", karte.STANDARD_LINK))
         self.cr_karte_link.setText(ini.lesen(crew.INI, "Karte", "Link", ""))
         self.cr_karte_link.textChanged.connect(lambda t: karte.link_setzen(t))
-        self.cr_karte_teile = (kl, self.cr_kt, self.cr_karte_bereich, self.cr_karte_login, self.cr_karte_link)   # 19.12.: erst mit Spiegel
+        self.cr_karte_teile = (kk, self.cr_kt, self.cr_karte_bereich, self.cr_karte_login, self.cr_karte_link)
         self._commend_stand = ""
 
         # --- rechts: Kanal-Spiegel (Wunsch 13.12.) ----------------------------------------------------------
@@ -1106,8 +1155,6 @@ class HubFenster(QWidget):
         self.cr_senden.setToolTip(ue("Holt Discord kurz nach vorne, tippt die Nachricht ins leere Eingabefeld und "
                                      "schickt sie ab – nur im gemerkten Crew-Kanal"))
         self.cr_s_meldung = s.text(X3, y_meld, SP, None, "", groesse=8, gewicht=600, fg=F.GEDIMMT, kuerzen=True)
-        s.text(X3, y_tipp, SP, None, ue("In GTA: T schreiben · F7 Chat auf/zu"), groesse=8, fg=F.LEISE,
-               kuerzen=True)
         self._kanal_stand = -1
         s.fuss(ue("Kein Bot, kein Discord-Token: der Hub liest wie ein Screenreader (Windows-Bedienungshilfen) und tippt wie du"))
 
@@ -1163,7 +1210,8 @@ class HubFenster(QWidget):
         geht = not crew.laeuft and bool(crew.link())
         self.cr_beitreten.farbe(F.WEISS if geht or crew.laeuft else F.AUS,
                                 F.BTN_STOPP if crew.laeuft else F.BTN_BLAU if geht else F.BG2)
-        self.cr_beitreten.setzen(ue("■  Abbrechen") if crew.laeuft else ue("🎮  Crew-Lobby beitreten"))
+        self.cr_beitreten.setzen(ue("■  Abbrechen") if crew.laeuft else ue("🎮  Beitreten") if GROESSE == "klein"
+                                 else ue("🎮  Crew-Lobby beitreten"))
         hat = bool(crew.link())
         liste = crew.kanaele()
         gew = crew._finden(liste, crew.link())
@@ -1172,7 +1220,7 @@ class HubFenster(QWidget):
         self.cr_kwahl.setToolTip(gew["link"] if gew else "")
         for k in (self.cr_kumben, self.cr_kweg):
             k.farbe(F.WEISS if gew else F.AUS, F.BTN_NORM if gew else F.BG2)
-        self.cr_link_info.setzen(ue("{1} Kanäle gespeichert – im Dropdown wechseln", len(liste)) if len(liste) > 1
+        self.cr_link_info.setzen(ue("{1} Kanäle gespeichert – oben wechseln", len(liste)) if len(liste) > 1
                                  else ue("Gespeichert – öffnet direkt die Discord-App") if hat
                                  else ue("Noch kein Link – ohne ihn weiß der Hub nicht, welcher Kanal"))
         self.cr_link_info.farbe(F.GRUEN if hat else F.GELB)
@@ -1186,18 +1234,19 @@ class HubFenster(QWidget):
         self.cr_commend.farbe(F.WEISS if c_geht else F.TUERKIS if crew.commend_laeuft else F.AUS,
                               F.BTN_BLAU if c_geht else F.BG2)
         self.cr_commend.setzen(ue("●  Liest …") if crew.commend_laeuft else ue("●  Sendet …") if kanal._commend
-                               else ue("👏  Crew commenden"))
+                               else ue("Commenden") if GROESSE == "klein" else ue("👏  Crew commenden"))
         self.cr_nurlesen.farbe(F.TEXT if c_geht else F.AUS, F.BTN_NORM if c_geht else F.BG2)
         self.cr_c_meldung.setzen(crew.commend_meldung)
         ka = karte.an()
-        self.cr_kt.setzen(ue("●  Karten-Overlay an") if ka else ue("○  Karten-Overlay aus"))
+        self.cr_kt.blockSignals(True)
+        self.cr_kt.setzen(ka)
+        self.cr_kt.blockSignals(False)
         if karte.angemeldet_zeigen:                      # Wunsch 20.12.: Anmelden mit „Fertig“ abschließen
             self.cr_karte_login.setzen(ue("✓  Fertig"))
             self.cr_karte_login.farbe(F.WEISS, F.BTN_START)
         else:
             self.cr_karte_login.setzen(ue("🔑  Anmelden"))
             self.cr_karte_login.farbe(F.TEXT, F.BTN_NORM)
-        self.cr_kt.farbe(F.TUERKIS if ka else F.GEDIMMT, F.TUERKIS_BG if ka else F.BG2)
         self.cr_c_meldung.farbe({"ok": F.GRUEN, "warn": F.GELB, "fehler": F.ROT}.get(crew.commend_art, F.GEDIMMT))
         # Kanal-Spiegel
         sp, ov = kanal.an(), kanal.overlay_an()
@@ -1536,23 +1585,30 @@ class HubFenster(QWidget):
         s.titel(ue("Autos"), ue("Deine Garagen einlesen und Autos per Mechaniker anfordern"), AKZENT["autos"])
         y = je(86, 122, 130)
         self.au_status = s.text(CX, y, CW, None, ue("● Bereit"), groesse=15, gewicht=700, fg=F.GEDIMMT)
+        # 1.1.0: drei Karten nebeneinander (Platz für weitere Funktionen) statt Erklärtext + Knopfreihe
         y = je(124, 170, 190)
-        s.text(CX, y, GW, je(62, 74), ue(self.AUTOS_SCHRITTE), groesse=8 if GROESSE == "klein" else 9,
-               fg=F.TEXT, umbruch=True)                 # 4 Zeilen (Schritt 3 war abgeschnitten)
-        y += je(66, 82, 90)
+        KO, P = je(44, 52), 16
         kh = je(36, 44)
-        s.label(CX, y, SP, ue("HOCH BIS MECHANIKER"))
+        ch = KO + kh + P
+        km = s.karte(X1, y, SP, ch, ue("Mechaniker"), "📞", F.ORANGE)
+        km.setzen(rechts=je("", ue("so oft hoch")))
         bw = je(30, 38)
-        self.au_minus = s.knopf(X1, y + 16, bw, "−", F.BG2, F.ROT, kh, 12)
-        self.au_hoch = s.text(X1 + bw + 6, y + 16, je(40, 54), kh, "", groesse=12, gewicht=700, fg=F.WEISS, bg=F.AKTIV,
-                              ausrichtung="mitte", mitte=True)
-        self.au_plus = s.knopf(X1 + bw + 6 + je(40, 54) + 6, y + 16, bw, "+", F.BG2, F.GRUEN, kh, 12)
+        self.au_minus = s.knopf(X1 + P, y + KO, bw, "−", F.BG2, F.ROT, kh, 12)
+        self.au_hoch = s.text(X1 + P + bw + 6, y + KO, SP - 2 * P - 2 * bw - 12, kh, "", groesse=12, gewicht=700,
+                              fg=F.WEISS, bg=F.AKTIV, ausrichtung="mitte", mitte=True)
+        self.au_plus = s.knopf(X1 + SP - P - bw, y + KO, bw, "+", F.BG2, F.GRUEN, kh, 12)
         self.au_minus.geklickt.connect(lambda: self.autos_hoch_klick(-1))
         self.au_plus.geklickt.connect(lambda: self.autos_hoch_klick(1))
-        self.au_scan = s.knopf(X2, y + 16, SP, ue("🔍  Garagen scannen"), F.BG2, F.AUS, kh, je(10, 11))
+        kg = s.karte(X2, y, SP, ch, ue("Garagen"), "🅿️", F.ORANGE)
+        self.au_stand = beschriften(kg, SP - 200 - P - 4, 14, 200, 26, "", groesse=8, fg=F.LEISE, ausrichtung="rechts",
+                                    mitte=True)
+        self.au_stand.setVisible(GROESSE != "klein")    # klein: kein Platz neben dem Titel
+        self.au_scan = s.knopf(X2 + P, y + KO, SP - 2 * P, ue("🔍  Garagen scannen"), F.BG2, F.AUS, kh, je(10, 11))
         self.au_scan.geklickt.connect(self.autos_scan_klick)
-        self.au_hol = s.knopf(X3, y + 16, SP, ue("🚗  Anfordern"), F.BG2, F.AUS, kh, je(10, 11))
+        s.karte(X3, y, SP, ch, ue("Auto holen"), "🚗", F.ORANGE).setzen(rechts=je("", ue("Doppelklick in der Liste")))
+        self.au_hol = s.knopf(X3 + P, y + KO, SP - 2 * P, ue("🚗  Anfordern"), F.BG2, F.AUS, kh, je(10, 11))
         self.au_hol.geklickt.connect(self.autos_anfordern_klick)
+        y += ch - 16 - kh + 8
         y += 16 + kh + 8
         self.au_meldung = s.text(CX, y, GW, None, "", groesse=9, gewicht=600, fg=F.GEDIMMT)
         y += je(22, 30)
@@ -1561,7 +1617,6 @@ class HubFenster(QWidget):
         lw = int(GW * 0.56)
         rx, rw = CX + lw + GAP, GW - lw - GAP
         s.label(CX, y, lw, ue("GARAGEN"))
-        self.au_stand = s.text(CX + lw // 3, y, lw - lw // 3, None, "", groesse=8, fg=F.LEISE, ausrichtung="rechts")
         s.label(rx, y, rw, ue("SPEZIALGARAGEN"))
         ly = y + 18
         lh = HOEHE - je(48, 62) - ly
@@ -1577,7 +1632,6 @@ class HubFenster(QWidget):
         self.au_spez.itemSelectionChanged.connect(lambda: self.au_auswahl(self.au_spez, self.au_baum))
         self.au_baum_stand = self.au_bau = None
         self.au_felder = {}
-        s.fuss(ue("Windows-Texterkennung liest das Mechaniker-Menü · Eingaben währenddessen gesperrt · Esc 1 s = Abbruch"))
 
     def au_auswahl(self, von, anderer) -> None:
         """Nur in einer der beiden Listen ist etwas gewählt."""
@@ -1779,9 +1833,56 @@ class HubFenster(QWidget):
     # --------------------------------------------------------------------------
     # SEITE: Cashflow
     # --------------------------------------------------------------------------
+    # --------------------------------------------------------------------------
+    # SEITE: Skripte (1.1.0) – Cashflow und die pausierten Skripte als Kacheln, Klick öffnet sie
+    # --------------------------------------------------------------------------
+    def _seite_skripte(self) -> None:
+        s = self.seiten["skripte"] = Seite(self)
+        s.titel(ue("Skripte"), ue("Automatische Abläufe für GTA"), AKZENT["cashflow"])
+        kh = je(172, 178)
+        y = je(84, 124, 134)
+        s.label(CX, y, GW, ue("IM EINSATZ"))
+        cw = 2 * SP + GAP if GROESSE == "klein" else SP   # klein: Cashflow doppelt breit, sonst passt nichts
+        self.sk_cash = s.kachel(X1, y + 22, cw, kh, "Cashflow", "💸", F.GRUEN)
+        self.sk_cash.geklickt.connect(lambda: self.seite_zeigen("cashflow"))
+        bw = (cw - 32 - 8) // 2                          # direkt starten, ohne erst die Seite zu öffnen
+        self.sk_afk = Knopf(self.sk_cash, 16, kh - 16 - 32, bw, 32, ue("▶  AFK"), groesse=9, gewicht=700,
+                            fg=F.AUS, bg=F.BG2, ausrichtung="mitte", mitte=True)
+        self.sk_afk.geklickt.connect(lambda: self.hub.start_modus_klick("afk"))
+        self.sk_einmal = Knopf(self.sk_cash, 16 + bw + 8, kh - 16 - 32, cw - 32 - bw - 8, 32, ue("💸  Einmal"),
+                               groesse=9, gewicht=700, fg=F.AUS, bg=F.BG2, ausrichtung="mitte", mitte=True)
+        self.sk_einmal.geklickt.connect(lambda: self.hub.start_modus_klick("einmal"))
+        y += 22 + kh + je(22, 36)
+        s.label(CX, y, GW, ue("PAUSIERT"))
+        self.sk_arena = s.kachel(X1, y + 22, SP, kh, ue("Arena-Grind"), "🏟️", F.VIOLETT,
+                                 ue("AP farmen mit 2–3 Accounts"))
+        self.sk_arena.geklickt.connect(lambda: self.seite_zeigen("arena"))
+        self.sk_anti = s.kachel(X2, y + 22, SP, kh, "Anti-Save", "🛡️", F.ROT,
+                                ue("GTA kann nicht speichern – Heist-Finale nochmal spielen"))
+        self.sk_anti.geklickt.connect(lambda: self.seite_zeigen("antisave"))
+
+    def _akt_skripte(self) -> None:
+        text, farbe, _pct, _k = cashflow.status_info()
+        w = cashflow.werte()
+        self.sk_cash.vorschau([(w["letzter"].replace(" + Safes", ""), ue("letzter Run"), F.GRUEN),
+                               (w["naechster"], ue("nächster Run"), F.BLAU),
+                               (w["anzahl"], ue("Runs"), F.TEXT)], unter=text)
+        self.sk_cash.setzen(rechts=("●  " + ue("läuft")) if cashflow.gestartet else "",
+                            rechts_farbe=F.GRUEN)
+        lauf, fenster = cashflow.aktiv(), winapi.gta_fenster()
+        afk_geht = not lauf and (fenster or not gta.gta_da())
+        self.sk_afk.farbe(F.WEISS if afk_geht else F.AUS, F.BTN_START if afk_geht else F.BG2)
+        self.sk_einmal.farbe(F.WEISS if not lauf and fenster else F.AUS, F.BTN_BLAU if not lauf and fenster else F.BG2)
+        al, an = arenagrind.laeuft(), antisave.aktiv()
+        self.sk_arena.vorschau([], abzeichen="" if al else "⏸  " + ue("PAUSIERT"), gedimmt=not al)
+        self.sk_arena.setzen(rechts=("●  " + ue("läuft")) if al else "", rechts_farbe=F.VIOLETT)
+        self.sk_anti.vorschau([], abzeichen="" if an else "⏸  " + ue("PAUSIERT"), gedimmt=not an)
+        self.sk_anti.setzen(rechts=("●  " + ue("an")) if an else "", rechts_farbe=F.ROT)
+
     def _seite_cashflow(self) -> None:
         s = self.seiten["cashflow"] = Seite(self)
-        s.titel("Cashflow", ue("Crew losschicken (Hangar, Lager, Agenten) · Safes abräumen · Anti-AFK"), AKZENT["cashflow"])
+        s.titel("Cashflow", ue("Crew losschicken (Hangar, Lager, Agenten) · Safes abräumen · Anti-AFK"), AKZENT["cashflow"],
+                (ue("Skripte"), "skripte"))
         y = je(86, 122, 130)
         self.status = s.text(CX, y, CW, None, ue("● Bereit"), groesse=15, gewicht=700, fg=F.GEDIMMT)
         self.prog = Balken(s, CX - s.OX, y + self.status.height() + 10, GW, 6)
@@ -1796,10 +1897,11 @@ class HubFenster(QWidget):
 
         self.kacheln = []
 
-        def kachel(x, y, label, farbe=F.TEXT):
-            lb = s.text(x, y, SP, None, ue(label), groesse=8, gewicht=600, fg=F.LEISE)
-            w = s.text(x, y + lb.height() + 2, SP, None, "–", groesse=14, gewicht=600, fg=farbe)
-            self.kacheln += [lb, w]
+        def kachel(x, y, label, farbe=F.TEXT):          # 1.1.0: jeder Wert auf einer eigenen Karte
+            k = s.karte(x, y - 14, SP, je(66, 76))
+            lb = s.text(x + 16, y, SP - 32, None, ue(label), groesse=8, gewicht=600, fg=F.LEISE)
+            w = s.text(x + 16, y + lb.height() + 2, SP - 32, None, "–", groesse=14, gewicht=700, fg=farbe)
+            self.kacheln += [k, lb, w]
             return w
         y1, y2 = je(158, 246, 296), je(228, 368, 474)
         self.k_letzter = kachel(X1, y1, "LETZTER RUN", F.GRUEN)
@@ -1882,6 +1984,7 @@ class HubFenster(QWidget):
     def _seite_arena(self) -> None:
         s = self.seiten["arena"] = Seite(self)
         s.titel(ue("Arena-Grind"), ue("AP farmen mit 2–3 Accounts · dein Arena-War-Skript, läuft im Hub mit"),
+                zurueck=(ue("Skripte"), "skripte"), akzent=
                 AKZENT["arena"])
         self.aw_status = s.text(CX, je(72, 110, 120), CW, None, ue("○ Aus"), groesse=13, gewicht=700, fg=F.GEDIMMT)
 
@@ -1968,31 +2071,33 @@ class HubFenster(QWidget):
         self.ko_status = s.text(CX, je(72, 110, 120), CW, None, "", groesse=13, gewicht=700, fg=F.GEDIMMT)
         self.ko_status2 = s.text(CX, je(100, 140, 152), CW, None, "", groesse=9, gewicht=600, fg=F.LEISE)
         self.ko_karten, self.ko_logins = [], ["", "", ""]
-        oben, hoch = je(130, 196, 214), je(300, 440, 560)
+        oben, hoch = je(130, 196, 214), je(362, 380, 420)
+        lw = je(78, 110)                                   # Spalte der Bezeichnungen
         for i, x in enumerate((X1, X2, X3)):
-            bg = s.text(x, oben, SP, hoch, "", bg=F.BG2)
-            name = s.text(x + 14, oben + 12, SP - 28, None, "", groesse=13, gewicht=700, fg=F.TEXT, bg=F.BG2,
-                          kuerzen=True)
-            marke = s.text(x + 14, oben + 42, SP - 28, None, "", groesse=9, gewicht=600, fg=F.GEDIMMT, bg=F.BG2)
-            info = s.text(x + 14, oben + je(70, 80), SP - 28, je(132, hoch - 190), "", groesse=8, fg=F.GEDIMMT, bg=F.BG2, umbruch=True)
-            haupt = s.text(x + 14, oben + hoch - 84, SP - 28, 28, "", groesse=8, gewicht=600, fg=F.LEISE, bg=F.BG2,
-                           umbruch=True)
-            knopf = s.knopf(x + 10, oben + hoch - 50, SP - 20, "", F.BG, F.AUS, 40, 9)
+            bg = s.karte(x, oben, SP, hoch)
+            name = beschriften(bg, 20, 18, SP - 40, None, "", groesse=15, gewicht=800, fg=F.TEXT, kuerzen=True)
+            name.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, False)
+            marke = beschriften(bg, 20, 50, SP - 40, None, "", groesse=9, gewicht=700, fg=F.GEDIMMT)
+            zh = je(150, 180)                              # 7 Zeilen
+            bez = beschriften(bg, 20, 88, lw, zh, "", groesse=9, fg=F.LEISE)
+            info = beschriften(bg, 20 + lw, 88, SP - 40 - lw, zh, "", groesse=9, gewicht=600, fg=F.TEXT)
+            for w in (bez, info):
+                w.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+                w.setTextFormat(Qt.TextFormat.RichText)
+            haupt = s.text(x + 20, oben + hoch - 96, SP - 40, 26, "", groesse=9, gewicht=700, fg=F.LEISE)
+            knopf = s.knopf(x + 16, oben + hoch - 58, SP - 32, "", F.BG, F.AUS, 42, 10)
             name.geklickt.connect(lambda i=i: self.hub.konto_klick(i, "name"))
             haupt.geklickt.connect(lambda i=i: self.hub.konto_klick(i, "haupt"))
             knopf.geklickt.connect(lambda i=i: self.hub.konto_klick(i, "knopf"))
-            self.ko_karten.append((bg, name, marke, info, haupt, knopf))
-        s.text(CX, oben + hoch + je(12, 26), GW, je(60, 80), ue(
-            "„Wechseln …“: „Jetzt neu starten“ schließt GTA, stellt Steam um und startet GTA – danach steuerst du "
-            "selbst. „Später“: beim nächsten GTA-Start über den Hub. Steam wird dafür beendet, umgestellt und neu "
-            "gestartet – ohne Passwort. "
-            "GTA-Einstellungen (Pausenmenü, Tasten): was du in einem Profil änderst, gilt für alle, sobald GTA zu ist. "
-            "Steam Input vom ★ Hauptkonto, wenn Steam zu ist (beim Wechsel)."),
-            groesse=8, fg=F.LEISE, umbruch=True)
-        s.fuss(ue("Name anklicken = umbenennen  ·  das GTA-Konto hängt fest am Steam-Konto  ·  nur Steam, nicht Epic"))
+            name.setToolTip(ue("Klicken: umbenennen"))
+            self.ko_karten.append((bg, name, marke, bez, info, haupt, knopf))
+        self.ko_leer = s.karte(X1, oben, SP, hoch)          # freier Platz: zeigt, wo das nächste Konto erscheint
+        self.ko_leer_text = beschriften(self.ko_leer, 20, 0, SP - 40, hoch, ue("＋\n\nWeitere Steam-Konten erscheinen "
+                                        "hier, sobald du dich in Steam damit angemeldet hast"), groesse=9,
+                                        fg=F.LEISE, umbruch=True, ausrichtung="mitte", mitte=True)
 
     def _akt_konto_feld(self) -> None:
-        """Feld oben links: wer ist angemeldet, was ist für den nächsten GTA-Start vorgemerkt."""
+        """Karte oben links: wer ist angemeldet, was ist für den nächsten GTA-Start vorgemerkt."""
         alle = konten.konten()
         laeuft = konten.steam_laeuft()
         a = konten.aktiv(alle) if laeuft else None
@@ -2005,11 +2110,10 @@ class HubFenster(QWidget):
         else:
             k, punkt, pf = next((x for x in alle if x["login"] == konten.auto_login()), None), "○", F.GEDIMMT
         name = (("★ " if k["haupt"] else "") + k["anzeige"]) if k else ue("Niemand angemeldet")
-        tipp = ue("Klicken: Konto wechseln – jetzt oder beim nächsten GTA-Start")
-        if k and k["rockstar"]:                          # Wunsch 20.12.: Rockstar-Name oben, Steam im Tooltip
+        tipp = ue("Klicken: Konten ansehen und wechseln")
+        if k and k["rockstar"]:                          # Rockstar-Name oben, Steam im Tooltip
             tipp = ue("Rockstar: {1}  ·  Steam: {2}", k["rockstar"], k["persona"] or k["login"]) + "\n" + tipp
-        label = ue("ROCKSTAR-NAME") if k and k["rockstar"] else ue("STEAM-KONTO")
-        self.ko_label.setzen(label)
+        self.ko_label.setzen(ue("ROCKSTAR-NAME") if k and k["rockstar"] else ue("STEAM-KONTO"))
         if konten.status:
             zeile, zf = konten.status, F.GELB
         elif offen:
@@ -2021,22 +2125,14 @@ class HubFenster(QWidget):
             zeile, zf = ue("GTA {1} h  ·  {2} Runs", k["gta_minuten"] // 60, k["runs"]), F.LEISE
         else:
             zeile, zf = "", F.LEISE
-        aktiv = self.seite == "konten"
-        bg = F.AKTIV if aktiv else F.BG2
-        self.ko_box.farbe(F.TEXT, bg)
-        self.ko_label.farbe(F.LEISE, bg)
-        self.ko_pfeil.farbe(F.TEXT if aktiv else F.GEDIMMT, bg)
-        self.ko_punkt.farbe(pf, bg)
+        self.ko_box.setzen(aktiv=self.seite == "konten")
+        self.ko_punkt.farbe(pf)
         self.ko_punkt.setzen(punkt)
-        self.ko_name.farbe(F.TEXT, bg)
         self.ko_name.setzen(name)
-        self.ko_zeile.farbe(zf, bg)
+        self.ko_zeile.farbe(zf)
         self.ko_zeile.setzen(zeile)
         if self.ko_box.toolTip() != tipp:
-            for w in self.ko_teile:
-                w.setToolTip(tipp)
-        if self.ko_balken.isHidden() == aktiv:
-            self.ko_balken.setVisible(aktiv)
+            self.ko_box.setToolTip(tipp)
 
     def _akt_konten(self) -> None:
         alle = konten.konten()
@@ -2062,6 +2158,10 @@ class HubFenster(QWidget):
             t2, f2 = ue("Kein Wechsel vorgemerkt – bei einem Konto „Wechseln …“ wählen"), F.LEISE
         self.ko_status2.farbe(f2)
         self.ko_status2.setzen(t2)
+        frei = len(alle) < len(self.ko_karten)
+        if frei:
+            self.ko_leer.move(self.ko_karten[len(alle)][0].pos())
+        self.ko_leer.setVisible(frei)
         for i, teile in enumerate(self.ko_karten):
             k = alle[i] if i < len(alle) else None
             self.ko_logins[i] = k["login"] if k else ""
@@ -2070,7 +2170,7 @@ class HubFenster(QWidget):
                     w.setVisible(bool(k))
             if not k:
                 continue
-            _bg, name, marke, info, haupt, knopf = teile
+            bg, name, marke, bez, info, haupt, knopf = teile
             ist_aktiv = bool(a) and a["login"] == k["login"]
             vorgemerkt = offen and nk["login"] == k["login"]
             name.setzen(("★ " if k["haupt"] else "") + k["anzeige"])
@@ -2082,19 +2182,21 @@ class HubFenster(QWidget):
                 m, mf = ue("✕ In Steam nicht gespeichert"), F.ROT
             else:
                 m, mf = ue("○ Bereit zum Wechseln"), F.GEDIMMT
-            marke.farbe(mf, F.BG2)
+            marke.farbe(mf)
             marke.setzen(m)
-            zeilen = [ue("Rockstar: {1}", k["rockstar"]) if k["rockstar"]
-                      else ue("Rockstar: noch unbekannt (GTA starten)"),
-                      ue("Steam: {1}", k["login"]), ue("Steam-Name: {1}", k["persona"]),
-                      ue("GTA: {1} h  ·  zuletzt {2}", k["gta_minuten"] // 60, konten.datum(k["gta_zuletzt"]))
-                      if k["gta_zuletzt"] else ue("GTA: nie gespielt"),
-                      ue("GTA-Profil: {1}", k["profil"] or ue("noch unbekannt")),
-                      ue("Arena-Spieler: gespeichert") if k["arena"] else ue("Arena-Spieler: –"),
-                      ue("Über den Hub: {1}", konten.datum(k["gestartet"]) or ue("noch nie")),
-                      ue("Cashflow-Runs: {1}", k["runs"])]
-            info.setzen("\n".join(zeilen))
-            haupt.farbe(F.GELB if k["haupt"] else F.LEISE, F.BG2)
+            bg.akzent = F.GRUEN if ist_aktiv else F.BLAU if vorgemerkt else None
+            bg.setzen(aktiv=ist_aktiv or vorgemerkt)
+            bg.update()
+            zeilen = [("Rockstar", k["rockstar"] or ue("noch unbekannt")),
+                      ("Steam", k["login"]), ("Steam-Name", k["persona"]),
+                      ("GTA", ue("{1} h", k["gta_minuten"] // 60) if k["gta_zuletzt"] else ue("nie gespielt")),
+                      (ue("Zuletzt"), konten.datum(k["gta_zuletzt"]) or "–"),
+                      (ue("Über den Hub"), konten.datum(k["gestartet"]) or ue("noch nie")),
+                      ("Cashflow", ue("{1} Runs", k["runs"]))]
+            zh = "<div style='line-height:150%'>{}</div>"
+            bez.setzen(zh.format("<br>".join(html.escape(ue(z[0])) for z in zeilen)))
+            info.setzen(zh.format("<br>".join(html.escape(str(z[1])) for z in zeilen)))
+            haupt.farbe(F.GELB if k["haupt"] else F.LEISE)
             haupt.setzen(ue("★ Hauptkonto · Steam Input") if k["haupt"]
                          else ue("☆ zum Hauptkonto machen"))
             if vorgemerkt:
@@ -2113,36 +2215,38 @@ class HubFenster(QWidget):
     # --------------------------------------------------------------------------
     # SEITE: Makros
     # --------------------------------------------------------------------------
+    HK_GRUPPEN = (("makros", "MAKROS IN GTA", None),
+                  ("overlay", "OVERLAY & CREW", (("T", "Chat schreiben + Karte"), ("F7", "Chat-Overlay ein/aus"),
+                                                 ("F10", "Crew-Lobby beitreten"), ("F11", "Crew commenden"))),
+                  ("hub", "HUB & SKRIPTE", (("F8", "Cashflow einmal einsammeln"), ("Shift + F11", "Hub zeigen / zurück zu GTA"),
+                                            ("Shift + F12", "Hub neu starten + Update"))))
+
     def _seite_makros(self) -> None:
+        """1.1.0: alle Tasten als gleich große Kacheln in einem Raster, je Gruppe eine Reihe."""
         s = self.seiten["makros"] = Seite(self)
-        # Wunsch 18.12.: „Makros“ heißt jetzt „Hotkeys“ und zeigt alle Tasten des Hubs (links: Makros, rechts: Hub)
-        s.titel(ue("Hotkeys"), ue("Alle Tasten des Hubs · die Makros links lassen sich unten ausschalten"),
-                AKZENT["makros"])
-        self.hk_status = s.text(CX, je(86, 122, 130), CW, None, ue("● An"), groesse=15, gewicht=700, fg=F.GEDIMMT)
-        sp = (GW - 24) // 2
-        kw = je(96, 110)                                   # Breite des Tasten-Schilds („Umschalt+F12“)
-        schritt, hoch = je(36, 58, 72), je(32, 40)      # klein: 36 statt 40, seit F8 dazukam (8 Zeilen)
-        y0 = je(128, 180, 196)
-        for x, titel, liste in ((CX, ue("MAKROS  ·  NUR IN GTA"), makros.LISTE),
-                                (CX + sp + 24, ue("HUB  ·  IMMER DA"), HUB_TASTEN)):
-            s.label(x, y0, sp, titel)
-            y = y0 + 20
-            for taste, text in liste:
-                s.text(x, y, kw, hoch, ue(taste), groesse=10 if len(taste) > 3 else 12, gewicht=700,
-                       fg=F.BLAU_HELL, bg=F.BLAU_BG, ausrichtung="mitte", mitte=True)
-                s.text(x + kw + 12, y, sp - kw - 12, hoch, ue(text), groesse=10, fg=F.TEXT, mitte=True, kuerzen=True)
-                y += schritt
-        y = y0 + 20 + len(HUB_TASTEN) * schritt + je(2, 10)
-        s.text(CX, y, GW, je(34, 40), ue("Die Tasten greifen nur, wenn GTA läuft bzw. vorne ist – sonst bleiben sie für "
-                                         "andere Programme frei. Makros pausieren bei Arena-Grind und werden übersprungen, "
-                                         "während Cashflow kassiert. Im Arena War ist F2 der Notaus."),
-               groesse=8, fg=F.LEISE, umbruch=True)
-        s.label(CX, BY - 18, CW, ue("MAKROS  F1–F6 · M4 · CONTROLLER HOME"))
-        self.hk_an = s.knopf(CX, BY, HALB, ue("An"), F.BG2, F.LEISE)
-        self.hk_aus = s.knopf(XH, BY, HALB, ue("Aus"), F.BG2, F.LEISE)
-        self.hk_an.geklickt.connect(lambda: self.hub.makros_setzen(True))
-        self.hk_aus.geklickt.connect(lambda: self.hub.makros_setzen(False))
-        s.fuss(ue("Jeder Tastendruck steht im Protokoll (Daten\\hub-protokoll.txt)"))
+        s.titel(ue("Hotkeys"), ue("Greifen nur, wenn GTA läuft – sonst bleiben die Tasten frei"), AKZENT["makros"])
+        spalten = 6 if CW > 1000 else 4
+        gap = 12
+        tw = (GW - (spalten - 1) * gap) / spalten
+        th = je(100, 118)
+        y = je(78, 118, 128)
+        self.hk_makro_kacheln = []
+        for art, titel, liste in self.HK_GRUPPEN:
+            s.label(CX, y + 4, 300, ue(titel))
+            if art == "makros":
+                liste = makros.LISTE
+                self.hk_text = s.text(CX + GW - 120, y + 2, 66, None, "", groesse=8, gewicht=700, fg=F.LEISE,
+                                      ausrichtung="rechts")
+                self.hk_schalter = Schalter(s, CX + GW - 44 - s.OX, y, 44, 22)
+                self.hk_schalter.umgeschaltet.connect(self.hub.makros_setzen)
+            y += 28
+            for i, (taste, text) in enumerate(liste):
+                if i and i % spalten == 0:
+                    y += th + gap
+                k = TastenKachel(s, CX - s.OX + (i % spalten) * (tw + gap), y, tw, th, ue(taste), ue(text))
+                if art == "makros":
+                    self.hk_makro_kacheln.append(k)
+            y += th + je(18, 30)
 
     # --------------------------------------------------------------------------
     # SEITE: Anti-Save
@@ -2151,7 +2255,7 @@ class HubFenster(QWidget):
     AS_SCHRITTE = (
         "Einmalig, wenn die Vorbereitungen fertig sind (Anti-Save AUS): Alt+F4 → Esc (Speichern erzwingen), "
         "in den Story-Modus und zurück zu GTA Online.\n"
-        "1.  Im Finale kurz vor der Auszahlungs-Zwischensequenz: F9 – Anti-Save AN.\n"
+        "1.  Im Finale kurz vor der Auszahlungs-Zwischensequenz: hier „An“ – Anti-Save AN.\n"
         "2.  Nach der Auszahlung, zurück im Freeroam: in den Story-Modus wechseln (Anti-Save bleibt an).\n"
         "3.  Story-Modus fertig geladen: F9 – Anti-Save AUS, der Hub fragt: GTA schließen?\n"
         "4.  Langer Ablauf (siehe Liste): nochmal Alt+F4 → Esc, Story-Modus, zurück online. Dann nochmal spielen.")
@@ -2171,8 +2275,8 @@ class HubFenster(QWidget):
 
     def _seite_antisave(self) -> None:
         s = self.seiten["antisave"] = Seite(self)
-        s.titel("Anti-Save", ue("GTA kann nicht speichern → Heist-Finale nochmal spielen  ·  F9 = an/aus"),
-                AKZENT["antisave"])
+        s.titel("Anti-Save", ue("GTA kann nicht speichern → Heist-Finale nochmal spielen"),
+                AKZENT["antisave"], (ue("Skripte"), "skripte"))
         y = je(86, 122, 130)
         self.as_status = s.text(CX, y, CW, None, ue("○ Aus"), groesse=15, gewicht=700, fg=F.GEDIMMT)
         self.as_info = s.text(CX, y + self.as_status.height() + 4, CW, None, "", groesse=9, fg=F.GEDIMMT)
@@ -2200,77 +2304,90 @@ class HubFenster(QWidget):
     # --------------------------------------------------------------------------
     def _seite_einstellungen(self) -> None:
         s = self.seiten["einstellungen"] = Seite(self)
-        s.titel(ue("GTA-Einstellungen"), ue("Deine settings.xml – sicher im Hub gespeichert, nach jedem Hub-Start "
-                                            "wieder hergestellt"), AKZENT["einstellungen"])
+        s.titel(ue("Einstellungen"), ue("GTA-Grafik, alle GTA-Werte und der Hub selbst"), AKZENT["einstellungen"])
         self.es_grund, self.es_erw, self.es_seg, self.es_feld = [], [], [], {}
         ty = je(74, 112, 120)
-        self.es_tab_grund = s.text(CX, ty, 130, 32, ue("Grundlegend"), groesse=9, gewicht=700, fg=F.GEDIMMT,
-                                   bg=F.BG2, ausrichtung="mitte", mitte=True)
-        self.es_tab_erw = s.text(CX + 138, ty, 130, 32, ue("Erweitert"), groesse=9, gewicht=700, fg=F.GEDIMMT,
-                                 bg=F.BG2, ausrichtung="mitte", mitte=True)
-        self.es_tab_grund.geklickt.connect(lambda: self.es_tab_wechsel("grund"))
-        self.es_tab_erw.geklickt.connect(lambda: self.es_tab_wechsel("erw"))
-        self.es_tab_hub = s.text(CX + 276, ty, 130, 32, "Hub", groesse=9, gewicht=700, fg=F.GEDIMMT,
-                                 bg=F.BG2, ausrichtung="mitte", mitte=True)
-        self.es_tab_hub.geklickt.connect(lambda: self.es_tab_wechsel("hub"))
+        # 1.1.0: Übersicht aus drei Kacheln mit Vorschau – Klick öffnet den Bereich, „‹ Übersicht“ führt zurück
+        kh = je(170, 210)
+        self.es_k_grafik = s.kachel(X1, ty, SP, kh, ue("GTA-Grafik"), "🖥️", F.ORANGE)
+        self.es_k_erw = s.kachel(X2, ty, SP, kh, ue("Alle GTA-Werte"), "🧾", F.ORANGE)
+        self.es_k_hub = s.kachel(X3, ty, SP, kh, "Hub", "🧩", F.TUERKIS)
+        self.es_k_grafik.geklickt.connect(lambda: self.es_tab_wechsel("grund"))
+        self.es_k_erw.geklickt.connect(lambda: self.es_tab_wechsel("erw"))
+        self.es_k_hub.geklickt.connect(lambda: self.es_tab_wechsel("hub"))
+        self.es_kacheln = [self.es_k_grafik, self.es_k_erw, self.es_k_hub]
+        self.es_bereich = s.text(CX, ty, CW - 170, 32, "", groesse=13, gewicht=800, fg=F.TEXT, mitte=True)
+        self.es_zurueck = s.knopf(CX + CW - 150, OBEN + 8, 150, ue("‹   Übersicht"), F.BG2, F.TEXT, 32, 9)
+        self.es_zurueck.geklickt.connect(lambda: self.es_tab_wechsel("start"))
         self.es_status = s.text(CX, je(118, 164, 176), CW, None, "", groesse=9, gewicht=600, fg=F.GEDIMMT)
-        y0 = je(156, 222, 246)                 # Beginn der Felder unter Reitern + Status
+        self.es_status_start = s.text(CX, ty + kh + 18, CW, None, "", groesse=9, gewicht=600, fg=F.GEDIMMT)
 
-        # Reiter „Hub“: Updates (Wunsch 18.12.) – in der Statuszeile: Version, Knopf, automatisch
-        uy = je(118, 164, 176) - 7
-        self.es_upd_auto = s.text(CX + GW - 150, uy, 150, 30, "", groesse=9, gewicht=700, fg=F.GEDIMMT, bg=F.BG2,
+        # Bereich „Hub“ (1.1.0): vier Karten untereinander – Updates, Fenstergröße, Cloud-Sicherung, GTA-Fenster
+        self.es_hub = []
+        hk = []                                           # (y, h) der Karten
+
+        def hkarte(yy, hh):
+            hk.append((yy, hh))
+        y = ty + 46
+        hkarte(y, 62)
+        bwu, bwa = je(170, 210), 150
+        self.es_upd_auto = s.text(CX + GW - bwa, y + 16, bwa, 30, "", groesse=9, gewicht=700, fg=F.GEDIMMT, bg=F.BG2,
                                   ausrichtung="mitte", mitte=True)
         self.es_upd_auto.geklickt.connect(self.es_update_auto_klick)
         self.es_upd_auto.setToolTip(ue("Neue Versionen selbst installieren, sobald nichts läuft (auch mit offenem GTA)"))
-        self.es_upd = s.text(CX + GW - 150 - 8 - je(170, 210), uy, je(170, 210), 30, "", groesse=9, gewicht=700,
+        self.es_upd = s.text(CX + GW - bwa - 8 - bwu, y + 16, bwu, 30, "", groesse=9, gewicht=700,
                              fg=F.WEISS, bg=F.BTN_BLAU, ausrichtung="mitte", mitte=True)
         self.es_upd.geklickt.connect(self.hub.update_klick)
-        self.es_upd_text = s.text(CX, uy + 6, GW - 150 - 16 - je(170, 210), None, "", groesse=9, gewicht=600,
+        self.es_upd_text = s.text(CX, y + 22, GW - bwa - 16 - bwu, None, "", groesse=9, gewicht=600,
                                   fg=F.GEDIMMT, kuerzen=True)
-
-        # Reiter „Hub“: Fenstergröße
-        self.es_hub = [s.label(CX, y0 - 28, CW, ue("FENSTERGRÖSSE")), self.es_upd, self.es_upd_auto, self.es_upd_text]
-        hy = y0 - 10
+        self.es_hub += [self.es_upd, self.es_upd_auto, self.es_upd_text]
+        y += 62 + 12
+        hkarte(y, 104)
+        self.es_hub.append(s.label(CX, y + 14, CW, ue("FENSTERGRÖSSE  ·  ODER EINFACH AM RAND ZIEHEN")))
         self.es_groesse = []
-        for x, name, unter in ((X1, "klein", "Kompakt – wie bis Version 1.0.0"), (X2, "mittel", "Standard"),
-                               (X3, "gross", "Für große Bildschirme")):
-            k = s.text(x, hy, SP, 44, groesse_text(name), groesse=11, gewicht=700, fg=F.GEDIMMT, bg=F.BG2,
+        for x, name, unter in ((X1, "klein", "Kompakt"), (X2, "mittel", "Standard"), (X3, "gross", "Groß")):
+            k = s.text(x, y + 34, SP, 40, groesse_text(name), groesse=11, gewicht=700, fg=F.GEDIMMT, bg=F.BG2,
                        ausrichtung="mitte", mitte=True)
             k.geklickt.connect(lambda n=name: self.hub.groesse_wechseln(n))
             self.es_groesse.append((k, name))
-            self.es_hub += [k, s.text(x, hy + 50, SP, None, ue(unter), groesse=8, fg=F.LEISE, ausrichtung="mitte")]
-        self.es_hub.append(s.text(CX, hy + je(86, 96), GW, 40, ue("Der Hub baut sich sofort in der neuen Größe auf, laufende "
-                                                      "Skripte laufen weiter. Ausgegraut = passt nicht auf deinen "
-                                                      "Bildschirm."), groesse=8, fg=F.LEISE, umbruch=True))
-        # Wunsch 19.12.: Nutzerdaten in einen Drive-Ordner spiegeln (überlebt ein Neuaufsetzen von Windows)
-        sy = hy + je(128, 146, 156)
-        self.es_hub.append(s.label(CX, sy, CW, ue("CLOUD-SICHERUNG  ·  DEINE DATEN IM DRIVE-ORDNER")))
+            self.es_hub += [k, s.text(x, y + 80, SP, None, ue(unter), groesse=8, fg=F.LEISE, ausrichtung="mitte")]
+        y += 104 + 12
+        # Nutzerdaten in einen Drive-Ordner spiegeln (überlebt ein Neuaufsetzen von Windows)
+        hkarte(y, 62)
         bw1, bw2, bw3 = je(96, 120), je(118, 150), je(104, 130)
         bx3 = CX + GW - bw3
         bx2 = bx3 - 8 - bw2
         bx1 = bx2 - 8 - bw1
-        self.es_sich_text = s.text(CX, sy + 18, bx1 - CX - 10, 30, "", groesse=9, fg=F.GEDIMMT, mitte=True, kuerzen=True)
-        self.es_sich_ordner = s.text(bx1, sy + 18, bw1, 30, ue("📁  Ordner"), groesse=9, gewicht=700, fg=F.TEXT,
+        self.es_hub.append(s.label(CX, y + 12, 300, ue("CLOUD-SICHERUNG")))
+        self.es_sich_text = s.text(CX, y + 28, bx1 - CX - 10, None, "", groesse=9, fg=F.GEDIMMT, kuerzen=True)
+        self.es_sich_ordner = s.text(bx1, y + 16, bw1, 30, ue("📁  Ordner"), groesse=9, gewicht=700, fg=F.TEXT,
                                      bg=F.BG2, ausrichtung="mitte", mitte=True)
         self.es_sich_ordner.geklickt.connect(self.hub.sicherung_ordner_klick)
-        self.es_sich_zurueck = s.text(bx2, sy + 18, bw2, 30, ue("↺  Zurückholen"), groesse=9, gewicht=700,
+        self.es_sich_zurueck = s.text(bx2, y + 16, bw2, 30, ue("↺  Zurückholen"), groesse=9, gewicht=700,
                                       fg=F.TEXT, bg=F.BG2, ausrichtung="mitte", mitte=True)
         self.es_sich_zurueck.geklickt.connect(self.hub.sicherung_zurueck_klick)
-        self.es_sich_an = s.text(bx3, sy + 18, bw3, 30, "", groesse=9, gewicht=700, fg=F.GEDIMMT, bg=F.BG2,
+        self.es_sich_an = s.text(bx3, y + 16, bw3, 30, "", groesse=9, gewicht=700, fg=F.GEDIMMT, bg=F.BG2,
                                  ausrichtung="mitte", mitte=True)
         self.es_sich_an.geklickt.connect(self.hub.sicherung_an_klick)
         self.es_hub += [self.es_sich_text, self.es_sich_ordner, self.es_sich_zurueck, self.es_sich_an]
-
-        # GTA-Fenster beim Cashflow: Platz auf deinen Monitoren (Wunsch 12.12.) – Rechteck mit der Maus ziehen
-        my = sy + je(62, 70, 76)
-        self.es_hub.append(s.label(CX, my, CW, ue("GTA-FENSTER BEIM CASHFLOW")))
-        self.es_mon_reset = s.text(CX + GW - 150, my - 8, 150, 26, ue("Zurücksetzen"), groesse=8, gewicht=700,
+        y += 62 + 12
+        # GTA-Fenster beim Cashflow: Platz auf deinen Monitoren – Rechteck mit der Maus ziehen
+        hh = HOEHE - je(28, 40) - y
+        hkarte(y, hh)
+        self.es_hub.append(s.label(CX, y + 14, CW, ue("GTA-FENSTER BEIM CASHFLOW")))
+        self.es_mon_reset = s.text(CX + GW - 150, y + 10, 150, 26, ue("Zurücksetzen"), groesse=8, gewicht=700,
                                    fg=F.GEDIMMT, bg=F.BG2, ausrichtung="mitte", mitte=True)
         self.es_mon_reset.geklickt.connect(self.hub.gta_platz_zuruecksetzen)
-        self.es_mon = MonitorAnsicht(s, CX - s.OX, my + 24, GW, je(140, 330, 470), gtafenster.FENSTER_B, gtafenster.FENSTER_H)
+        mh = hh - 44 - 40
+        self.es_mon = MonitorAnsicht(s, CX - s.OX, y + 44, GW, mh, gtafenster.FENSTER_B, gtafenster.FENSTER_H)
         self.es_mon.verschoben.connect(self.hub.gta_platz_setzen)
-        self.es_mon_text = s.text(CX, my + 24 + je(140, 330, 470) + 8, GW, 36, "", groesse=8, fg=F.LEISE, umbruch=True)
+        self.es_mon_text = s.text(CX, y + 44 + mh + 8, GW, 28, "", groesse=8, fg=F.LEISE, umbruch=True)
         self.es_hub += [self.es_mon_reset, self.es_mon, self.es_mon_text]
+        for yy, hh in hk:
+            k = s.karte(CX - 18, yy, GW + 36, hh)
+            k.lower()
+            self.es_hub.append(k)
+        y0 = je(156, 222, 246)                 # Bereich „Grafik“: Beginn der Felder
 
         def g(w):
             self.es_grund.append(w)
@@ -2290,7 +2407,11 @@ class HubFenster(QWidget):
             sc.geklickt.connect(lambda: self.es_segment_klick(key, wert))
             self.es_seg.append((sc, key, wert))
         paar, seg_w = (SP - 8) // 2, (GW - 24) // 4
-        y1, y2, y3 = y0, y0 + je(70, 140, 190), y0 + je(142, 280, 380)   # Auflösung · Anzeigemodus · VSync
+        y1 = y0 + 16                                              # Auflösung · Anzeigemodus · VSync – je eine Karte
+        y2 = y1 + je(94, 124)
+        y3 = y2 + je(94, 124)
+        for yy, hh in ((y1, 78), (y2, 82), (y3, 82)):
+            g(s.karte(CX - 18, yy - 16, GW + 36, hh)).lower()
         es_label(X1, y1, SP, "AUFLÖSUNG")
         es_label(X2, y1, SP, "BILDRATE (HZ)")
         es_label(X3, y1, SP, "FPS-LIMIT")
@@ -2311,9 +2432,6 @@ class HubFenster(QWidget):
         g(s.text(X2, y3 + 18, SP, 32, ue("Immer aus – im Hintergrund stumm"), groesse=9, fg=F.GEDIMMT, mitte=True))
         es_segment(X3, y3 + 18, paar, "RT", "false", "Aus")
         es_segment(X3 + paar + 8, y3 + 18, paar, "RT", "true", "An")
-        g(s.text(CX, y3 + je(74, 110, 140), GW, je(34, 40), ue("Alles andere steht unter „Erweitert“. Beim GTA-Start setzt der Hub kurz "
-                                     "1920×1080, randloses Fenster und 60 FPS – danach kommen genau diese Werte zurück."),
-                 groesse=8, fg=F.LEISE, umbruch=True))
 
         ey = je(462, BY - 64)                                     # Feld „Wert setzen“
         self.es_liste = Liste(s, CX - s.OX, je(150, y0), CW, ey - 12 - je(150, y0),
@@ -2331,7 +2449,6 @@ class HubFenster(QWidget):
         self.es_speichern.geklickt.connect(self.es_speichern_klick)
         self.es_verwerfen.geklickt.connect(self.es_verwerfen_klick)
         es_ordner.geklickt.connect(lambda: subprocess.Popen(["explorer.exe", "/select,", gtaeinstellungen.DATEI]))
-        s.fuss(ue("Grundlegend: die wichtigsten Werte  ·  Erweitert: alles aus der settings.xml  ·  Hub: Fenstergröße"))
 
     # --------------------------------------------------------------------------
     # SEITE: Debug – Tastenfolgen + Timings (Wunsch 12.12.)
@@ -2341,7 +2458,7 @@ class HubFenster(QWidget):
     def db_reiter_liste() -> tuple:
         """(Gruppe, [(Liste, Name)]) – Makros kommen aus timings.MAKRO_REITER (neue Reiter erscheinen von selbst)."""
         return (("Allgemein", (("allgemein", "Vollbild / Fenster"),)),
-                ("AFK-Skripte", (("cashflow", "Cashflow"), ("arena", "Arena War"))),
+                ("AFK-Skripte", (("cashflow", "Cashflow"),)),
                 ("Autos-Skript", (("autos", "Scan & Mechaniker"),)),
                 ("Makros", tuple(("makros:" + k, n) for k, n, _g in timings.MAKRO_REITER)))
 
@@ -2353,6 +2470,52 @@ class HubFenster(QWidget):
                     return g, n
         return "", bereich
 
+    def _debug_uebersicht(self, s, oy: int) -> None:
+        """1.1.0: Startbild der Seite Debug – alle Tastenfolgen als Kacheln, Klick öffnet die Liste."""
+        u = self.db_ue = QWidget(s)
+        u.setGeometry(0, oy, s.width(), s.height() - oy)
+        u.setAutoFillBackground(True)
+        pal = u.palette()
+        pal.setColor(u.backgroundRole(), QColor("#" + F.BG))
+        u.setPalette(pal)
+        kh = je(128, 160)
+        self.db_kacheln = {}
+        symbole = {"allgemein": "🖥️", "cashflow": "💸", "autos": "🚗", "makros:interaktion": "📱",
+                   "makros:instantstop": "⏹️"}
+        alle = [(g, k, n) for g, liste in self.db_reiter_liste() for k, n in liste]
+        Text(u, CX - s.OX, 8, CW, None, ue("ALLE TASTENFOLGEN"), groesse=8, gewicht=600, fg=F.LEISE)
+        for i, (gruppe, key, name) in enumerate(alle):          # ein Raster – neue Folgen reihen sich einfach ein
+            x = (X1, X2, X3)[i % 3] - s.OX
+            y = 30 + (i // 3) * (kh + 14)
+            k = Kachel(u, x, y, SP, kh, ue(name), symbole.get(key, "⏱️"), AKZENT["debug"])
+            k.gruppe = ue(gruppe).upper()
+            k.geklickt.connect(lambda b=key: self.db_oeffnen(b))
+            self.db_kacheln[key] = k
+
+    def db_oeffnen(self, bereich: str) -> None:
+        self.db_ue.hide()
+        if bereich != self.db_bereich:
+            self.db_bereich_wechsel(bereich)
+        self.aktualisieren()
+
+    def db_zur_uebersicht(self) -> None:
+        self.db_ue.show()
+        self.db_ue.raise_()
+        self.aktualisieren()
+
+    def _akt_db_kacheln(self) -> None:
+        alt = self.db_bereich
+        for key, k in self.db_kacheln.items():
+            self.db_bereich = key
+            ids = {i for _t, _z, _x, eintr in self.db_gruppen() for i, _n in eintr if not timings.ist_system(i)}
+            gruppen = self.db_gruppen()
+            saetze = {z for _t, z, _x, _e in gruppen} or set(timings.SAETZE)
+            neu = sum(1 for i in ids for z in timings.SAETZE if z in saetze and timings.geaendert(i, z))
+            k.vorschau([(str(len(ids)), ue("Abläufe"), F.TEXT),
+                        (str(neu) if neu else "–", ue("geändert"), F.ORANGE if neu else F.LEISE)],
+                       unter=" · ".join(ue(tt) for tt, _z, _x, _e in gruppen), abzeichen=k.gruppe)
+        self.db_bereich = alt
+
     def _seite_debug(self) -> None:
         s = self.seiten["debug"] = Seite(self)
         s.titel("Debug", ue("Tastenfolgen und Timings – Änderungen gelten sofort beim nächsten Ablauf"), AKZENT["debug"])
@@ -2362,9 +2525,9 @@ class HubFenster(QWidget):
         ky = je(70, 104, 112)                     # Dropdown „Tastenfolgen“ (wie das Steam-Konto oben links)
         dw = je(230, 380)
         self.db_box = s.text(CX, ky, dw, 46, "", bg=F.BG2)
-        db_label = s.text(CX + 12, ky + 5, dw - 40, None, ue("TASTENFOLGEN"), groesse=7, gewicht=600, fg=F.LEISE,
-                          bg=F.BG2)
-        db_pfeil = s.text(CX + dw - 28, ky + 12, 18, None, "▾", groesse=11, fg=F.GEDIMMT, bg=F.BG2, ausrichtung="mitte")
+        db_label = s.text(CX + 12, ky + 5, dw - 40, None, ue("‹  ALLE TASTENFOLGEN"), groesse=7, gewicht=600,
+                          fg=F.LEISE, bg=F.BG2)
+        db_pfeil = s.text(CX + dw - 28, ky + 12, 18, None, "", groesse=11, fg=F.GEDIMMT, bg=F.BG2)
         self.db_wahl = s.text(CX + 12, ky + 20, dw - 44, None, "", groesse=10, gewicht=700, fg=F.TEXT, bg=F.BG2,
                               kuerzen=True)
         for w in (self.db_box, db_label, db_pfeil, self.db_wahl):
@@ -2486,6 +2649,7 @@ class HubFenster(QWidget):
         self.db_bearbeiten = (self.db_felder + db_labels + [k for _i, _d, k in self.db_taster] +
                               [self.db_loop, self.db_play, self.db_taste_box, self.db_taste_pfeil, self.db_status,
                                self.db_status_bg] + list(self.db_struktur_k.values()))
+        self._debug_uebersicht(s, ky - 6)
 
     # Abschnitte je Reiter: (Titel, Satz, Untertitel, [(id, Name)]). Wo GTAs FPS feststehen, ist der Satz fest.
     def db_gruppen(self) -> list:
@@ -2569,9 +2733,7 @@ class HubFenster(QWidget):
 
     def db_menue(self) -> None:
         """Dropdown „Tastenfolgen“ unter dem Feld öffnen – ein zweiter Klick aufs Feld schließt es."""
-        if dropdown_zu_gerade("tastenfolgen"):
-            return
-        dropdown_zeigen("tastenfolgen", self.db_menue_bauen(), self.db_box)
+        self.db_zur_uebersicht()                  # 1.1.0: statt Dropdown zurück zu den Kacheln
 
     def db_menue_bauen(self) -> QMenu:
         """Gruppen als Überschrift, darunter die Listen."""
@@ -3122,6 +3284,9 @@ class HubFenster(QWidget):
             self.db_meldung(fehler, "fehler")
 
     def _akt_debug(self) -> None:
+        if not self.db_ue.isHidden():
+            self._akt_db_kacheln()
+            return
         fest = self.db_satz_fest()
         gruppen = self.db_gruppen()
         benutzt = {satz for _t, satz, _u, _e in gruppen}
@@ -3266,6 +3431,9 @@ class HubFenster(QWidget):
     # SEITENWECHSEL + EINSTELLUNGEN
     # --------------------------------------------------------------------------
     def seite_zeigen(self, name: str) -> None:
+        if name == "debug" and getattr(self, "seite", None) != "debug":
+            self.db_ue.show()                            # 1.1.0: Debug beginnt immer mit der Übersicht
+            self.db_ue.raise_()
         for k, w in self.seiten.items():
             w.setVisible(k == name)
         if name != getattr(self, "seite", None) and name in self.seiten:
@@ -3337,6 +3505,22 @@ class HubFenster(QWidget):
         self.es_sich_an.farbe(F.TUERKIS if an else F.GEDIMMT, F.TUERKIS_BG if an else F.BG2)
         self.es_sich_zurueck.farbe(F.TEXT if o else F.AUS, F.BG2)
 
+    def _akt_es_kacheln(self, status: str, farbe: str) -> None:
+        w = lambda k: gtaeinstellungen.wert(*gtaeinstellungen.GRUND[k])
+        modi = {"0": ue("Vollbild"), "1": ue("Fenster"), "2": ue("Randlos"), "3": ue("Randlos Vollbild")}
+        b, h = w("Breite"), w("Hoehe")
+        self.es_k_grafik.vorschau([(f"{b}×{h}" if b and h else "–", ue("Auflösung"), F.TEXT),
+                                   (w("Fps") or "–", ue("FPS-Limit"), F.TEXT),
+                                   (modi.get(w("Modus"), "–"), ue("Anzeige"), F.TEXT)])
+        n = len(gtaeinstellungen.eintraege)
+        self.es_k_erw.vorschau([(str(n), ue("Werte"), F.TEXT)], unter=ue("Jeder Wert aus GTAs settings.xml – "
+                                                                         "suchen und direkt ändern"))
+        sz = sicherung.zustand()
+        self.es_k_hub.vorschau([(f"{BREITE} × {HOEHE}", ue("Fenster"), F.TEXT), (VERSION, ue("Version"), F.TEXT),
+                                (ue("an") if sz else ue("aus"), ue("Cloud"), F.GRUEN if sz else F.LEISE)])
+        self.es_status_start.setzen(status)
+        self.es_status_start.farbe(farbe)
+
     def es_tab_wechsel(self, tab: str) -> None:
         self.es_tab = tab
         if self.seite != "einstellungen":
@@ -3348,7 +3532,14 @@ class HubFenster(QWidget):
         for w in self.es_hub:
             w.setVisible(tab == "hub")
         for w in self.es_xml:
-            w.setVisible(tab != "hub")
+            w.setVisible(tab in ("grund", "erw"))
+        start = tab == "start"
+        for w in self.es_kacheln + [self.es_status_start]:
+            w.setVisible(start)
+        self.es_zurueck.setVisible(not start)
+        self.es_bereich.setVisible(not start)
+        self.es_bereich.setzen({"grund": "🖥️   " + ue("GTA-Grafik"), "erw": "🧾   " + ue("Alle GTA-Werte"),
+                                "hub": "🧩   Hub"}.get(tab, ""))
         if tab == "erw":
             self.es_liste_fuellen()
         if tab == "hub":
@@ -3460,6 +3651,23 @@ class HubFenster(QWidget):
         if self._hinweis is not None:
             self._hinweis.weg()
 
+    def resizeEvent(self, e) -> None:
+        super().resizeEvent(e)
+        if (self.width(), self.height()) != (BREITE, HOEHE) and not self.isMinimized():
+            self._groesse_uhr.start()
+
+    def _groesse_fertig(self) -> None:
+        if QApplication.mouseButtons() != Qt.MouseButton.NoButton:   # zieht noch am Rand
+            self._groesse_uhr.start()
+            return
+        if (self.width(), self.height()) != (BREITE, HOEHE) and not self.isMinimized():
+            self.hub.groesse_frei(self.width(), self.height())
+
+    def changeEvent(self, e) -> None:
+        super().changeEvent(e)
+        if e.type() == QEvent.Type.ActivationChange and self.isActiveWindow():
+            self.hub.update_reinschauen()                # 1.1.0: beim Reintabben nach neuer Version sehen
+
     def moveEvent(self, e) -> None:
         """Wunsch 20.12.: Stelle merken (verzögert – beim Ziehen kommen viele Bewegungen)."""
         super().moveEvent(e)
@@ -3486,23 +3694,22 @@ class HubFenster(QWidget):
     # --------------------------------------------------------------------------
     def aktualisieren(self) -> None:
         self.hub.platz_zurueck()
-        for key, (nt, np, balken) in self.nav.items():
-            aktiv = key == self.seite
-            bg = F.AKTIV if aktiv else F.BG
+        punkte = {}
+        for key in ("crew", "autos", "einstellungen", "debug", "cashflow", "arena", "antisave"):
             st = self.hub.modul_status(key)
-            nt.farbe(F.TEXT if aktiv else F.GEDIMMT, bg)
-            np.farbe(st[1], bg)
-            np.setzen(st[2])
-            if balken.isHidden() == aktiv:
-                balken.setVisible(aktiv)
+            if st[2]:
+                punkte.setdefault(self.NAV_ZU.get(key, key), st[1])
+        self.navi.setzen(self.NAV_ZU.get(self.seite, self.seite), punkte)
 
         self._akt_konto_feld()
-        {"crew": self._akt_crew, "cashflow": self._akt_cashflow, "makros": self._akt_makros, "arena": self._akt_arena,
+        {"crew": self._akt_crew, "skripte": self._akt_skripte, "cashflow": self._akt_cashflow, "makros": self._akt_makros, "arena": self._akt_arena,
          "autos": self._akt_autos,
          "antisave": self._akt_antisave, "konten": self._akt_konten,
          "einstellungen": self._akt_einstellungen, "debug": self._akt_debug}[self.seite]()
 
         laeuft = gta.gta_da()
+        self.gta_status.setzen(("●  " + ue("läuft")) if laeuft else ue("aus"))
+        self.gta_status.farbe(F.GRUEN if laeuft else F.LEISE)
         self.gta_an.farbe(F.AUS if laeuft else F.WEISS, F.BG2 if laeuft else F.BTN_START)
         self.gta_zu.farbe(F.WEISS if laeuft else F.AUS, F.BTN_STOPP if laeuft else F.BG2)
         mini = self.hub.gta_minimieren_geht() == ""
@@ -3529,18 +3736,18 @@ class HubFenster(QWidget):
             t, f = "●  " + ue("Controller-Fehler"), F.ROT
         else:
             t, f = "●  " + ue("Controller-Modus"), F.TEXT
-        self.pad_status.farbe(f)
-        self.pad_status.setzen(t)
+        self.pad_status.farbe(f, F.BG2 if f == F.GEDIMMT else F.AKTIV)
+        self.pad_status.setzen(t.replace("○  ", "🎮  ").replace("●  ", "🎮  "))
         for wer, was, feld in self.nacht_felder:
             an = nacht.angehakt(wer, was)
             feld.farbe(F.TEXT if an else F.GEDIMMT)
             feld.setzen(("●" if an else "○") + "  " + ue("Lüfter leise" if was == "luefter" else "Licht aus"))
         oben = winapi.ist_immer_oben(int(self.winId()))
-        self.oben.farbe(F.TEXT if oben else F.GEDIMMT)
-        self.oben.setzen(("●" if oben else "○") + "  " + ue("Immer oben"))
+        self.oben.farbe(F.TUERKIS if oben else F.GEDIMMT, F.TUERKIS_BG if oben else F.BG2)
+        self.oben.setzen("📌  " + ue("Oben"))
         en = sprache.aktiv == "en"
-        self.sprache_de.farbe(F.AUS if en else F.TEXT)
-        self.sprache_en.farbe(F.TEXT if en else F.AUS)
+        self.sprache_de.farbe(F.GEDIMMT if en else F.TUERKIS, F.BG2 if en else F.TUERKIS_BG)
+        self.sprache_en.farbe(F.TUERKIS if en else F.GEDIMMT, F.TUERKIS_BG if en else F.BG2)
         sz = sicherung.zustand()
         self.sync_kreis.setVisible(bool(sz))
         if sz:
@@ -3665,14 +3872,11 @@ class HubFenster(QWidget):
         elif lauf:
             h = ""
         elif not gta_da:
-            h = ue("GTA ist zu: „GTA + AFK-Cashflow“ startet GTA, geht bis in eine Lobby und legt dann los. "
-                   "Stürzt GTA später ab, startet der Hub es neu.  ✋ = selbst eingesammelt (merkt nur die Zeit).")
+            h = ue("GTA ist zu – „AFK-Cashflow“ startet GTA mit und legt in der Lobby los.")
         elif not fenster:
             h = ue("GTA lädt gerade – Cashflow geht, sobald das GTA-Fenster da ist.")
         else:
-            h = ue("Beide Starts sammeln ein, sobald {1} min seit dem letzten Einsammeln um sind (sonst sofort).  "
-                   "AFK läuft weiter, Einmal gibt danach frei und erinnert mit Sound, wenn wieder fällig.  "
-                   "✋ = selbst eingesammelt (merkt nur die Zeit).", cd)
+            h = ""                                       # 1.1.0: keine Dauer-Erklärung mehr
         self.start_hinweis.farbe(hf)
         self.start_hinweis.setzen(h)
         if pause:
@@ -3707,20 +3911,11 @@ class HubFenster(QWidget):
 
     def _akt_makros(self) -> None:
         an = makros.aktiv
-        if not an:
-            t, f = ue("○ Aus  ·  F-Tasten sind frei"), F.GEDIMMT
-        elif arenagrind.laeuft():
-            t, f = ue("⏸ Pausiert  ·  Arena-Grind läuft"), F.GELB
-        elif not winapi.gta_fenster():
-            t, f = ue("● An  ·  greift, sobald GTA läuft"), F.BLAU
-        else:
-            t, f = ue("● An  ·  F1–F3, F5, F6 bereit"), F.GRUEN
-        self.hk_status.farbe(f)
-        self.hk_status.setzen(t)
-        self.hk_an.farbe(F.WEISS if an else F.LEISE, F.BTN_START if an else F.BG2)
-        self.hk_aus.farbe(F.WEISS if not an else F.LEISE, F.BTN_STOPP if not an else F.BG2)
-        self.hk_an.setzen("●  " + ue("An") if an else ue("An"))
-        self.hk_aus.setzen("●  " + ue("Aus") if not an else ue("Aus"))
+        self.hk_schalter.setzen(an)
+        self.hk_text.setzen(ue("an") if an else ue("aus"))
+        self.hk_text.farbe(F.TUERKIS if an else F.LEISE)
+        for k in self.hk_makro_kacheln:
+            k.dimmen(not an)
 
     def _akt_antisave(self) -> None:
         an = antisave.aktiv()
@@ -3737,9 +3932,9 @@ class HubFenster(QWidget):
             i, fi = ue("Nicht vergessen: nach dem Story-Modus wieder ausschalten (F9) – das rote Overlay oben "
                        "erinnert dich."), F.GEDIMMT
         elif not winapi.gta_fenster():
-            i, fi = ue("F9 greift, sobald GTA läuft."), F.LEISE
+            i, fi = ue("„An“ geht, sobald GTA läuft."), F.LEISE
         else:
-            i, fi = ue("Bereit – F9 drücken, kurz bevor die Auszahlung kommt."), F.LEISE
+            i, fi = ue("Bereit – „An“ drücken, kurz bevor die Auszahlung kommt."), F.LEISE
         self.as_info.farbe(fi)
         self.as_info.setzen(i)
         self.as_an.farbe(F.WEISS if an else F.TEXT, F.BTN_STOPP if an else F.BTN_NORM)
@@ -3818,11 +4013,10 @@ class HubFenster(QWidget):
             auto = update.automatisch()
             self.es_upd_auto.setzen(ue("●  Automatisch") if auto else ue("○  Automatisch"))
             self.es_upd_auto.farbe(F.ORANGE_HELL if auto else F.GEDIMMT, F.ORANGE_BG if auto else F.BG2)
-        for tab, w in (("grund", self.es_tab_grund), ("erw", self.es_tab_erw), ("hub", self.es_tab_hub)):
-            an = self.es_tab == tab
-            w.farbe(F.ORANGE_HELL if an else F.LEISE, F.ORANGE_BG if an else F.BG2)
+        if self.es_tab == "start":
+            self._akt_es_kacheln(t, f)
         for k, name in self.es_groesse:
-            an = name == GROESSE
+            an = GROESSEN[name] == (BREITE, HOEHE)
             k.farbe(F.ORANGE_HELL if an else F.LEISE if groesse_passt(name) else F.AUS, F.ORANGE_BG if an else F.BG2)
         for sc, key, wert in self.es_seg:
             b, n = gtaeinstellungen.GRUND[key]
@@ -4628,9 +4822,29 @@ class Hub(QObject):
         self.tray_menue_bauen()
         protokoll("Sprache: " + ("English" if s == "en" else "Deutsch"))
 
+    def groesse_frei(self, b: int, h: int) -> None:
+        """1.1.0: am Rand gezogen -> in genau dieser Größe neu aufbauen."""
+        if cashflow.sequenz_aktiv or cashflow.hochfahren or gtastart.laeuft or makros.laeuft:
+            self.fenster.resize(BREITE, HOEHE)
+            self.info(ue("Größe wechseln geht, sobald der Run bzw. GTA-Start fertig ist"), 3000)
+            return
+        pfade.daten_anlegen()
+        ini.schreiben(sprache.INI, "Hub", "Fenstermasse", f"{b},{h}")
+        masse_setzen("", (b, h))
+        self._fenster_neu_bauen()
+
+    def update_reinschauen(self) -> None:
+        """Beim Reintabben: höchstens alle 10 min bei GitHub nachsehen (eine kleine Anfrage)."""
+        if update.git_ordner() or update.stand in ("sucht", "laedt", "fertig"):
+            return
+        if time.time() - (update.geprueft_um or 0) < UPDATE_REIN:
+            return
+        self._upd_naechste = time.monotonic() + UPDATE_NOCHMAL
+        threading.Thread(target=update.pruefen, daemon=True, name="Update-Prüfung").start()
+
     def groesse_wechseln(self, name: str) -> None:
         """Einstellungen -> Hub: Fenster in der neuen Größe neu aufbauen – Cashflow & Co. laufen weiter."""
-        if name == GROESSE:
+        if GROESSEN[name] == (BREITE, HOEHE):
             return
         if not groesse_passt(name):
             self.info(ue("Diese Größe passt nicht auf deinen Bildschirm"), 3000)
@@ -4640,6 +4854,7 @@ class Hub(QObject):
             return
         pfade.daten_anlegen()
         ini.schreiben(sprache.INI, "Hub", "Fenstergroesse", name)
+        ini.schreiben(sprache.INI, "Hub", "Fenstermasse", "")
         masse_setzen(name)
         self._fenster_neu_bauen()
         protokoll("Fenstergröße: " + groesse_text(name))

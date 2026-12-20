@@ -58,8 +58,12 @@ def zeilenhoehe(f: QFont) -> int:
 
 GRUND_STIL = f"""
 QWidget {{ color: #{F.TEXT}; }}
-QLineEdit, QPlainTextEdit {{ background: #{F.BG2}; color: #{F.TEXT}; border: none; selection-background-color: #{F.BTN_NORM}; }}
-QTreeWidget {{ background: #{F.BG2}; color: #{F.TEXT}; border: none; outline: none; }}
+QLineEdit {{ background: #1E2128; color: #{F.TEXT}; border: 1px solid #33363F; border-radius: 9px; padding: 0 4px;
+    selection-background-color: #0E5566; }}
+QLineEdit:hover {{ border: 1px solid #3F6F86; }}
+QLineEdit:focus {{ border: 1px solid #{F.TUERKIS}; background: #18232A; }}
+QPlainTextEdit {{ background: #{F.BG2}; color: #{F.TEXT}; border: none; selection-background-color: #{F.BTN_NORM}; }}
+QTreeWidget {{ background: #191B21; color: #{F.TEXT}; border: 1px solid #262931; border-radius: 12px; outline: none; }}
 QTreeWidget::item {{ padding: 2px 0; }}
 QTreeWidget::item:selected {{ background: #{F.AKTIV}; color: #{F.TEXT}; }}
 QHeaderView::section {{ background: #{F.BG}; color: #{F.GEDIMMT}; border: none; border-right: 1px solid #{F.LINIE};

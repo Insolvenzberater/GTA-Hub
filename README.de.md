@@ -105,14 +105,15 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 | **Makros** | F1 Snacks, F2 Panzerung, F3 Auto einlagern, F5/F6 Sparrow, Maustaste 4 (seitlich) oder am Controller die Home-Taste (Xbox-Taste) = GTA Instant Stop. Nur aktiv, wenn GTA läuft. |
 | **Vollbild / Fenster** | Ein Klick schaltet GTA zwischen randlosem Vollbild und Fenster 1024 × 768 um (über GTAs eigenes Menü). |
 | **GTA stumm / minimieren** | Knöpfe in der Seitenleiste – stumm nur für GTA, im Windows-Lautstärkemixer. |
-| **Anti-Save** | F9: eine Firewall-Regel hält GTA vom Speicher-Server fern, damit du ein Heist-Finale wiederholen kannst. Ablauf und Heist-Liste stehen auf der Seite. Ist ein Exploit – häufige Nutzung kann laut VaultOps zu Maßnahmen gegen das Konto führen. |
-| **GTA-Einstellungen** | Deine `settings.xml` sicher im Hub, nach jedem Hub-Start wiederhergestellt. Fenstergröße des Hubs: 860 × 620, 1600 × 900 oder 1920 × 1080. |
+| **Einstellungen** | Drei Kacheln mit Vorschau: GTA-Grafik, alle Werte der `settings.xml` (sicher im Hub, nach jedem Hub-Start wiederhergestellt) und der Hub selbst. Das Hub-Fenster lässt sich frei am Rand ziehen oder auf 860 × 620, 1600 × 900 bzw. 1920 × 1080 stellen. |
+| **Updates** | Die Versionsanzeige links prüft jede Stunde und jedes Mal, wenn du in den Hub wechselst (höchstens alle 10 Minuten). Grün = aktuell, gelb = Update da, ein Klick installiert es. |
 
 <details>
-<summary><b>AFK-Skripte: Cashflow und Arena-Grind</b> (gegen Rockstars Nutzungsbedingungen)</summary>
+<summary><b>Reiter Skripte: Cashflow, Arena-Grind und Anti-Save</b> (gegen Rockstars Nutzungsbedingungen)</summary>
 
-Beide automatisieren GTA Online, während du nicht davor sitzt. Das verstößt gegen Rockstars
-Nutzungsbedingungen – Nutzung auf eigenes Risiko.
+Alle drei liegen im Reiter **Skripte**. Cashflow und Arena-Grind automatisieren GTA Online, während du nicht
+davor sitzt, Anti-Save ist ein Exploit. Das verstößt gegen Rockstars Nutzungsbedingungen – Nutzung auf eigenes
+Risiko. Arena-Grind und Anti-Save sind dort als „pausiert“ abgelegt, lassen sich aber weiter öffnen und starten.
 
 - **Cashflow** (braucht GTA+): schickt alle 50 Minuten Personal los, leert Safes und verhindert den AFK-Kick.
   Leere Safes und beschäftigtes Personal erkennt der Hub per Texterkennung und überspringt sie. GTA kommt nur
@@ -120,6 +121,9 @@ Nutzungsbedingungen – Nutzung auf eigenes Risiko.
   klein auf dem zweiten Monitor. „Einmal einsammeln“ macht einen Durchgang und erinnert, wenn es wieder fällig
   ist. Startet GTA bei Bedarf selbst und nach einem Absturz neu.
 - **Arena-Grind:** Arena War mit 2–3 Konten, läuft im Hub mit, gespeicherte Spielerliste.
+- **Anti-Save:** eine Firewall-Regel hält GTA vom Speicher-Server fern, damit du ein Heist-Finale wiederholen
+  kannst. Ablauf und Heist-Liste stehen auf der Seite. Häufige Nutzung kann laut VaultOps zu Maßnahmen gegen
+  das Konto führen.
 
 </details>
 
@@ -178,7 +182,7 @@ py -3.12 -m venv .venv
 | Controller Home-Taste | GTA Instant Stop – die Xbox-Taste in der Mitte (Xbox-Controller, XInput), nur wenn GTA vorne ist. Öffnet Steam oder Game Bar dabei ein Overlay, dort die Taste abschalten |
 | T | Crew-Chat: schreiben (nur mit GTA vorne und Kanal-Spiegel an; Umschalt+T bleibt normal) |
 | F8 | Cashflow einmal einsammeln, wie der Knopf „Einmal einsammeln“ (nur mit GTA vorne; Ton hoch = geht los, doppelt = noch nicht fällig, Erinnerung gestellt; tief = geht gerade nicht) |
-| F9 | Anti-Save an/aus (Ton hoch = an, runter = aus, tief = Fehler) |
+| F9 | Anti-Save aus – nur solange Anti-Save an ist (Ton runter = aus, tief = Fehler) |
 | F2 | Panik, solange Arena-Grind läuft: GTA + Skript zu |
 | Esc 1 s halten | Laufendes Skript abbrechen – solange Maus und Tastatur gesperrt sind |
 | Umschalt+F11 | Hub öffnen bzw. wieder weg und zurück zu GTA |

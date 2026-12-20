@@ -293,7 +293,7 @@ def main() -> int:
             hub.bote.antisave_frage.emit()
         else:
             antisave.umschalten()
-    k.neu("F9", f9, lambda: bool(winapi.gta_fenster()) or antisave.aktiv())
+    k.neu("F9", f9, antisave.aktiv)          # 1.1.0: Anti-Save pausiert – F9 nur noch zum Ausschalten, an über „Skripte“
     k.neu("T", hub.bote.chat_eingabe.emit, lambda: kanal.an() and winapi.gta_aktiv())    # T = in den Crew-Kanal schreiben
     # Wunsch 18.12.: nur in GTA – sonst bleiben F7/F10 für andere Programme frei
     k.neu("F7", hub.bote.overlay_taste.emit, winapi.gta_aktiv)                          # F7 = Chat-Overlay ein/aus
