@@ -4092,6 +4092,24 @@ class Hub(QObject):
             self._karte_beiwerk(r)
             if self.minimap.isVisible():
                 self.minimap.hide()
+            # Wunsch 20.12.: zeigt die Karte nach dem Öffnen nur eine leere Fläche -> Seite neu laden
+            if not getattr(self, "_karte_neu_geladen", False):
+                QTimer.singleShot(2500, self._karte_pruefen)
+
+    def _karte_pruefen(self) -> None:
+        """2,5 s nach T: Karte leer (grau/schwarz)? Dann einmal pro T-Öffnen neu laden und wieder zeigen."""
+        if not karte.offen or not self.chat_eingabe.isVisible() or not karte.sichtbar_leer():
+            return
+        self._karte_neu_geladen = True
+        self.karten_leiste.hinweis = ue("Karte wird neu geladen …")
+        self.karten_leiste.update()
+        threading.Thread(target=karte.neu_laden, daemon=True, name="Karte-Neu").start()
+        QTimer.singleShot(6000, self._karte_wieder)
+
+    def _karte_wieder(self) -> None:
+        r = getattr(self, "_karte_r", None)
+        if r and self.chat_eingabe.isVisible():
+            self.karte_auf(r)
 
     def _karte_beiwerk(self, r) -> None:
         """Leiste über der Karte und Griff an ihrer Ecke an die aktuelle Lage setzen."""
@@ -4128,6 +4146,7 @@ class Hub(QObject):
         self._karte_beiwerk(r)
 
     def karte_zu(self) -> None:
+        self._karte_neu_geladen = False                  # beim nächsten T darf wieder einmal neu geladen werden
         if karte.offen and karte.angeheftet():
             self._minimap_bild()                         # Minimap an: was du zuletzt gesehen hast, wird die Minimap
         if self.karten_leiste.isVisible():

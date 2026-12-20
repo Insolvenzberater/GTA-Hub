@@ -31,8 +31,8 @@ GTA_FARBEN = ("5DB6E5", "72CC72", "F0C850", "EA8E50", "9D86F0", "E0559F", "4DD0C
 TUERKIS, BLAU, GELB, ORANGE, GRUEN, GRAU = "22D3EE", "3B82F6", "FBBF24", "F97316", "72CC72", "A3ADBA"
 WEISS = "F5F7FA"
 ERWAEHNUNG = "7FB2FF"                            # @Erwähnungen hellblau (Wunsch 13.12.) – Rand der Pille
-ERWAEHNUNG_GRUND = "5DB6E5"                      # Wunsch 20.12.: Pille wie der frühere blaue Einladungs-Chip
-ERWAEHNUNG_TEXT = "0B1220"                       # dunkle Schrift auf der Pille (wie „EINLADUNG“)
+ERWAEHNUNG_GRUND = "2C64D8"                      # Wunsch 20.12.: sattes Blau – weiße Schrift darauf gut lesbar
+ERWAEHNUNG_TEXT = "FFFFFF"                       # weiße Schrift (dunkel auf Hellblau war schlecht lesbar)
 
 
 HELL_MIN = 170                                   # so hell muss ein Name mindestens sein (mit schwarzer Kontur über GTA)
@@ -589,7 +589,7 @@ class ChatOverlay(QWidget):
             self._bcache, self._bgeo = {}, (w, s)
         self._f = {"text": gta_schrift(17 * s), "name": gta_schrift(16 * s, "fett"), "zeit": gta_schrift(12.5 * s),
                    "klein": gta_schrift(13.5 * s), "chip": gta_schrift(11.5 * s, "kopf"), "kopf": gta_schrift(13 * s, "kopf"),
-                   "erw": gta_schrift(12.5 * s, "kopf")}
+                   "erw": gta_schrift(13.5 * s, "kopf")}
         links, rechts = 16 * s, 6 * s
         # Wunsch 18.12.: eine lange Nachricht soll den Chat nicht breit machen – sie bricht lieber um
         breite = (w - links - rechts) * self.TEXT_BREITE

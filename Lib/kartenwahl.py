@@ -379,6 +379,12 @@ class KartenDialog(QDialog):
         x, y, b, h = self.a1
         k = self.skala or 1.0
         self.karte.schnitt_setzen(y * H / k, (1 - y - h) * H / k, x * W / k, (1 - x - b) * W / k)
+        # Wunsch 20.12. (Karte bei T leer/falsch nach dem Umstellen): Die Seite muss bei T genau so groß bleiben wie auf
+        # diesem Bild – sonst ordnet sie sich neu an und der Ausschnitt trifft etwas anderes. Also wird der sichtbare
+        # Teil bei T so groß wie das gewählte Rechteck (Lage bleibt, nur Breite/Höhe passen sich an).
+        r = self.karte._gta_flaeche()
+        lx, ly, _lb, _lh = self.karte.lage(r)
+        self.karte.lage_setzen(r, lx, ly, int(round(b * W)), int(round(h * H)))
         self.karte.ausschnitt_setzen(*self.a2)
         from .protokoll import protokoll
         protokoll(f"Karte: Bereich eingestellt (Schnitt {self.karte.schnitt()}, Minimap {tuple(round(v, 3) for v in self.a2)})")

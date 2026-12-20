@@ -26,6 +26,11 @@ abbruch = False
 laeuft = False
 _zuletzt_gemeldet = 0.0
 _lock = threading.Lock()
+# Wunsch 20.12.: Instant Stop öffnet in GTA die Charakterauswahl – das Timing ist sehr knapp. Drückt man nochmal,
+# solange GTA noch in seiner Sperrzeit vom letzten Mal steckt, bricht der ganze Vorgang. Darum: nach dem letzten
+# gesendeten Befehl 2 s lang kein neues Instant Stop (Spammen der Taste schadet nicht).
+STOPP_PAUSE = 2000               # ms
+_stopp_frei_ab = 0.0
 
 LISTE = [("F1", "Snack-Menü"), ("F2", "Panzerungs-Menü"), ("F3", "Auto einlagern"),
          ("F5", "Sparrow bestellen"), ("F6", "Sparrow einlagern"), ("M4 · Home", "GTA Instant Stop")]
@@ -70,8 +75,13 @@ def makro(nr: int) -> None:
         signale.info(ue("Cashflow kassiert gerade – Makro übersprungen"))
         protokoll("Makro: übersprungen – Cashflow kassiert gerade")
         return
+    global _stopp_frei_ab
     with _lock:
-        if laeuft:
+        if laeuft:                       # läuft schon eins: nie doppelt
+            protokoll("Makro: übersprungen – läuft gerade noch")
+            return
+        if nr == 6 and zeit.jetzt() < _stopp_frei_ab:
+            protokoll(f"Makro: Instant Stop gesperrt – noch {(_stopp_frei_ab - zeit.jetzt()) / 1000:.1f} s Pause")
             return
         laeuft = True
     abbruch = False
@@ -80,6 +90,8 @@ def makro(nr: int) -> None:
         {1: snack, 2: makro2, 3: einlagern, 4: sparrow_bestellen, 5: sparrow_einlagern, 6: instant_stop}[nr]()
     finally:
         winapi.eingaben_sperren(False)
+        if nr == 6:                      # Pause zählt ab dem letzten gesendeten Befehl
+            _stopp_frei_ab = zeit.jetzt() + STOPP_PAUSE
         laeuft = False
 
 

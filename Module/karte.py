@@ -367,20 +367,23 @@ def ueber_gta(r, ganz: bool = False) -> bool:
         k = _skala(h)
         o, u, l, rr = (int(round(v * k)) for v in schnitt())
     vx, vy, vb, vh = x - l, y - o, b + l + rr, hh + o + u
+    neu_eingebettet = False
     if halter:
         try:
+            neu_eingebettet = not eingebettet(h)
             einbetten(h)
         except Exception as e:
             protokoll(f"Karte: Einbetten ging nicht ({e!r})")
     if eingebettet(h):
         _u.ShowWindow(h, 8)                              # SW_SHOWNA: Brave darf sein Fenster nie unsichtbar lassen
         # Halter = sichtbarer Teil (bzw. ganze Seite beim Einstellen); Karte darin um die Ränder nach links/oben versetzt
-        if ganz:
-            winapi.platzieren(halter, vx, vy, vb, vh, 4)
-            _u.SetWindowPos(h, None, 0, 0, vb, vh, 0x0014)              # NOZORDER|NOACTIVATE
-        else:
-            winapi.platzieren(halter, x, y, b, hh, 4)
-            _u.SetWindowPos(h, None, -l, -o, vb, vh, 0x0014)
+        px, py = (0, 0) if ganz else (-l, -o)
+        winapi.platzieren(halter, *((vx, vy, vb, vh) if ganz else (x, y, b, hh)), 4)
+        if neu_eingebettet:
+            # Wunsch 20.12. (Karte grau): nach dem Umhängen zeichnet Chromium manchmal nicht neu – einmal kurz um
+            # 1 px größer und zurück zwingt es dazu
+            _u.SetWindowPos(h, None, px, py, vb + 1, vh + 1, 0x0014)
+        _u.SetWindowPos(h, None, px, py, vb, vh, 0x0014)                # NOZORDER|NOACTIVATE
         winapi.immer_oben(halter, True)
     else:                                               # ohne Halter (Test/alt): ganzes Fenster, Ränder sichtbar
         winapi.platzieren(h, x, y, b, hh, 4)              # SW_SHOWNOACTIVATE
@@ -389,6 +392,28 @@ def ueber_gta(r, ganz: bool = False) -> bool:
     rechteck, voll = (x, y, b, hh), ((vx, vy, vb, vh) if ganz or eingebettet(h) else (x, y, b, hh))
     offen = True
     return True
+
+
+LEER_STREUUNG = 4.0          # so gleichmäßig (Standardabweichung) = nichts gezeichnet (graue/schwarze Fläche)
+
+
+def sichtbar_leer() -> bool:
+    """Wunsch 20.12.: Zeigt die offene Karte gerade nur eine leere Fläche? (Bildschirmfoto der sichtbaren Karte –
+    sie liegt dann ganz oben über GTA.)"""
+    r = rechteck
+    if not (offen and r) or r[2] < 40 or r[3] < 40:
+        return False
+    from Lib import bild as b
+    a = b.bildschirm(r[0] + r[2] // 8, r[1] + r[3] // 8, r[2] * 3 // 4, r[3] * 3 // 4).bgra
+    return a.size > 0 and float(a[::4, ::4, :3].std()) < LEER_STREUUNG
+
+
+def neu_laden() -> int:
+    """Karten-Browser neu starten (= Seite frisch geladen; ohne Entwickler-Zugang geht Neuladen nur so)."""
+    protokoll("Karte: Seite zeigt nichts – lade neu")
+    beenden()
+    zeit.schlafen(400)
+    return starten()
 
 
 def unter_maus(x: int, y: int) -> bool:
