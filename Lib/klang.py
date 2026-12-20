@@ -197,6 +197,28 @@ def _harfe_samples() -> tuple:
     return _fertig(buf, 0.48, nass=0.28, hoehen=8000)
 
 
+def _commend_ok_samples() -> tuple:
+    """Commend gesendet (Wunsch 20.12.): freudig, aber sanft – weiche Harfen-Töne steigen über einen Dur-Akkord
+    (G-Dur bis zur Oktave), oben ein leiser, gläserner Schimmer. Weicher Einsatz, viel Raum, gerundete Höhen."""
+    buf = _leer(2.2)
+    harfe = [(1.0, 1.0, 3.2), (2.0, 0.28, 5.5), (3.0, 0.08, 9.0)]
+    for i, f in enumerate((392.0, 493.88, 587.33, 783.99)):
+        _ton(buf, i * 0.085, f, harfe, 0.62 + 0.08 * i, einsatz=0.012)
+    _ton(buf, 0.34, 987.77, harfe, 0.55, einsatz=0.015)                  # Terz oben drauf: „schön gemacht“
+    _fm(buf, 0.36, 1567.98, 2.0, 0.7, 3.0, 6.0, 0.22, einsatz=0.02)      # leiser Schimmer
+    return _fertig(buf, 0.40, nass=0.32, hoehen=6500, ausklang=0.4)
+
+
+def _commend_neutral_samples() -> tuple:
+    """Commend nicht gesendet: neutral, nicht traurig – zwei gleich hohe, weiche Holz-Töne (wie ein „hm-hm“)."""
+    buf = _leer(0.9)
+    holz = [(1.0, 1.0, 14.0), (2.0, 0.15, 24.0), (3.98, 0.05, 40.0)]
+    for beginn in (0.0, 0.16):
+        _ton(buf, beginn, 523.25, holz, 0.9, einsatz=0.008)
+        _ton(buf, beginn, 261.63, [(1.0, 0.3, 12.0)], 0.9, einsatz=0.01)  # warmer Körper eine Oktave tiefer
+    return _fertig(buf, 0.30, nass=0.2, hoehen=5000)
+
+
 def _datei(name: str, samples) -> str:
     """WAV einmal erzeugen und in Daten ablegen. samples() liefert eine Liste (mono) oder (links, rechts)."""
     pfad = os.path.join(pfade.DATEN, name)
@@ -326,6 +348,19 @@ def chat_neu() -> None:
 
 def chat_erwaehnt() -> None:
     spielen(wahl("erwaehnt"), "erwaehnt")
+
+
+def commend(ok: bool) -> None:
+    """Rückmeldung nach dem Commenden (Wunsch 20.12.): ok = sanft-freudig, sonst neutral."""
+    def los():
+        try:
+            import winsound
+            pfad = (_datei("ton-commend-ok-1.wav", _commend_ok_samples) if ok
+                    else _datei("ton-commend-neutral-1.wav", _commend_neutral_samples))
+            winsound.PlaySound(pfad, winsound.SND_FILENAME | winsound.SND_NODEFAULT)
+        except Exception:
+            pass
+    threading.Thread(target=los, name="Sound Commend", daemon=True).start()
 
 
 def geld() -> None:

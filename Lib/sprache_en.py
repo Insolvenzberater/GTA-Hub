@@ -1397,6 +1397,7 @@ EN.update({
     'Chat schreiben + Karte': 'Write in chat + map',
     'Chat-Overlay ein/aus': 'Chat overlay on/off',
     'Anti-Save an/aus': 'Anti-save on/off',
+    'Cashflow einmal einsammeln': 'Collect cashflow once',
     'Crew-Lobby beitreten': 'Join crew lobby',
     'Crew commenden': 'Commend crew',
     'Umschalt+F11': 'Shift+F11',
@@ -1433,4 +1434,15 @@ EN.update({
     '💬  Crew-Kanal in GTA': '💬  Crew channel in GTA',
     'Lies und schreib im Discord-Kanal deiner Crew direkt in GTA, tritt Crew-Lobbys mit F10 bei und commende mit F11. Nichts davon läuft und kein Fenster geht auf, bevor du es einrichtest.': "Read and write in your crew's Discord channel right inside GTA, join crew lobbies with F10 and commend with F11. None of it runs and no window opens until you set it up.",
     '✨  Jetzt einrichten': '✨  Set up now',
+    # Wunsch 20.12.: Rockstar-Name statt Steam-Name, Commend-Rückmeldung über GTA
+    'Commend gesendet': 'Commend sent',
+    'Nicht gecommendet': 'Not commended',
+    '  ·  nicht in Discord: {1}': '  ·  not in Discord: {1}',
+    'Der Kanal-Spiegel ist nicht bereit – nichts gesendet': 'The channel mirror is not ready – nothing sent',
+    'Dein Rockstar-Name ist unbekannt – Steam anmelden und GTA einmal starten':
+        'Your Rockstar name is unknown – sign in to Steam and start GTA once',
+    'Rockstar: {1}  ·  Steam: {2}': 'Rockstar: {1}  ·  Steam: {2}',
+    'ROCKSTAR-NAME': 'ROCKSTAR NAME',
+    'Rockstar: {1}': 'Rockstar: {1}',
+    'Rockstar: noch unbekannt (GTA starten)': 'Rockstar: not known yet (start GTA)',
 })

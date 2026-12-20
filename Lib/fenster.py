@@ -18,9 +18,9 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QFrame, QInpu
 
 from Module import (antisave, arenagrind, arenawar, autos, cashflow, crew, gtaeinstellungen, gtafenster, gtastart, gtaton, kanal, karte,
                     konten, makros, nacht, webkanal)
-from . import gta, ini, pfade, sicherung, signale, sprache, timings, update, winapi, zeit
+from . import gta, ini, klang, pfade, sicherung, signale, sprache, timings, update, winapi, zeit
 from .version import VERSION
-from .chatoverlay import KartenGriff, KartenHalter, ChatEingabe, ChatOverlay, KartenLeiste, Minimap, schluessel as chat_schluessel
+from .chatoverlay import CommendMeldung, KartenGriff, KartenHalter, ChatEingabe, ChatOverlay, KartenLeiste, Minimap, schluessel as chat_schluessel
 from .protokoll import protokoll
 from .sprache import ue
 from .ui import (F, Balken, Feld, InfoTipp, Liste, MonitorAnsicht, StringFeld, Text, auswahl, dunkel, frage, hinweis, schrift,
@@ -51,7 +51,8 @@ def masse_setzen(name: str) -> None:
     OBEN = 18 if klein else 34                      # y der Seitentitel
 
 
-HUB_TASTEN = (("T", "Chat schreiben + Karte"), ("F7", "Chat-Overlay ein/aus"), ("F9", "Anti-Save an/aus"),
+HUB_TASTEN = (("T", "Chat schreiben + Karte"), ("F7", "Chat-Overlay ein/aus"), ("F8", "Cashflow einmal einsammeln"),
+              ("F9", "Anti-Save an/aus"),
               ("F10", "Crew-Lobby beitreten"), ("F11", "Crew commenden"),
               ("Umschalt+F11", "Hub zeigen / zurück zu GTA"), ("Umschalt+F12", "Hub neu starten + Update"))
 
@@ -114,6 +115,8 @@ class Bote(QObject):
     update_fertig = Signal()         # Update entpackt -> neu starten
     neustart_ohne_update = Signal()  # Umschalt+F12: nachgesehen, kein Update -> normal neu starten
     commend_taste = Signal()         # F11 in GTA: Crew commenden (Wunsch 18.12.)
+    cashflow_taste = Signal()        # F8 in GTA: Cashflow einmal einsammeln (Wunsch 20.12.)
+    commend_ergebnis = Signal(bool, str, str)   # Commend fertig: (gesendet, Titel, Text) -> Ton + Karte über GTA
 
 
 # Zahlenfelder der Seite Debug: frei = hell mit Rahmen (lädt zum Eintippen ein), gesperrt = flach und gestrichelt
@@ -1890,8 +1893,12 @@ class HubFenster(QWidget):
             k, punkt, pf = None, "●", F.GELB
         else:
             k, punkt, pf = next((x for x in alle if x["login"] == konten.auto_login()), None), "○", F.GEDIMMT
-        name = (("★ " if k["haupt"] else "") + k["name"]) if k else ue("Niemand angemeldet")
+        name = (("★ " if k["haupt"] else "") + k["anzeige"]) if k else ue("Niemand angemeldet")
         tipp = ue("Klicken: Konto wechseln – jetzt oder beim nächsten GTA-Start")
+        if k and k["rockstar"]:                          # Wunsch 20.12.: Rockstar-Name oben, Steam im Tooltip
+            tipp = ue("Rockstar: {1}  ·  Steam: {2}", k["rockstar"], k["persona"] or k["login"]) + "\n" + tipp
+        label = ue("ROCKSTAR-NAME") if k and k["rockstar"] else ue("STEAM-KONTO")
+        self.ko_label.setzen(label)
         if konten.status:
             zeile, zf = konten.status, F.GELB
         elif offen:
@@ -1955,7 +1962,7 @@ class HubFenster(QWidget):
             _bg, name, marke, info, haupt, knopf = teile
             ist_aktiv = bool(a) and a["login"] == k["login"]
             vorgemerkt = offen and nk["login"] == k["login"]
-            name.setzen(("★ " if k["haupt"] else "") + k["name"])
+            name.setzen(("★ " if k["haupt"] else "") + k["anzeige"])
             if ist_aktiv:
                 m, mf = ue("● Gerade angemeldet"), F.GRUEN
             elif vorgemerkt:
@@ -1966,7 +1973,9 @@ class HubFenster(QWidget):
                 m, mf = ue("○ Bereit zum Wechseln"), F.GEDIMMT
             marke.farbe(mf, F.BG2)
             marke.setzen(m)
-            zeilen = [ue("Steam: {1}", k["login"]), ue("Steam-Name: {1}", k["persona"]),
+            zeilen = [ue("Rockstar: {1}", k["rockstar"]) if k["rockstar"]
+                      else ue("Rockstar: noch unbekannt (GTA starten)"),
+                      ue("Steam: {1}", k["login"]), ue("Steam-Name: {1}", k["persona"]),
                       ue("GTA: {1} h  ·  zuletzt {2}", k["gta_minuten"] // 60, konten.datum(k["gta_zuletzt"]))
                       if k["gta_zuletzt"] else ue("GTA: nie gespielt"),
                       ue("GTA-Profil: {1}", k["profil"] or ue("noch unbekannt")),
@@ -2001,7 +2010,7 @@ class HubFenster(QWidget):
         self.hk_status = s.text(CX, je(86, 122, 130), CW, None, ue("● An"), groesse=15, gewicht=700, fg=F.GEDIMMT)
         sp = (GW - 24) // 2
         kw = je(96, 110)                                   # Breite des Tasten-Schilds („Umschalt+F12“)
-        schritt, hoch = je(40, 58, 72), je(32, 40)
+        schritt, hoch = je(36, 58, 72), je(32, 40)      # klein: 36 statt 40, seit F8 dazukam (8 Zeilen)
         y0 = je(128, 180, 196)
         for x, titel, liste in ((CX, ue("MAKROS  ·  NUR IN GTA"), makros.LISTE),
                                 (CX + sp + 24, ue("HUB  ·  IMMER DA"), HUB_TASTEN)):
@@ -3874,6 +3883,9 @@ class Hub(QObject):
         self.bote.overlay_taste.connect(self.overlay_taste)
         self.bote.beitreten_taste.connect(self.beitreten_taste)
         self.bote.commend_taste.connect(self.commend_taste)
+        self.bote.cashflow_taste.connect(self.cashflow_taste)
+        self.bote.commend_ergebnis.connect(self.commend_ergebnis)
+        crew.commend_rueckmeldung = self.bote.commend_ergebnis.emit
         signale.bote.info = self.bote.info.emit
         signale.bote.meldung = self.bote.meldung.emit
         signale.bote.aktualisieren = self.bote.aktualisieren.emit
@@ -3881,6 +3893,7 @@ class Hub(QObject):
         self.overlay = MiniOverlay()                     # Knopf dafür vorerst raus (Wunsch 11.12.)
         self.as_overlay = AntiSaveOverlay()
         self.chat_overlay = ChatOverlay()
+        self.commend_karte = CommendMeldung()        # Wunsch 20.12.: Commend-Ergebnis über GTA
         self.chat_eingabe = ChatEingabe(self.chat_overlay)
         self.bote.chat_rad.connect(self.chat_overlay.rad)       # Mausrad bei offener Eingabe (Maus-Hook)
         # Karte bei T (Wunsch 18.12.)
@@ -4380,6 +4393,34 @@ class Hub(QObject):
             crew._c_setzen(ue("Geht nicht, solange ein Skript Tasten schickt"), "warn")
             return
         crew.commend(True)
+        self.fenster.aktualisieren()
+
+    def cashflow_taste(self) -> None:
+        """F8 in GTA (Wunsch 20.12.): wie „Einmal einsammeln“ – Rückmeldung per Ton, weil man in GTA den Hub nicht
+        sieht: hoch = geht los, doppelt = noch nicht fällig (Erinnerung gestellt), tief = geht gerade nicht."""
+        def ton(art: str) -> None:
+            threading.Thread(target=antisave._ton, args=(art,), name="F8-Ton", daemon=True).start()
+        if cashflow.aktiv() or arenagrind.laeuft() or gtastart.laeuft or gtafenster.laeuft or makros.laeuft \
+                or crew.laeuft or autos.laeuft:
+            protokoll("F8: übersprungen – ein Skript läuft gerade")
+            return ton("fehler")
+        rest = cashflow.bis_cooldown_um()
+        if rest and rest > 60000:
+            protokoll(f"F8: Cashflow noch nicht fällig (noch {zeit.dauer(rest)})")
+            ton("erinnern")
+        else:
+            protokoll("F8: Cashflow einmal einsammeln")
+            ton("an")
+        self.start_modus_klick("einmal")
+
+    def commend_ergebnis(self, ok: bool, titel: str, text: str) -> None:
+        """Commend fertig (F11 / Knopf): sanft-freudiger Ton bei Erfolg, sonst neutral – und eine Karte mit Rahmen
+        über GTA (Wunsch 20.12.). Ist GTA minimiert oder zu, bleibt es beim Ton und der Meldung auf der Seite Crew."""
+        klang.commend(ok)
+        g = winapi.gta_fenster()
+        r = winapi.innen_rechteck(g) if g and not winapi.minimiert(g) else None
+        if r and r[2] >= 400 and r[3] >= 300:
+            self.commend_karte.zeigen(r, ok, titel, text)
         self.fenster.aktualisieren()
 
     def overlay_umschalten(self) -> None:

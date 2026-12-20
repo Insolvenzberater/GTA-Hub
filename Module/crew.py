@@ -459,6 +459,8 @@ commend_namen = []            # zuletzt gelesene Spieler deiner CEO/MC
 commend_absenden = None       # vom Kanal-Spiegel gesetzt: schickt /commend unsichtbar im Browser (Wunsch 18.12.)
 commend_meldung = ""
 commend_art = "info"
+commend_rueckmeldung = None   # vom Hub gesetzt: (ok, titel, text) -> Ton + Meldung über GTA (Wunsch 20.12.)
+_rueckmelden = False          # F11 / „Crew commenden“ läuft: das Ende bekommt Ton + Meldung
 
 
 def _norm(t: str) -> str:
@@ -672,11 +674,15 @@ def befehl(namen: list) -> str:
 
 
 def eigener_name() -> str:
-    """GTA-Name = Name des angemeldeten Steam-Kontos im Hub (Seite Konten)."""
+    """Dein Name in GTA = Rockstar-Name (Wunsch 20.12.: nicht der Steam-Name – der kann ganz anders heißen). Gelernt
+    aus dem Log des Rockstar Launchers; noch unbekannt -> der gerade im Launcher angemeldete, sonst der Hub-Name."""
     try:
         from Module import konten
-        k = konten.aktiv()
-        return (k or {}).get("name", "")
+        k = konten.aktiv() or {}
+        if k.get("rockstar"):
+            return k["rockstar"]
+        r = konten.rockstar_angemeldet() if konten._launcher_seit() else None
+        return r[0] if r else k.get("name", "")
     except Exception:
         return ""
 
@@ -685,6 +691,23 @@ def _c_setzen(text: str, art: str = "info") -> None:
     global commend_meldung, commend_art
     commend_meldung, commend_art = text, art
     protokoll("Crew-Commend: " + text)
+
+
+def commend_ende(text: str, art: str = "warn", details: str = "") -> None:
+    """Letzte Meldung eines Commend-Laufs. Beim Senden (F11 / Knopf) zusätzlich Ton + Meldung über GTA:
+    art "ok" = gesendet, sonst nicht. details = kurze zweite Zeile (Namen bzw. Grund; leer = text)."""
+    global _rueckmelden
+    _c_setzen(text, art)
+    if not _rueckmelden:
+        return
+    _rueckmelden = False
+    if commend_rueckmeldung:
+        ok = art == "ok"
+        try:
+            commend_rueckmeldung(ok, ue("Commend gesendet") if ok else ue("Nicht gecommendet"),
+                                 details or text.lstrip("✓ ").strip())
+        except Exception as e:
+            protokoll(f"Crew-Commend: Rückmeldung ging nicht ({e!r})")
 
 
 def commend(senden: bool = False) -> bool:
@@ -722,16 +745,17 @@ def _z_druecken(g) -> bool:
 
 
 def _commend(senden: bool = False) -> None:
-    global commend_laeuft, commend_text, commend_namen
+    global commend_laeuft, commend_text, commend_namen, _rueckmelden
+    _rueckmelden = senden
     vorher = winapi.vordergrund()
     try:
         ich = eigener_name()
         if not ich:
-            _c_setzen(ue("Kein Steam-Konto angemeldet – dein GTA-Name ist unbekannt"), "fehler")
+            commend_ende(ue("Dein Rockstar-Name ist unbekannt – Steam anmelden und GTA einmal starten"), "fehler")
             return
         g = winapi.gta_fenster()
         if not g:
-            _c_setzen(ue("GTA läuft nicht"), "fehler")
+            commend_ende(ue("GTA läuft nicht"), "fehler")
             return
         _c_setzen(ue("Lese die Spielerliste …"))
         threading.Thread(target=ocr.starten, daemon=True).start()   # Texterkennung startet, während GTA die Liste zeigt
@@ -740,7 +764,7 @@ def _commend(senden: bool = False) -> None:
         p0 = listen_profil(a0.bgra) if a0 is not None else None
         if not (p0 and liste_offen(p0)):         # Liste schon offen -> kein Z nötig
             if not _z_druecken(g):
-                _c_setzen(ue("GTA kam nicht nach vorne"), "warn")
+                commend_ende(ue("GTA kam nicht nach vorne"), "warn")
                 return
         bild1, prof1, schrift1 = _auf_liste_warten(g)
         if bild1 is not None:
@@ -766,18 +790,18 @@ def _commend(senden: bool = False) -> None:
                 protokoll(f"Crew-Commend: Seite {s_}/{n_}: " + ", ".join(e[0] for e in z))
                 alle += [e for e in z if not any(gleicher_spieler(e[0], x[0]) for x in alle)]
         if not alle:
-            _c_setzen(ue("Keine Spielerliste erkannt – ist GTA Online offen?"), "warn")
+            commend_ende(ue("Keine Spielerliste erkannt – ist GTA Online offen?"), "warn")
             return
         eigen = eigene_zeile(alle, ich)
         if eigen and ohne_org(eigen):
-            _c_setzen(ue("Du bist gerade in keiner CEO/MC – abgebrochen"), "fehler")
+            commend_ende(ue("Du bist gerade in keiner CEO/MC – abgebrochen"), "fehler")
             return
         grp = gruppe(alle, ich)
         if grp is None:
-            _c_setzen(ue("{1} steht nicht in der Liste – bist du in einer CEO/MC?", ich), "warn")
+            commend_ende(ue("{1} steht nicht in der Liste – bist du in einer CEO/MC?", ich), "warn")
             return
         if not grp:
-            _c_setzen(ue("Du bist allein in deiner CEO/MC – niemand zu commenden"), "warn")
+            commend_ende(ue("Du bist allein in deiner CEO/MC – niemand zu commenden"), "warn")
             return
         commend_text, commend_namen = befehl(grp), list(grp)
         mehr = len(grp) - COMMEND_MAX
@@ -786,8 +810,10 @@ def _commend(senden: bool = False) -> None:
         if senden and commend_absenden:
             _c_setzen(ue("Schicke /commend für {1} Spieler …", min(len(grp), COMMEND_MAX)))
             commend_absenden(grp)
+        elif senden:
+            commend_ende(ue("Der Kanal-Spiegel ist nicht bereit – nichts gesendet"), "warn")
     except Exception as e:
-        _c_setzen(ue("Fehler: {1}", repr(e)), "fehler")
+        commend_ende(ue("Fehler: {1}", repr(e)), "fehler")
     finally:
         commend_laeuft = False
         if vorher and winapi.existiert(vorher) and winapi.vordergrund() != vorher:

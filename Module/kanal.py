@@ -952,7 +952,7 @@ def commend_senden(namen: list) -> None:
 
 def _commend_los(namen: list) -> None:
     global _commend, _runter, sendet
-    c = crew._c_setzen
+    c = crew.commend_ende                              # jede Meldung hier ist das Ende (Ton + Meldung über GTA)
     ziel = webkanal.kanal_id(crew.link())
     if not ziel:
         c(ue("Erst einen Crew-Kanal eintragen (Seite Crew)"), "warn")
@@ -1061,7 +1061,8 @@ def _commend_los(namen: list) -> None:
         getippt = False
         protokoll(f"Crew-Commend: /commend gesendet ({len(gewaehlt)} Spieler, unsichtbar)")
         c(ue("✓ Commend gesendet: {1}", ", ".join(gewaehlt))
-          + (ue(" – nicht in Discord gefunden: {1}", ", ".join(fehlt)) if fehlt else ""), "ok")
+          + (ue(" – nicht in Discord gefunden: {1}", ", ".join(fehlt)) if fehlt else ""), "ok",
+          ", ".join(gewaehlt) + (ue("  ·  nicht in Discord: {1}", ", ".join(fehlt)) if fehlt else ""))
     except Exception as ex:
         c(ue("Fehler: {1}", repr(ex)), "fehler")
     finally:

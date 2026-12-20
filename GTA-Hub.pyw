@@ -299,6 +299,7 @@ def main() -> int:
     k.neu("F7", hub.bote.overlay_taste.emit, winapi.gta_aktiv)                          # F7 = Chat-Overlay ein/aus
     k.neu("F10", hub.bote.beitreten_taste.emit, lambda: winapi.gta_aktiv() and bool(crew.link()))  # F10 = beitreten
     k.neu("F11", hub.bote.commend_taste.emit, winapi.gta_aktiv)                       # F11 = Crew commenden
+    k.neu("F8", hub.bote.cashflow_taste.emit, winapi.gta_aktiv)    # Wunsch 20.12.: F8 = Cashflow einmal einsammeln
     k.maus_rad(hub.bote.chat_rad.emit)                     # Mausrad, solange die T-Eingabe offen ist
     hub.chat_eingabe.rad = k.rad_setzen
     from Module import karte

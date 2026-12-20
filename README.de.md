@@ -45,6 +45,11 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
   Seite). Den Minimap-Ausschnitt kannst du auch bei T mit „✂ Ausschnitt“ in der schlanken Leiste über der Karte ändern.
 - **Crew lesen:** liest die Spielerliste in GTA und schreibt für alle in deiner CEO/MC eine fertige
   `/commend`-Zeile zum Kopieren.
+- **Commenden (F11 oder Knopf):** danach erscheint oben in GTA eine Karte mit Rahmen – grün mit ✓ und einem sanften,
+  freudigen Ton, wenn es gesendet wurde, grau mit neutralem Ton, wenn nicht (mit Grund).
+- **Dein Name in GTA ist dein Rockstar-Name**, nicht der Steam-Name: der Hub liest ihn, während GTA läuft, aus dem Log
+  des Rockstar Launchers und merkt ihn sich je Steam-Konto. Er steht oben links und damit findet der Hub dich in der
+  Spielerliste.
 
 ### 🚗 Alle Garagen auf einen Blick
 
@@ -158,6 +163,7 @@ py -3.12 -m venv .venv
 | Maustaste 4 (seitlich) | GTA Instant Stop (F5, Esc) – nur wenn GTA vorne ist, sonst normal („zurück“). Die mittlere Maustaste ist frei |
 | Controller Home-Taste | GTA Instant Stop – die Xbox-Taste in der Mitte (Xbox-Controller, XInput), nur wenn GTA vorne ist. Öffnet Steam oder Game Bar dabei ein Overlay, dort die Taste abschalten |
 | T | Crew-Chat: schreiben (nur mit GTA vorne und Kanal-Spiegel an; Umschalt+T bleibt normal) |
+| F8 | Cashflow einmal einsammeln, wie der Knopf „Einmal einsammeln“ (nur mit GTA vorne; Ton hoch = geht los, doppelt = noch nicht fällig, Erinnerung gestellt; tief = geht gerade nicht) |
 | F9 | Anti-Save an/aus (Ton hoch = an, runter = aus, tief = Fehler) |
 | F2 | Panik, solange Arena-Grind läuft: GTA + Skript zu |
 | Esc 1 s halten | Laufendes Skript anhalten bzw. beenden – solange Maus und Tastatur gesperrt sind |

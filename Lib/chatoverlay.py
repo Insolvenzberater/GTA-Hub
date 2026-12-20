@@ -1889,3 +1889,127 @@ class KartenHalter(QWidget):
         if not ex & 0x08000000:
             winapi.ex_style_setzen(h, ex | 0x08000000 | 0x80)          # NOACTIVATE, TOOLWINDOW
         return h
+
+
+class CommendMeldung(QWidget):
+    """Wunsch 20.12.: Ergebnis von F11 / „Crew commenden“ als Karte über GTA – oben mittig, mit Rahmen statt nur
+    grünem Text. Gesendet = grün-türkiser Verlaufsrahmen mit ✓, sonst ein ruhiger grauer Rahmen. Blendet weich ein,
+    bleibt kurz stehen und blendet wieder aus. Klickt durch und nimmt nie den Fokus."""
+    EIN, AUS = 280, 450              # ms
+    STEHEN_OK, STEHEN_NEIN = 4500, 6000
+    OBEN = 0.085                     # Abstand oben (Anteil der GTA-Höhe) – unter der Missionsanzeige oben
+
+    def __init__(self):
+        super().__init__(None, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
+                         | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.WindowDoesNotAcceptFocus
+                         | Qt.WindowType.WindowTransparentForInput)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.setWindowTitle("GTA Hub Commend")
+        self.ok, self.titel, self.text = True, "", ""
+        self._s, self._seit, self._stehen = 1.0, 0.0, self.STEHEN_OK
+        self._uhr = QTimer(self)
+        self._uhr.setTimerType(Qt.TimerType.PreciseTimer)
+        self._uhr.timeout.connect(self._tick)
+
+    def zeigen(self, r, ok: bool, titel: str, text: str) -> None:
+        """r = GTA-Innenbereich (x, y, b, h)."""
+        x, y, b, h = r
+        s = max(0.7, h / 1080)
+        self.ok, self.titel, self.text, self._s = ok, titel, text, s
+        fk, ft = gta_schrift(25 * s, "kopf"), gta_schrift(17 * s, "fett")
+        breite = max(QFontMetricsF(fk).horizontalAdvance(titel.upper()) + 8 * s,
+                     min(QFontMetricsF(ft).horizontalAdvance(text), b * 0.42)) + 112 * s
+        breite = int(max(330 * s, min(breite, b * 0.5)))
+        hoehe = int(86 * s)
+        self.setGeometry(x + (b - breite) // 2, y + int(h * self.OBEN), breite, hoehe)
+        self._stehen = self.STEHEN_OK if ok else self.STEHEN_NEIN
+        self._seit = zeit.jetzt()
+        self.setWindowOpacity(0.0)
+        self.show()
+        self.raise_()
+        self._uhr.start(16)
+        self.update()
+
+    def _tick(self) -> None:
+        t = zeit.jetzt() - self._seit
+        if t < self.EIN:
+            a = t / self.EIN
+            a = 1 - (1 - a) ** 3                              # weich auslaufend
+        elif t < self.EIN + self._stehen:
+            a = 1.0
+        elif t < self.EIN + self._stehen + self.AUS:
+            a = 1 - (t - self.EIN - self._stehen) / self.AUS
+        else:
+            self._uhr.stop()
+            self.hide()
+            return
+        self.setWindowOpacity(a)
+        self.update()
+
+    def paintEvent(self, e) -> None:
+        s = self._s
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+        t = zeit.jetzt() - self._seit
+        heben = (1 - min(1.0, t / self.EIN)) ** 3 * 10 * s   # gleitet beim Einblenden ein Stück von oben herein
+        r = QRectF(3 * s, 3 * s - heben, self.width() - 6 * s, self.height() - 6 * s)
+        rund = 16 * s
+        f1, f2 = (GRUEN, TUERKIS) if self.ok else ("8A94A3", "5B6472")
+
+        # Glas-Karte: dunkel, leicht durchscheinend, oben ein Hauch heller
+        g = QLinearGradient(0, r.top(), 0, r.bottom())
+        g.setColorAt(0, QColor(30, 36, 46, 232))
+        g.setColorAt(1, QColor(12, 15, 21, 236))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QBrush(g))
+        p.drawRoundedRect(r, rund, rund)
+        # sanfter Farbschein von links (nur bei Erfolg)
+        if self.ok:
+            schein = QLinearGradient(r.left(), 0, r.left() + r.width() * 0.6, 0)
+            schein.setColorAt(0, farbe_a(GRUEN, 46))
+            schein.setColorAt(1, farbe_a(GRUEN, 0))
+            p.setBrush(QBrush(schein))
+            p.drawRoundedRect(r, rund, rund)
+        # Rahmen mit Farbverlauf
+        rg = QLinearGradient(r.left(), 0, r.right(), 0)
+        rg.setColorAt(0, farbe_a(f1, 235))
+        rg.setColorAt(1, farbe_a(f2, 200 if self.ok else 150))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(QBrush(rg), max(1.5, 2.0 * s)))
+        p.drawRoundedRect(r, rund, rund)
+
+        # Abzeichen links: Kreis mit ✓ bzw. –
+        d = 46 * s
+        kreis = QRectF(r.left() + 20 * s, r.center().y() - d / 2, d, d)
+        kg = QLinearGradient(kreis.topLeft(), kreis.bottomRight())
+        kg.setColorAt(0, farbe_a(f1, 255))
+        kg.setColorAt(1, farbe_a(f2, 255))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QBrush(kg))
+        p.drawEllipse(kreis)
+        stift = QPen(QColor("#FFFFFF"), max(2.5, 4.2 * s))
+        stift.setCapStyle(Qt.PenCapStyle.RoundCap)
+        stift.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        p.setPen(stift)
+        cx, cy = kreis.center().x(), kreis.center().y()
+        if self.ok:
+            haken = QPainterPath(QPointF(cx - 10 * s, cy + 1 * s))
+            haken.lineTo(cx - 3 * s, cy + 8 * s)
+            haken.lineTo(cx + 11 * s, cy - 8 * s)
+            p.drawPath(haken)
+        else:
+            p.drawLine(QPointF(cx - 9 * s, cy), QPointF(cx + 9 * s, cy))
+
+        # Text: Titel groß in Großbuchstaben, darunter Namen bzw. Grund
+        x = kreis.right() + 18 * s
+        platz = r.right() - x - 20 * s
+        fk, ft = gta_schrift(25 * s, "kopf"), gta_schrift(17 * s, "fett")
+        titel = QFontMetricsF(fk).elidedText(self.titel.upper(), Qt.TextElideMode.ElideRight, platz)
+        text = QFontMetricsF(ft).elidedText(self.text, Qt.TextElideMode.ElideRight, platz)
+        tk = _T(x, r.center().y() - 3 * s, titel, fk, WEISS, verlauf=(f1 if self.ok else None))
+        text_malen(p, tk, s, 0.8)
+        schrift(p, x, r.center().y() + 21 * s, text, ft, "D5DBE3" if self.ok else GRAU)
+        p.end()

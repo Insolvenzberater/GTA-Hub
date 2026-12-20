@@ -77,6 +77,13 @@ GTA_FENSTER_MAX = 180     # s – so lange nach dem Start auf das GTA-Fenster wa
 NACH_GTA_FENSTER = 30     # s – danach noch aufpassen: Steam öffnet manchmal erst spät sein Fenster
 STEAM_WEG_TAKT = 0.25     # s – so oft nach Steam-Fenstern sehen (Fenster aufzählen kostet < 1 ms): sichtbar höchstens ¼ s
 SPIEL_GESTARTET = ("playgtav.exe", "launcher.exe")   # neu da = Steam hat GTA gestartet, seine Rückfragen sind vorbei
+# Wunsch 20.12.: der Rockstar-Name (nicht der Steam-Name) ist dein Name in GTA. Der Rockstar Launcher schreibt bei
+# jeder Anmeldung eine Zeile wie  Gamer:"Name"[handle=SC 123] SIGNED IN  in sein Log – daraus lernt der Hub ihn,
+# solange GTA läuft, und merkt ihn sich beim angemeldeten Steam-Konto (das Rockstar-Konto hängt fest daran).
+LAUNCHER_LOG = os.path.join(pfade.dokumente(), "Rockstar Games", "Launcher", "launcher.log")
+LOG_ENDE = 512 * 1024     # Bytes – nur das Ende des Logs lesen
+_ANMELDUNG = re.compile(r'^\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)[^\]]*\].*?Gamer:"([^"]+)"\[handle=SC \d+\] SIGNED (IN|OUT)',
+                        re.M)
 STEAM_FENSTER_EXE = ("steamwebhelper.exe", "steam.exe")    # Steam-Fenster: Klasse SDL_app (11.12. geprüft)
 
 fehler = ""
@@ -265,9 +272,11 @@ def konten() -> list:
              "haupt": login == haupt_login,
              "gestartet": int(ini.lesen(_ini(), a, "Gestartet", "0") or 0),
              "runs": int(ini.lesen(_ini(), a, "Runs", "0") or 0),
-             "profil": ini.lesen(_ini(), a, "Profilordner", "")}
-        k["name"] = ini.lesen(_ini(), a, "Name", "") or k["persona"] or login
-        k["arena"] = k["name"].lower() in spieler
+             "profil": ini.lesen(_ini(), a, "Profilordner", ""),
+             "rockstar": ini.lesen(_ini(), a, "Rockstar", "")}
+        k["name"] = ini.lesen(_ini(), a, "Name", "") or k["rockstar"] or k["persona"] or login
+        k["anzeige"] = k["rockstar"] or k["name"]          # oben links + Kartentitel: der Rockstar-Name zuerst
+        k["arena"] = k["name"].lower() in spieler or k["rockstar"].lower() in spieler
         lc = _gelesen(_localconfig(id32))
         app = vdf_holen(lc, "UserLocalConfigStore", "Software", "Valve", "Steam", "apps", GTA_APP) if lc else None
         if app:
@@ -417,8 +426,69 @@ def profil_lernen() -> None:
                     _merken(andere["login"], "Profilordner", "")
             _merken(k["login"], "Profilordner", neu)
             protokoll(f"Konten: GTA-Profil {neu} gehört zu {k['name']}")
+        rockstar_lernen(alle, k)
     except Exception as e:
         protokoll(f"Konten: Profil lernen ging nicht ({e!r})")
+
+
+_log_stand = (None, None)     # ((mtime, Größe), Ergebnis) – das Log nur neu lesen, wenn es sich geändert hat
+
+
+def rockstar_angemeldet():
+    """Wer ist im Rockstar Launcher angemeldet? -> (Name, Zeitpunkt der Anmeldung) oder None (abgemeldet/unbekannt)."""
+    global _log_stand
+    try:
+        st = os.stat(LAUNCHER_LOG)
+        sig = (st.st_mtime, st.st_size)
+        if _log_stand[0] == sig:
+            return _log_stand[1]
+        with open(LAUNCHER_LOG, "rb") as f:
+            f.seek(max(0, st.st_size - LOG_ENDE))
+            text = f.read().decode("utf-8", "replace")
+    except OSError:
+        return None
+    letzte = None
+    for letzte in _ANMELDUNG.finditer(text):
+        pass
+    erg = None
+    if letzte and letzte.group(3) == "IN":
+        try:
+            erg = (letzte.group(2).strip(), time.mktime(time.strptime(letzte.group(1), "%Y-%m-%d %H:%M:%S")))
+        except ValueError:
+            erg = None
+    _log_stand = (sig, erg)
+    return erg
+
+
+def _launcher_seit() -> float:
+    """Startzeit des laufenden Rockstar Launchers (0 = läuft nicht)."""
+    for p in psutil.process_iter(["name", "create_time"]):
+        if (p.info.get("name") or "").lower() != "launcher.exe":
+            continue
+        try:
+            if "\\rockstar games\\" in (p.exe() or "").lower():
+                return p.info.get("create_time") or 0.0
+        except (psutil.Error, OSError):
+            continue
+    return 0.0
+
+
+def rockstar_lernen(alle: list, k: dict) -> None:
+    """GTA läuft mit Steam-Konto k: die Anmeldung im Launcher (seit er läuft) gehört zu k."""
+    r = rockstar_angemeldet()
+    if not r:
+        return
+    name, um = r
+    seit = _launcher_seit()
+    if not seit or um < seit - 5:                      # Anmeldung von einem früheren Launcher – zählt nicht
+        return
+    if ini.lesen(_ini(), _abschnitt(k["login"]), "Rockstar", "") == name:
+        return
+    for andere in alle:                                # ein Rockstar-Konto gehört nur zu einem Steam-Konto
+        if andere["login"] != k["login"] and ini.lesen(_ini(), _abschnitt(andere["login"]), "Rockstar", "") == name:
+            _merken(andere["login"], "Rockstar", "")
+    _merken(k["login"], "Rockstar", name)
+    protokoll(f"Konten: Rockstar-Name {name} gehört zu Steam-Konto {k['login']}")
 
 
 # ==============================================================================

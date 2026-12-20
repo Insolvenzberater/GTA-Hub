@@ -44,6 +44,10 @@ text that stays readable on any background.
   “✂ Section” in the slim bar above the map.
 - **Read crew:** reads the player list in GTA and writes a ready-to-copy `/commend` line for everyone in your
   CEO/MC.
+- **Commend (F11 or button):** afterwards a card with a frame appears at the top of GTA – green with ✓ and a soft,
+  happy sound when it was sent, grey with a neutral sound when not (with the reason).
+- **Your name in GTA is your Rockstar name**, not your Steam name: the hub reads it from the Rockstar Launcher's log
+  while GTA runs and remembers it per Steam account. It shows at the top left and is used to find you in the player list.
 
 ### 🚗 All your garages at a glance
 
@@ -155,6 +159,7 @@ py -3.12 -m venv .venv
 | Mouse button 4 (side) | GTA instant stop (F5, Esc) – only while GTA is in front, otherwise normal (“back”). The middle button is free |
 | Controller Home button | GTA instant stop – the Xbox button in the middle (Xbox controller, XInput), only while GTA is in front. If Steam or Game Bar opens an overlay too, turn the button off there |
 | T | Crew chat: type (only while GTA is in front and the channel mirror is on; Shift+T stays normal) |
+| F8 | Collect cashflow once, like the “Collect once” button (only while GTA is in front; rising tone = starts, double beep = not due yet, a reminder is set; low = busy) |
 | F9 | Anti-Save on/off (rising tone = on, falling = off, low = error) |
 | F2 | Panic while Arena Grind runs: closes GTA + script |
 | Hold Esc for 1 s | Pause or stop the running script – while mouse and keyboard are locked |
