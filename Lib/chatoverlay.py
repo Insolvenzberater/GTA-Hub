@@ -1853,8 +1853,31 @@ class ChatEingabe(QWidget):
                 text_malen(p, _T(x, base_k, fmk.elidedText("„" + schnipsel + "“", Qt.TextElideMode.ElideRight, w - x - 6 * s),
                                  fk, "C3CBD6"), s, 0.7)
         else:
-            hilfe = ue("↑↓ / Rechtsklick antworten  ·  Klick / @ + Tab erwähnen  ·  Rad blättern")
-            text_malen(p, _T(x, base_k, fmk.elidedText(hilfe, Qt.TextElideMode.ElideRight, w - 12 * s), fk, "DCE2EA"), s, 0.7)
+            # Wunsch 20.12.: nur was wirklich geht, als kleine Tasten-Chips + Wort – mittig, nie abgeschnitten
+            # (passt es nicht, fällt der letzte Hinweis weg statt mit „…“ zu enden)
+            teile_ = [("↑ ↓", ue("antworten")), ("@ + Tab", ue("erwähnen")), (ue("Mausrad"), ue("scrollen"))]
+            fkey = gta_schrift(12 * s, "fett")
+            fmkey = QFontMetricsF(fkey)
+            luecke, innen_, nach = 14 * s, 7 * s, 5 * s
+
+            def breite_(tt):
+                return sum(fmkey.horizontalAdvance(k) + 2 * innen_ + nach + fmk.horizontalAdvance(wt) for k, wt in tt) \
+                    + luecke * (len(tt) - 1)
+            while len(teile_) > 1 and breite_(teile_) > w - 20 * s:
+                teile_.pop()
+            x = max(10 * s, (w - breite_(teile_)) / 2)
+            kh = fmkey.height() + 3 * s
+            for i, (k, wt) in enumerate(teile_):
+                kb = fmkey.horizontalAdvance(k) + 2 * innen_
+                kr = QRectF(x, mitte - kh / 2, kb, kh)
+                p.setPen(QPen(QColor(255, 255, 255, 70), 1.0 * s))
+                p.setBrush(QColor(14, 17, 24, 200))
+                p.drawRoundedRect(kr, 5 * s, 5 * s)
+                schrift(p, kr.left() + innen_, mitte + (fmkey.ascent() - fmkey.descent()) / 2, k, fkey, "F1F4F8")
+                x = kr.right() + nach
+                tw = _T(x, base_k, wt, fk, "DCE2EA")
+                text_malen(p, tw, s, 0.7)
+                x += tw.breite + luecke
         p.end()
 
 
