@@ -24,7 +24,7 @@ import winreg
 import psutil
 from _ctypes import COMError
 
-from Lib import smileys, winapi, zeit
+from Lib import emojis, smileys, winapi, zeit
 from Lib.protokoll import protokoll
 
 CHROMIUM = {"brave.exe": "Brave", "chrome.exe": "Chrome", "msedge.exe": "Edge", "vivaldi.exe": "Vivaldi",
@@ -411,7 +411,9 @@ def _text(k: Knoten) -> str:
         if not 0 < len(k.name) <= 40:
             return ""
         if len(k.name) > 2 and k.name[0] == ":" and k.name[-1] == ":":
-            return smileys.smiley(k.name)        # Server-Emoji (Bild) -> passendes echtes Smiley (Wunsch 18.12.)
+            # Server-Emoji (Bild): Name bleibt „:name:“ – das Overlay zeichnet das abfotografierte Bild (Wunsch 20.12.)
+            # oder, solange es keins gibt, ein passendes echtes Smiley (Wunsch 18.12.)
+            return k.name if emojis.MUSTER.fullmatch(k.name) else smileys.smiley(k.name)
         return k.name
     return "".join(_text(c) for c in k.kinder)
 
@@ -587,6 +589,7 @@ class Leser:
         self.tp = None
         self.farben = {}                         # Name -> Rollenfarbe "RRGGBB" ("" = keine), je Name einmal
         self.ich = ""                            # eigener Discord-Name (Benutzerbereich unten links)
+        self.emoji_zuletzt = -10 ** 9            # wann zuletzt Server-Smileys abfotografiert wurden
 
     def _suchen(self, uia, root) -> None:
         cr = _anfrage(uia, False)
@@ -664,6 +667,7 @@ class Leser:
                     erg["nachrichten"] = erg["nachrichten"][-max_n:]
                     if ohne_farbe:
                         self._farben_lesen(h, ohne_farbe)
+                    self._smileys_pruefen(uia, h, erg["nachrichten"])
                     erg["farben"] = dict(self.farben)
                     erg["ich"] = self.ich
                 elif "/channels/" in erg["url"] and versuch == 0:
@@ -682,6 +686,54 @@ class Leser:
                 if versuch:
                     return None
         return None
+
+    # --- Server-Smileys abfotografieren (Wunsch 20.12.) -----------------------------------------------------------
+    def _smileys_pruefen(self, uia, h, nachrichten) -> None:
+        """Gibt es in den Nachrichten Server-Smileys ohne (großes) Foto? Dann höchstens alle 3 s einmal die Bilder der
+        Liste durchgehen und die sichtbaren abfotografieren – jedes Smiley nur einmal (größer ersetzt kleiner)."""
+        if not emojis.an() or zeit.jetzt() - self.emoji_zuletzt < 3000:
+            return
+        namen = {m for n in nachrichten for z in (n.get("text") or []) for m in emojis.MUSTER.findall(z)}
+        if not any(emojis.groesse(x) < 40 and emojis.braucht(x, 40) for x in namen):
+            return
+        self.emoji_zuletzt = zeit.jetzt()
+        try:
+            self._smileys_fotografieren(uia, h, namen)
+        except (OSError, COMError, AttributeError, ValueError) as e:
+            protokoll(f"Smileys: Foto ging nicht ({e!r})")
+
+    def _smileys_fotografieren(self, uia, h, namen) -> None:
+        cr = uia.CreateCacheRequest()
+        for p in (NAME, KLASSE, 30001):                  # Name, DOM-Klasse, Lage
+            cr.AddProperty(p)
+        bilder = self.liste.FindAllBuildCache(4, uia.CreatePropertyCondition(TYP, T_BILD), cr)
+        aufnahme = None
+        neu = 0
+        for i in range(bilder.Length if bilder else 0):
+            e = bilder.GetElement(i)
+            name = e.CachedName or ""
+            if name not in namen or "emoji" not in str(e.GetCachedPropertyValue(KLASSE) or "").split():
+                continue
+            r = e.CachedBoundingRectangle
+            kante = min(r.right - r.left, r.bottom - r.top)
+            if kante < 12 or not emojis.braucht(name, kante):
+                continue
+            if aufnahme is None:
+                from Lib import bild
+                aufnahme = bild.fenster(h) or False
+            if not aufnahme:
+                return
+            x0, y0 = r.left - aufnahme.x, r.top - aufnahme.y
+            x1, y1 = x0 + kante, y0 + kante
+            hg = emojis.hintergrund(aufnahme.bgra, x0, y0, x1, y1)
+            if hg is None:                               # nicht im Bild / unruhiger Hintergrund -> später nochmal
+                continue
+            if emojis.speichern(name, aufnahme.bgra[y0:y1, x0:x1].copy(), hg):
+                neu += 1
+            else:
+                emojis.fehlversuch(name)
+        if neu:
+            protokoll(f"Smileys: {neu} Server-Smiley(s) abfotografiert")
 
     # --- Rollenfarbe der Namen (wie in Discord) -------------------------------------------------------------------
     def _textmuster(self):

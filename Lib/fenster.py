@@ -947,7 +947,7 @@ class HubFenster(QWidget):
         # Wunsch 20.12.: einladender – ein normaler Klick öffnet das Menü mit allem (an/aus + beide Ton-Listen)
         self.cr_ton.geklickt.connect(lambda: self.crew_ton_menue(None))
         self.cr_ton.setToolTip(ue("Töne über GTA bei neuen Nachrichten und wenn dich jemand erwähnt oder dir antwortet – "
-                                  "Klick: an/aus und Töne auswählen (mit Vorschau)"))
+                                  "Klick: an/aus, Töne auswählen (mit Vorschau) und Server-Smileys als Bild"))
         self.cr_ton.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.cr_ton.customContextMenuRequested.connect(self.crew_ton_menue)
         y += 18 + hk + 6
@@ -1342,6 +1342,11 @@ class HubFenster(QWidget):
             schalter = m.addAction(ue("🔔  Töne an") if an else ue("🔕  Töne aus – Klick zum Einschalten"))
             schalter.setCheckable(True)
             schalter.setChecked(an)
+            # Wunsch 20.12.: Server-Smileys (:kekw: …) als echtes Bild im Chat statt Ersatz-Smiley
+            from Lib import emojis
+            smil = m.addAction(ue("😀  Server-Smileys als Bild im Chat"))
+            smil.setCheckable(True)
+            smil.setChecked(emojis.an())
             wahl = {}
             for art, titel in (("neu", ue("NEUE NACHRICHT")), ("erwaehnt", ue("ERWÄHNUNG / ANTWORT AN DICH"))):
                 m.addSeparator()
@@ -1365,6 +1370,10 @@ class HubFenster(QWidget):
             if gewaehlt is schalter:
                 self.crew_ton_klick()
                 continue                                 # offen lassen: gleich Töne wählen
+            if gewaehlt is smil:
+                emojis.an_setzen(not emojis.an())
+                protokoll(f"Smileys: Server-Smileys als Bild {'an' if emojis.an() else 'aus'}")
+                continue
             art, schl = wahl[gewaehlt]
             if schl == klang.EIGEN:
                 self._ton_waehlen(art)

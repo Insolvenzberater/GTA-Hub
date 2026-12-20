@@ -21,7 +21,7 @@ import os
 import re
 import threading
 
-from Lib import bild, gta, ini, ocr, pfade, winapi, zeit
+from Lib import bild, emojis, gta, ini, ocr, pfade, winapi, zeit
 from Lib.protokoll import protokoll
 from Lib.sprache import ue
 from Module import crew, webkanal
@@ -1464,12 +1464,13 @@ def als_html(nachrichten: list, farben: dict, letzte: int = 0) -> str:
     for i, n in enumerate(nachrichten[-letzte:] if letzte else nachrichten):
         bloecke = []                              # (Stil, Inhalt) – Abstand nur über dem ersten Block einer Nachricht
         if n.get("antwort"):
-            bloecke.append((f'color:#{farben["antwort"]}', f'↪ {html.escape(n["antwort"])}'))
+            bloecke.append((f'color:#{farben["antwort"]}', f'↪ {html.escape(emojis.ersetzen(n["antwort"]))}'))
         if n.get("autor"):
             bloecke.append(("", f'<span style="color:#{farben["autor"]};font-weight:700">{html.escape(n["autor"])}</span>'
                                 f'&nbsp;&nbsp;<span style="color:#{farben["zeit"]}">{html.escape(n["zeit"])}</span>'))
         for z in n.get("text", []):
-            bloecke.append((f'color:#{farben["einladung"] if z.startswith("🎮") else farben["text"]}', html.escape(z)))
+            bloecke.append((f'color:#{farben["einladung"] if z.startswith("🎮") else farben["text"]}',
+                            html.escape(emojis.ersetzen(z))))
         for j, (stil, inhalt) in enumerate(bloecke):
             abstand = "margin-top:7px;" if j == 0 and i else ""
             teile.append(f'<div style="{abstand}{stil}">{inhalt}</div>')

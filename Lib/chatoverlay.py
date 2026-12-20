@@ -23,7 +23,7 @@ from PySide6.QtGui import (QBrush, QColor, QFont, QFontDatabase, QFontMetricsF, 
 from PySide6.QtWidgets import QLineEdit, QWidget
 
 from Module import kanal
-from . import winapi, zeit
+from . import emojis, smileys, winapi, zeit
 from .sprache import ue
 
 # GTA-HUD-Farben (blau, grün, gelb, orange, lila, pink, türkis, rot) – je Name fest eine davon
@@ -298,15 +298,34 @@ def umbrechen(woerter: list, fm: QFontMetricsF, breite: float, mass=None) -> lis
     return zeilen
 
 
+BILD = "BILD"                                    # „Farbe“ eines Server-Smileys: wird als Bild gezeichnet (Wunsch 20.12.)
+
+
 def woerter(text: str) -> list:
-    """Text -> [(Wort+Leerzeichen, Farbe)], @Erwähnungen gelb."""
+    """Text -> [(Wort+Leerzeichen, Farbe)], @Erwähnungen blau. Server-Smileys (:name:) werden eigene Wörter:
+    mit Foto als Bild (BILD), sonst ein passendes echtes Smiley."""
     erg = []
     teile = text.split(" ")
+    mit_bild = emojis.an()
     for i, w in enumerate(teile):
         if not w and i:
             continue
+        leer = " " if i < len(teile) - 1 else ""
+        stuecke = [x for x in emojis.MUSTER.split(w)] if ":" in w else [w]
+        if len(stuecke) > 1:
+            namen = emojis.MUSTER.findall(w)
+            folge = []
+            for j, st in enumerate(stuecke):
+                if st:
+                    folge.append((st, WEISS))
+                if j < len(namen):
+                    nm = namen[j]
+                    folge.append((nm, BILD) if mit_bild and emojis.pfad(nm) else (smileys.smiley(nm), WEISS))
+            for j, (st, fb) in enumerate(folge):
+                erg.append((st + (leer if j == len(folge) - 1 else ""), fb))
+            continue
         farbe = ERWAEHNUNG if w.startswith("@") and len(w) > 1 else WEISS
-        erg.append((w + (" " if i < len(teile) - 1 else ""), farbe))
+        erg.append((w + leer, farbe))
     return erg
 
 
@@ -322,7 +341,9 @@ class ChatOverlay(QWidget):
     OFFEN_AUF = 260              # ms: T auf -> alte Nachrichten wachsen so weich auf und werden bunt (19.12.: war 180)
     OFFEN_ZU = 220               # ms: T zu -> Nachrichten schrumpfen so weich zurück (19.12.: war 160)
     TEXT_BREITE = 1.0            # Nachrichten höchstens so breit (Anteil der Chat-Fläche) – lange brechen um
-    SCROLL_ZEIT = 140            # ms: Blättern (Pfeile/Rad) gleitet so lange statt zu springen
+    SCROLL_ZEIT = 280            # ms: Blättern gleitet so lange statt zu springen (Wunsch 20.12.: war 140 – weicher)
+    KANTE_WEICH = 34             # px (× Skalierung): oben/unten blenden Nachrichten so weich aus statt abzureißen
+    OBEN_OFFEN = 13              # % der GTA-Höhe: mit T ragt der Chat bis hier hinauf (sonst „oben“ = 26 %)
     ZITAT_BREITE = 0.92          # Antwort-Zitat / Name höchstens so breit (Anteil)
     KANTE_ZEIT = 200             # ms: breitere Nachricht kommt -> linke Kante schnellt in dieser Zeit hin und steht
     PUNKT_PULS = 4000            # eingeklappt (F7): so lange pulsiert der Punkt nach einer neuen Nachricht
@@ -384,7 +405,11 @@ class ChatOverlay(QWidget):
         g = self.groesse or kanal.overlay_groesse()
         w = max(240, int(b * g["breite"] / 100))
         hh = max(160, int(h * g["hoehe"] / 100))
-        return x + b - w - max(6, int(b * 0.004)), y + int(h * g["oben"] / 100), w, hh
+        oben = int(h * g["oben"] / 100)
+        if self.offen and g["oben"] > self.OBEN_OFFEN:   # Wunsch 20.12.: mit T nach oben größer – unten bleibt
+            mehr = oben - int(h * self.OBEN_OFFEN / 100)
+            oben, hh = oben - mehr, hh + mehr
+        return x + b - w - max(6, int(b * 0.004)), y + oben, w, hh
 
     def platzieren(self, r) -> None:
         self._gta_r = r                          # für den F7-Hinweis: halbe Höhe des GTA-Bilds
@@ -437,6 +462,8 @@ class ChatOverlay(QWidget):
                         ton = "erwaehnt" if kanal.an_mich(x) or ton == "erwaehnt" else "neu"
                 self._max_id = max(self._max_id, nr)
         self._ton(ton, jetzt)
+        if n == self._n and getattr(self, "_estand", -1) != emojis.stand:
+            self._bauen()                                # Wunsch 20.12.: neues Smiley-Foto -> gleich als Bild zeigen
         if n != self._n:
             aelter = bool(n and self._n and _nr(n[0]) and _nr(n[0]) < _nr(self._n[0]))
             self._n = n
@@ -497,6 +524,11 @@ class ChatOverlay(QWidget):
             if not offen:                        # Eingabe zu: wieder unten, Browser wieder ganz nach unten
                 self._hover = ""
                 self._ende_setzen(None)
+            if getattr(self, "_gta_r", None):    # Wunsch 20.12.: mit T höher – Fläche gleich anpassen
+                geo = self.flaeche(self._gta_r)
+                if geo != self._geo:
+                    self._geo = geo
+                    self.setGeometry(*geo)
             self._bauen()                        # mit T: lange Nachrichten ganz, ohne T: gekürzt
             self._bilder_fertig()                # 19.12.: erst alles fertig zeichnen, DANN läuft die Animation los
             if offen:                            # (sonst fehlen ihr die ersten Bilder – sah nach zu wenig FPS aus)
@@ -525,6 +557,9 @@ class ChatOverlay(QWidget):
         if neu != self.ende:
             self._scroll_alt = {b["key"]: b.get("y", 0.0) + self._scroll_rest(zeit.jetzt()) for b in self._bloecke
                                 if b.get("hs")}
+            # Wunsch 20.12.: was beim Blättern rausfällt, gleitet noch weich mit hinaus (statt sofort weg)
+            self._raus_kandidaten = [(b, b.get("y", 0.0) + self._scroll_rest(zeit.jetzt())) for b in self._bloecke
+                                     if b.get("hs")]
             self.ende = neu
             kanal.verlauf_setzen(neu is not None)
             self._bauen()
@@ -552,10 +587,13 @@ class ChatOverlay(QWidget):
         if a >= 1:
             self._scroll_seit = 0.0
             return 0.0
-        return self._scroll_von * (1 - a) ** 3
+        return self._scroll_von * (1 - a) ** 4           # Wunsch 20.12.: sanfter auslaufen (quartisch)
 
     def ganz_oben(self) -> bool:
-        return bool(self._bloecke and self._gefiltert and self._bloecke[0]["key"] == schluessel(self._gefiltert[0]))
+        if not (self._bloecke and self._gefiltert):
+            return False
+        b = self._bloecke[0]                             # oben nur angeschnitten: erst noch dorthin blättern
+        return b["key"] == schluessel(self._gefiltert[0]) and not b.get("teil")
 
     def blaettern(self, schritte: int) -> None:
         """schritte > 0 = nach oben (älter). Oben angekommen: Discord ältere nachladen lassen."""
@@ -638,8 +676,9 @@ class ChatOverlay(QWidget):
             return
         s = self._s
         w, h = self._geo[2], self._geo[3]
-        if self._bgeo != (w, s):
+        if self._bgeo != (w, s) or getattr(self, "_estand", -1) != emojis.stand:
             self._bcache, self._bgeo = {}, (w, s)
+            self._estand = emojis.stand                  # neues Smiley-Foto da -> Blöcke neu (Wunsch 20.12.)
         self._f = {"text": gta_schrift(17 * s), "name": gta_schrift(16 * s, "fett"), "zeit": gta_schrift(12.5 * s),
                    "klein": gta_schrift(13.5 * s), "chip": gta_schrift(11.5 * s, "kopf"), "kopf": gta_schrift(13 * s, "kopf"),
                    "erw": gta_schrift(15 * s, "fett")}
@@ -690,12 +729,22 @@ class ChatOverlay(QWidget):
                 break
             bloecke.pop(0)
             summe -= alt["h"]
+        teil = None
+        if self.offen and bloecke and bloecke[0][0] > 0:  # Wunsch 20.12.: oben eine angeschnittene (weich ausgeblendet)
+            i0 = bloecke[0][0] - 1
+            teil = dict(block(i0, folge[i0]))
+            teil["teil"] = True
         bloecke = [b for _i, b in bloecke]
+        for b in bloecke:
+            b.pop("teil", None)
         self._bcache.update(genutzt)
         if len(self._bcache) > 300:
             behalten = {k[:2] for k in genutzt} | {(k, _inhalt_sig(x)) for k, x in zip(keys, liste)}
             self._bcache = {k: v for k, v in self._bcache.items() if k[:2] in behalten}
         y = round(h - 4 * s - unten - summe)               # ganze Pixel + ganze Höhen: Schienen stoßen nahtlos an
+        if teil is not None:
+            bloecke.insert(0, teil)
+            y -= teil["h"]
         for b in bloecke:
             b["y"] = y
             y += b["h"]
@@ -794,7 +843,7 @@ class ChatOverlay(QWidget):
         if n.get("antwort"):
             fk = QFontMetricsF(f["klein"])
             # Wunsch 18.12.: Zitat nicht bis zum Rand – rechts bleibt Platz (dort sitzt beim Auswählen „↩ ANTWORTEN“)
-            t = fk.elidedText("↪ " + n["antwort"], Qt.TextElideMode.ElideRight, breite * self.ZITAT_BREITE)
+            t = fk.elidedText("↪ " + emojis.ersetzen(n["antwort"]), Qt.TextElideMode.ElideRight, breite * self.ZITAT_BREITE)
             y += fk.ascent()
             teile.append(("t", _T(links, y, t, f["klein"], "C3CBD6")))
             y += fk.descent() + 2 * s
@@ -823,16 +872,23 @@ class ChatOverlay(QWidget):
                 continue
             fmc = QFontMetricsF(f["erw"])
 
+            ww = woerter(z)
+            # Nur Smileys (wie Discords „Jumbo“): groß – sonst etwas größer als die Schrift
+            jumbo = bool(ww) and len(ww) <= 8 and all(fb_ == BILD for _w, fb_ in ww)
+            ek = ft.height() * (1.9 if jumbo else 1.08)
+
             def pille(w_, fb_):                          # Breite einer @Erwähnungs-Pille samt Abstand (wie unten)
+                if fb_ == BILD:
+                    return ek + 2 * s + (ft.horizontalAdvance(" ") if w_.endswith(" ") else 0)
                 if fb_ != ERWAEHNUNG or not w_.strip() or any(e for _t, e in _teile(w_)):
                     return None
                 return 1 * s + fmc.horizontalAdvance(w_.strip()) + 16 * s + (ft.horizontalAdvance(" ") if w_.endswith(" ") else 0)
-            alle = umbrechen(woerter(z), ft, breite - 3 * s, pille)   # 3 px Rand: Kontur der Schrift
+            alle = umbrechen(ww, ft, breite - 3 * s, pille)   # 3 px Rand: Kontur der Schrift
             if kurz and zeilen_n + len(alle) > self.MAX_ZEILEN:
                 # Wunsch 18.12.: seltene lange Nachrichten nicht endlos – Rest mit „…“ (mit T steht alles da)
                 alle = alle[:max(1, self.MAX_ZEILEN - zeilen_n)]
                 letzte = list(alle[-1])
-                fb0 = letzte[-1][1] if letzte else "FFFFFF"
+                fb0 = letzte[-1][1] if letzte and letzte[-1][1] not in (BILD, ERWAEHNUNG) else WEISS
                 while letzte and sum(pille(w_, f_) or ft.horizontalAdvance(w_) for w_, f_ in letzte) \
                         + ft.horizontalAdvance(" …") > breite:
                     letzte.pop()
@@ -843,6 +899,13 @@ class ChatOverlay(QWidget):
                 y += ft.ascent()
                 x = links
                 for wort, fb in zeile:
+                    if fb == BILD:                       # Server-Smiley als Bild, mittig auf der Zeile (Wunsch 20.12.)
+                        mitte = y - (ft.ascent() - ft.descent()) / 2
+                        oben_ = y - ft.ascent() + 2 * s if jumbo else mitte - ek / 2
+                        r = QRectF(x + 1 * s, oben_, ek, ek)
+                        teile.append(("bild", r, wort.strip()))
+                        x = r.right() + 1 * s + (ft.horizontalAdvance(" ") if wort.endswith(" ") else 0)
+                        continue
                     erw = fb == ERWAEHNUNG and wort.strip() and not any(e for _t, e in _teile(wort))
                     if erw:
                         # Wunsch 20.12.: @Erwähnung genau wie der Einladungs-Chip – kompakt, schmale Bahnschrift
@@ -864,6 +927,8 @@ class ChatOverlay(QWidget):
                         x += t.breite
                 letzte = (x, y)
                 y += ft.descent() + 1 * s
+                if jumbo:
+                    y += ek - ft.height() + 3 * s
         if n.get("bearbeitet"):
             # Wunsch 20.12.: „(bearbeitet)“ abgesetzt – klein, kursiv, grau; hinter dem letzten Wort, sonst eigene Zeile
             fe = QFont(f["klein"])
@@ -877,7 +942,8 @@ class ChatOverlay(QWidget):
                 teile.append(("t", _T(links, y, tb, fe, "9AA3AF")))
                 y += fme.descent() + 1 * s
         h = math.ceil(y + 2 * s)
-        inhalt = max((t[1].x + t[1].breite for t in teile if t[0] == "t"), default=links) + 4 * s
+        inhalt = max([t[1].x + t[1].breite for t in teile if t[0] == "t"]
+                     + [t[1].right() for t in teile if t[0] in ("bild", "erw")], default=links) + 4 * s
         oben = 0.0 if folge else abstand + 1 * s
         unten = float(h) if weiter else h - 1 * s
         teile.insert(0, ("schiene", QRectF(links - 11 * s, oben, 3 * s, max(4 * s, unten - oben)), farbe, folge, weiter))
@@ -1081,8 +1147,9 @@ class ChatOverlay(QWidget):
             y = unten - hs
             unten = y
             b["y"], b["hs"] = y, hs
-            if y < oben_min and lagen:
-                b["hs"] = 0                              # passt oben nicht mehr hin
+            # Wunsch 20.12.: oben nicht mehr hart weg – angeschnitten zeigen, die Maske blendet weich aus
+            if y + hs < oben_min - 2 * self._s and lagen:
+                b["hs"] = 0                              # ganz oben raus
                 continue
             lagen.append((b, a, dy, f, sk, y))
         if self._scroll_alt is not None:                 # gerade geblättert: von der alten Lage aus hingleiten
@@ -1090,13 +1157,23 @@ class ChatOverlay(QWidget):
             d = next((alt[b["key"]] - y for b, _a, _dy, _f, _sk, y in lagen if b["key"] in alt), 0.0)
             if abs(d) >= 1:
                 self._scroll_von, self._scroll_seit = d, jetzt
+                da = {b["key"] for b, *_r in lagen}
+                self._raus = [(b, ya - d) for b, ya in getattr(self, "_raus_kandidaten", []) if b["key"] not in da]
                 if self._uhr.isActive() and self._uhr.interval() != 16:
                     self._uhr.setInterval(16)            # sofort flüssig, nicht erst beim nächsten Takt
+            self._raus_kandidaten = []
         versatz = self._scroll_rest(jetzt)
+        raus = []
         if versatz:
             lagen = [(b, a, dy, f, sk, y + versatz) for b, a, dy, f, sk, y in lagen]
             for b, *_r, y in lagen:
                 b["y"] = y
+            for b, y0 in getattr(self, "_raus", []):     # rausfallende gleiten mit hinaus (nur zum Ansehen)
+                a, _dy, f = self._zustand(b, jetzt)
+                sk = self.ALT_GROESSE + (1 - self.ALT_GROESSE) * f
+                raus.append((b, a, 0.0, f, sk, y0 + versatz))
+        else:
+            self._raus = []
         # Wunsch 18.12.: linksbündig mit EINER gemeinsamen Kante – so weit rechts, wie die breiteste Nachricht erlaubt
         # (kein leerer Streifen rechts, kein Zickzack). Kommt eine breitere, gleitet die Kante weich nach links.
         sichtbar = [(b, sk) for b, a, _dy, _f, sk, _y in lagen if a > 0.01]
@@ -1122,7 +1199,18 @@ class ChatOverlay(QWidget):
         if self.offen:                                   # unsichtbare Fläche: Klicks zwischen den Zeilen landen hier
             p.fillRect(self.rect(), QColor(0, 0, 0, 1))
             self._dunkel_malen(p, self._dunkel(jetzt), x0)
-        for b, a, dy, f, sk, y in reversed(lagen):
+        # Wunsch 20.12.: Nachrichten auf eine eigene Ebene – oben (und unten beim Blättern) weich ausblenden
+        hart = p
+        weich = bool(self.offen or versatz or raus or any(y < oben_min for *_r, y in lagen))
+        if weich:
+            dpr = self.devicePixelRatioF()
+            ebene = QPixmap(math.ceil(self.width() * dpr), math.ceil(self.height() * dpr))
+            ebene.setDevicePixelRatio(dpr)
+            ebene.fill(Qt.GlobalColor.transparent)
+            p = QPainter(ebene)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+        for b, a, dy, f, sk, y in list(reversed(lagen)) + raus:
             if a <= 0.01:
                 continue
             y += round(dy)
@@ -1154,6 +1242,24 @@ class ChatOverlay(QWidget):
                     p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
                     p.drawPixmap(QRectF(x0, y - b["rand"] * sk, w0 * sk, h0 * sk), pm, QRectF(pm.rect()))
         p.setOpacity(1.0)
+        if weich:
+            kw = self.KANTE_WEICH * self._s
+            hh = float(self.height())
+            o0, o1 = max(0.0, oben_min - 4 * self._s), oben_min + kw
+            u1 = float(self._unten)
+            u0 = u1 - (kw * 0.6 if (versatz or raus or self._neuere) else 0.0)
+            m = QLinearGradient(0, 0, 0, hh)
+            m.setColorAt(0, QColor(0, 0, 0, 0))
+            m.setColorAt(min(1.0, o0 / hh), QColor(0, 0, 0, 0))
+            m.setColorAt(min(1.0, o1 / hh), QColor(0, 0, 0, 255))
+            m.setColorAt(max(o1 / hh, min(1.0, u0 / hh)), QColor(0, 0, 0, 255))
+            m.setColorAt(max(o1 / hh, min(1.0, (u1 + (2 * self._s if u0 < u1 else kw * 0.5)) / hh)), QColor(0, 0, 0, 0))
+            m.setColorAt(1, QColor(0, 0, 0, 0))
+            p.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationIn)
+            p.fillRect(QRectF(0, 0, self.width(), hh), QBrush(m))
+            p.end()
+            p = hart
+            p.drawPixmap(0, 0, ebene)
         if self._neuere:
             self._neuere_malen(p)
         self._kopf_malen(p, 1.0, jetzt)
@@ -1197,6 +1303,11 @@ class ChatOverlay(QWidget):
         for t in b["teile"]:
             if t[0] == "t":
                 text_malen(q, t[1], s)
+            elif t[0] == "bild":
+                img = self._smiley_bild(t[2])
+                if img is not None:
+                    q.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+                    q.drawImage(t[1], img)
             elif t[0] == "schiene":
                 r = t[1]
                 oben_offen, unten_offen = (t[3], t[4]) if len(t) > 4 else (False, False)
@@ -1223,6 +1334,17 @@ class ChatOverlay(QWidget):
         q.end()
         b["bild"], b["rand"] = bild, rand
         return bild
+
+    def _smiley_bild(self, name: str):
+        """Server-Smiley-Foto (QImage, gemerkt) oder None."""
+        from PySide6.QtGui import QImage
+        if not hasattr(self, "_smileys"):
+            self._smileys = {}
+        p = emojis.pfad(name)
+        if p not in self._smileys:
+            img = QImage(p) if p else QImage()
+            self._smileys[p] = None if img.isNull() else img
+        return self._smileys[p]
 
     def _grau_bild(self, b: dict) -> QPixmap:
         """Dasselbe Bild in Grau (alte Nachrichten ohne Farben, Wunsch 18.12.) – Helligkeit bleibt, Alpha bleibt."""
@@ -1664,7 +1786,7 @@ class ChatEingabe(QWidget):
             name = _T(x, base_k, self.antwort.get("autor", ""), fn, farbe, verlauf=farbe)
             text_malen(p, name, s, 0.8)
             x += name.breite + 8 * s
-            schnipsel = " ".join(z for z in (self.antwort.get("text") or []) if not ist_einladung(z))
+            schnipsel = emojis.ersetzen(" ".join(z for z in (self.antwort.get("text") or []) if not ist_einladung(z)))
             if schnipsel and x < w - 30 * s:
                 text_malen(p, _T(x, base_k, fmk.elidedText("„" + schnipsel + "“", Qt.TextElideMode.ElideRight, w - x - 6 * s),
                                  fk, "C3CBD6"), s, 0.7)
