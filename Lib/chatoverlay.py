@@ -2450,6 +2450,8 @@ class CommendMeldung(QWidget):
         breite = max(QFontMetricsF(fk).horizontalAdvance(titel.upper()) + 8 * s,
                      min(QFontMetricsF(ft).horizontalAdvance(text), b * 0.42)) + 112 * s
         breite = int(max(330 * s, min(breite, b * 0.5)))
+        if ok is None:                                # Schnecke: Platz für die wechselnden Schritte (Wunsch 21.12.)
+            breite = max(breite, int(min(b * 0.34, 560 * s)))
         hoehe = int(86 * s)
         if lief:                                      # Schnecke lief schon: nicht schmaler werden, nicht neu einblenden
             breite = max(breite, self.width())

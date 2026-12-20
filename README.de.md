@@ -62,6 +62,8 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
   Seite). Den Minimap-Ausschnitt kannst du auch bei T mit „✂ Ausschnitt“ in der schlanken Leiste über der Karte ändern.
 - **Crew lesen:** liest die Spielerliste in GTA und schreibt für alle in deiner CEO/MC eine fertige
   `/commend`-Zeile zum Kopieren.
+- **Lobby beitreten (F10 oder Knopf):** oben in GTA steht dieselbe Karte wie beim Commenden – mit Ladeschnecke und dem
+  aktuellen Schritt, danach das Ergebnis („Lobby beigetreten“, „Schon in der Lobby“, „Einladung ist abgelaufen“ …) mit Ton.
 - **Commenden (F11 oder Knopf):** schon währenddessen steht oben in GTA die Karte mit drehender Ladeschnecke und dem aktuellen Schritt; danach erscheint dort das Ergebnis mit Rahmen – grün mit ✓ und einem sanften,
   freudigen Ton, wenn es gesendet wurde, grau mit neutralem Ton, wenn nicht (mit Grund).
 - **Dein Name in GTA ist dein Rockstar-Name**, nicht der Steam-Name: der Hub liest ihn, während GTA läuft, aus dem Log

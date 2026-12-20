@@ -141,6 +141,7 @@ class Bote(QObject):
     commend_taste = Signal()         # F11 in GTA: Crew commenden (Wunsch 18.12.)
     cashflow_taste = Signal()        # F8 in GTA: Cashflow einmal einsammeln (Wunsch 20.12.)
     commend_ergebnis = Signal(bool, str, str)   # Commend fertig: (gesendet, Titel, Text) -> Ton + Karte über GTA
+    beitreten_ergebnis = Signal(bool, str, str)  # 1.1.5: Beitreten fertig -> Ton + Karte über GTA
 
 
 # Zahlenfelder der Seite Debug: frei = hell mit Rahmen (lädt zum Eintippen ein), gesperrt = flach und gestrichelt
@@ -1616,7 +1617,9 @@ class HubFenster(QWidget):
         if cashflow.sequenz_aktiv or arenagrind.laeuft() or gtastart.laeuft or gtafenster.laeuft or makros.laeuft:
             self.hub.info(ue("Geht nicht, solange ein Skript Tasten schickt"), 3000)
             return
-        crew.beitreten()
+        if crew.beitreten():
+            self.hub.karte_laden(ue("Trete der Lobby bei …"), ue("Suche die neueste Einladung"),
+                                 lambda: crew.meldung, lambda: crew.laeuft)
         self.aktualisieren()
 
     # --------------------------------------------------------------------------
@@ -4247,6 +4250,8 @@ class Hub(QObject):
         self.bote.cashflow_taste.connect(self.cashflow_taste)
         self.bote.commend_ergebnis.connect(self.commend_ergebnis)
         crew.commend_rueckmeldung = self.bote.commend_ergebnis.emit
+        self.bote.beitreten_ergebnis.connect(self.commend_ergebnis)       # gleiche Karte + Töne wie beim Commenden
+        crew.beitreten_rueckmeldung = self.bote.beitreten_ergebnis.emit
         signale.bote.info = self.bote.info.emit
         signale.bote.meldung = self.bote.meldung.emit
         signale.bote.aktualisieren = self.bote.aktualisieren.emit
@@ -4803,6 +4808,13 @@ class Hub(QObject):
         if crew.commend(True):
             self.commend_laeuft_zeigen()
         self.fenster.aktualisieren()
+
+    def karte_laden(self, titel: str, text: str, quelle, laeuft) -> None:
+        """1.1.5: Karte mit Ladeschnecke oben über GTA (Commenden, Lobby beitreten) – das Ergebnis ersetzt sie."""
+        g = winapi.gta_fenster()
+        r = winapi.innen_rechteck(g) if g and not winapi.minimiert(g) else None
+        if r and r[2] >= 400 and r[3] >= 300:
+            self.commend_karte.laden(r, titel, text, quelle, laeuft)
 
     def commend_laeuft_zeigen(self) -> None:
         """Wunsch 21.12.: gleich beim Start die Commend-Karte mit Ladeschnecke – das Ergebnis ersetzt sie."""

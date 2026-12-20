@@ -61,6 +61,8 @@ text that stays readable on any background.
   “✂ Section” in the slim bar above the map.
 - **Read crew:** reads the player list in GTA and writes a ready-to-copy `/commend` line for everyone in your
   CEO/MC.
+- **Join the lobby (F10 or button):** the same card as for commends shows at the top of GTA – with a loading spinner
+  and the current step, then the result (“Joined the lobby”, “Already in the lobby”, “Invite has expired” …) with a sound.
 - **Commend (F11 or button):** while it runs, the card already shows at the top of GTA with a spinning loader and the current step; afterwards the result appears there with a frame – green with ✓ and a soft,
   happy sound when it was sent, grey with a neutral sound when not (with the reason).
 - **Your name in GTA is your Rockstar name**, not your Steam name: the hub reads it from the Rockstar Launcher's log

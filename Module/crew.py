@@ -210,10 +210,17 @@ def beitritt_frage(t: str) -> bool:
     return bool(re.search(r"sitzung|einladung|lobby|session|invite|spieler|spiel\b", t))
 
 
-def _setzen(text: str, art: str = "info") -> None:
-    global meldung, meldung_art
+beitreten_rueckmeldung = None   # vom Hub gesetzt: (ok, titel, text) -> Ton + Karte über GTA (Wunsch 21.12.)
+_ergebnis = None                # (ok, titel, text) des letzten Beitreten-Laufs
+
+
+def _setzen(text: str, art: str = "info", kurz=None) -> None:
+    """kurz = (Titel, Text) für die Karte über GTA, wenn das das Ende des Beitretens ist."""
+    global meldung, meldung_art, _ergebnis
     meldung, meldung_art = text, art
     protokoll("Crew: " + text)
+    if kurz is not None:
+        _ergebnis = (art == "ok", kurz[0], kurz[1])
 
 
 def abbrechen() -> None:
@@ -255,36 +262,46 @@ def _beitreten() -> None:
     """Wunsch 19.12.: nur noch über den unsichtbaren Browser (Kanal-Spiegel) – nie mehr Discord nach vorne holen,
     blättern und per Texterkennung suchen wie früher. Der Spiegel findet die neueste offene Einladung exakt, dann
     klickt _gezielt sie unsichtbar in der Discord-App (nur die App kann GTA die Einladung schicken)."""
-    global laeuft
+    global laeuft, _ergebnis
     vorher = winapi.vordergrund()
+    _ergebnis = None
     try:
         if not protokoll_link(link()):
-            _setzen(ue("Erst den Link zum Discord-Kanal eintragen"), "warn")
+            _setzen(ue("Erst den Link zum Discord-Kanal eintragen"), "warn", (ue("Nicht beigetreten"), ue("Erst den Kanal-Link eintragen")))
             return
         if not browser_einladung:
-            _setzen(ue("Kanal-Spiegel fehlt – Crew-Lobby beitreten geht nur über den Spiegel"), "fehler")
+            _setzen(ue("Kanal-Spiegel fehlt – Crew-Lobby beitreten geht nur über den Spiegel"), "fehler",
+                    (ue("Nicht beigetreten"), ue("Kanal-Spiegel fehlt")))
             return
         _setzen(ue("Suche die neueste Einladung im Spiegel …"))
         b = browser_einladung()
         if _abbruch:
-            _setzen(ue("Abgebrochen"), "warn")
+            _setzen(ue("Abgebrochen"), "warn", (ue("Abgebrochen"), ue("Beitreten abgebrochen")))
             return
         if b is None:
             _setzen(ue("Kanal-Spiegel ist nicht bereit – „Spiegeln“ mit Quelle Browser einschalten (ggf. anmelden) "
-                       "und nochmal versuchen"), "warn")
+                       "und nochmal versuchen"), "warn", (ue("Nicht beigetreten"), ue("Kanal-Spiegel ist nicht bereit")))
             return
         art, nid, kid = b
         if not art:
-            _setzen(ue("Keine Einladung im Kanal – warte, bis jemand eine postet"), "warn")
+            _setzen(ue("Keine Einladung im Kanal – warte, bis jemand eine postet"), "warn",
+                    (ue("Nicht beigetreten"), ue("Keine Einladung im Kanal")))
         else:
             # 19.12.: Der Browser sagt nur, WELCHE Nachricht die neueste Einladung ist. Ob „Beitreten“, „Beigetreten“,
             # „Spiel starten“ oder abgelaufen, entscheidet die Discord-App – nur sie kennt den echten Stand.
             m = LINK_MUSTER.search(link())
             _gezielt(f"discord://-/channels/{m.group(1)}/{kid}/{nid}", vorher)
     except Exception as e:                       # nie den Hub mitreißen
-        _setzen(ue("Fehler: {1}", repr(e)), "fehler")
+        _setzen(ue("Fehler: {1}", repr(e)), "fehler", (ue("Nicht beigetreten"), ue("Unerwarteter Fehler – siehe Protokoll")))
     finally:
         laeuft = False
+        erg = _ergebnis or (meldung_art == "ok", ue("Lobby beigetreten") if meldung_art == "ok"
+                            else ue("Nicht beigetreten"), meldung)
+        if beitreten_rueckmeldung:               # Wunsch 21.12.: Ergebnis wie beim Commenden als Karte über GTA
+            try:
+                beitreten_rueckmeldung(*erg)
+            except Exception as e:
+                protokoll(f"Crew: Rückmeldung ging nicht ({e!r})")
 
 
 class _Waechter:
@@ -339,7 +356,8 @@ def _gezielt(ziel: str, vorher) -> None:
             zeit.schlafen(30)                    # Discord hat den Link verarbeitet, wenn es sich nach vorne holt
         h = w.h
         if not h:
-            _setzen(ue("Discord-Fenster nicht gefunden – läuft Discord?"), "fehler")
+            _setzen(ue("Discord-Fenster nicht gefunden – läuft Discord?"), "fehler",
+                    (ue("Nicht beigetreten"), ue("Discord-App nicht gefunden")))
             return
         if winapi.minimiert(h):
             winapi.ohne_fokus_zeigen(h)          # minimiert gibt es kein Bild (durchsichtig sieht man es nicht)
@@ -364,18 +382,21 @@ def _gezielt(ziel: str, vorher) -> None:
             _warte(250)
         try:
             if _abbruch:
-                _setzen(ue("Abgebrochen"), "warn")
+                _setzen(ue("Abgebrochen"), "warn", (ue("Abgebrochen"), ue("Beitreten abgebrochen")))
                 return
             if not punkt:
                 if art == "drin":
-                    _setzen(ue("Du bist schon in dieser Lobby („Beigetreten“)"), "ok")
+                    _setzen(ue("Du bist schon in dieser Lobby („Beigetreten“)"), "ok",
+                            (ue("Schon in der Lobby"), ue("„Beigetreten“ – du bist schon drin")))
                 elif art == "beendet":
                     _setzen(ue("Neueste Einladung: Spiel ist beendet („Spiel starten“) – warte, bis jemand eine neue "
-                               "postet"), "warn")
+                               "postet"), "warn", (ue("Nicht beigetreten"), ue("Einladung ist beendet – warte auf eine neue")))
                 elif art == "abgelaufen":
-                    _setzen(ue("Neueste Einladung ist abgelaufen – warte, bis jemand eine neue postet"), "warn")
+                    _setzen(ue("Neueste Einladung ist abgelaufen – warte, bis jemand eine neue postet"), "warn",
+                            (ue("Nicht beigetreten"), ue("Einladung ist abgelaufen")))
                 else:
-                    _setzen(ue("„Beitreten“ in Discord nicht gefunden – bitte selbst klicken"), "warn")
+                    _setzen(ue("„Beitreten“ in Discord nicht gefunden – bitte selbst klicken"), "warn",
+                            (ue("Nicht beigetreten"), ue("„Beitreten“ in Discord nicht gefunden")))
                 return
             winapi.klick_senden(render, *punkt)  # Klick als Nachricht ans Fenster – deine Maus bleibt, wo sie ist
             protokoll("Crew: „Beitreten“ geklickt (gezielt über den Spiegel, unsichtbar)")
@@ -415,7 +436,7 @@ def _gta_bestaetigen(vorher, discord) -> None:
     ende, treffer, gesehen = zeit.jetzt() + GTA_WARTEN, 0, set()
     while zeit.jetzt() < ende:
         if not _warte(GTA_TAKT):
-            _setzen(ue("Abgebrochen"), "warn")
+            _setzen(ue("Abgebrochen"), "warn", (ue("Abgebrochen"), ue("Beitreten abgebrochen")))
             return
         g = winapi.gta_fenster()
         if not g:
@@ -431,7 +452,8 @@ def _gta_bestaetigen(vorher, discord) -> None:
         winapi.aktivieren(g)                     # Tasten nimmt GTA nur vorne an
         zeit.schlafen(GTA_VOR_ENTER)
         if winapi.vordergrund() != g:
-            _setzen(ue("GTA kam nicht nach vorne – bitte selbst mit Enter bestätigen"), "warn")
+            _setzen(ue("GTA kam nicht nach vorne – bitte selbst mit Enter bestätigen"), "warn",
+                    (ue("Fast geschafft"), ue("In GTA selbst mit Enter bestätigen")))
             return
         winapi.eingaben_sperren(True)
         try:
@@ -440,9 +462,10 @@ def _gta_bestaetigen(vorher, discord) -> None:
             winapi.taste("Enter", True)
         finally:
             winapi.eingaben_sperren(False)
-        _setzen(ue("Beitritt in GTA bestätigt"), "ok")
+        _setzen(ue("Beitritt in GTA bestätigt"), "ok", (ue("Lobby beigetreten"), ue("Beitritt in GTA bestätigt")))
         return                                   # Wunsch 17.12.: danach in GTA bleiben (nicht zurück zum Hub)
-    _setzen(ue("Keine Beitrittsfrage in GTA erkannt – bitte selbst mit Enter bestätigen"), "warn")
+    _setzen(ue("Keine Beitrittsfrage in GTA erkannt – bitte selbst mit Enter bestätigen"), "warn",
+            (ue("Fast geschafft"), ue("In GTA selbst mit Enter bestätigen")))
 
 
 # --- Commend (12.12.): Spielerliste in GTA (Z) lesen, eigene CEO/MC-Gruppe an der Farbe erkennen ----------------
