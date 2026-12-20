@@ -24,7 +24,7 @@ from .version import VERSION
 from .chatoverlay import CommendMeldung, InfoMeldung, KartenGriff, KartenHalter, ChatEingabe, ChatOverlay, KartenLeiste, Minimap, schluessel as chat_schluessel
 from .protokoll import protokoll
 from .sprache import ue
-from .karten import (CloudKachel, Griff, Karte, Kachel, Knopf, ListenTafel, Navigation, ProfilKarte, Schalter, Taste,
+from .karten import (CloudKachel, Griff, Karte, Kachel, Knopf, KontoKarte, ListenTafel, Navigation, ProfilKarte, Schalter, Taste,
                      TastenKachel, TastenTafel, Titelleiste, beschriften)
 from .ui import (F, Balken, Feld, Liste, MonitorAnsicht, StringFeld, Text, auswahl, dunkel, frage, hinweis, schrift,
                  zeilenhoehe)
@@ -2121,10 +2121,10 @@ class HubFenster(QWidget):
         oben, hoch = je(130, 196, 214), je(362, 380, 420)
         lw = je(78, 110)                                   # Spalte der Bezeichnungen
         for i, x in enumerate((X1, X2, X3)):
-            bg = s.karte(x, oben, SP, hoch)
-            name = beschriften(bg, 20, 18, SP - 40, None, "", groesse=15, gewicht=800, fg=F.TEXT, kuerzen=True)
+            bg = KontoKarte(s, x - s.OX, oben, SP, hoch)      # 1.1.8: Nachtgrün wie die Profil-Karte, mit Avatar
+            name = beschriften(bg, 78, 19, SP - 98, None, "", groesse=15, gewicht=800, fg=F.TEXT, kuerzen=True)
             name.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, False)
-            marke = beschriften(bg, 20, 50, SP - 40, None, "", groesse=9, gewicht=700, fg=F.GEDIMMT)
+            marke = beschriften(bg, 78, 47, SP - 98, None, "", groesse=9, gewicht=700, fg=F.GEDIMMT)
             zh = je(150, 180)                              # 7 Zeilen
             bez = beschriften(bg, 20, 88, lw, zh, "", groesse=9, fg=F.LEISE)
             info = beschriften(bg, 20 + lw, 88, SP - 40 - lw, zh, "", groesse=9, gewicht=600, fg=F.TEXT)
@@ -2139,6 +2139,7 @@ class HubFenster(QWidget):
             name.setToolTip(ue("Klicken: umbenennen"))
             self.ko_karten.append((bg, name, marke, bez, info, haupt, knopf))
         self.ko_leer = s.karte(X1, oben, SP, hoch)          # freier Platz: zeigt, wo das nächste Konto erscheint
+        self.ko_leer.thema = "gruen"
         self.ko_leer_text = beschriften(self.ko_leer, 20, 0, SP - 40, hoch, ue("＋\n\nWeitere Steam-Konten erscheinen "
                                         "hier, sobald du dich in Steam damit angemeldet hast"), groesse=9,
                                         fg=F.LEISE, umbruch=True, ausrichtung="mitte", mitte=True)
@@ -2217,7 +2218,8 @@ class HubFenster(QWidget):
             bg, name, marke, bez, info, haupt, knopf = teile
             ist_aktiv = bool(a) and a["login"] == k["login"]
             vorgemerkt = offen and nk["login"] == k["login"]
-            name.setzen(("★ " if k["haupt"] else "") + k["anzeige"])
+            name.setzen(k["anzeige"])
+            bg.avatar(k["anzeige"], F.GRUEN if ist_aktiv else F.BLAU if vorgemerkt else None)
             if ist_aktiv:
                 m, mf = ue("● Gerade angemeldet"), F.GRUEN
             elif vorgemerkt:
@@ -2228,7 +2230,7 @@ class HubFenster(QWidget):
                 m, mf = ue("○ Bereit zum Wechseln"), F.GEDIMMT
             marke.farbe(mf)
             marke.setzen(m)
-            bg.akzent = F.GRUEN if ist_aktiv else F.BLAU if vorgemerkt else None
+            bg.akzent = None
             bg.setzen(aktiv=ist_aktiv or vorgemerkt)
             bg.update()
             zeilen = [("Rockstar", k["rockstar"] or ue("noch unbekannt")),

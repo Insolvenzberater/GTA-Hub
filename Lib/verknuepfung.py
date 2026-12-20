@@ -22,7 +22,7 @@ def _soll():
     exe = sys.executable
     if exe.lower().endswith("python.exe"):
         exe = exe[:-10] + "pythonw.exe"
-    return exe, f'"{os.path.join(hier, "GTA-Hub.pyw")}"', hier, os.path.join(hier, "Lib", "GTA-Hub.ico")
+    return exe, f'"{os.path.join(hier, "GTA-Hub.pyw")}"', hier, os.path.join(hier, "Lib", "GTA-Hub-Logo.ico")
 
 
 # --- Kennung (System.AppUserModel.ID) in die Verknüpfung schreiben -------------------------------------------------
@@ -86,10 +86,24 @@ def pflegen() -> str:
     da = os.path.exists(lnk)
     stimmt = da and os.path.normcase(l.TargetPath) == os.path.normcase(exe) and l.Arguments == args \
         and os.path.normcase(l.IconLocation) == os.path.normcase(ico + ",0")
+    desk = os.path.join(os.path.expanduser("~"), "Desktop", NAME)   # 1.1.8: Desktop-Verknüpfung bekommt das neue Logo
+    if os.path.exists(desk):
+        try:
+            d = sh.CreateShortcut(desk)
+            if os.path.normcase(d.IconLocation) != os.path.normcase(ico + ",0"):
+                d.IconLocation = ico + ",0"
+                d.Save()
+                ctypes.windll.shell32.SHChangeNotify(0x08000000, 0x0000, None, None)
+        except Exception:
+            pass
     if stimmt and _kennung_lesen(lnk) == KENNUNG:
         return ""
     l.TargetPath, l.Arguments, l.WorkingDirectory = exe, args, hier
     l.IconLocation, l.Description = ico + ",0", "GTA Hub"
     l.Save()
     ok = _kennung_lesen(lnk) == KENNUNG or _kennung_setzen(lnk)
+    try:                                          # Taskleiste/Explorer: neues Symbol sofort übernehmen
+        ctypes.windll.shell32.SHChangeNotify(0x08000000, 0x0000, None, None)    # SHCNE_ASSOCCHANGED
+    except Exception:
+        pass
     return ("repariert" if da else "angelegt") + ("" if ok else " (ohne Kennung)")

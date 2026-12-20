@@ -42,6 +42,24 @@ class F:
     WEISS = "FFFFFF"
 
 
+def _akzent() -> str:
+    """1.1.8: Farbwelt der Karten (hub.ini [Hub] Akzent): blau (Standard), nacht (Nachtgrün mit tieferem Schwarz)."""
+    import os
+    w = os.environ.get("HUB_THEMA", "")
+    if not w:
+        try:
+            from . import ini, pfade
+            w = ini.lesen(pfade.daten("hub.ini"), "Hub", "Akzent", "blau")
+        except Exception:
+            w = "blau"
+    return w if w in ("blau", "gruen", "nacht") else "blau"
+
+
+AKZENT_WAHL = _akzent()
+if AKZENT_WAHL == "nacht":                     # Nachtgrün: neutrales Tiefschwarz mit Grünstich statt Blaustich
+    F.BG, F.BG2, F.LINIE, F.AKTIV = "060908", "0E1412", "16201C", "1E2B26"
+
+
 GEWICHT = {400: QFont.Weight.Normal, 600: QFont.Weight.DemiBold, 700: QFont.Weight.Bold, 800: QFont.Weight.ExtraBold}
 
 

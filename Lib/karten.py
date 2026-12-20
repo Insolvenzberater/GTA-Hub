@@ -16,6 +16,23 @@ from .ui import F, Text, schrift
 
 TUERKIS, BLAU = QColor("#22D3EE"), QColor("#3B82F6")
 
+# 1.1.8 (Wunsch 21.12.): alle Karten im Look der Konto-Karte – Glas mit Verlauf und Verlaufsrahmen.
+# Zwei Farbwelten: „gruen“ (Nachtgrün, wie die Konto-Karte) und „blau“ (Türkis → Blau, wie die Töne-Karte).
+THEMEN = {
+    "gruen": dict(r1="6EE7A0", r2="22D3EE", f1=(26, 38, 35), f2=(14, 18, 23), knopf1="6EE7A0", knopf2="22D3EE"),
+    "blau": dict(r1="22D3EE", r2="3B82F6", f1=(28, 34, 46), f2=(14, 17, 24), knopf1="22D3EE", knopf2="3B82F6"),
+    # Nachtgrün v2: tiefere Fläche, kräftigerer Rahmen, feiner Glanz oben – auf fast schwarzem Grund (ui.py)
+    "nacht": dict(r1="6EE7A0", r2="22D3EE", f1=(21, 44, 34), f2=(6, 10, 9), knopf1="6EE7A0", knopf2="22D3EE",
+                  rahmen=(175, 95, 220, 150), glanz=True),
+}
+
+
+from .ui import AKZENT_WAHL as THEMA          # 1.1.8: blau (Standard) | gruen | nacht
+
+
+def thema(name=None) -> dict:
+    return THEMEN[name or THEMA]
+
 
 def qf(hexfarbe, alpha: int = 255) -> QColor:
     c = QColor(hexfarbe if isinstance(hexfarbe, QColor) else "#" + str(hexfarbe).lstrip("#"))
@@ -32,37 +49,71 @@ def heller(c: QColor, f: float) -> QColor:
     return QColor(int(c.red() * (1 - f)), int(c.green() * (1 - f)), int(c.blue() * (1 - f)), c.alpha())
 
 
-def verlauf_rahmen(r: QRectF, a1: int = 220, a2: int = 160) -> QBrush:
+def verlauf_rahmen(r: QRectF, a1: int = 220, a2: int = 160, name=None) -> QBrush:
+    th = thema(name)
     g = QLinearGradient(r.topLeft(), r.bottomRight())
-    g.setColorAt(0, qf(TUERKIS, a1))
-    g.setColorAt(1, qf(BLAU, a2))
+    g.setColorAt(0, qf(th["r1"], a1))
+    g.setColorAt(1, qf(th["r2"], a2))
     return QBrush(g)
 
 
-def glas(p: QPainter, r: QRectF, rund: float, hover: bool = False, aktiv: bool = False, akzent=None) -> None:
-    """1.1.1: matte Fläche wie die Zeilen der Töne-Karte – leicht aufgehellt, feiner heller Rand, kein Glanz."""
+def glas_flaeche(r: QRectF, name=None, hell: float = 0.0) -> QBrush:
+    th = thema(name)
+    g = QLinearGradient(r.topLeft(), r.bottomRight())
+    c1, c2 = th["f1"], th["f2"]
+    g.setColorAt(0, QColor(min(255, int(c1[0] + 10 * hell)), min(255, int(c1[1] + 10 * hell)),
+                           min(255, int(c1[2] + 10 * hell)), 250))
+    g.setColorAt(1, QColor(c2[0], c2[1], c2[2], 250))
+    return QBrush(g)
+
+
+def glas(p: QPainter, r: QRectF, rund: float, hover: bool = False, aktiv: bool = False, akzent=None,
+         name=None) -> None:
+    """1.1.8: Glas wie die Konto-Karte – Verlaufsfläche, Verlaufsrahmen (Hover/Aktiv kräftiger)."""
     p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor(255, 255, 255, 13 if hover else 7))
+    p.setBrush(glas_flaeche(r, name, 1.0 if hover else 0.0))
     p.drawRoundedRect(r, rund, rund)
     p.setBrush(Qt.BrushStyle.NoBrush)
-    if aktiv:
-        p.setPen(QPen(qf(akzent, 200) if akzent is not None else verlauf_rahmen(r), 1.4))
+    if aktiv and akzent is not None:
+        p.setPen(QPen(qf(akzent, 220), 1.5))
+    elif aktiv:
+        p.setPen(QPen(verlauf_rahmen(r, 240, 190, name), 1.6))
     else:
-        p.setPen(QPen(QColor(255, 255, 255, 40 if hover else 22), 1))
+        ra = thema(name).get("rahmen", (115, 55, 165, 100))
+        p.setPen(QPen(verlauf_rahmen(r, ra[2] if hover else ra[0], ra[3] if hover else ra[1], name), 1.2))
     p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), rund, rund)
+    glanz_malen(p, r, rund, name)
+
+
+def glanz_malen(p: QPainter, r: QRectF, rund: float, name=None) -> None:
+    """Nachtgrün: feiner heller Glanz an der Oberkante und ein leiser grüner Schein oben links."""
+    if not thema(name).get("glanz"):
+        return
+    from PySide6.QtGui import QRadialGradient
+    rg = QRadialGradient(r.left() + r.width() * 0.18, r.top(), max(r.width(), r.height()) * 0.6)
+    rg.setColorAt(0, QColor(110, 231, 160, 26))
+    rg.setColorAt(1, QColor(110, 231, 160, 0))
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QBrush(rg))
+    p.drawRoundedRect(r.adjusted(1, 1, -1, -1), rund, rund)
+    lg = QLinearGradient(r.left(), 0, r.right(), 0)
+    lg.setColorAt(0, QColor(255, 255, 255, 0))
+    lg.setColorAt(0.3, QColor(200, 255, 225, 60))
+    lg.setColorAt(1, QColor(255, 255, 255, 0))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.setPen(QPen(QBrush(lg), 1))
+    p.drawLine(QPointF(r.left() + rund, r.top() + 1.2), QPointF(r.right() - rund, r.top() + 1.2))
 
 
 def tafel_glas(p: QPainter, r: QRectF, rund: float = 16, rahmen: float = 1.6) -> None:
     """Die große Glas-Tafel der Töne-Karte: dunkles Blau-Glas mit Verlaufsrahmen Türkis → Blau."""
-    g = QLinearGradient(0, r.top(), 0, r.bottom())
-    g.setColorAt(0, QColor(30, 35, 46, 252))
-    g.setColorAt(1, QColor(15, 18, 25, 252))
     p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QBrush(g))
+    p.setBrush(glas_flaeche(r))
     p.drawRoundedRect(r, rund, rund)
     p.setBrush(Qt.BrushStyle.NoBrush)
     p.setPen(QPen(verlauf_rahmen(r, 200, 140), rahmen))
     p.drawRoundedRect(r, rund, rund)
+    glanz_malen(p, r, rund)
 
 
 def zeile_malen(p: QPainter, r: QRectF, rund: float, hover: bool = False, gewaehlt=None) -> None:
@@ -206,6 +257,7 @@ class Karte(QWidget):
         super().__init__(eltern)
         self.setGeometry(int(x), int(y), int(w), int(h))
         self.titel, self.symbol, self.akzent, self.klickbar, self.rund = titel, symbol, akzent, klickbar, rund
+        self.thema = None                                  # None = Hub-Thema, sonst „gruen“/„blau“ fest
         self.rechts = ""                                   # kleiner Text rechts im Kopf (z. B. „läuft“)
         self.rechts_farbe = F.GEDIMMT
         self.aktiv = False
@@ -285,7 +337,8 @@ class Karte(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
-        glas(p, QRectF(self.rect()).adjusted(1, 1, -1, -1), self.rund, self._hover, self.aktiv, None)
+        glas(p, QRectF(self.rect()).adjusted(1, 1, -1, -1), self.rund, self._hover, self.aktiv,
+             self.akzent if self.aktiv and self.thema is None else None, self.thema)
         self.malen_kopf(p)
         self.malen_inhalt(p)
         p.end()
@@ -697,8 +750,8 @@ class _Tafel(QWidget):
         d = 34.0
         k = QRectF(x0, y, d, d)
         kg = QLinearGradient(k.topLeft(), k.bottomRight())
-        kg.setColorAt(0, TUERKIS)
-        kg.setColorAt(1, BLAU)
+        kg.setColorAt(0, qf(thema()["r1"]))
+        kg.setColorAt(1, qf(thema()["r2"]))
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QBrush(kg))
         p.drawEllipse(k)
@@ -1050,7 +1103,8 @@ def _titel_marke(self, p: QPainter) -> None:
     f.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 1.2)
     fm = QFontMetricsF(f)
     w1, w2 = fm.horizontalAdvance("GTA "), fm.horizontalAdvance("HUB")
-    tx = (self.leiste_b - (w1 + w2)) / 2
+    gruppe = d + 8 + w1 + w2                          # 1.1.8: Logo + Text zusammen mittig über den Kacheln
+    tx = 92 - gruppe / 2 + d + 8
     if getattr(self, "_logo", None) is None or self._logo[0] != d:
         from PySide6.QtGui import QPixmap
         pm = QPixmap.fromImage(logo_bild(d * 3, schein=True))
@@ -1119,28 +1173,47 @@ def logo_bild(n: int, schein: bool = True):
     p = QPainter(img)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-    rand = n * (0.09 if schein and n >= 32 else 0.02)
+    klein = n < 48                                    # Taskleiste/Tray: kräftiger, damit der Verlauf auch winzig wirkt
+    rand = n * (0.09 if schein and not klein else 0.035)
     k = QRectF(rand, rand, n - 2 * rand, n - 2 * rand)
-    rund = k.width() * 0.3
-    if schein and n >= 32:
+    rund = k.width() * (0.28 if klein else 0.3)
+    if schein and not klein:
         for i, a in ((rand * 0.95, 16), (rand * 0.6, 26), (rand * 0.3, 36)):
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(74, 222, 128, a))
             p.drawRoundedRect(k.adjusted(-i, -i, i, i), rund + i, rund + i)
     g = QLinearGradient(k.topLeft(), k.bottomRight())
-    g.setColorAt(0, QColor("#18402F"))
+    g.setColorAt(0, QColor("#1F5C43" if klein else "#18402F"))
     g.setColorAt(1, QColor("#0A1712"))
     rg = QLinearGradient(k.topLeft(), k.bottomRight())
-    rg.setColorAt(0, QColor(110, 231, 160, 230))
-    rg.setColorAt(1, QColor(34, 211, 238, 170))
+    rg.setColorAt(0, QColor(110, 231, 160, 255 if klein else 230))
+    if klein:
+        rg.setColorAt(0.55, QColor(80, 225, 170, 255))
+    rg.setColorAt(1, QColor(34, 211, 238, 255 if klein else 170))
+    rb = max(1.4, n / 10) if klein else max(1.0, n / 24)
     p.setBrush(QBrush(g))
-    p.setPen(QPen(QBrush(rg), max(1.0, n / 24)))
-    p.drawRoundedRect(k, rund, rund)
+    p.setPen(QPen(QBrush(rg), rb))
+    p.drawRoundedRect(k.adjusted(rb / 2, rb / 2, -rb / 2, -rb / 2), rund, rund)
+    if klein:                                         # winzig: V als helle Vektorform statt des dunkleren Bilds
+        c, w = k.center(), k.width()
+        v = QPainterPath(QPointF(c.x() - w * 0.30, c.y() - w * 0.27))
+        for px, py in ((-0.13, -0.27), (0.0, 0.10), (0.13, -0.27), (0.30, -0.27), (0.07, 0.29), (-0.07, 0.29)):
+            v.lineTo(c.x() + w * px, c.y() + w * py)
+        v.closeSubpath()
+        vg = QLinearGradient(c.x(), c.y() - w * 0.3, c.x(), c.y() + w * 0.3)
+        vg.setColorAt(0, QColor("#C8FFDF"))
+        vg.setColorAt(1, QColor("#4ADE80"))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QBrush(vg))
+        p.drawPath(v)
+        p.end()
+        return img
     if Marke._bild is None:
         Marke._bild = QPixmap(os.path.join(os.path.dirname(os.path.abspath(__file__)), "GTA-Hub.png"))
     b = Marke._bild
     if b is not None and not b.isNull():
-        innen = k.adjusted(k.width() * 0.13, k.width() * 0.13, -k.width() * 0.13, -k.width() * 0.13)
+        e = k.width() * 0.13
+        innen = k.adjusted(e, e, -e, -e)
         bb = b.scaled(int(innen.width()), int(innen.height()), Qt.AspectRatioMode.KeepAspectRatio,
                       Qt.TransformationMode.SmoothTransformation)
         p.drawPixmap(QPointF(innen.center().x() - bb.width() / 2, innen.center().y() - bb.height() / 2), bb)
@@ -1331,3 +1404,49 @@ class ProfilKarte(Karte):
         pfeil_rechts(p, QPointF(r.right() - 11, r.center().y()), 5,
                      QColor(255, 255, 255, 200 if (self._hover or self.aktiv) else 100))
         p.end()
+
+
+def avatar_malen(p: QPainter, a: QRectF, name: str, punkt=None, schrift_gr: float = 13) -> None:
+    """Avatar wie in der Profil-Karte: Verlaufsring Grün → Türkis, dunkelgrüner Kern, Anfangsbuchstabe, Status-Punkt."""
+    ring = QLinearGradient(a.topLeft(), a.bottomRight())
+    ring.setColorAt(0, QColor("#6EE7A0"))
+    ring.setColorAt(1, QColor("#22D3EE"))
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QBrush(ring))
+    p.drawEllipse(a)
+    rr = max(2.2, a.width() * 0.065)
+    innen = a.adjusted(rr, rr, -rr, -rr)
+    ig = QLinearGradient(innen.topLeft(), innen.bottomRight())
+    ig.setColorAt(0, QColor("#1D4A37"))
+    ig.setColorAt(1, QColor("#0E2620"))
+    p.setBrush(QBrush(ig))
+    p.drawEllipse(innen)
+    p.setFont(schrift(schrift_gr, 800))
+    p.setPen(QColor("#E9FFF3"))
+    p.drawText(innen, int(Qt.AlignmentFlag.AlignCenter), next((ch for ch in name if ch.isalnum()), "?").upper())
+    if punkt:
+        d = a.width() * 0.3
+        pk = QRectF(a.right() - d, a.bottom() - d, d, d)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(14, 18, 24))
+        p.drawEllipse(pk.adjusted(-1.8, -1.8, 1.8, 1.8))
+        p.setBrush(qf(punkt))
+        p.drawEllipse(pk)
+
+
+class KontoKarte(Karte):
+    """1.1.8: Konto auf der Seite Konten – immer im Nachtgrün der Profil-Karte, mit großem Avatar oben links."""
+
+    def __init__(self, eltern, x, y, w, h):
+        super().__init__(eltern, x, y, w, h, rund=16)
+        self.thema = "gruen"
+        self.name, self.punkt = "", None
+
+    def avatar(self, name: str, punkt) -> None:
+        if (name, punkt) != (self.name, self.punkt):
+            self.name, self.punkt = name, punkt
+            self.update()
+
+    def malen_inhalt(self, p: QPainter) -> None:
+        if self.name:
+            avatar_malen(p, QRectF(20, 18, 46, 46), self.name, self.punkt, 16)
