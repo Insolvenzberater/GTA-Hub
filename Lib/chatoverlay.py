@@ -30,7 +30,9 @@ from .sprache import ue
 GTA_FARBEN = ("5DB6E5", "72CC72", "F0C850", "EA8E50", "9D86F0", "E0559F", "4DD0C4", "F06A6A")
 TUERKIS, BLAU, GELB, ORANGE, GRUEN, GRAU = "22D3EE", "3B82F6", "FBBF24", "F97316", "72CC72", "A3ADBA"
 WEISS = "F5F7FA"
-ERWAEHNUNG = "7FB2FF"                            # @Erwähnungen hellblau (Wunsch 13.12.)
+ERWAEHNUNG = "7FB2FF"                            # @Erwähnungen hellblau (Wunsch 13.12.) – Rand der Pille
+ERWAEHNUNG_GRUND = "3B6FE0"                      # Wunsch 20.12.: Pille dahinter (wie „EINLADUNG“, nur blau)
+ERWAEHNUNG_TEXT = "E3EEFF"                       # Schrift in der Pille: fast weiß, gut lesbar
 
 
 HELL_MIN = 170                                   # so hell muss ein Name mindestens sein (mit schwarzer Kontur über GTA)
@@ -713,7 +715,8 @@ class ChatOverlay(QWidget):
             z = voll.lstrip("🎮").strip()
             status = z.split("–", 1)[1].strip() if "–" in z else z
             tx = kanal._texte()
-            st_farbe = GRUEN if voll.startswith(tx["beitreten"]) else ("5DB6E5" if voll.startswith(tx["drin"]) else GRAU)
+            # Wunsch 20.12.: „beigetreten“ violett statt blau – Blau gehört jetzt den @Erwähnungen
+            st_farbe = GRUEN if voll.startswith(tx["beitreten"]) else ("B69CFF" if voll.startswith(tx["drin"]) else GRAU)
             fm = QFontMetricsF(f["chip"])
             chip_t = ue("EINLADUNG")
             ch_b = fm.horizontalAdvance(chip_t) + 14 * s
@@ -752,6 +755,7 @@ class ChatOverlay(QWidget):
             y += fn.descent() + 1 * s
         ft = QFontMetricsF(f["text"])
         zeilen_n = 0
+        letzte = None                                    # (x hinter dem letzten Wort, Grundlinie) – für „(bearbeitet)“
         for z in n.get("text") or []:
             if kurz and zeilen_n >= self.MAX_ZEILEN:
                 break
@@ -778,12 +782,35 @@ class ChatOverlay(QWidget):
                 y += ft.ascent()
                 x = links
                 for wort, fb in zeile:
+                    erw = fb == ERWAEHNUNG and wort.strip()
+                    if erw:                                  # Wunsch 20.12.: @Erwähnung als blaue Pille mit Rand
+                        x += 3 * s
+                        fb = ERWAEHNUNG_TEXT
                     for stueck, emo in _teile(wort):
                         t = _T(x, y, stueck, f["text"], fb, emoji=emo)
+                        if erw and stueck.strip():
+                            b_ = ft.horizontalAdvance(stueck.rstrip())
+                            teile.append(("erw", QRectF(t.x - 4 * s, y - ft.ascent() + 1 * s, b_ + 8 * s,
+                                                        ft.ascent() + ft.descent() - 1 * s)))
                         if stueck.strip():
                             teile.append(("t", t))
                         x += t.breite
+                    if erw:
+                        x += 3 * s
+                letzte = (x, y)
                 y += ft.descent() + 1 * s
+        if n.get("bearbeitet"):
+            # Wunsch 20.12.: „(bearbeitet)“ abgesetzt – klein, kursiv, grau; hinter dem letzten Wort, sonst eigene Zeile
+            fe = QFont(f["klein"])
+            fe.setItalic(True)
+            fme = QFontMetricsF(fe)
+            tb = ue("(bearbeitet)")
+            if letzte and letzte[0] + 6 * s + fme.horizontalAdvance(tb) <= links + breite:
+                teile.append(("t", _T(letzte[0] + 6 * s, letzte[1], tb, fe, "9AA3AF")))
+            else:
+                y += fme.ascent()
+                teile.append(("t", _T(links, y, tb, fe, "9AA3AF")))
+                y += fme.descent() + 1 * s
         h = math.ceil(y + 2 * s)
         inhalt = max((t[1].x + t[1].breite for t in teile if t[0] == "t"), default=links) + 4 * s
         oben = 0.0 if folge else abstand + 1 * s
@@ -1122,6 +1149,11 @@ class ChatOverlay(QWidget):
                 q.setPen(Qt.PenStyle.NoPen)
                 q.setBrush(QBrush(g))
                 q.drawPath(pfad.simplified())
+            elif t[0] == "erw":                                    # @Erwähnung: blaue Pille mit hellem Rand
+                r = t[1]
+                q.setPen(QPen(farbe_a(ERWAEHNUNG, 255), max(1.0, 1.3 * s)))
+                q.setBrush(farbe_a(ERWAEHNUNG_GRUND, 185))           # kräftig: auch über Schnee gut zu sehen
+                q.drawRoundedRect(r, 5 * s, 5 * s)
             elif t[0] == "chip":
                 pille_malen(q, t[1], t[2], hell(t[2], 0.35).name()[1:], 230)
                 tt = t[3]

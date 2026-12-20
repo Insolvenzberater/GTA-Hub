@@ -365,6 +365,8 @@ ANTWORT_LEISTE = re.compile(r"^\s*(antwort(en|est|et)?\s+(an|auf)\b|du\s+antwort
                             r"|^\s*(antwort(en)?\s+abbrechen|cancel\s+reply)\s*$", re.IGNORECASE)
 ANTWORT_KLASSE = re.compile(r"replyBar", re.IGNORECASE)   # Discords Leiste „Antwort an …“ über dem Feld
 ANTWORT_MAX = 900                            # so lange darf Discord bis zur Antwort-Leiste brauchen
+# „(Bearbeitet)“ / „(edited)“ am Ende, dahinter Discords versteckter Datums-Tooltip (enthält eine Ziffer)
+BEARBEITET = re.compile(r"\s*\((bearbeitet|edited)\)[ \t]*(?:[^\n]*\d[^\n]*)?\s*$", re.IGNORECASE)
 
 
 def _anfrage(uia, baum: bool):
@@ -472,7 +474,7 @@ def nachricht(li: Knoten, knopf_arten: dict, texte: dict, vorher: str = "") -> d
     if antwort_k:
         wer = next((k.name for k in antwort_k.alle() if k.typ == T_KNOPF and k.name.startswith("@")), "")
         was = antwort_k.finde("message-content-")
-        antwort = (wer + " " + (_text(was) if was else "")).strip()
+        antwort = (wer + " " + (BEARBEITET.sub("", _text(was)) if was else "")).strip()
     autor_k = li.finde("message-username-")
     autor = ""
     if autor_k:
@@ -489,8 +491,14 @@ def nachricht(li: Knoten, knopf_arten: dict, texte: dict, vorher: str = "") -> d
             autor = _label_autor(label)
             folge = bool(autor)
     text = []
+    bearbeitet = False
     for k in inhalt[:1]:
-        text += [z.strip() for z in _text(k).split("\n") if z.strip()]
+        roh = _text(k)
+        # Wunsch 20.12.: Discord hängt „(Bearbeitet)“ / „(edited)“ an – samt verstecktem Datum („Sonntag, 20. Dezember
+        # 2026 um 01:13“) dahinter. Beides raus aus dem Text; das Overlay setzt „(bearbeitet)“ eigen ab.
+        roh, n_ = BEARBEITET.subn("", roh)
+        bearbeitet = bool(n_)
+        text += [z.strip() for z in roh.split("\n") if z.strip()]
     zubehoer = li.finde("message-accessories-")
     if zubehoer:
         art = next((knopf_arten[n] for k in zubehoer.alle() if k.typ == T_KNOPF
@@ -512,6 +520,8 @@ def nachricht(li: Knoten, knopf_arten: dict, texte: dict, vorher: str = "") -> d
            "zeit": _zeit(_text(zeit_k)) if zeit_k else "", "text": text, "antwort": antwort}
     if folge:
         erg["folge"] = True
+    if bearbeitet:
+        erg["bearbeitet"] = True
     return erg
 
 

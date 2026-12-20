@@ -941,10 +941,10 @@ class HubFenster(QWidget):
         self.cr_overlay.hide()                           # Wunsch 18.12.: keine Chat-Größe mehr – ein fester, guter Chat
         # Wunsch 20.12.: Chat-Töne – leiser „Plopp“ bei neuen Nachrichten, Glocke bei @Erwähnung / Antwort an dich
         self.cr_ton = s.knopf(X3 + halb + 8, y + 18, SP - halb - 8, "", F.BG2, F.AUS, hk, je(9, 10))
-        self.cr_ton.geklickt.connect(self.crew_ton_klick)
-        self.cr_ton.setToolTip(ue("Über GTA: ein sehr leiser Ton bei neuen Nachrichten, zwei helle Glockentöne, wenn dich "
-                                  "jemand erwähnt oder dir antwortet. Deine eigenen Nachrichten klingen nicht. Klick: an/aus"
-                                  " · Rechtsklick: Töne auswählen"))
+        # Wunsch 20.12.: einladender – ein normaler Klick öffnet das Menü mit allem (an/aus + beide Ton-Listen)
+        self.cr_ton.geklickt.connect(lambda: self.crew_ton_menue(None))
+        self.cr_ton.setToolTip(ue("Töne über GTA bei neuen Nachrichten und wenn dich jemand erwähnt oder dir antwortet – "
+                                  "Klick: an/aus und Töne auswählen (mit Vorschau)"))
         self.cr_ton.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.cr_ton.customContextMenuRequested.connect(self.crew_ton_menue)
         y += 18 + hk + 6
@@ -1068,7 +1068,7 @@ class HubFenster(QWidget):
         self.cr_spiegel.farbe(F.TUERKIS if sp else F.GEDIMMT, F.TUERKIS_BG if sp else F.BG2)
         self.cr_overlay.farbe(F.TEXT, F.BTN_NORM)
         ton = kanal.ton_an()
-        self.cr_ton.setzen(ue("🔔  Chat-Töne") if ton else ue("🔕  Chat-Töne"))
+        self.cr_ton.setzen((ue("🔔  Chat-Töne") if ton else ue("🔕  Chat-Töne")) + "  ▾")
         self.cr_ton.farbe(F.TUERKIS if ton else F.GEDIMMT, F.TUERKIS_BG if ton else F.BG2)
         d = kanal.daten
         self._exklusiv_hinweis = sp and ov and getattr(self.hub, "gta_exklusiv", False)
@@ -1285,26 +1285,57 @@ class HubFenster(QWidget):
             QTimer.singleShot(450, klang.chat_erwaehnt)
         self.aktualisieren()
 
-    def crew_ton_menue(self, pos) -> None:
-        """Wunsch 20.12.: eigene Töne – du wählst eine Datei, sie wird nach Daten\\Töne kopiert (bleibt nur bei dir)."""
+    def crew_ton_menue(self, pos=None) -> None:
+        """Wunsch 20.12.: einladend statt Rechtsklick – ein Klick auf „🔔 Chat-Töne ▾“ zeigt alles auf einen Blick:
+        an/aus, darunter beide Ton-Listen nebeneinander sichtbar (keine Untermenüs). Ein Ton-Klick spielt ihn vor und
+        das Menü bleibt offen, damit man weiter durchprobieren kann. Eigene Datei: wird nach Daten\\Töne kopiert."""
         from PySide6.QtWidgets import QMenu
         from Lib import klang
-        m = QMenu(self)
-        for art, titel in (("neu", ue("Neue Nachricht")), ("erwaehnt", ue("Erwähnung / Antwort an dich"))):
-            jetzt = klang.wahl(art)
-            unter = m.addMenu(titel + "  ·  " + (ue("Eigene Datei") if jetzt == klang.EIGEN
-                                                 else ue(klang.TOENE[jetzt][0])))
-            for schl, (name, _e) in klang.TOENE.items():
-                a = unter.addAction(ue(name) + (ue("  (Standard)") if schl == klang.STANDARD[art] else ""))
-                a.setCheckable(True)
-                a.setChecked(schl == jetzt)
-                a.triggered.connect(lambda _c=False, ar=art, s=schl: (klang.wahl_setzen(ar, s), klang.spielen(s, ar)))
-            unter.addSeparator()
-            e = unter.addAction(ue("Eigene Datei (WAV/MP3) …"))
-            e.setCheckable(True)
-            e.setChecked(jetzt == klang.EIGEN)
-            e.triggered.connect(lambda _c=False, ar=art: self._ton_waehlen(ar))
-        m.exec(self.cr_ton.mapToGlobal(pos))
+        stil = (f"QMenu {{ background:#{F.BG2}; color:#{F.TEXT}; border:1px solid #{F.LINIE}; border-radius:8px;"
+                f" padding:6px; }}"
+                f"QMenu::item {{ padding:6px 26px 6px 28px; border-radius:5px; }}"
+                f"QMenu::item:selected {{ background:#{F.TUERKIS_BG}; color:#{F.TUERKIS}; }}"
+                f"QMenu::item:disabled {{ color:#{F.GEDIMMT}; font-weight:700; padding:10px 26px 3px 12px; }}"
+                f"QMenu::indicator {{ width:14px; height:14px; left:8px; }}"
+                f"QMenu::separator {{ height:1px; background:#{F.LINIE}; margin:6px 8px; }}")
+        ort = self.cr_ton.mapToGlobal(pos if pos is not None else QPoint(0, self.cr_ton.height() + 4))
+        while True:
+            m = QMenu(self)
+            m.setStyleSheet(stil)
+            an = kanal.ton_an()
+            schalter = m.addAction(ue("🔔  Töne an") if an else ue("🔕  Töne aus – Klick zum Einschalten"))
+            schalter.setCheckable(True)
+            schalter.setChecked(an)
+            wahl = {}
+            for art, titel in (("neu", ue("NEUE NACHRICHT")), ("erwaehnt", ue("ERWÄHNUNG / ANTWORT AN DICH"))):
+                m.addSeparator()
+                kopf = m.addAction(titel)
+                kopf.setEnabled(False)
+                jetzt = klang.wahl(art)
+                for schl, (name, _e) in klang.TOENE.items():
+                    a = m.addAction(ue(name) + (ue("  (Standard)") if schl == klang.STANDARD[art] else ""))
+                    a.setCheckable(True)
+                    a.setChecked(schl == jetzt)
+                    a.setEnabled(an)
+                    wahl[a] = (art, schl)
+                e = m.addAction(ue("Eigene Datei (WAV/MP3) …"))
+                e.setCheckable(True)
+                e.setChecked(jetzt == klang.EIGEN)
+                e.setEnabled(an)
+                wahl[e] = (art, klang.EIGEN)
+            gewaehlt = m.exec(ort)
+            if gewaehlt is None:
+                break
+            if gewaehlt is schalter:
+                self.crew_ton_klick()
+                continue                                 # offen lassen: gleich Töne wählen
+            art, schl = wahl[gewaehlt]
+            if schl == klang.EIGEN:
+                self._ton_waehlen(art)
+                break
+            klang.wahl_setzen(art, schl)
+            klang.spielen(schl, art)
+        self.aktualisieren()
 
     def _ton_waehlen(self, art: str) -> None:
         from PySide6.QtWidgets import QFileDialog
@@ -1983,7 +2014,7 @@ class HubFenster(QWidget):
                                          "andere Programme frei. Makros pausieren bei Arena-Grind und werden übersprungen, "
                                          "während Cashflow kassiert. Im Arena War ist F2 der Notaus."),
                groesse=8, fg=F.LEISE, umbruch=True)
-        s.label(CX, BY - 18, CW, ue("MAKROS  F1–F6 · M4 · CONTROLLER R3 2×"))
+        s.label(CX, BY - 18, CW, ue("MAKROS  F1–F6 · M4 · CONTROLLER LT+R3"))
         self.hk_an = s.knopf(CX, BY, HALB, ue("An"), F.BG2, F.LEISE)
         self.hk_aus = s.knopf(XH, BY, HALB, ue("Aus"), F.BG2, F.LEISE)
         self.hk_an.geklickt.connect(lambda: self.hub.makros_setzen(True))

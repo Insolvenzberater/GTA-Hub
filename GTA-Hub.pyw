@@ -284,7 +284,7 @@ def main() -> int:
     for taste, nr in (("F1", 1), ("F2", 2), ("F3", 3), ("F5", 4), ("F6", 5)):    # F4 bleibt frei (Alt+F4)
         k.neu(taste, lambda n=nr: makros.makro(n), makros.bereit)
     k.maus_m3(lambda: makros.makro(6), makros.m3_gehoert_uns, makros.m3_bereit)   # Maustaste 4 = Instant Stop (Wunsch 20.12.: war M3)
-    makros.pad_starten()                                   # Controller: R3 zweimal = Instant Stop (Wunsch 20.12.)
+    makros.pad_starten()                                   # Controller: LT + R3 = Instant Stop (Wunsch 20.12.)
     k.neu("F11", hub.bote.umschalten.emit, mods=("shift",))
     k.neu("F12", hub.bote.neu_laden.emit, mods=("shift",))
     def f9() -> None:
