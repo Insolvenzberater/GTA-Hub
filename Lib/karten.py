@@ -26,7 +26,7 @@ THEMEN = {
     "blau": dict(r1="22D3EE", r2="3B82F6", f1=(28, 34, 46), f2=(14, 17, 24), knopf1="22D3EE", knopf2="3B82F6"),
     # Nachtgrün v2: tiefere Fläche, kräftigerer Rahmen, feiner Glanz oben – auf fast schwarzem Grund (ui.py)
     "nacht": dict(r1="6EE7A0", r2="22D3EE", f1=(8, 14, 12), f2=(1, 2, 2), knopf1="6EE7A0", knopf2="22D3EE",
-                  rahmen=(140, 70, 195, 120), glanz=True),
+                  rahmen=(215, 165, 250, 215), rahmen_breite=1.5, glanz=True),
 }
 
 
@@ -125,7 +125,8 @@ def glas(p: QPainter, r: QRectF, rund: float, hover: bool = False, aktiv: bool =
         p.setPen(QPen(verlauf_rahmen(r, 240, 190, name), 1.6))
     else:
         ra = thema(name).get("rahmen", (115, 55, 165, 100))
-        p.setPen(QPen(verlauf_rahmen(r, ra[2] if hover else ra[0], ra[3] if hover else ra[1], name), 1.2))
+        p.setPen(QPen(verlauf_rahmen(r, ra[2] if hover else ra[0], ra[3] if hover else ra[1], name),
+                      thema(name).get("rahmen_breite", 1.2)))      # 1.1.16: Nachtgrün mit dem Rand der Konto-Karte
     p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), rund, rund)
     glanz_malen(p, r, rund, name)
 
