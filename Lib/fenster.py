@@ -901,18 +901,18 @@ class HubFenster(QWidget):
         self.cr_c_meldung = s.text(CX, yb, LW, None, "", groesse=9, gewicht=600, fg=F.GEDIMMT)
         # Wunsch 18.12.: Karte bei T (z. B. gtaweb.eu mit deinen Sammelobjekten), anheften als Minimap
         y = yb + je(22, 34)
-        kl = s.label(CX, y, LW, ue("KARTE BEI T  ·  WEBSEITE ÜBER GTA, 📌 = MINIMAP"))
+        kl = s.label(CX, y, LW, ue("KARTEN-OVERLAY  ·  WEBSEITE BEI T ÜBER GTA, 📌 = MINIMAP"))
         hk2 = je(32, 38)
         kw = (LW - 16) // 3                              # 19.12.: drei gleich breite Knöpfe
         self.cr_kt = s.knopf(X1, y + 18, kw, "", F.BG2, F.AUS, hk2, je(9, 10))
         self.cr_kt.geklickt.connect(self.crew_karte_klick)
-        self.cr_kt.setToolTip(ue("Mit T geht links neben dem Chat diese Webseite auf – scrollen, zoomen, abhaken. "
-                                    "„📌 Als Minimap anheften“ zeigt ein Bild davon dauerhaft über GTA"))
+        self.cr_kt.setToolTip(ue("Schaltet das ganze Karten-Overlay an oder aus: die Webseite bei T (scrollen, zoomen, "
+                                    "abhaken), die angeheftete Minimap und den Karten-Browser im Hintergrund"))
         self.cr_karte_bereich = s.knopf(X1 + kw + 8, y + 18, kw, ue("✂  Bereich einstellen"), F.BTN_NORM, F.TEXT, hk2,
                                         je(9, 10))
         self.cr_karte_bereich.geklickt.connect(self.crew_karte_bereich)
-        self.cr_karte_bereich.setToolTip(ue("Welcher Teil der Webseite bei T zu sehen ist (Kopf, Menüs, Fuß weg) und welcher "
-                                            "Ausschnitt davon die Minimap wird – über einem Bild der ganzen Seite"))
+        self.cr_karte_bereich.setToolTip(ue("Welcher Teil der Webseite bei T zu sehen ist (Kopf, Menüs, Fuß weg) – über einem "
+                                            "Bild der ganzen Seite. Den Minimap-Ausschnitt kannst du auch bei T mit ✂ ändern"))
         self.cr_karte_login = s.knopf(X1 + 2 * (kw + 8), y + 18, LW - 2 * (kw + 8), ue("🔑  Anmelden"),
                                       F.BTN_NORM, F.TEXT, hk2, je(9, 10))
         self.cr_karte_login.geklickt.connect(self.crew_karte_login)
@@ -1059,7 +1059,7 @@ class HubFenster(QWidget):
         self.cr_nurlesen.farbe(F.TEXT if c_geht else F.AUS, F.BTN_NORM if c_geht else F.BG2)
         self.cr_c_meldung.setzen(crew.commend_meldung)
         ka = karte.an()
-        self.cr_kt.setzen(ue("●  Karte bei T") if ka else ue("○  Karte bei T"))
+        self.cr_kt.setzen(ue("●  Karten-Overlay an") if ka else ue("○  Karten-Overlay aus"))
         self.cr_kt.farbe(F.TUERKIS if ka else F.GEDIMMT, F.TUERKIS_BG if ka else F.BG2)
         self.cr_c_meldung.farbe({"ok": F.GRUEN, "warn": F.GELB, "fehler": F.ROT}.get(crew.commend_art, F.GEDIMMT))
         # Kanal-Spiegel
@@ -1238,9 +1238,12 @@ class HubFenster(QWidget):
         self.aktualisieren()
 
     def crew_karte_klick(self) -> None:
+        """Wunsch 20.12.: schaltet das ganze Modul – Karte bei T, Minimap und Karten-Browser."""
         karte.an_setzen(not karte.an())
         if karte.an() and gta.gta_da():
             threading.Thread(target=karte.starten, daemon=True, name="Karte-Start").start()
+        if not karte.an():
+            self.hub.karte_aus()
         self.aktualisieren()
 
     def crew_karte_login(self) -> None:
@@ -3885,6 +3888,8 @@ class Hub(QObject):
         self.karten_leiste.ziehen = self.karte_ziehen        # Leiste ziehen = Karte verschieben (Wunsch 18.12.)
         self.karten_griff = KartenGriff(self.karte_ziehen)   # Ecke ziehen = Karte größer/kleiner
         self.minimap = Minimap()
+        from .kartenwahl import KartenRahmen
+        self.karten_rahmen = KartenRahmen()                # Wunsch 20.12.: Minimap-Ausschnitt bei T einstellen
         self.karten_halter = KartenHalter()
         karte.halter = self.karten_halter.hwnd()          # Karte bei T steckt hier drin (Ränder abgeschnitten)
         if karte.angeheftet():
@@ -4068,11 +4073,11 @@ class Hub(QObject):
     # --- Karte bei T (Wunsch 18.12., 19.12.: Einstellen nur noch im Hub – Lib\\kartenwahl.py) --------------------
     def karte_erlaubt(self, h) -> bool:
         return bool(h) and (karte.gehoert(h) or h in (int(self.karten_leiste.winId()), int(self.karten_griff.winId()),
-                                                       karte.halter))
+                                                       int(self.karten_rahmen.winId()), karte.halter))
 
     def _karte_vorne(self) -> None:
         """Leiste und Griff über der Karte halten – ein Klick in die Karte schiebt sonst deren Halter darüber."""
-        for w in (self.karten_leiste, self.karten_griff):
+        for w in (self.karten_rahmen, self.karten_leiste, self.karten_griff):
             if w.isVisible():
                 winapi.immer_oben(int(w.winId()), True)
                 w.raise_()
@@ -4148,9 +4153,22 @@ class Hub(QObject):
             karte.lage_setzen(r, x, y, b + dx, h + dy, speichern=False)
         karte.ueber_gta(r)
         self._karte_beiwerk(r)
+        if self.karten_rahmen.isVisible() and karte.rechteck:
+            self.karten_rahmen.zeigen(karte.rechteck, self.karten_rahmen.a)
+
+    def karte_aus(self) -> None:
+        """Wunsch 20.12.: Karten-Overlay im Hub ausgeschaltet -> alles weg, auch die angeheftete Minimap."""
+        self.karte_zu()
+        self.minimap.hide()
+
+    def _rahmen_zu(self) -> None:
+        self.karten_leiste.ausschnitt_an = False
+        if self.karten_rahmen.isVisible():
+            self.karten_rahmen.hide()
 
     def karte_zu(self) -> None:
         self._karte_neu_geladen = False                  # beim nächsten T darf wieder einmal neu geladen werden
+        self._rahmen_zu()
         if karte.offen and karte.angeheftet():
             self._minimap_bild()                         # Minimap an: was du zuletzt gesehen hast, wird die Minimap
         if self.karten_leiste.isVisible():
@@ -4179,6 +4197,9 @@ class Hub(QObject):
         if was == "zu":
             self.chat_eingabe.abbrechen()
             return
+        if was in ("aus", "abbr"):
+            self._ausschnitt_klick(was)
+            return
         if was != "pin":
             return
         if karte.angeheftet():
@@ -4196,12 +4217,34 @@ class Hub(QObject):
             self.karten_leiste.hinweis = ue("Kein Bild – Karte lädt noch?")
         self.karten_leiste.update()
 
+    def _ausschnitt_klick(self, was: str) -> None:
+        """Wunsch 20.12.: ✂ = Rahmen über der Karte (Minimap-Ausschnitt), ✓ = übernehmen, ✕ = verwerfen."""
+        if was == "abbr":
+            self._rahmen_zu()
+            self.karten_leiste.hinweis = ""
+        elif not self.karten_rahmen.isVisible():
+            if not karte.offen or not karte.rechteck:
+                return
+            self.karten_rahmen.zeigen(karte.rechteck, karte.ausschnitt())
+            self.karten_leiste.ausschnitt_an = True
+            self.karten_leiste.hinweis = ue("Rahmen ziehen = Minimap-Ausschnitt")
+            self._karte_vorne()
+        else:
+            karte.ausschnitt_setzen(*self.karten_rahmen.a)
+            protokoll(f"Karte: Minimap-Ausschnitt bei T eingestellt {tuple(round(v, 3) for v in self.karten_rahmen.a)}")
+            self._rahmen_zu()
+            if karte.angeheftet():
+                self._minimap_bild()                     # Minimap gleich mit dem neuen Ausschnitt
+            self.karten_leiste.hinweis = ue("✓ Minimap-Ausschnitt gespeichert")
+        self.karten_leiste.update()
+
     def minimap_takt(self) -> None:
         """Angeheftete Karte über GTA – nur wenn GTA vorne ist, T zu und kein Skript freie Sicht braucht."""
         karte.ruhen(gta.gta_da())
         if karte.offen:
             self._karte_vorne()
-        soll = karte.angeheftet() and self.minimap.bild is not None and not self.vorher and not karte.offen \
+        soll = karte.an() and karte.angeheftet() and self.minimap.bild is not None and not self.vorher \
+            and not karte.offen \
             and not self.chat_eingabe.isVisible() and winapi.gta_aktiv()
         r = winapi.innen_rechteck(winapi.vordergrund()) if soll else None
         if not r or r[2] < 400 or r[3] < 300:

@@ -4,7 +4,7 @@ Webseiten haben oben und unten viel Beiwerk (Kopf, Menüs, Fuß). Hier wählst d
 genau der Größe, die sie bei T über GTA hat – in zwei Schritten:
   1. Sichtbarer Bereich: nur dieser Teil der Seite ist bei T zu sehen (Rest wird abgeschnitten)
   2. Minimap-Ausschnitt: aus dem schon zugeschnittenen Bereich der Teil, der angeheftet als Minimap über GTA steht
-Im Spiel gibt es dafür nichts mehr – dort sieht man nur das fertige Ergebnis.
+Den Minimap-Ausschnitt (Schritt 2) kannst du seit 20.12. auch bei T ändern (KartenRahmen), den sichtbaren Bereich nur hier.
 """
 import threading
 
@@ -40,6 +40,7 @@ class AuswahlBild(QWidget):
         self.farbe = F.TUERKIS
         self.beschriftung = ""
         self.leer_text = ""
+        self.grund = F.BG2      # None = durchsichtig (Rahmen bei T direkt über der Karte)
         self._zug = None
 
     def setzen(self, bild, a, farbe: str, beschriftung: str) -> None:
@@ -66,7 +67,8 @@ class AuswahlBild(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-        p.fillRect(self.rect(), QColor("#" + F.BG2))
+        # durchsichtig: Alpha 1 statt 0, sonst gingen Klicks unter Windows durch das Fenster hindurch
+        p.fillRect(self.rect(), QColor("#" + self.grund) if self.grund else QColor(0, 0, 0, 1))
         if self.bild is None or self.bild.isNull():
             p.setPen(QColor("#" + F.GEDIMMT))
             p.setFont(schrift(11, 600))
@@ -168,6 +170,39 @@ class AuswahlBild(QWidget):
             self.geaendert.emit()
 
 
+class KartenRahmen(AuswahlBild):
+    """Wunsch 20.12.: Minimap-Ausschnitt auch bei T einstellen – ein Rahmen direkt über der Karte (der sichtbare Bereich
+    selbst bleibt dem Hub vorbehalten). Durchsichtig, außerhalb abgedunkelt, nimmt nie den Fokus (Chat-Feld bleibt)."""
+
+    def __init__(self):
+        super().__init__(None)
+        self.setWindowFlags(Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
+                            | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.WindowDoesNotAcceptFocus)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setWindowTitle("GTA Hub Karte")
+        self.grund = None
+        leer = QImage(1, 1, QImage.Format.Format_ARGB32)
+        leer.fill(Qt.GlobalColor.transparent)
+        self.bild = leer
+        self.farbe = F.GRUEN
+        self.beschriftung = ue("Minimap")
+
+    def _flaeche(self) -> QRectF:
+        return QRectF(self.rect())
+
+    def zeigen(self, r, a) -> None:
+        """r = (x, y, b, h) der sichtbaren Karte auf dem Bildschirm, a = Ausschnitt (Anteile)."""
+        self.setGeometry(*(int(v) for v in r))
+        if not self.isVisible():
+            self.a = tuple(a)
+            self.show()
+            from . import winapi
+            h = int(self.winId())
+            winapi.ex_style_setzen(h, winapi.ex_style(h) | 0x08000000 | 0x80)    # NOACTIVATE, TOOLWINDOW
+        self.update()
+
+
 class Vorschau(QWidget):
     """Minimap-Vorschau: so steht der Ausschnitt später über GTA (abgerundet, leicht durchscheinend)."""
 
@@ -210,7 +245,7 @@ class KartenDialog(QDialog):
         super().__init__(eltern)
         from Module import karte
         self.karte = karte
-        self.setWindowTitle(ue("Karte bei T einstellen"))
+        self.setWindowTitle(ue("Karten-Overlay einstellen"))
         self.setModal(False)
         self.setStyleSheet(f"QDialog {{ background: #{F.BG}; }}")
         B, H = 1180, 780
@@ -223,7 +258,7 @@ class KartenDialog(QDialog):
         self.a1 = (0.0, 0.0, 1.0, 1.0)          # sichtbarer Bereich (Anteil der ganzen Seite)
         self.a2 = karte.ausschnitt()            # Minimap-Ausschnitt (Anteil des sichtbaren Bereichs)
 
-        Text(self, R, 18, B - 2 * R, None, ue("Karte bei T einstellen"), groesse=16, gewicht=700, fg=F.TEXT)
+        Text(self, R, 18, B - 2 * R, None, ue("Karten-Overlay einstellen"), groesse=16, gewicht=700, fg=F.TEXT)
         Text(self, R, 50, B - 2 * R, None,
              ue("Bild der ganzen Webseite – so groß, wie sie bei T über GTA steht. Ecken und Kanten ziehen, Mitte "
                 "verschieben, daneben klicken = neu aufziehen."), groesse=9, fg=F.GEDIMMT)

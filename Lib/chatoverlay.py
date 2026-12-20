@@ -1620,8 +1620,9 @@ class ChatEingabe(QWidget):
 
 # --- Karte bei T (Wunsch 18.12.) -----------------------------------------------------------------------------------
 class KartenLeiste(QWidget):
-    """Schmale Leiste über der Karte: EIN Schalter „📌 Minimap“ (an = was du bei T zuletzt auf der Karte siehst, steht
-    danach als Minimap über GTA) und ✕. Nimmt nie den Fokus – Klicks gehen trotzdem (WS_EX_NOACTIVATE)."""
+    """Dünne Glas-Leiste über der Karte (Wunsch 20.12.): „📌 Minimap“ (an = was du bei T zuletzt auf der Karte siehst,
+    steht danach als Minimap über GTA), „✂ Ausschnitt“ (Minimap-Ausschnitt per Rahmen) und ein schmaler Griff zum
+    Verschieben. Nimmt nie den Fokus – Klicks gehen trotzdem (WS_EX_NOACTIVATE)."""
 
     def __init__(self, klick):
         super().__init__(None, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
@@ -1639,56 +1640,90 @@ class KartenLeiste(QWidget):
         self._zug = None
 
     def ueber(self, x: int, y: int, b: int, s: float) -> None:
+        # Wunsch 20.12.: schlank und schick statt klobig – eine dünne Glas-Leiste
         self._s = s
-        h = round(34 * s)
-        self.setGeometry(x, y - h - round(4 * s), b, h)
+        h = round(24 * s)
+        self.setGeometry(x, y - h - round(5 * s), b, h)
+
+    def _schrift(self):
+        return gta_schrift(12.5 * self._s, "fett")
 
     def _bauen(self) -> list:
-        s, f = self._s, gta_schrift(14 * self._s, "fett")
-        fm = QFontMetricsF(f)
+        s, h = self._s, self.height()
+        fm = QFontMetricsF(self._schrift())
         an = getattr(self, "minimap_an", False)
-        pin = ue("📌  Angeheftet") if an else ue("📌  Als Minimap anheften")
+        aus = getattr(self, "ausschnitt_an", False)
+        breite = lambda *ts: max(fm.horizontalAdvance(ue(x)) for x in ts) + 22 * s   # noqa: E731
+        pin = ue("📌  Angeheftet") if an else ue("📌  Minimap")
         if an and self._hover == "pin":
-            pin = ue("✕  Minimap lösen")
-        breit = max(fm.horizontalAdvance(ue(t)) for t in ("📌  Angeheftet", "📌  Als Minimap anheften",
-                                                            "✕  Minimap lösen")) + 22 * s
-        felder = [("pin", QRectF(0, 0, breit, self.height()), pin)]    # ✕ gibt es nicht mehr – T schließt mit Esc
-        x = breit + 6 * s                                # 19.12.: Ausschnitt/Ränder nur noch im Hub
-        if x < self.width() - 40 * s:                    # Rest der Leiste: Griff zum Verschieben der Karte
-            felder.append(("ziehen", QRectF(x, 0, self.width() - x, self.height()), ue("⠿  ziehen = verschieben")))
+            pin = ue("✕  Lösen")
+        x = 0.0
+        b = breite("📌  Angeheftet", "📌  Minimap", "✕  Lösen")
+        felder = [("pin", QRectF(x, 0, b, h), pin)]
+        x += b + 5 * s
+        # Wunsch 20.12.: Minimap-Ausschnitt auch bei T (der sichtbare Bereich nur im Hub)
+        b = breite("✓  Übernehmen", "✂  Ausschnitt")
+        felder.append(("aus", QRectF(x, 0, b, h), ue("✓  Übernehmen") if aus else ue("✂  Ausschnitt")))
+        x += b + 5 * s
+        if aus:
+            felder.append(("abbr", QRectF(x, 0, h, h), "✕"))
+            x += h + 5 * s
+        if x < self.width() - 30 * s:                    # Rest: dünner Griff zum Verschieben der Karte
+            felder.append(("ziehen", QRectF(x, 0, self.width() - x, h), ""))
         return felder
 
     def paintEvent(self, e) -> None:
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        s, f = self._s, gta_schrift(14 * self._s, "fett")
+        s, f = self._s, self._schrift()
         fm = QFontMetricsF(f)
         self._felder = self._bauen()
         an = getattr(self, "minimap_an", False)
+        aus = getattr(self, "ausschnitt_an", False)
         for k, r, t in self._felder:
             hov = self._hover == k
-            if k == "ziehen":                            # Griff: dezent, Text mittig (oder Hinweis)
+            if k == "ziehen":
+                # dünne Glas-Schiene mit Griff-Punkten in der Mitte; Hinweise klein daneben
+                zug = hov or self._zug is not None
+                sch = QRectF(r.left(), r.center().y() - r.height() * 0.32, r.width(), r.height() * 0.64)
+                p.setPen(QPen(farbe_a(WEISS, 60 if zug else 30), 1))
+                p.setBrush(farbe_a("0F1319", 185 if zug else 120))
+                p.drawRoundedRect(sch, sch.height() / 2, sch.height() / 2)
+                d = 4.2 * s
+                mx, my = (sch.right() - 2 * d - 12 * s, sch.center().y()) if self.hinweis else (sch.center().x(), sch.center().y())
                 p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(farbe_a("2A2F3A", 150 if hov or self._zug else 90))
-                p.drawRoundedRect(r, 6 * s, 6 * s)
-                t2 = self.hinweis or t
-                fk = gta_schrift(13 * s)
-                fmk = QFontMetricsF(fk)
-                t2 = fmk.elidedText(t2, Qt.TextElideMode.ElideRight, r.width() - 16 * s)
-                schrift(p, r.center().x() - fmk.horizontalAdvance(t2) / 2,
-                        r.top() + (r.height() + fmk.ascent() - fmk.descent()) / 2, t2, fk,
-                        GRUEN if t2.startswith("✓") else "C3CBD6")
+                p.setBrush(farbe_a(TUERKIS if zug else "C3CBD6", 235 if zug else 170))
+                for i in range(-2, 3):
+                    for j in (-0.5, 0.5):
+                        p.drawEllipse(QPointF(mx + i * d, my + j * d), 1.15 * s, 1.15 * s)
+                if self.hinweis:
+                    fk = gta_schrift(11.5 * s)
+                    fmk = QFontMetricsF(fk)
+                    platz = mx - 3 * d - sch.left() - 22 * s
+                    t2 = fmk.elidedText(self.hinweis, Qt.TextElideMode.ElideRight, platz)
+                    if t2:
+                        schrift(p, sch.left() + 12 * s,
+                                sch.top() + (sch.height() + fmk.ascent() - fmk.descent()) / 2, t2, fk,
+                                GRUEN if t2.startswith("✓") else "DCE2EA")
                 continue
-            if k == "pin" and an:                       # angeheftet: kräftig (klebt); drüberfahren rot = „lösen“
-                grund, schr = ("C2410C", WEISS) if hov else (TUERKIS, "0B1220")
-            elif k == "pin":                             # noch nichts angeheftet: neutral wie die anderen Knöpfe
-                grund, schr = ("3A4150" if hov else "2A2F3A"), WEISS
-            else:
-                grund, schr = ("3A4150" if hov else "2A2F3A"), WEISS
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(farbe_a(grund, 235))
-            p.drawRoundedRect(r, 6 * s, 6 * s)
-            schrift(p, r.left() + 11 * s, r.top() + (r.height() + fm.ascent() - fm.descent()) / 2, t, f, schr)
+            rand = farbe_a(WEISS, 45)
+            if k == "pin" and an:                        # angeheftet: türkis (klebt); drüberfahren rot = „lösen“
+                g1, g2, schr, rand = ("F0603A", "C2410C", WEISS, None) if hov else (TUERKIS, hell(TUERKIS, 0.3).name()[1:],
+                                                                                    "0B1220", None)
+            elif k == "aus" and aus:                     # Rahmen offen: grün = übernehmen
+                g1, g2, schr, rand = GRUEN, hell(GRUEN, 0.3).name()[1:], "0B1220", None
+            else:                                        # Glas
+                g1 = g2 = "262C37" if hov else "0F1319"
+                schr = WEISS
+            grad = QLinearGradient(r.left(), 0, r.right(), 0)
+            grad.setColorAt(0, farbe_a(g1, 225))
+            grad.setColorAt(1, farbe_a(g2, 225))
+            p.setPen(QPen(rand, 1) if rand else Qt.PenStyle.NoPen)
+            p.setBrush(QBrush(grad))
+            rr = r.adjusted(0.5, 0.5, -0.5, -0.5)
+            p.drawRoundedRect(rr, rr.height() / 2, rr.height() / 2)
+            tx = r.center().x() - fm.horizontalAdvance(t) / 2
+            schrift(p, tx, r.top() + (r.height() + fm.ascent() - fm.descent()) / 2, t, f, schr)
         p.end()
 
     def _wo(self, pos) -> str:

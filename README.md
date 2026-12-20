@@ -38,9 +38,10 @@ text that stays readable on any background.
   If GTA is closed, the click wakes the mirror from its pause (the invite starts GTA). Needs the channel mirror.
 - **Chat sounds:** over GTA, a very quiet drop for new messages and two clear crystal bells when someone mentions you or
   replies to you – in stereo with a little room reverb. Your own messages make no sound. Can be turned off on the Overlay page (🔔); right-click it to pick other sounds: crystal, ping, chord, harp, coin or your own WAV/MP3 file (stays on your PC only).
-- **Map on T:** a website (e.g. a collectibles map with cloud saving) next to the chat, pinned as a minimap over
-  GTA. Which part of the page shows and which section becomes the minimap you set on the Overlay page with
-  “✂ Set area” – over a picture of the whole page, not in the game.
+- **Map overlay:** a website (e.g. a collectibles map with cloud saving) next to the chat on T, pinned as a minimap
+  over GTA. One switch turns the whole module on or off, minimap included. Which part of the page shows you set on the
+  Overlay page with “✂ Set area” (over a picture of the whole page). The minimap section can also be changed on T with
+  “✂ Section” in the slim bar above the map.
 - **Read crew:** reads the player list in GTA and writes a ready-to-copy `/commend` line for everyone in your
   CEO/MC.
 

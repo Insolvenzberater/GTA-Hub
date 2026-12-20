@@ -39,9 +39,10 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
   Kanal-Spiegel.
 - **Chat-Töne:** über GTA ein sehr leiser Tropfen bei neuen Nachrichten und zwei klare Kristall-Glocken, wenn dich
   jemand erwähnt oder dir antwortet – in Stereo mit kleinem Raumhall. Eigene Nachrichten klingen nicht. Abstellbar auf der Seite Overlay (🔔), Rechtsklick darauf wählt andere Töne: Kristall, Ping, Akkord, Harfe, Münze oder eine eigene WAV/MP3-Datei (bleibt nur bei dir).
-- **Karte bei T:** eine Webseite (z. B. eine Sammel-Karte mit Cloud-Speicher) links neben dem Chat, angeheftet als
-  Minimap über GTA. Welcher Teil der Seite zu sehen ist und welcher Ausschnitt die Minimap wird, stellst du auf der
-  Seite Overlay mit „✂ Bereich einstellen“ ein – über einem Bild der ganzen Seite, nicht im Spiel.
+- **Karten-Overlay:** eine Webseite (z. B. eine Sammel-Karte mit Cloud-Speicher) bei T links neben dem Chat,
+  angeheftet als Minimap über GTA. Ein Schalter macht das ganze Modul an oder aus, samt Minimap. Welcher Teil der
+  Seite zu sehen ist, stellst du auf der Seite Overlay mit „✂ Bereich einstellen“ ein (über einem Bild der ganzen
+  Seite). Den Minimap-Ausschnitt kannst du auch bei T mit „✂ Ausschnitt“ in der schlanken Leiste über der Karte ändern.
 - **Crew lesen:** liest die Spielerliste in GTA und schreibt für alle in deiner CEO/MC eine fertige
   `/commend`-Zeile zum Kopieren.
 
