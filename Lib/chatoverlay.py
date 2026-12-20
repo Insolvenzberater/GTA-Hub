@@ -881,7 +881,8 @@ class ChatOverlay(QWidget):
         ft = QFontMetricsF(f["text"])
         zeilen_n = 0
         letzte = None                                    # (x hinter dem letzten Wort, Grundlinie) – für „(bearbeitet)“
-        foto = emojis.anhang_pfad(n.get("id", "")) if n.get("bilder") and emojis.an() else ""
+        fotos = emojis.anhang_pfade(n.get("id", "")) if n.get("bilder") and emojis.an() else []
+        foto = fotos[0] if fotos else ""
         texte_n = list(n.get("text") or [])
         if foto:                                         # Bild da: der Platzhalter „📎 Anhang“ entfällt
             texte_n = [z for z in texte_n if z != kanal._texte()["anhang"]]
@@ -957,18 +958,23 @@ class ChatOverlay(QWidget):
                 y += ft.descent() + 1 * s + luft
                 if jumbo:
                     y += ek - ft.height() + 3 * s
-        if foto:
-            # Wunsch 20.12.: Bild als Vorschau unter dem Text – zu: höchstens ~5 Zeilen hoch, mit T größer
-            img = self._foto_masse(foto)
-            if img:
-                hoch = ft.height() * (5.5 if kurz else 9.0)
-                fk_ = min(hoch / img[1], (breite - 3 * s) / img[0], 1.6)
-                fb_, fh_ = img[0] * fk_, img[1] * fk_
-                y += 3 * s
-                r = QRectF(links, y, fb_, fh_)
-                teile.append(("foto", r, foto))
-                y += fh_ + 3 * s
-                letzte = None
+        masse = [(p_, m_) for p_ in fotos for m_ in [self._foto_masse(p_)] if m_]
+        if masse:
+            # Wunsch 20.12.: Bild als Vorschau unter dem Text – zu: höchstens ~5 Zeilen hoch, mit T größer.
+            # Mehrere Bilder (Discords Raster) nebeneinander in gleicher Höhe, zusammen nie breiter als der Chat.
+            luecke_f = 4 * s
+            hoch = min(ft.height() * (5.5 if kurz else 9.0), min(m_[1] for _p, m_ in masse) * 1.6)
+            platz = breite - 3 * s - luecke_f * (len(masse) - 1)
+            summe = sum(m_[0] / m_[1] for _p, m_ in masse)
+            hoch = min(hoch, platz / summe)
+            y += 3 * s
+            xf = links
+            for p_, m_ in masse:
+                fb_ = m_[0] / m_[1] * hoch
+                teile.append(("foto", QRectF(xf, y, fb_, hoch), p_))
+                xf += fb_ + luecke_f
+            y += hoch + 3 * s
+            letzte = None
         if n.get("bearbeitet"):
             # Wunsch 20.12.: „(bearbeitet)“ abgesetzt – klein, kursiv, grau; hinter dem letzten Wort, sonst eigene Zeile
             fe = QFont(f["klein"])

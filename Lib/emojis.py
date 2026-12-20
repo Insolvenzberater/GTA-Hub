@@ -399,9 +399,29 @@ ANHANG_BEHALTEN = 400                    # so viele Bilder bleiben liegen, älte
 _anh_fehl = {}                           # Nachrichten-ID -> Zahl der Fehlversuche (noch nicht geladen …)
 
 
+ANHANG_PRO_NACHRICHT = 4                 # Wunsch 20.12.: mehrere Bilder einer Nachricht (wie Discords Raster)
+
+
+def _anhang_datei(nid: str, nr: int = 1) -> str:
+    return os.path.join(ANHAENGE, f"{nid}.png" if nr <= 1 else f"{nid}-{nr}.png")
+
+
 def anhang_pfad(nid: str) -> str:
-    p = os.path.join(ANHAENGE, f"{nid}.png") if nid and str(nid).isdigit() else ""
+    p = _anhang_datei(nid) if nid and str(nid).isdigit() else ""
     return p if p and os.path.isfile(p) else ""
+
+
+def anhang_pfade(nid: str) -> list:
+    """Alle abgelegten Bilder einer Nachricht, in Discords Reihenfolge."""
+    if not nid or not str(nid).isdigit():
+        return []
+    erg = []
+    for nr in range(1, ANHANG_PRO_NACHRICHT + 1):
+        p = _anhang_datei(nid, nr)
+        if not os.path.isfile(p):
+            break
+        erg.append(p)
+    return erg
 
 
 def anhang_versuchen(nid: str) -> bool:
@@ -419,7 +439,7 @@ def anhang_geladen(bgra) -> bool:
     return klein.size > 0 and float(klein.std()) > 9.0
 
 
-def anhang_speichern(nid: str, bgra) -> bool:
+def anhang_speichern(nid: str, bgra, nr: int = 1) -> bool:
     global stand
     import numpy as np
     import cv2
@@ -435,7 +455,7 @@ def anhang_speichern(nid: str, bgra) -> bool:
         return False
     with _lock:
         os.makedirs(ANHAENGE, exist_ok=True)
-        with open(os.path.join(ANHAENGE, f"{nid}.png"), "wb") as fh:
+        with open(_anhang_datei(nid, nr), "wb") as fh:
             fh.write(daten.tobytes())
         stand += 1
     _aufraeumen()

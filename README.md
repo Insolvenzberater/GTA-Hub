@@ -43,7 +43,7 @@ text that stays readable on any background.
   message: “Water (bubbles)”.
 - **Hints never at the mouse pointer:** with GTA in front a hint comes as a card over GTA (same style as the commend
   card), otherwise at the bottom of the hub window. Button explanations (hover) also show there instead of at the mouse.
-- **Pictures in the chat:** pictures someone posts show as a preview right in the chat (about 5 lines high, larger
+- **Pictures in the chat:** pictures someone posts show as a preview right in the chat – several in one message side by side, like Discord's grid (about 5 lines high, larger
   with T). The hidden browser photographs each picture once while it is on screen (`Daten\Anhaenge`, the newest 400
   are kept). Switch: 🔔 menu, “Server emojis and pictures in chat”.
 - **Chat stays when you tab out:** the chat overlay stays over GTA even when another window is in front – it only

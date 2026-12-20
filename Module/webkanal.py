@@ -718,7 +718,8 @@ class Leser:
         if not emojis.an() or zeit.jetzt() - self.anhang_zuletzt < 1500:
             return
         offen = [n for n in nachrichten[-25:] if n.get("bilder") and n.get("id", "").isdigit()
-                 and not emojis.anhang_pfad(n["id"]) and emojis.anhang_versuchen(n["id"])]
+                 and len(emojis.anhang_pfade(n["id"])) < min(n["bilder"], emojis.ANHANG_PRO_NACHRICHT)
+                 and emojis.anhang_versuchen(n["id"])]
         if not offen:
             return
         self.anhang_zuletzt = zeit.jetzt()
@@ -738,7 +739,7 @@ class Leser:
             if not el:
                 continue
             bilder = el.FindAllBuildCache(4, uia.CreatePropertyCondition(TYP, T_BILD), cr)
-            best = None
+            kand = []
             for i in range(bilder.Length if bilder else 0):
                 e = bilder.GetElement(i)
                 kl = str(e.GetCachedPropertyValue(KLASSE) or "")
@@ -746,26 +747,40 @@ class Leser:
                     continue
                 r = e.CachedBoundingRectangle
                 b_, h_ = r.right - r.left, r.bottom - r.top
-                if b_ >= 48 and h_ >= 48 and (best is None or b_ * h_ > best[2] * best[3]):
-                    best = (r.left, r.top, b_, h_)
-            if best is None:
+                if b_ >= 48 and h_ >= 48:
+                    kand.append((r.left, r.top, b_, h_))
+            # Wunsch 20.12.: alle Bilder der Nachricht (Discords Raster), nicht nur das größte. Verschachtelte
+            # (Bild im Bild-Rahmen) zählen einmal – das größere bleibt.
+            kand.sort(key=lambda k: -k[2] * k[3])
+            felder = []
+            for k in kand:
+                if not any(k[0] >= f[0] - 2 and k[1] >= f[1] - 2 and k[0] + k[2] <= f[0] + f[2] + 2
+                           and k[1] + k[3] <= f[1] + f[3] + 2 for f in felder):
+                    felder.append(k)
+            felder = sorted(felder, key=lambda k: (round(k[1] / 24), k[0]))[:emojis.ANHANG_PRO_NACHRICHT]
+            if not felder:
                 continue
-            x, y, b_, h_ = best
-            if y < lr.top or y + h_ > lr.bottom or x < lr.left or x + b_ > lr.right:
-                continue                                 # nicht ganz zu sehen -> nicht gezeichnet / abgeschnitten
+            if any(y < lr.top or y + h_ > lr.bottom or x < lr.left or x + b_ > lr.right for x, y, b_, h_ in felder):
+                continue                                 # nicht alle ganz zu sehen -> später
             if aufnahme is None:
                 from Lib import bild
                 aufnahme = bild.fenster(h) or False
             if not aufnahme:
                 return
-            x0, y0 = x - aufnahme.x, y - aufnahme.y
-            stueck = aufnahme.bgra[max(0, y0):y0 + h_, max(0, x0):x0 + b_]
-            if stueck.shape[0] < h_ - 2 or stueck.shape[1] < b_ - 2:
-                continue
-            if emojis.anhang_speichern(n["id"], stueck.copy()):
-                neu += 1
-            else:
+            stuecke = []
+            for x, y, b_, h_ in felder:
+                x0, y0 = x - aufnahme.x, y - aufnahme.y
+                st = aufnahme.bgra[max(0, y0):y0 + h_, max(0, x0):x0 + b_]
+                if st.shape[0] < h_ - 2 or st.shape[1] < b_ - 2 or not emojis.anhang_geladen(st):
+                    stuecke = None
+                    break
+                stuecke.append(st.copy())
+            if not stuecke:
                 emojis.anhang_fehlversuch(n["id"])
+                continue
+            for nr, st in enumerate(stuecke, 1):         # erst alle geladen, dann alle ablegen (nie halb)
+                if emojis.anhang_speichern(n["id"], st, nr):
+                    neu += 1
         if neu:
             protokoll(f"Bilder: {neu} Bild(er) aus dem Chat abfotografiert")
 
