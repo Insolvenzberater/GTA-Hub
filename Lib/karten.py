@@ -22,7 +22,7 @@ THEMEN = {
     "gruen": dict(r1="6EE7A0", r2="22D3EE", f1=(26, 38, 35), f2=(14, 18, 23), knopf1="6EE7A0", knopf2="22D3EE"),
     "blau": dict(r1="22D3EE", r2="3B82F6", f1=(28, 34, 46), f2=(14, 17, 24), knopf1="22D3EE", knopf2="3B82F6"),
     # Nachtgrün v2: tiefere Fläche, kräftigerer Rahmen, feiner Glanz oben – auf fast schwarzem Grund (ui.py)
-    "nacht": dict(r1="6EE7A0", r2="22D3EE", f1=(16, 25, 22), f2=(7, 10, 10), knopf1="6EE7A0", knopf2="22D3EE",
+    "nacht": dict(r1="6EE7A0", r2="22D3EE", f1=(10, 18, 15), f2=(1, 3, 3), knopf1="6EE7A0", knopf2="22D3EE",
                   rahmen=(140, 70, 195, 120), glanz=True),
 }
 
@@ -125,11 +125,11 @@ def zeile_malen(p: QPainter, r: QRectF, rund: float, hover: bool = False, gewaeh
         p.setBrush(QBrush(g))
         p.setPen(QPen(qf(gewaehlt, 210), 1.3))
     elif hover:
-        p.setBrush(QColor(255, 255, 255, 16))
-        p.setPen(QPen(QColor(255, 255, 255, 30), 1))
+        p.setBrush(QColor(110, 231, 160, 14) if THEMA == "nacht" else QColor(255, 255, 255, 16))
+        p.setPen(QPen(QColor(110, 231, 160, 60) if THEMA == "nacht" else QColor(255, 255, 255, 30), 1))
     else:
-        p.setBrush(QColor(255, 255, 255, 5))
-        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(0, 0, 0, 160) if THEMA == "nacht" else QColor(255, 255, 255, 5))
+        p.setPen(QPen(QColor(110, 231, 160, 22), 1) if THEMA == "nacht" else Qt.PenStyle.NoPen)
     p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), rund, rund)
 
 
@@ -216,7 +216,15 @@ class Knopf(Text):
             c = qf(self._bg)
             aus = self._farbe and self._farbe[0] in (F.AUS, F.LEISE)          # ausgegraut: kein Hover
             hv = self._hover and not aus
-            if c.hsvSaturation() < 70:                    # grau: matte helle Fläche, je heller die Farbe, desto mehr
+            if c.hsvSaturation() < 70 and THEMA == "nacht":   # OLED: schwarze Fläche, feiner grüner Rand statt grau
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(QColor(0, 0, 0, 255) if not hv else QColor(8, 20, 15, 255))
+                p.drawRoundedRect(r, rund, rund)
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                ra = 35 if aus else 120 if hv else 75
+                p.setPen(QPen(QColor(110, 231, 160, ra), 1))
+                p.drawRoundedRect(r, rund, rund)
+            elif c.hsvSaturation() < 70:                    # grau: matte helle Fläche, je heller die Farbe, desto mehr
                 a = max(4, min(34, (c.value() - 20) * 0.38))
                 if aus:
                     a = min(a, 6)

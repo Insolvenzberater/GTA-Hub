@@ -57,7 +57,8 @@ def _akzent() -> str:
 
 AKZENT_WAHL = _akzent()
 if AKZENT_WAHL == "nacht":                     # Nachtgrün: neutrales Tiefschwarz mit Grünstich statt Blaustich
-    F.BG, F.BG2, F.LINIE, F.AKTIV = "060908", "0E1412", "16201C", "1E2B26"
+    F.BG, F.BG2, F.LINIE, F.AKTIV = "000000", "070B0A", "111915", "17211D"   # OLED: echtes Schwarz
+    F.BTN_NORM = "1A2421"
 
 
 GEWICHT = {400: QFont.Weight.Normal, 600: QFont.Weight.DemiBold, 700: QFont.Weight.Bold, 800: QFont.Weight.ExtraBold}
@@ -102,6 +103,19 @@ QPushButton:default {{ background: #{F.BTN_START}; color: #FFFFFF; }}
 QPushButton:hover {{ background: #{F.AKTIV}; }}
 QToolTip {{ background: #{F.BG2}; color: #{F.TEXT}; border: 1px solid #{F.BTN_NORM}; }}
 """
+NACHT_ERSATZ = (("#1E2128", "#030605"), ("#33363F", "#18261F"), ("#3F6F86", "#2F6B52"), ("#18232A", "#04100B"),
+                ("#191B21", "#030605"), ("#262931", "#16221D"))
+
+
+def nacht_stil(stil: str) -> str:
+    """OLED-Nachtgrün: graue Felder in Stilvorlagen schwarz, Rahmen mit Hauch Grün (sonst unverändert)."""
+    if AKZENT_WAHL == "nacht":
+        for _alt, _neu in NACHT_ERSATZ:
+            stil = stil.replace(_alt, _neu)
+    return stil
+
+
+GRUND_STIL = nacht_stil(GRUND_STIL)
 
 
 class Text(QLabel):

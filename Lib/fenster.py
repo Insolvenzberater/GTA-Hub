@@ -26,7 +26,7 @@ from .protokoll import protokoll
 from .sprache import ue
 from .karten import (CloudKachel, Griff, Karte, Kachel, Knopf, KontoKarte, ListenTafel, Navigation, ProfilKarte, Schalter, Taste,
                      TastenKachel, TastenTafel, Titelleiste, beschriften)
-from .ui import (F, Balken, Feld, Liste, MonitorAnsicht, StringFeld, Text, auswahl, dunkel, frage, hinweis, schrift,
+from .ui import (F, nacht_stil, Balken, Feld, Liste, MonitorAnsicht, StringFeld, Text, auswahl, dunkel, frage, hinweis, schrift,
                  zeilenhoehe)
 
 # Fenstergröße (Einstellungen -> Hub, Wunsch 12.12.). "klein" = das Fenster bis 1.0.0. In den großen bleiben Schrift,
@@ -150,6 +150,7 @@ DB_FELD_STIL = (f"QLineEdit {{ background: #1E2128; color: #{F.WEISS}; border: 1
                 f"QLineEdit:hover {{ border: 1px solid #3F6F86; }}"
                 f"QLineEdit:focus {{ border: 1px solid #{F.TUERKIS}; background: #18232A; }}"
                 f"QLineEdit:disabled {{ background: transparent; color: #{F.AUS}; border: 1px dashed #{F.AKTIV}; }}")
+DB_FELD_STIL = nacht_stil(DB_FELD_STIL)
 
 
 DB_HAKEN_BG = "1F5A32"            # angekreuzte Zeilen (Seite Debug)
