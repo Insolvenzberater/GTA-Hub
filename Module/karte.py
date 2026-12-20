@@ -26,7 +26,11 @@ BREITE, HOEHE = 1100, 800    # Größe, solange versteckt / zum Anmelden
 LAGE = (0.012, 0.06, 0.44, 0.80)   # über GTA: links, oben, Breite, Höhe (Anteil des GTA-Bilds) – rechts ist der Chat
 MINI = (0.012, 0.045, 0.21)  # Minimap: links, oben, Breite (Anteil) – Höhe nach Seitenverhältnis des Bilds
 
-_lock = threading.RLock()
+# Wunsch 20.12. (Hub eingefroren): Diese Sperre nimmt NIE der Oberflächen-Thread. Früher hielt beenden() sie,
+# während es die Karte aus dem Halter löste (SetParent braucht den Oberflächen-Thread) – und der wartete jeden Takt
+# in fenster() auf dieselbe Sperre: beide warteten aufeinander, der ganze Hub stand.
+_lock = threading.Lock()
+_arbeit = ""                 # gerade: "startet" / "schliesst" / "anmelden" … (Knöpfe im Hub warten solange)
 _hwnd = 0
 offen = False                # gerade über GTA (T)
 rechteck = None              # (x, y, b, h) der Karte über GTA – Mausrad dort geht an die Karte (Wunsch 18.12.)
@@ -208,22 +212,34 @@ def _prozesse() -> set:
     return webkanal.prozesse_mit_profil(profil())
 
 
+def beschaeftigt() -> bool:
+    """Startet/schließt der Karten-Browser gerade? Dann warten die Knöpfe im Hub (nichts doppelt)."""
+    return bool(_arbeit) or _startet
+
+
 def fenster() -> int:
+    """Fenster des Karten-Browsers (0 = keins). Ohne Sperre – darf aus dem Oberflächen-Thread kommen."""
     global _hwnd
-    with _lock:
-        if _hwnd and winapi.existiert(_hwnd) and winapi.fenster_klasse(_hwnd) == "Chrome_WidgetWin_1":
-            return _hwnd
+    h = _hwnd
+    if h and winapi.existiert(h) and winapi.fenster_klasse(h) == "Chrome_WidgetWin_1":
+        return h
+    pids = _prozesse()
+    if not pids:
         _hwnd = 0
-        pids = _prozesse()
-        if not pids:
-            return 0
-        alle = [h for h in winapi.fenster_liste(nur_sichtbare=False)
-                if winapi.fenster_pid(h) in pids and winapi.fenster_klasse(h) == "Chrome_WidgetWin_1"
-                and not winapi.hat_besitzer(h) and winapi.fenster_titel(h)]
-        if not alle:                                     # steckt sie im Halter (bei T eingebettet)? Nicht verlieren –
-            alle = [h for h in _kinder_im_halter() if winapi.fenster_pid(h) in pids]   # sonst startet ein zweiter
-        _hwnd = alle[0] if alle else 0
-        return _hwnd
+        return 0
+    alle = [h for h in winapi.fenster_liste(nur_sichtbare=False)
+            if winapi.fenster_pid(h) in pids and winapi.fenster_klasse(h) == "Chrome_WidgetWin_1"
+            and not winapi.hat_besitzer(h) and winapi.fenster_titel(h)]
+    if not alle:                                         # steckt sie im Halter (bei T eingebettet)? Nicht verlieren –
+        alle = [h for h in _kinder_im_halter() if winapi.fenster_pid(h) in pids]   # sonst startet ein zweiter
+    if len(alle) > 1 and not angemeldet_zeigen:
+        # Wunsch 20.12.: nie doppelte Karten-Fenster – die übrigen zu (beim Anmelden nicht: dort können Login-Popups
+        # offen sein)
+        for weg in alle[1:]:
+            winapi.schliessen(weg)
+        protokoll(f"Karte: {len(alle) - 1} doppelte(s) Fenster geschlossen")
+    _hwnd = alle[0] if alle else 0
+    return _hwnd
 
 
 def _kinder_im_halter() -> list:
@@ -261,6 +277,16 @@ def starten() -> int:
             return 0
         _startet = True
     try:
+        if _prozesse():
+            # Wunsch 20.12.: Läuft der Browser mit dem Karten-Profil schon (Fenster kommt gleich / wurde gerade zu),
+            # nicht sofort nochmal starten – sonst gibt es zwei Fenster. Erst nach 4 s ohne Fenster neu öffnen.
+            ende = zeit.jetzt() + 4000
+            while zeit.jetzt() < ende:
+                h = fenster()
+                if h:
+                    verstecken(h)
+                    return h
+                zeit.schlafen(250)
         vorher = winapi.vordergrund()
         x, y = _versteck_lage()
         args = [f"--user-data-dir={profil()}", f"--app={link()}", f"--window-size={BREITE},{HOEHE}",
@@ -427,7 +453,10 @@ def sichtbar_leer() -> bool:
 
 
 def neu_laden() -> int:
-    """Karten-Browser neu starten (= Seite frisch geladen; ohne Entwickler-Zugang geht Neuladen nur so)."""
+    """Karten-Browser neu starten (= Seite frisch geladen; ohne Entwickler-Zugang geht Neuladen nur so).
+    Im Hintergrund aufrufen – nie aus dem Oberflächen-Thread."""
+    if beschaeftigt():
+        return 0
     protokoll("Karte: Seite zeigt nichts – lade neu")
     beenden()
     zeit.schlafen(400)
@@ -441,7 +470,8 @@ def unter_maus(x: int, y: int) -> bool:
 
 
 def anmelden() -> bool:
-    """Zum Anmelden / Einrichten: mitten auf den Hauptbildschirm, mit Taskleisten-Knopf, nach vorne."""
+    """Zum Anmelden / Einrichten: mitten auf den Hauptbildschirm, mit Taskleisten-Knopf, nach vorne.
+    Fertig: im Hub „✓ Fertig“ (anmelden_fertig) – oder einfach den Browser schließen, das merkt ruhen()."""
     global angemeldet_zeigen
     h = fenster() or starten()
     if not h:
@@ -462,9 +492,27 @@ def anmelden() -> bool:
     return True
 
 
+def anmelden_fertig() -> None:
+    """Wunsch 20.12.: „✓ Fertig“ im Hub nach dem Anmelden/Einrichten – die Seite bleibt geladen (kein Neustart),
+    das Fenster geht nur wieder unsichtbar weg. War der Browser schon zu: unsichtbar neu starten."""
+    global angemeldet_zeigen
+    angemeldet_zeigen = False
+    h = fenster()
+    if h:
+        verstecken(h)
+        protokoll("Karte: Anmelden fertig – Karte läuft unsichtbar weiter")
+    else:
+        protokoll("Karte: Anmelden fertig – Browser war zu, starte unsichtbar neu")
+        threading.Thread(target=starten, daemon=True, name="Karte-Start").start()
+
+
 def beenden() -> None:
-    global _hwnd, offen, angemeldet_zeigen
-    with _lock:
+    """Karten-Browser zu. Hält dabei keine Sperre, die der Oberflächen-Thread braucht (siehe _lock)."""
+    global _hwnd, offen, angemeldet_zeigen, _arbeit
+    if _arbeit == "schliesst":
+        return
+    _arbeit = "schliesst"
+    try:
         pids = _prozesse()
         try:
             for k in set(_kinder_im_halter()) | ({_hwnd} if _hwnd and eingebettet(_hwnd) else set()):
@@ -480,19 +528,29 @@ def beenden() -> None:
                 winapi.schliessen(h)
         _hwnd = 0
         offen = angemeldet_zeigen = False
-    if pids:
-        protokoll("Karte: Browser geschlossen")
+        if pids:                                         # warten, bis er wirklich zu ist (sonst startet gleich ein
+            ende = zeit.jetzt() + 5000                   # zweiter in denselben Prozess hinein)
+            while _prozesse() and zeit.jetzt() < ende:
+                zeit.schlafen(200)
+            protokoll("Karte: Browser geschlossen")
+    finally:
+        _arbeit = ""
 
 
 def ruhen(gta_da: bool) -> None:
     """Jeden Takt: läuft GTA und ist die Karte an, den Browser vorab unsichtbar starten (T soll sofort gehen);
     eine Minute nach GTA-Ende wieder schließen. Während du dich anmeldest, bleibt er."""
     global _gta_weg_seit
+    global angemeldet_zeigen
     if not an():
         return
+    if angemeldet_zeigen and not beschaeftigt() and not fenster():
+        # Wunsch 20.12.: beim Anmelden einfach den Browser geschlossen -> als „fertig“ werten, nicht hängen bleiben
+        angemeldet_zeigen = False
+        protokoll("Karte: Anmelde-Fenster geschlossen – Karte startet unsichtbar neu")
     if gta_da:
         _gta_weg_seit = 0.0
-        if not fenster() and not _startet:
+        if not fenster() and not beschaeftigt():
             threading.Thread(target=starten, daemon=True, name="Karte-Start").start()
         return
     if angemeldet_zeigen:

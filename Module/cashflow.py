@@ -167,9 +167,9 @@ def start(nur_einmal: bool = False, nur: str = "") -> bool:
 
 def _sperren(leise: bool = False) -> None:
     """Tastatur-Modus: keine echte Eingabe kommt an – beim GTA-Start und während Run/Anti-AFK,
-    dazwischen frei (Wunsch 12.12.). Esc 1 s halten = pausieren()."""
+    dazwischen frei (Wunsch 12.12.). Esc 1 s halten = esc_abbruch() (Wunsch 20.12.: abbrechen, nie pausieren)."""
     if modus == "tastatur":
-        tasten.kuerzel.sperren("cashflow", pausieren, leise)
+        tasten.kuerzel.sperren("cashflow", esc_abbruch, leise)
 
 
 def _nach_eingaben() -> None:
@@ -188,6 +188,21 @@ def _nach_eingaben() -> None:
             winapi.gta_passiv(zurueck)       # liegt auf dem 2. Monitor -> nur den Fokus zurückgeben
         else:
             winapi.gta_wegpacken(zurueck)
+
+
+def esc_abbruch() -> None:
+    """Wunsch 20.12.: Esc 1 s gehalten = Cashflow ganz normal abbrechen (wie „Stopp“) – nie mehr pausieren.
+    Esc drückt man nur, wenn etwas schiefläuft; ein halb angehaltener Cashflow störte nur (Chat weg …)."""
+    if not aktiv():
+        return
+    protokoll("Cashflow: Esc gehalten – abgebrochen")
+    stopp()
+    try:
+        import winsound
+        winsound.Beep(880, 110)          # Ton runter = abgebrochen (GTA ist vorne, kein Fenster)
+        winsound.Beep(587, 180)
+    except Exception:
+        pass
 
 
 def pausieren() -> None:
@@ -1204,12 +1219,51 @@ def taste(name: str, halten: float, warten: float) -> None:
             abbruch = True
             return
         k = KEY[name]                    # BlockInput hält durchgang() den ganzen Run über
+        if name == "Down":               # Wunsch 20.12.: Runter nur antippen – länger gehalten springt die Markierung
+            halten = min(halten, RUNTER_HALTEN)
         eingabe.send(k, False)
         zeit.schlafen(halten)
         eingabe.send(k, True)
     if sequenz_aktiv:
         schritt_nr += 1
     _warten(warten)
+    if sequenz_aktiv and modus == "tastatur" and name in RUHIG_NACH and warten >= RUHIG_AB:
+        _bis_ruhig(RUHIG_EXTRA)
+
+
+RUNTER_HALTEN = 15               # ms: Runter nur antippen (Wunsch 20.12.: „hält Tasten zu lange“)
+RUHIG_NACH = ("Enter", "BackSpace", "Right")    # danach wechselt GTA das Menü
+RUHIG_AB = 500                   # nur nach Tasten mit so langer Pause (Menü-Wechsel, Laden)
+RUHIG_EXTRA = 1200               # ms: höchstens so lange zusätzlich warten, bis das Bild ruhig ist
+RUHIG_GRENZE = 2.5               # mittlere Bildänderung (0–255), ab der das Bild noch „unruhig“ ist
+
+
+def _bis_ruhig(limit: float) -> None:
+    """Wunsch 20.12. („Wartezeit wichtiger, lieber mit Bilderkennung“): Nach der festen Pause zusätzlich warten,
+    bis GTA mit dem Menü-Wechsel fertig ist – zweimal hintereinander kaum Änderung im GTA-Bild (PrintWindow,
+    also unabhängig vom Chat darüber). Ist GTA schon fertig, kostet das nur ein, zwei Bilder (~0,1 s).
+    Lahmt GTA (Laden, Ruckler), wartet der Run so lange mit, statt ins Leere zu tippen."""
+    h = _gta()
+    if not h:
+        return
+    ende = zeit.jetzt() + limit
+    letztes, ruhig, warten_lang = None, 0, False
+    while not abbruch and zeit.jetzt() < ende:
+        b = bild.fenster(h)
+        if b is None:
+            return
+        klein = b.bgra[::16, ::16, :3].astype("int16")
+        if letztes is not None and letztes.shape == klein.shape:
+            if float(abs(klein - letztes).mean()) < RUHIG_GRENZE:
+                ruhig += 1
+                if ruhig >= 2:
+                    break
+            else:
+                ruhig, warten_lang = 0, True
+        letztes = klein
+        zeit.schlafen(60)
+    if warten_lang:
+        _merken("", 0, 0)
 
 
 def _merken(name: str, halten: float, warten: float) -> None:

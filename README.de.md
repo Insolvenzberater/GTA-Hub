@@ -166,7 +166,7 @@ py -3.12 -m venv .venv
 | F8 | Cashflow einmal einsammeln, wie der Knopf „Einmal einsammeln“ (nur mit GTA vorne; Ton hoch = geht los, doppelt = noch nicht fällig, Erinnerung gestellt; tief = geht gerade nicht) |
 | F9 | Anti-Save an/aus (Ton hoch = an, runter = aus, tief = Fehler) |
 | F2 | Panik, solange Arena-Grind läuft: GTA + Skript zu |
-| Esc 1 s halten | Laufendes Skript anhalten bzw. beenden – solange Maus und Tastatur gesperrt sind |
+| Esc 1 s halten | Laufendes Skript abbrechen – solange Maus und Tastatur gesperrt sind |
 | Umschalt+F11 | Hub öffnen bzw. wieder weg und zurück zu GTA |
 | Umschalt+F12 | Hub neu starten (nicht, während etwas läuft) |
 
@@ -196,8 +196,8 @@ py -3.12 -m venv .venv
 Solange ein Skript Tasten an GTA schickt (Arena-Grind, ein Cashflow-Durchgang, die Anti-AFK-Bewegung, Autos,
 Debug-Test), kommt keine echte Taste und keine Mausbewegung an – du kannst es nicht aus Versehen stören. Nur
 was der Hub selbst schickt, geht durch. In den Wartezeiten dazwischen sind Maus und Tastatur frei.
-**Esc 1 Sekunde halten** gibt alles frei: Cashflow pausiert (Umschalt+F11 → „Fortsetzen“ macht mit der
-Restzeit weiter), Arena-Grind wird beendet. Strg+Alt+Entf geht immer.
+**Esc 1 Sekunde halten** gibt alles frei und bricht ab: Cashflow wird ganz normal gestoppt (nicht pausiert),
+Arena-Grind wird beendet. Strg+Alt+Entf geht immer.
 
 </details>
 

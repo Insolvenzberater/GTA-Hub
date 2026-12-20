@@ -1063,6 +1063,12 @@ class HubFenster(QWidget):
         self.cr_c_meldung.setzen(crew.commend_meldung)
         ka = karte.an()
         self.cr_kt.setzen(ue("●  Karten-Overlay an") if ka else ue("○  Karten-Overlay aus"))
+        if karte.angemeldet_zeigen:                      # Wunsch 20.12.: Anmelden mit „Fertig“ abschließen
+            self.cr_karte_login.setzen(ue("✓  Fertig"))
+            self.cr_karte_login.farbe(F.WEISS, F.BTN_START)
+        else:
+            self.cr_karte_login.setzen(ue("🔑  Anmelden"))
+            self.cr_karte_login.farbe(F.TEXT, F.BTN_NORM)
         self.cr_kt.farbe(F.TUERKIS if ka else F.GEDIMMT, F.TUERKIS_BG if ka else F.BG2)
         self.cr_c_meldung.farbe({"ok": F.GRUEN, "warn": F.GELB, "fehler": F.ROT}.get(crew.commend_art, F.GEDIMMT))
         # Kanal-Spiegel
@@ -1240,8 +1246,20 @@ class HubFenster(QWidget):
         self.hub.gta_exklusiv = False
         self.aktualisieren()
 
+    def _karte_wartet(self) -> bool:
+        """Wunsch 20.12.: Karten-Knöpfe sicher gegen Doppelklicks – solange der Karten-Browser startet/schließt,
+        passiert nichts (sonst gäbe es doppelte Fenster)."""
+        jetzt = time.monotonic()
+        if karte.beschaeftigt() or jetzt - getattr(self, "_karte_klick_t", 0.0) < 1.0:
+            self.hub.info(ue("Karten-Browser ist gerade beschäftigt – kurz warten"), 2500)
+            return True
+        self._karte_klick_t = jetzt
+        return False
+
     def crew_karte_klick(self) -> None:
         """Wunsch 20.12.: schaltet das ganze Modul – Karte bei T, Minimap und Karten-Browser."""
+        if self._karte_wartet():
+            return
         karte.an_setzen(not karte.an())
         if karte.an() and gta.gta_da():
             threading.Thread(target=karte.starten, daemon=True, name="Karte-Start").start()
@@ -1250,13 +1268,20 @@ class HubFenster(QWidget):
         self.aktualisieren()
 
     def crew_karte_login(self) -> None:
+        if karte.angemeldet_zeigen:                      # Wunsch 20.12.: zweiter Klick = „✓ Fertig“
+            karte.anmelden_fertig()
+            crew._setzen(ue("Karte übernommen – sie läuft jetzt unsichtbar und geht mit T auf"), "ok")
+            self.aktualisieren()
+            return
+        if self._karte_wartet():
+            return
         if not karte.an():
             karte.an_setzen(True)
         if winapi.gta_aktiv():
             crew._setzen(ue("Erst aus GTA heraus (Alt+Tab) – das Fenster käme sonst über GTA"), "warn")
             return
         threading.Thread(target=karte.anmelden, daemon=True, name="Karte-Anmelden").start()
-        crew._setzen(ue("Karte geht auf – auf der Webseite anmelden, dann einfach schließen oder offen lassen"), "ok")
+        crew._setzen(ue("Karte geht auf – auf der Webseite anmelden und einrichten, dann hier „✓ Fertig“"), "ok")
         self.aktualisieren()
 
     def crew_commend_klick(self, senden: bool = False) -> None:
@@ -1271,13 +1296,18 @@ class HubFenster(QWidget):
     def crew_karte_bereich(self) -> None:
         """Wunsch 19.12.: sichtbaren Bereich + Minimap-Ausschnitt nur noch hier einstellen (nicht im Spiel)."""
         from .kartenwahl import KartenDialog
-        if not karte.an():
-            karte.an_setzen(True)
         alt = getattr(self, "_karten_dialog", None)
         if alt is not None and alt.isVisible():
             alt.raise_()
             alt.activateWindow()
             return
+        if karte.angemeldet_zeigen:
+            self.hub.info(ue("Erst das Anmelden mit „✓ Fertig“ abschließen"), 3000)
+            return
+        if self._karte_wartet():
+            return
+        if not karte.an():
+            karte.an_setzen(True)
         self._karten_dialog = KartenDialog(self)
         self._karten_dialog.show()
         self.aktualisieren()
@@ -3518,7 +3548,7 @@ class HubFenster(QWidget):
         elif hoch and tastatur:
             h, hf = ue("Maus und Tastatur sind gesperrt – Esc 1 Sekunde halten = Stopp."), F.GELB
         elif lauf and tastatur and (cashflow.sequenz_aktiv or cashflow.afk_aktiv or cashflow.fenster_aktiv):
-            h, hf = ue("Maus und Tastatur sind gesperrt – Esc 1 Sekunde halten = Pause."), F.GELB
+            h, hf = ue("Maus und Tastatur sind gesperrt – Esc 1 Sekunde halten = Abbrechen."), F.GELB
         elif gtafenster.laeuft == "raus":
             h, hf = ue("Maus und Tastatur sind kurz gesperrt – GTA geht zurück ins Vollbild. "
                        "Esc 1 Sekunde halten = abbrechen."), F.GELB
@@ -4047,7 +4077,7 @@ class Hub(QObject):
     def kanal_overlay(self) -> None:
         """Crew-Kanal über GTA: nur wenn eingeschaltet, GTA (oder die T-Eingabe) vorne ist und kein Skript freie
         Sicht auf GTA braucht (platz_machen)."""
-        soll = kanal.an() and kanal.overlay_an() and not self.vorher
+        soll = kanal.an() and kanal.overlay_an() and not self.bildschirm_wird_gelesen()
         g = 0
         if soll:
             vorne = winapi.vordergrund()
@@ -4100,8 +4130,11 @@ class Hub(QObject):
         if not karte.an():
             return
         if not karte.fenster():
-            threading.Thread(target=karte.starten, daemon=True, name="Karte-Start").start()
+            if not karte.beschaeftigt():
+                threading.Thread(target=karte.starten, daemon=True, name="Karte-Start").start()
             return
+        if karte.angemeldet_zeigen or karte.beschaeftigt():
+            return                                       # Wunsch 20.12.: beim Anmelden/Starten nicht über GTA ziehen
         self._karte_r = r
         karte.halter = self.karten_halter.hwnd()          # Qt kann das Fenster neu anlegen – immer das aktuelle
         if karte.ueber_gta(r):
@@ -4554,6 +4587,12 @@ class Hub(QObject):
         if self.vorher["overlay"]:
             self.overlay.hide()
         self.antisave_overlay()
+
+    def bildschirm_wird_gelesen(self) -> bool:
+        """Wunsch 20.12.: Der Chat stört den Cashflow nicht – dessen Texterkennung fotografiert das GTA-Fenster selbst
+        (PrintWindow), nicht den Bildschirm. Weg muss der Chat nur, wenn wirklich der Bildschirm gelesen wird:
+        beim GTA-Start und im Arena War."""
+        return bool(self.vorher) and (cashflow.hochfahren or gtastart.laeuft or arenagrind.laeuft())
 
     def platz_zurueck(self) -> None:
         if not self.vorher or cashflow.aktiv() or arenagrind.laeuft():

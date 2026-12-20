@@ -34,6 +34,7 @@ ERWAEHNUNG = "7FB2FF"                            # @Erwähnungen hellblau (Wunsc
 ERWAEHNUNG_GRUND = "4F8DFF"                      # Wunsch 20.12.: Pille – zartes Blau, Rand in ERWAEHNUNG
 ERWAEHNUNG_TEXT = "FFFFFF"                       # weiße Schrift mit Kontur – auf hellem und dunklem Grund lesbar
 ERWAEHNUNG_DECKUNG = 150                         # Füllung der Pille (0–255): durchscheinend, nicht „Superhelden-Blau“
+ERWAEHNUNG_STIL = "glas"                         # Wunsch 20.12.: wie die Commend-Karte – "glas", "glas_at" oder "voll"
 
 
 HELL_MIN = 170                                   # so hell muss ein Name mindestens sein (mit schwarzer Kontur über GTA)
@@ -219,11 +220,62 @@ def pille_malen(p: QPainter, r: QRectF, f1: str, f2: str, alpha: int = 235, rand
     p.drawRoundedRect(r, r.height() / 2, r.height() / 2)
 
 
-def umbrechen(woerter: list, fm: QFontMetricsF, breite: float) -> list:
-    """[(Wort, Farbe)] -> Zeilen [[(Wort, Farbe)], …] (Leerzeichen gehören an die Wörter; zu lange Wörter teilen)."""
+def erw_pille_malen(p: QPainter, r: QRectF, tt, s: float) -> None:
+    """@Erwähnung (Wunsch 20.12.: „wie die Commend-Karte“ – die mag er): deckendes dunkles Glas, oben ein Hauch heller,
+    Rahmen mit Farbverlauf Blau -> Türkis, leiser Farbschein von links; Schrift klar ohne Kontur.
+    Stil "glas_at": das „@“ im Verlauf, der Name weiß. "voll": satter, deckender Verlauf mit weißer Schrift."""
+    rund = r.height() / 2
+    rr = r.adjusted(0.6, 0.6, -0.6, -0.6)
+    f1, f2 = "5B9BFF", TUERKIS
+    if ERWAEHNUNG_STIL == "voll":
+        g = QLinearGradient(rr.left(), 0, rr.right(), 0)
+        g.setColorAt(0, QColor("#3E7BFA"))
+        g.setColorAt(1, QColor("#1FB5D6"))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QBrush(g))
+        p.drawRoundedRect(rr, rund, rund)
+        glanz = QLinearGradient(0, rr.top(), 0, rr.bottom())        # oben ein Hauch Glanz
+        glanz.setColorAt(0, QColor(255, 255, 255, 60))
+        glanz.setColorAt(0.5, QColor(255, 255, 255, 0))
+        p.setBrush(QBrush(glanz))
+        p.drawRoundedRect(rr, rund, rund)
+        schrift(p, tt.x, tt.y, tt.text, tt.font, "FFFFFF")
+        return
+    g = QLinearGradient(0, rr.top(), 0, rr.bottom())
+    g.setColorAt(0, QColor(34, 41, 54, 240))
+    g.setColorAt(1, QColor(13, 16, 23, 245))
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QBrush(g))
+    p.drawRoundedRect(rr, rund, rund)
+    schein = QLinearGradient(rr.left(), 0, rr.right(), 0)
+    schein.setColorAt(0, farbe_a(f1, 70))
+    schein.setColorAt(1, farbe_a(f2, 10))
+    p.setBrush(QBrush(schein))
+    p.drawRoundedRect(rr, rund, rund)
+    rg = QLinearGradient(rr.left(), 0, rr.right(), 0)
+    rg.setColorAt(0, farbe_a(f1, 245))
+    rg.setColorAt(1, farbe_a(f2, 215))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.setPen(QPen(QBrush(rg), max(1.2, 1.5 * s)))
+    p.drawRoundedRect(rr, rund, rund)
+    if ERWAEHNUNG_STIL == "glas_at" and tt.text.startswith("@"):
+        fm = QFontMetricsF(tt.font)
+        schrift(p, tt.x, tt.y, "@", tt.font, "7FC4FF")
+        schrift(p, tt.x + fm.horizontalAdvance("@"), tt.y, tt.text[1:], tt.font, "FFFFFF")
+    else:
+        schrift(p, tt.x, tt.y, tt.text, tt.font, "EAF3FF")
+
+
+def umbrechen(woerter: list, fm: QFontMetricsF, breite: float, mass=None) -> list:
+    """[(Wort, Farbe)] -> Zeilen [[(Wort, Farbe)], …] (Leerzeichen gehören an die Wörter; zu lange Wörter teilen).
+    mass(wort, farbe) -> Breite oder None: Wörter, die anders gezeichnet werden (Wunsch 20.12.: @Erwähnungs-Pillen
+    sind breiter als der Text – sonst ragte der Rest der Zeile über den Rand)."""
+    def miss(wort, farbe):
+        m = mass(wort, farbe) if mass is not None else None
+        return fm.horizontalAdvance(wort) if m is None else m
     zeilen, zeile, w = [], [], 0.0
     for wort, farbe in woerter:
-        b = fm.horizontalAdvance(wort)
+        b = miss(wort, farbe)
         if b > breite:                                  # Riesenwort (Link …): zeichenweise
             stueck = ""
             for ch in wort:
@@ -233,12 +285,12 @@ def umbrechen(woerter: list, fm: QFontMetricsF, breite: float) -> list:
                     zeilen.append(zeile)
                     zeile, w, stueck = [], 0.0, ""
                 stueck += ch
-            wort, b = stueck, fm.horizontalAdvance(stueck)
-        if w + fm.horizontalAdvance(wort.rstrip()) > breite and zeile:
+            wort, b = stueck, miss(stueck, farbe)
+        if w + miss(wort.rstrip(), farbe) > breite and zeile:
             zeilen.append(zeile)
             zeile, w = [], 0.0
             wort = wort.lstrip()
-            b = fm.horizontalAdvance(wort)
+            b = miss(wort, farbe)
         zeile.append((wort, farbe))
         w += b
     if zeile:
@@ -590,7 +642,7 @@ class ChatOverlay(QWidget):
             self._bcache, self._bgeo = {}, (w, s)
         self._f = {"text": gta_schrift(17 * s), "name": gta_schrift(16 * s, "fett"), "zeit": gta_schrift(12.5 * s),
                    "klein": gta_schrift(13.5 * s), "chip": gta_schrift(11.5 * s, "kopf"), "kopf": gta_schrift(13 * s, "kopf"),
-                   "erw": gta_schrift(15.5 * s)}
+                   "erw": gta_schrift(15 * s, "fett")}
         links, rechts = 16 * s, 6 * s
         # Wunsch 18.12.: eine lange Nachricht soll den Chat nicht breit machen – sie bricht lieber um
         breite = (w - links - rechts) * self.TEXT_BREITE
@@ -769,13 +821,20 @@ class ChatOverlay(QWidget):
                 y += fk.descent()
                 zeilen_n += 1
                 continue
-            alle = umbrechen(woerter(z), ft, breite)
+            fmc = QFontMetricsF(f["erw"])
+
+            def pille(w_, fb_):                          # Breite einer @Erwähnungs-Pille samt Abstand (wie unten)
+                if fb_ != ERWAEHNUNG or not w_.strip() or any(e for _t, e in _teile(w_)):
+                    return None
+                return 1 * s + fmc.horizontalAdvance(w_.strip()) + 16 * s + (ft.horizontalAdvance(" ") if w_.endswith(" ") else 0)
+            alle = umbrechen(woerter(z), ft, breite - 3 * s, pille)   # 3 px Rand: Kontur der Schrift
             if kurz and zeilen_n + len(alle) > self.MAX_ZEILEN:
                 # Wunsch 18.12.: seltene lange Nachrichten nicht endlos – Rest mit „…“ (mit T steht alles da)
                 alle = alle[:max(1, self.MAX_ZEILEN - zeilen_n)]
                 letzte = list(alle[-1])
                 fb0 = letzte[-1][1] if letzte else "FFFFFF"
-                while letzte and sum(ft.horizontalAdvance(w_) for w_, _f in letzte) + ft.horizontalAdvance(" …") > breite:
+                while letzte and sum(pille(w_, f_) or ft.horizontalAdvance(w_) for w_, f_ in letzte) \
+                        + ft.horizontalAdvance(" …") > breite:
                     letzte.pop()
                 letzte.append(("…", fb0))
                 alle[-1] = letzte
@@ -1156,10 +1215,7 @@ class ChatOverlay(QWidget):
                 q.setBrush(QBrush(g))
                 q.drawPath(pfad.simplified())
             elif t[0] == "erw":                                    # @Erwähnung: Chip wie „EINLADUNG“
-                # Wunsch 20.12.: schlichte runde Pille wie die @-Vorschläge beim Tippen – zartes Blau, feiner Rand
-                pille_malen(q, t[1], ERWAEHNUNG_GRUND, hell(ERWAEHNUNG_GRUND, 0.25).name()[1:], ERWAEHNUNG_DECKUNG,
-                            rand=ERWAEHNUNG)
-                text_malen(q, t[2], self._s, 0.8)
+                erw_pille_malen(q, t[1], t[2], self._s)
             elif t[0] == "chip":
                 pille_malen(q, t[1], t[2], hell(t[2], 0.35).name()[1:], 230)
                 tt = t[3]

@@ -162,7 +162,7 @@ py -3.12 -m venv .venv
 | F8 | Collect cashflow once, like the “Collect once” button (only while GTA is in front; rising tone = starts, double beep = not due yet, a reminder is set; low = busy) |
 | F9 | Anti-Save on/off (rising tone = on, falling = off, low = error) |
 | F2 | Panic while Arena Grind runs: closes GTA + script |
-| Hold Esc for 1 s | Pause or stop the running script – while mouse and keyboard are locked |
+| Hold Esc for 1 s | Abort the running script – while mouse and keyboard are locked |
 | Shift+F11 | Open the hub, or hide it and go back to GTA |
 | Shift+F12 | Restart the hub (not while something runs) |
 
@@ -193,8 +193,8 @@ py -3.12 -m venv .venv
 
 While a script sends keys to GTA (Arena Grind, a Cashflow run, the anti-AFK move, Cars, a Debug test), real
 keys and mouse movement are blocked, so you can't disturb it by accident – only what the hub sends gets
-through. In the waits in between, mouse and keyboard are free. **Hold Esc for 1 second** to unlock: Cashflow
-pauses (Shift+F11 → *Resume* continues with the remaining time), Arena Grind stops. Ctrl+Alt+Del always works.
+through. In the waits in between, mouse and keyboard are free. **Hold Esc for 1 second** to unlock and abort: Cashflow
+stops normally (it is not paused), Arena Grind stops. Ctrl+Alt+Del always works.
 
 </details>
 
