@@ -4092,6 +4092,10 @@ class Hub(QObject):
             self._karte_beiwerk(r)
             if self.minimap.isVisible():
                 self.minimap.hide()
+            # Wunsch 20.12.: Seite kurz nach dem Öffnen neu anordnen lassen (sonst stimmt der Ausschnitt manchmal erst
+            # beim zweiten Mal)
+            for ms in (350, 1200):
+                QTimer.singleShot(ms, karte.anstossen)
             # Wunsch 20.12.: zeigt die Karte nach dem Öffnen nur eine leere Fläche -> Seite neu laden
             if not getattr(self, "_karte_neu_geladen", False):
                 QTimer.singleShot(2500, self._karte_pruefen)

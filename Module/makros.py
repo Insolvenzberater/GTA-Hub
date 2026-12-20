@@ -31,6 +31,7 @@ _lock = threading.Lock()
 # gesendeten Befehl 2 s lang kein neues Instant Stop (Spammen der Taste schadet nicht).
 STOPP_PAUSE = 2000               # ms
 _stopp_frei_ab = 0.0
+_stopp_laeuft = False
 
 LISTE = [("F1", "Snack-Menü"), ("F2", "Panzerungs-Menü"), ("F3", "Auto einlagern"),
          ("F5", "Sparrow bestellen"), ("F6", "Sparrow einlagern"), ("M4 · Home", "GTA Instant Stop")]
@@ -75,24 +76,41 @@ def makro(nr: int) -> None:
         signale.info(ue("Cashflow kassiert gerade – Makro übersprungen"))
         protokoll("Makro: übersprungen – Cashflow kassiert gerade")
         return
-    global _stopp_frei_ab
+    if nr == 6:
+        _stopp_ausfuehren()
+        return
     with _lock:
         if laeuft:                       # läuft schon eins: nie doppelt
             protokoll("Makro: übersprungen – läuft gerade noch")
-            return
-        if nr == 6 and zeit.jetzt() < _stopp_frei_ab:
-            protokoll(f"Makro: Instant Stop gesperrt – noch {(_stopp_frei_ab - zeit.jetzt()) / 1000:.1f} s Pause")
             return
         laeuft = True
     abbruch = False
     eingabe.hohe_prioritaet()            # nichts darf die Haltezeiten verlängern
     try:
-        {1: snack, 2: makro2, 3: einlagern, 4: sparrow_bestellen, 5: sparrow_einlagern, 6: instant_stop}[nr]()
+        {1: snack, 2: makro2, 3: einlagern, 4: sparrow_bestellen, 5: sparrow_einlagern}[nr]()
     finally:
         winapi.eingaben_sperren(False)
-        if nr == 6:                      # Pause zählt ab dem letzten gesendeten Befehl
-            _stopp_frei_ab = zeit.jetzt() + STOPP_PAUSE
         laeuft = False
+
+
+def _stopp_ausfuehren() -> None:
+    """Wunsch 20.12.: Instant Stop sperrt NUR sich selbst (nie doppelt, 2 s Pause nach dem letzten Befehl) – keine
+    anderen Tasten, keine anderen Makros, keine Eingabesperre. Darum eigene Sperre statt „laeuft“."""
+    global _stopp_laeuft, _stopp_frei_ab
+    with _lock:
+        if _stopp_laeuft:
+            protokoll("Makro: Instant Stop übersprungen – läuft gerade noch")
+            return
+        if zeit.jetzt() < _stopp_frei_ab:
+            protokoll(f"Makro: Instant Stop gesperrt – noch {(_stopp_frei_ab - zeit.jetzt()) / 1000:.1f} s Pause")
+            return
+        _stopp_laeuft = True
+    eingabe.hohe_prioritaet()            # nichts darf die Haltezeiten verlängern
+    try:
+        instant_stop()
+    finally:
+        _stopp_frei_ab = zeit.jetzt() + STOPP_PAUSE   # Pause zählt ab dem letzten gesendeten Befehl
+        _stopp_laeuft = False
 
 
 def stopp() -> None:

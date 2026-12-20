@@ -31,8 +31,9 @@ GTA_FARBEN = ("5DB6E5", "72CC72", "F0C850", "EA8E50", "9D86F0", "E0559F", "4DD0C
 TUERKIS, BLAU, GELB, ORANGE, GRUEN, GRAU = "22D3EE", "3B82F6", "FBBF24", "F97316", "72CC72", "A3ADBA"
 WEISS = "F5F7FA"
 ERWAEHNUNG = "7FB2FF"                            # @Erwähnungen hellblau (Wunsch 13.12.) – Rand der Pille
-ERWAEHNUNG_GRUND = "2C64D8"                      # Wunsch 20.12.: sattes Blau – weiße Schrift darauf gut lesbar
-ERWAEHNUNG_TEXT = "FFFFFF"                       # weiße Schrift (dunkel auf Hellblau war schlecht lesbar)
+ERWAEHNUNG_GRUND = "4F8DFF"                      # Wunsch 20.12.: Pille – zartes Blau, Rand in ERWAEHNUNG
+ERWAEHNUNG_TEXT = "FFFFFF"                       # weiße Schrift mit Kontur – auf hellem und dunklem Grund lesbar
+ERWAEHNUNG_DECKUNG = 150                         # Füllung der Pille (0–255): durchscheinend, nicht „Superhelden-Blau“
 
 
 HELL_MIN = 170                                   # so hell muss ein Name mindestens sein (mit schwarzer Kontur über GTA)
@@ -589,7 +590,7 @@ class ChatOverlay(QWidget):
             self._bcache, self._bgeo = {}, (w, s)
         self._f = {"text": gta_schrift(17 * s), "name": gta_schrift(16 * s, "fett"), "zeit": gta_schrift(12.5 * s),
                    "klein": gta_schrift(13.5 * s), "chip": gta_schrift(11.5 * s, "kopf"), "kopf": gta_schrift(13 * s, "kopf"),
-                   "erw": gta_schrift(13.5 * s, "kopf")}
+                   "erw": gta_schrift(15.5 * s)}
         links, rechts = 16 * s, 6 * s
         # Wunsch 18.12.: eine lange Nachricht soll den Chat nicht breit machen – sie bricht lieber um
         breite = (w - links - rechts) * self.TEXT_BREITE
@@ -789,12 +790,12 @@ class ChatOverlay(QWidget):
                         # SemiBold in GROSSBUCHSTABEN, dunkel auf sattem Blau-Verlauf, mittig auf der Zeile
                         fc = f["erw"]
                         fmc = QFontMetricsF(fc)
-                        txt = wort.strip().upper()
-                        cb, ch = fmc.horizontalAdvance(txt) + 14 * s, fmc.height() + 4 * s
+                        txt = wort.strip()               # Wunsch 20.12.: normale Schreibweise, keine GROSSBUCHSTABEN
+                        cb, ch = fmc.horizontalAdvance(txt) + 16 * s, fmc.height() + 2 * s
                         mitte = y - (ft.ascent() - ft.descent()) / 2
                         r = QRectF(x + 1 * s, mitte - ch / 2, cb, ch)
                         base = mitte + (fmc.ascent() - fmc.descent()) / 2
-                        teile.append(("erw", r, _T(r.left() + 7 * s, base, txt, fc, ERWAEHNUNG_TEXT)))
+                        teile.append(("erw", r, _T(r.left() + 8 * s, base, txt, fc, ERWAEHNUNG_TEXT)))
                         x = r.right() + ft.horizontalAdvance(" ")
                         continue
                     for stueck, emo in _teile(wort):
@@ -1155,9 +1156,10 @@ class ChatOverlay(QWidget):
                 q.setBrush(QBrush(g))
                 q.drawPath(pfad.simplified())
             elif t[0] == "erw":                                    # @Erwähnung: Chip wie „EINLADUNG“
-                pille_malen(q, t[1], ERWAEHNUNG_GRUND, hell(ERWAEHNUNG_GRUND, 0.35).name()[1:], 230)
-                tt = t[2]
-                schrift(q, tt.x, tt.y, tt.text, tt.font, tt.farbe)
+                # Wunsch 20.12.: schlichte runde Pille wie die @-Vorschläge beim Tippen – zartes Blau, feiner Rand
+                pille_malen(q, t[1], ERWAEHNUNG_GRUND, hell(ERWAEHNUNG_GRUND, 0.25).name()[1:], ERWAEHNUNG_DECKUNG,
+                            rand=ERWAEHNUNG)
+                text_malen(q, t[2], self._s, 0.8)
             elif t[0] == "chip":
                 pille_malen(q, t[1], t[2], hell(t[2], 0.35).name()[1:], 230)
                 tt = t[3]

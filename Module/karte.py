@@ -394,7 +394,25 @@ def ueber_gta(r, ganz: bool = False) -> bool:
     return True
 
 
-LEER_STREUUNG = 4.0          # so gleichmäßig (Standardabweichung) = nichts gezeichnet (graue/schwarze Fläche)
+def anstossen() -> None:
+    """Wunsch 20.12. (erstes Zuschneiden kam bei T nicht an): Chromium ordnet die Seite nach dem Einhängen/Umstellen
+    manchmal erst beim nächsten Größenwechsel neu an – dann stimmt der Ausschnitt nicht. Kurz 1 px größer und zurück
+    erzwingt das (läuft kurz nach dem Öffnen noch zweimal)."""
+    h = fenster()
+    if not (offen and h and eingebettet(h) and rechteck):
+        return
+    try:
+        _x, _y, b, hh = rechteck
+        k = _skala(h)
+        o, u, l, rr = (int(round(v * k)) for v in schnitt())
+        vb, vh = b + l + rr, hh + o + u
+        _u.SetWindowPos(h, None, -l, -o, vb + 1, vh + 1, 0x0014)
+        _u.SetWindowPos(h, None, -l, -o, vb, vh, 0x0014)
+    except Exception as e:
+        protokoll(f"Karte: Anstoßen ging nicht ({e!r})")
+
+
+LEER_STREUUNG = 4.0         # so gleichmäßig (Standardabweichung) = nichts gezeichnet (graue/schwarze Fläche)
 
 
 def sichtbar_leer() -> bool:
