@@ -103,7 +103,7 @@ text that stays readable on any background.
 | **Macros** | F1 snacks, F2 armor, F3 store car, F5/F6 Sparrow, mouse button 4 (side) or the Home button (Xbox button) on the controller = GTA instant stop. Only active while GTA runs. |
 | **Fullscreen / Window** | One click switches GTA between borderless fullscreen and a 1024 × 768 window (through GTA's own menu). |
 | **Mute / minimize GTA** | Buttons in the sidebar – mute affects only GTA, in the Windows volume mixer. |
-| **Settings** | Three tiles with a preview: GTA graphics, every value of your `settings.xml` (kept safe in the hub and restored after every hub start) and the hub itself. Drag the hub window's edge to any size, or pick 860 × 620, 1600 × 900 or 1920 × 1080. |
+| **Settings** | Three tiles with a preview: GTA graphics, every value of your `settings.xml` (kept safe in the hub and restored after every hub start) and the hub itself. The hub window has its own title bar (drag it, double-click = maximize); drag its edge to any size, or pick 860 × 620, 1600 × 900 or 1920 × 1080. |
 | **Updates** | The version badge on the left checks every hour and every time you switch to the hub (at most every 10 minutes). Green = up to date, yellow = update available, one click installs it. |
 
 <details>
@@ -111,7 +111,8 @@ text that stays readable on any background.
 
 All three live in the **Scripts** tab. Cashflow and Arena Grind automate GTA Online while you're away from the
 keyboard, Anti-Save is an exploit. That's against Rockstar's terms of service – use at your own risk. Arena Grind
-and Anti-Save are filed there as “paused”, but you can still open and start them.
+and Anti-Save are filed there as work in progress (“WIP”), but you can still open and start them. Controller mode
+(Cashflow through a virtual Xbox controller instead of the keyboard) has its own tile there.
 
 - **Cashflow** (needs GTA+): every 50 minutes it sends out your staff, empties the safes and prevents the AFK
   kick. Empty safes and busy staff are spotted with text recognition and skipped. GTA only comes to the front

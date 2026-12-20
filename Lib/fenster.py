@@ -24,7 +24,8 @@ from .version import VERSION
 from .chatoverlay import CommendMeldung, InfoMeldung, KartenGriff, KartenHalter, ChatEingabe, ChatOverlay, KartenLeiste, Minimap, schluessel as chat_schluessel
 from .protokoll import protokoll
 from .sprache import ue
-from .karten import Karte, Kachel, Knopf, Marke, Navigation, Schalter, Taste, TastenKachel, beschriften
+from .karten import (Griff, Karte, Kachel, Knopf, ListenTafel, Navigation, Schalter, Taste, TastenKachel, TastenTafel,
+                     Titelleiste, beschriften)
 from .ui import (F, Balken, Feld, Liste, MonitorAnsicht, StringFeld, Text, auswahl, dunkel, frage, hinweis, schrift,
                  zeilenhoehe)
 
@@ -35,6 +36,7 @@ GAP = 11
 
 
 MIN_B, MIN_H = GROESSEN["klein"]
+TB = 32                                  # 1.1.1: Höhe der eigenen Titelleiste (über dem Layout)
 
 
 def stufe(b: int, h: int) -> str:
@@ -883,14 +885,15 @@ class TippFilter(QObject):
 
 class HubFenster(QWidget):
     def __init__(self, hub: "Hub", seite: str = "", es_tab: str = "start"):
-        super().__init__(None, Qt.WindowType.Window | Qt.WindowType.WindowMinimizeButtonHint
-                         | Qt.WindowType.WindowCloseButtonHint)
+        super().__init__(None, Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint
+                         | Qt.WindowType.WindowMinimizeButtonHint)
         self.hub = hub
         self.setWindowTitle("GTA Hub")
         self.setWindowIcon(hub.icon)
         winapi.logo_setzen(int(self.winId()), pfade.ICON)     # Taskleiste: Logo statt Python-Symbol
-        self.resize(BREITE, HOEHE)                       # 1.1.0: frei ziehbar – baut sich beim Loslassen neu auf
-        self.setMinimumSize(MIN_B, MIN_H)
+        self.resize(BREITE, HOEHE + TB)                  # 1.1.0: frei ziehbar – baut sich beim Loslassen neu auf
+        self.setMinimumSize(MIN_B, MIN_H + TB)
+        self._rahmen_stil()
         self._groesse_uhr = QTimer(self)
         self._groesse_uhr.setSingleShot(True)
         self._groesse_uhr.setInterval(350)
@@ -916,6 +919,7 @@ class HubFenster(QWidget):
         self._seite_konten()
         self._seite_einstellungen()
         self._seite_debug()
+        self._titel_bauen()
         # Wunsch 14.12.: beim allerersten Start die Konten-Übersicht, danach die zuletzt offene Seite
         if not seite:
             seite = ini.lesen(pfade.daten("hub.ini"), "Fenster", "Seite", "konten")
@@ -928,12 +932,32 @@ class HubFenster(QWidget):
            None, ("debug", "Debug", "🛠️"), ("einstellungen", "Einstellungen", "⚙️"))
     NAV_ZU = {"cashflow": "skripte", "arena": "skripte", "antisave": "skripte"}   # Unterseiten -> Eintrag
 
+    def _rahmen_stil(self) -> None:
+        """Ohne Windows-Rahmen: trotzdem Minimieren über die Taskleiste, Win+Pfeiltasten und runde Ecken (Win 11)."""
+        try:
+            import ctypes
+            h = int(self.winId())
+            u = ctypes.windll.user32
+            st = u.GetWindowLongW(h, -16)
+            u.SetWindowLongW(h, -16, st | 0x00020000 | 0x00010000)        # WS_MINIMIZEBOX | WS_MAXIMIZEBOX
+            ctypes.windll.dwmapi.DwmSetWindowAttribute(h, 33, ctypes.byref(ctypes.c_int(2)), 4)
+        except Exception:
+            pass
+
+    def _titel_bauen(self) -> None:
+        """1.1.1: alles um die Titelleiste nach unten, oben Logo + „GTA HUB“ und — ▢ ✕ (ersetzt die Windows-Leiste)."""
+        for w in self.findChildren(QWidget, "", Qt.FindChildOption.FindDirectChildrenOnly):
+            w.move(w.x(), w.y() + TB)
+        self.titelleiste = Titelleiste(self, TB)
+        self.sync_kreis.move(152, (TB - self.sync_kreis.height()) // 2)
+        self.sync_kreis.raise_()
+        self.griffe = [Griff(self, a) for a in ("l", "r", "o", "u", "lo", "ro", "lu", "ru")]
+        Griff.legen(self.griffe, self.width(), self.height(), not self.isMaximized())
+
     def _seitenleiste(self) -> None:
         """1.1.0: Marke, Konto-Karte (Klick = Konten), Navigation, GTA-Karte, Version, kleine Schalter."""
         d = je(0, 12)
-        Marke(self, 18, 20 + d, 26)
-        Text(self, 52, 20 + d, 120, 26, "GTA HUB", groesse=13, gewicht=800, fg=F.TEXT, mitte=True)
-        ky = 60 + d
+        ky = 10 + d
         self.ko_box = Karte(self, 12, ky, 160, 58, klickbar=True, rund=12)
         self.ko_box.geklickt.connect(lambda: self.seite_zeigen("konten"))
         self.ko_label = beschriften(self.ko_box, 12, 9, 120, None, ue("STEAM-KONTO"), groesse=7, gewicht=700, fg=F.LEISE)
@@ -945,7 +969,7 @@ class HubFenster(QWidget):
         Text(self, 184, 0, 1, HOEHE, "", bg=F.LINIE)                    # Trennlinie
 
         # GTA: starten / schließen / Fenster-Modus – als eine Karte
-        gy = HOEHE - 292
+        gy = HOEHE - 258
         self.gta_karte = Karte(self, 12, gy, 160, 142, rund=12)
         beschriften(self.gta_karte, 12, 9, 60, None, "GTA", groesse=7, gewicht=700, fg=F.LEISE)
         self.gta_status = beschriften(self.gta_karte, 60, 8, 88, None, "", groesse=8, gewicht=700, fg=F.LEISE,
@@ -976,13 +1000,10 @@ class HubFenster(QWidget):
         self.gta_fen.geklickt.connect(lambda: self.hub.gta_modus_klick("fenster"))
 
         # Versions-Plakette: grün = aktuell, gelb = Update da (mit Knopf)
-        self.version_plakette = VersionsPlakette(self, 12, HOEHE - 140, 160, 30)
+        self.version_plakette = VersionsPlakette(self, 12, HOEHE - 106, 160, 30)
         self.version_plakette.update_klick.connect(self.hub.update_klick)
         self.version_plakette.klick.connect(lambda: self.seite_zeigen("einstellungen"))
         self._upd_anzeige = "aus"                         # letzter fertiger Stand (während „sucht“ stehen lassen)
-        self.pad_status = Knopf(self, 12, HOEHE - 100, 160, 26, "", groesse=8, gewicht=600, fg=F.GEDIMMT, bg=F.BG2,
-                                ausrichtung="mitte", mitte=True)
-        self.pad_status.geklickt.connect(self.hub.controller_klick)
         self.oben = Knopf(self, 12, HOEHE - 68, 88, 26, "", groesse=8, gewicht=600, fg=F.GEDIMMT, bg=F.BG2,
                           ausrichtung="mitte", mitte=True)
         self.oben.geklickt.connect(self.oben_klick)
@@ -991,7 +1012,7 @@ class HubFenster(QWidget):
         self.sprache_en = Knopf(self, 140, HOEHE - 68, 32, 26, "EN", groesse=8, gewicht=700, fg=F.GEDIMMT, bg=F.BG2,
                                 ausrichtung="mitte", mitte=True)
         # Sync-Kreis – liegen alle Einstellungen aktuell im Drive? (nur da, wenn die Sicherung an ist)
-        self.sync_kreis = Text(self, 150, 20 + d + 3, 22, None, "⟳", groesse=11, gewicht=700, fg=F.LEISE, ausrichtung="mitte")
+        self.sync_kreis = Text(self, 152, 0, 22, None, "⟳", groesse=11, gewicht=700, fg=F.LEISE, ausrichtung="mitte")
         self.sync_kreis.geklickt.connect(self.hub.sicherung_zeigen)
         self.sync_kreis.setVisible(False)
         self.sprache_de.geklickt.connect(lambda: self.hub.sprache_wechseln("de"))
@@ -1035,9 +1056,8 @@ class HubFenster(QWidget):
         self.cr_kwahl = Knopf(s, ix - s.OX, iy, dw, hf, "", groesse=je(9, 10), gewicht=700, fg=F.TEXT, bg=F.BG2,
                               mitte=True, kuerzen=True)
         self.cr_kwahl.setIndent(14)
+        self.cr_kwahl.pfeil = True                        # Auswahlfeld: Pfeil nach unten + deutlicher Rand
         self.cr_kwahl.geklickt.connect(self.crew_kanal_menue)
-        k_pfeil = s.text(ix + dw - 28, iy, 20, hf, "▾", groesse=11, fg=F.GEDIMMT, mitte=True)
-        k_pfeil.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.cr_kumben = s.knopf(ix + dw + 6, iy, kb, "✎", F.BG2, F.GEDIMMT, hf, je(10, 11))
         self.cr_kumben.geklickt.connect(self.crew_kanal_umbenennen)
         self.cr_kumben.setToolTip(ue("Namen ändern (leer = wieder automatisch aus Discord)"))
@@ -1093,11 +1113,11 @@ class HubFenster(QWidget):
         self.cr_karte_bereich = s.knopf(ix, y + KO, kw, ue("✂  Bereich einstellen"), F.BTN_NORM, F.TEXT, hk2, je(9, 10))
         self.cr_karte_bereich.geklickt.connect(self.crew_karte_bereich)
         self.cr_karte_bereich.setToolTip(ue("Welcher Teil der Webseite bei T zu sehen ist – über einem Bild der ganzen Seite"))
-        self.cr_karte_login = s.knopf(ix + kw + 8, y + KO, iw - kw - 8, ue("🔑  Anmelden"), F.BTN_NORM, F.TEXT, hk2,
-                                      je(9, 10))
+        self.cr_karte_login = s.knopf(ix + kw + 8, y + KO, iw - kw - 8, ue("🌐  Seite einrichten"), F.BTN_NORM, F.TEXT,
+                                      hk2, je(9, 10))
         self.cr_karte_login.geklickt.connect(self.crew_karte_login)
-        self.cr_karte_login.setToolTip(ue("Zeigt die Karte als normales Fenster – dort einmal auf der Webseite anmelden. "
-                                          "Der Login bleibt gespeichert"))
+        self.cr_karte_login.setToolTip(ue("Zeigt die Kartenseite als normales Fenster – dort einrichten (z. B. anmelden, "
+                                          "Karte wählen), dann „Fertig“. Alles bleibt gespeichert"))
         self.cr_karte_link = Feld(s, ix - s.OX, y + KO + hk2 + 6, iw, je(28, 32), groesse=je(8, 10))
         self.cr_karte_link.setStyleSheet(DB_FELD_STIL)
         self.cr_karte_link.setPlaceholderText(ue("Link der Karte (leer = {1})", karte.STANDARD_LINK))
@@ -1245,7 +1265,7 @@ class HubFenster(QWidget):
             self.cr_karte_login.setzen(ue("✓  Fertig"))
             self.cr_karte_login.farbe(F.WEISS, F.BTN_START)
         else:
-            self.cr_karte_login.setzen(ue("🔑  Anmelden"))
+            self.cr_karte_login.setzen(ue("🌐  Seite einrichten"))
             self.cr_karte_login.farbe(F.TEXT, F.BTN_NORM)
         self.cr_c_meldung.farbe({"ok": F.GRUEN, "warn": F.GELB, "fehler": F.ROT}.get(crew.commend_art, F.GEDIMMT))
         # Kanal-Spiegel
@@ -1471,7 +1491,7 @@ class HubFenster(QWidget):
             alt.activateWindow()
             return
         if karte.angemeldet_zeigen:
-            self.hub.info(ue("Erst das Anmelden mit „✓ Fertig“ abschließen"), 3000)
+            self.hub.info(ue("Erst das Einrichten mit „✓ Fertig“ abschließen"), 3000)
             return
         if self._karte_wartet():
             return
@@ -1852,8 +1872,12 @@ class HubFenster(QWidget):
         self.sk_einmal = Knopf(self.sk_cash, 16 + bw + 8, kh - 16 - 32, cw - 32 - bw - 8, 32, ue("💸  Einmal"),
                                groesse=9, gewicht=700, fg=F.AUS, bg=F.BG2, ausrichtung="mitte", mitte=True)
         self.sk_einmal.geklickt.connect(lambda: self.hub.start_modus_klick("einmal"))
+        # Wunsch 21.12.: Controller-Modus (technisch, gehört zum Cashflow) hierher statt in die Seitenleiste
+        self.sk_pad = s.kachel(X3 if GROESSE == "klein" else X2, y + 22, SP, kh, je(ue("Controller"), ue("Controller-Modus")), "🎮", F.BLAU,
+                               ue("Cashflow über einen virtuellen Xbox-Controller statt der Tastatur"))
+        self.sk_pad.geklickt.connect(self.hub.controller_klick)
         y += 22 + kh + je(22, 36)
-        s.label(CX, y, GW, ue("PAUSIERT"))
+        s.label(CX, y, GW, ue("🚧  BAUSTELLE"))
         self.sk_arena = s.kachel(X1, y + 22, SP, kh, ue("Arena-Grind"), "🏟️", F.VIOLETT,
                                  ue("AP farmen mit 2–3 Accounts"))
         self.sk_arena.geklickt.connect(lambda: self.seite_zeigen("arena"))
@@ -1874,9 +1898,9 @@ class HubFenster(QWidget):
         self.sk_afk.farbe(F.WEISS if afk_geht else F.AUS, F.BTN_START if afk_geht else F.BG2)
         self.sk_einmal.farbe(F.WEISS if not lauf and fenster else F.AUS, F.BTN_BLAU if not lauf and fenster else F.BG2)
         al, an = arenagrind.laeuft(), antisave.aktiv()
-        self.sk_arena.vorschau([], abzeichen="" if al else "⏸  " + ue("PAUSIERT"), gedimmt=not al)
+        self.sk_arena.vorschau([], abzeichen="" if al else "🚧  " + ue("WIP"), gedimmt=not al)
         self.sk_arena.setzen(rechts=("●  " + ue("läuft")) if al else "", rechts_farbe=F.VIOLETT)
-        self.sk_anti.vorschau([], abzeichen="" if an else "⏸  " + ue("PAUSIERT"), gedimmt=not an)
+        self.sk_anti.vorschau([], abzeichen="" if an else "🚧  " + ue("WIP"), gedimmt=not an)
         self.sk_anti.setzen(rechts=("●  " + ue("an")) if an else "", rechts_farbe=F.ROT)
 
     def _seite_cashflow(self) -> None:
@@ -2221,32 +2245,25 @@ class HubFenster(QWidget):
                   ("hub", "HUB & SKRIPTE", (("F8", "Cashflow einmal einsammeln"), ("Shift + F11", "Hub zeigen / zurück zu GTA"),
                                             ("Shift + F12", "Hub neu starten + Update"))))
 
+    HK_FARBEN = {"makros": F.ORANGE, "overlay": F.TUERKIS, "hub": F.VIOLETT}
+
     def _seite_makros(self) -> None:
-        """1.1.0: alle Tasten als gleich große Kacheln in einem Raster, je Gruppe eine Reihe."""
+        """1.1.1: alle Tasten in einer Tafel wie die Töne-Karte – Schalter quer oben, je Gruppe eine Spalte."""
         s = self.seiten["makros"] = Seite(self)
-        s.titel(ue("Hotkeys"), ue("Greifen nur, wenn GTA läuft – sonst bleiben die Tasten frei"), AKZENT["makros"])
-        spalten = 6 if CW > 1000 else 4
-        gap = 12
-        tw = (GW - (spalten - 1) * gap) / spalten
-        th = je(100, 118)
+        s.titel(ue("Hotkeys"), ue("Alle Tasten des Hubs auf einen Blick"), AKZENT["makros"])
         y = je(78, 118, 128)
-        self.hk_makro_kacheln = []
+        gruppen = []
         for art, titel, liste in self.HK_GRUPPEN:
-            s.label(CX, y + 4, 300, ue(titel))
             if art == "makros":
                 liste = makros.LISTE
-                self.hk_text = s.text(CX + GW - 120, y + 2, 66, None, "", groesse=8, gewicht=700, fg=F.LEISE,
-                                      ausrichtung="rechts")
-                self.hk_schalter = Schalter(s, CX + GW - 44 - s.OX, y, 44, 22)
-                self.hk_schalter.umgeschaltet.connect(self.hub.makros_setzen)
-            y += 28
-            for i, (taste, text) in enumerate(liste):
-                if i and i % spalten == 0:
-                    y += th + gap
-                k = TastenKachel(s, CX - s.OX + (i % spalten) * (tw + gap), y, tw, th, ue(taste), ue(text))
-                if art == "makros":
-                    self.hk_makro_kacheln.append(k)
-            y += th + je(18, 30)
+            gruppen.append((art, ue(titel), self.HK_FARBEN[art], [(ue(a), ue(b)) for a, b in liste]))
+        self.hk_tafel = TastenTafel(s, CX - s.OX, y, GW, 100, ue("Tasten in GTA"),
+                                    ue("Greifen nur, wenn GTA vorne ist – sonst bleiben die Tasten frei"), "🎛️",
+                                    gruppen, (ue("Makros in GTA"), ue("F1–F6 und Instant Stop – aus = die Tasten gehören "
+                                                                       "wieder ganz GTA")), "makros",
+                                    kompakt=GROESSE == "klein")
+        self.hk_tafel.resize(GW, min(HOEHE - y - je(20, 40), self.hk_tafel.natuerliche_hoehe()))
+        self.hk_tafel.umgeschaltet.connect(self.hub.makros_setzen)
 
     # --------------------------------------------------------------------------
     # SEITE: Anti-Save
@@ -2470,27 +2487,24 @@ class HubFenster(QWidget):
                     return g, n
         return "", bereich
 
+    DB_FARBEN = {"Allgemein": F.BLAU, "AFK-Skripte": F.GRUEN, "Autos-Skript": F.ORANGE, "Makros": F.VIOLETT}
+    DB_SYMBOLE = {"allgemein": "🖥️", "cashflow": "💸", "autos": "🚗", "makros:interaktion": "📱",
+                  "makros:instantstop": "⏹️"}
+
     def _debug_uebersicht(self, s, oy: int) -> None:
-        """1.1.0: Startbild der Seite Debug – alle Tastenfolgen als Kacheln, Klick öffnet die Liste."""
+        """1.1.1: Startbild der Seite Debug – alle Tastenfolgen als eine Liste in einer Tafel, Klick öffnet die Schritte."""
         u = self.db_ue = QWidget(s)
         u.setGeometry(0, oy, s.width(), s.height() - oy)
         u.setAutoFillBackground(True)
         pal = u.palette()
         pal.setColor(u.backgroundRole(), QColor("#" + F.BG))
         u.setPalette(pal)
-        kh = je(128, 160)
-        self.db_kacheln = {}
-        symbole = {"allgemein": "🖥️", "cashflow": "💸", "autos": "🚗", "makros:interaktion": "📱",
-                   "makros:instantstop": "⏹️"}
-        alle = [(g, k, n) for g, liste in self.db_reiter_liste() for k, n in liste]
-        Text(u, CX - s.OX, 8, CW, None, ue("ALLE TASTENFOLGEN"), groesse=8, gewicht=600, fg=F.LEISE)
-        for i, (gruppe, key, name) in enumerate(alle):          # ein Raster – neue Folgen reihen sich einfach ein
-            x = (X1, X2, X3)[i % 3] - s.OX
-            y = 30 + (i // 3) * (kh + 14)
-            k = Kachel(u, x, y, SP, kh, ue(name), symbole.get(key, "⏱️"), AKZENT["debug"])
-            k.gruppe = ue(gruppe).upper()
-            k.geklickt.connect(lambda b=key: self.db_oeffnen(b))
-            self.db_kacheln[key] = k
+        self.db_tafel = ListenTafel(u, CX - s.OX, 8, CW, 100, ue("Alle Tastenfolgen"),
+                                    ue("Klick öffnet die Schritte mit Tasten, Haltezeiten und Pausen"), "⏱",
+                                    [ue("Tastenfolge"), ue("Bereich"), ue("Abläufe"), ue("Geändert")],
+                                    kompakt=GROESSE == "klein")
+        self.db_tafel.geklickt.connect(self.db_oeffnen)
+        self._akt_db_kacheln()
 
     def db_oeffnen(self, bereich: str) -> None:
         self.db_ue.hide()
@@ -2505,16 +2519,23 @@ class HubFenster(QWidget):
 
     def _akt_db_kacheln(self) -> None:
         alt = self.db_bereich
-        for key, k in self.db_kacheln.items():
-            self.db_bereich = key
-            ids = {i for _t, _z, _x, eintr in self.db_gruppen() for i, _n in eintr if not timings.ist_system(i)}
-            gruppen = self.db_gruppen()
-            saetze = {z for _t, z, _x, _e in gruppen} or set(timings.SAETZE)
-            neu = sum(1 for i in ids for z in timings.SAETZE if z in saetze and timings.geaendert(i, z))
-            k.vorschau([(str(len(ids)), ue("Abläufe"), F.TEXT),
-                        (str(neu) if neu else "–", ue("geändert"), F.ORANGE if neu else F.LEISE)],
-                       unter=" · ".join(ue(tt) for tt, _z, _x, _e in gruppen), abzeichen=k.gruppe)
+        zeilen = []
+        for gruppe, liste in self.db_reiter_liste():
+            for key, name in liste:
+                self.db_bereich = key
+                gruppen = self.db_gruppen()
+                ids = {i for _t, _z, _x, eintr in gruppen for i, _n in eintr if not timings.ist_system(i)}
+                saetze = {z for _t, z, _x, _e in gruppen} or set(timings.SAETZE)
+                neu = sum(1 for i in ids for z in timings.SAETZE if z in saetze and timings.geaendert(i, z))
+                zeilen.append(dict(key=key, symbol=self.DB_SYMBOLE.get(key, "⏱️"), name=ue(name),
+                                   unter=" · ".join(ue(tt) for tt, _z, _x, _e in gruppen), bereich=ue(gruppe),
+                                   farbe=self.DB_FARBEN.get(gruppe, F.TUERKIS),
+                                   werte=[(str(len(ids)), F.TEXT), (str(neu) if neu else "–", F.ORANGE if neu else F.LEISE)]))
         self.db_bereich = alt
+        self.db_tafel.setzen(zeilen)
+        h = min(self.db_ue.height() - 24, self.db_tafel.natuerliche_hoehe())
+        if self.db_tafel.height() != h:
+            self.db_tafel.resize(self.db_tafel.width(), h)
 
     def _seite_debug(self) -> None:
         s = self.seiten["debug"] = Seite(self)
@@ -3653,20 +3674,26 @@ class HubFenster(QWidget):
 
     def resizeEvent(self, e) -> None:
         super().resizeEvent(e)
-        if (self.width(), self.height()) != (BREITE, HOEHE) and not self.isMinimized():
+        if hasattr(self, "titelleiste"):
+            self.titelleiste.setGeometry(0, 0, self.width(), TB)
+            Griff.legen(self.griffe, self.width(), self.height(), not self.isMaximized())
+        if (self.width(), self.height() - TB) != (BREITE, HOEHE) and not self.isMinimized():
             self._groesse_uhr.start()
 
     def _groesse_fertig(self) -> None:
         if QApplication.mouseButtons() != Qt.MouseButton.NoButton:   # zieht noch am Rand
             self._groesse_uhr.start()
             return
-        if (self.width(), self.height()) != (BREITE, HOEHE) and not self.isMinimized():
-            self.hub.groesse_frei(self.width(), self.height())
+        if (self.width(), self.height() - TB) != (BREITE, HOEHE) and not self.isMinimized():
+            self.hub.groesse_frei(self.width(), self.height() - TB)
 
     def changeEvent(self, e) -> None:
         super().changeEvent(e)
         if e.type() == QEvent.Type.ActivationChange and self.isActiveWindow():
             self.hub.update_reinschauen()                # 1.1.0: beim Reintabben nach neuer Version sehen
+        if e.type() == QEvent.Type.WindowStateChange and hasattr(self, "titelleiste"):
+            self.titelleiste.update()
+            Griff.legen(self.griffe, self.width(), self.height(), not self.isMaximized())
 
     def moveEvent(self, e) -> None:
         """Wunsch 20.12.: Stelle merken (verzögert – beim Ziehen kommen viele Bewegungen)."""
@@ -3736,8 +3763,9 @@ class HubFenster(QWidget):
             t, f = "●  " + ue("Controller-Fehler"), F.ROT
         else:
             t, f = "●  " + ue("Controller-Modus"), F.TEXT
-        self.pad_status.farbe(f, F.BG2 if f == F.GEDIMMT else F.AKTIV)
-        self.pad_status.setzen(t.replace("○  ", "🎮  ").replace("●  ", "🎮  "))
+        an = cashflow.modus == "controller"
+        self.sk_pad.vorschau([], abzeichen=t.replace("○  ", "").replace("●  ", "") if an else ue("aus"))
+        self.sk_pad.setzen(rechts=("●  " + ue("an")) if an else "", rechts_farbe=f)
         for wer, was, feld in self.nacht_felder:
             an = nacht.angehakt(wer, was)
             feld.farbe(F.TEXT if an else F.GEDIMMT)
@@ -3911,11 +3939,7 @@ class HubFenster(QWidget):
 
     def _akt_makros(self) -> None:
         an = makros.aktiv
-        self.hk_schalter.setzen(an)
-        self.hk_text.setzen(ue("an") if an else ue("aus"))
-        self.hk_text.farbe(F.TUERKIS if an else F.LEISE)
-        for k in self.hk_makro_kacheln:
-            k.dimmen(not an)
+        self.hk_tafel.setzen(an)
 
     def _akt_antisave(self) -> None:
         an = antisave.aktiv()
@@ -4825,11 +4849,12 @@ class Hub(QObject):
     def groesse_frei(self, b: int, h: int) -> None:
         """1.1.0: am Rand gezogen -> in genau dieser Größe neu aufbauen."""
         if cashflow.sequenz_aktiv or cashflow.hochfahren or gtastart.laeuft or makros.laeuft:
-            self.fenster.resize(BREITE, HOEHE)
+            self.fenster.resize(BREITE, HOEHE + TB)
             self.info(ue("Größe wechseln geht, sobald der Run bzw. GTA-Start fertig ist"), 3000)
             return
         pfade.daten_anlegen()
-        ini.schreiben(sprache.INI, "Hub", "Fenstermasse", f"{b},{h}")
+        if not self.fenster.isMaximized():               # maximiert: nicht als Startgröße merken
+            ini.schreiben(sprache.INI, "Hub", "Fenstermasse", f"{b},{h}")
         masse_setzen("", (b, h))
         self._fenster_neu_bauen()
 
@@ -4900,6 +4925,7 @@ class Hub(QObject):
         alt = self.fenster
         pos = alt.pos()
         oben = winapi.ist_immer_oben(int(alt.winId()))
+        maxi = alt.isMaximized()
         neu = HubFenster(self, alt.seite, alt.es_tab)
         self.fenster = neu
         geo = (QApplication.screenAt(pos + QPoint(20, 20)) or QApplication.primaryScreen()).availableGeometry()
@@ -4909,6 +4935,8 @@ class Hub(QObject):
         alt.hide()
         alt.deleteLater()
         self.zeigen()
+        if maxi:
+            neu.showMaximized()
         if oben:
             winapi.immer_oben(int(neu.winId()), True)
 

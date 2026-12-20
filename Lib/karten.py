@@ -40,24 +40,73 @@ def verlauf_rahmen(r: QRectF, a1: int = 220, a2: int = 160) -> QBrush:
 
 
 def glas(p: QPainter, r: QRectF, rund: float, hover: bool = False, aktiv: bool = False, akzent=None) -> None:
-    """Glas-Fläche: leichter Verlauf, feiner Rand; aktiv/hover = Verlaufsrahmen."""
+    """1.1.1: matte Fläche wie die Zeilen der Töne-Karte – leicht aufgehellt, feiner heller Rand, kein Glanz."""
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(255, 255, 255, 13 if hover else 7))
+    p.drawRoundedRect(r, rund, rund)
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    if aktiv:
+        p.setPen(QPen(qf(akzent, 200) if akzent is not None else verlauf_rahmen(r), 1.4))
+    else:
+        p.setPen(QPen(QColor(255, 255, 255, 40 if hover else 22), 1))
+    p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), rund, rund)
+
+
+def tafel_glas(p: QPainter, r: QRectF, rund: float = 16, rahmen: float = 1.6) -> None:
+    """Die große Glas-Tafel der Töne-Karte: dunkles Blau-Glas mit Verlaufsrahmen Türkis → Blau."""
     g = QLinearGradient(0, r.top(), 0, r.bottom())
-    g.setColorAt(0, QColor(33, 37, 46) if hover else QColor(29, 32, 40))
-    g.setColorAt(1, QColor(23, 25, 31) if hover else QColor(21, 23, 28))
+    g.setColorAt(0, QColor(30, 35, 46, 252))
+    g.setColorAt(1, QColor(15, 18, 25, 252))
     p.setPen(Qt.PenStyle.NoPen)
     p.setBrush(QBrush(g))
     p.drawRoundedRect(r, rund, rund)
     p.setBrush(Qt.BrushStyle.NoBrush)
-    if aktiv:
-        if akzent is not None:
-            p.setPen(QPen(qf(akzent, 200), 1.4))
-        else:
-            p.setPen(QPen(verlauf_rahmen(r), 1.4))
+    p.setPen(QPen(verlauf_rahmen(r, 200, 140), rahmen))
+    p.drawRoundedRect(r, rund, rund)
+
+
+def zeile_malen(p: QPainter, r: QRectF, rund: float, hover: bool = False, gewaehlt=None) -> None:
+    """Eine Zeile wie in der Töne-Karte: kaum sichtbar, Hover hellt auf, gewählt = in der Farbe getönt."""
+    if gewaehlt is not None:
+        g = QLinearGradient(r.topLeft(), r.topRight())
+        g.setColorAt(0, qf(gewaehlt, 70))
+        g.setColorAt(1, qf(gewaehlt, 22))
+        p.setBrush(QBrush(g))
+        p.setPen(QPen(qf(gewaehlt, 210), 1.3))
     elif hover:
-        p.setPen(QPen(verlauf_rahmen(r, 150, 100), 1.2))
+        p.setBrush(QColor(255, 255, 255, 16))
+        p.setPen(QPen(QColor(255, 255, 255, 30), 1))
     else:
-        p.setPen(QPen(QColor(255, 255, 255, 16), 1))
+        p.setBrush(QColor(255, 255, 255, 5))
+        p.setPen(Qt.PenStyle.NoPen)
     p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), rund, rund)
+
+
+def chevron_unten(p: QPainter, c: QPointF, gr: float, farbe: QColor, breite: float = 1.6) -> None:
+    p.setPen(QPen(farbe, breite, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+    p.drawPolyline([QPointF(c.x() - gr * 0.7, c.y() - gr * 0.35), QPointF(c.x(), c.y() + gr * 0.35),
+                    QPointF(c.x() + gr * 0.7, c.y() - gr * 0.35)])
+
+
+def kappe_malen(p: QPainter, r: QRectF, text: str, gr: float = 10.0, aktiv: bool = True) -> None:
+    """Flache Tastenkappe: matte Fläche, heller Rand, unten eine dunkle Kante."""
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(0, 0, 0, 90))
+    p.drawRoundedRect(r.adjusted(0, 2, 0, 2), 7, 7)
+    p.setBrush(QColor(44, 50, 63) if aktiv else QColor(34, 38, 48))
+    p.drawRoundedRect(r, 7, 7)
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.setPen(QPen(QColor(255, 255, 255, 46 if aktiv else 24), 1))
+    p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), 7, 7)
+    f = schrift(gr, 700)
+    fm = QFontMetricsF(f)
+    while fm.horizontalAdvance(text) > r.width() - 10 and gr > 7:
+        gr -= 0.5
+        f = schrift(gr, 700)
+        fm = QFontMetricsF(f)
+    p.setFont(f)
+    p.setPen(QColor("#F2F5F8") if aktiv else QColor("#8C95A1"))
+    p.drawText(r, int(Qt.AlignmentFlag.AlignCenter), text)
 
 
 def pfeil_rechts(p: QPainter, c: QPointF, gr: float, farbe: QColor, breite: float = 1.6) -> None:
@@ -77,6 +126,8 @@ class Knopf(Text):
         self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
 
     def farbe(self, fg, bg=None) -> None:
+        if bg is None:                                    # nur die Schriftfarbe ändern: Fläche bleibt
+            bg = self._bg
         key = (fg, bg)
         if key == self._farbe:
             return
@@ -113,19 +164,35 @@ class Knopf(Text):
             rund = min(self._rund, r.height() / 2)
             c = qf(self._bg)
             aus = self._farbe and self._farbe[0] in (F.AUS, F.LEISE)          # ausgegraut: kein Hover
-            if self._druck and not aus:
-                c = heller(c, -0.12)
-            elif self._hover and not aus:
-                c = heller(c, 0.10)
-            g = QLinearGradient(0, r.top(), 0, r.bottom())
-            g.setColorAt(0, heller(c, 0.05))
-            g.setColorAt(1, heller(c, -0.06))
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QBrush(g))
-            p.drawRoundedRect(r, rund, rund)
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            p.setPen(QPen(QColor(255, 255, 255, 34 if (self._hover and not aus) else 18), 1))
-            p.drawRoundedRect(r, rund, rund)
+            hv = self._hover and not aus
+            if c.hsvSaturation() < 70:                    # grau: matte helle Fläche, je heller die Farbe, desto mehr
+                a = max(4, min(34, (c.value() - 20) * 0.38))
+                if aus:
+                    a = min(a, 6)
+                elif self._druck:
+                    a *= 0.6
+                elif hv:
+                    a += 8
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(QColor(255, 255, 255, int(a)))
+                p.drawRoundedRect(r, rund, rund)
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.setPen(QPen(QColor(255, 255, 255, int((12 if aus else 34 if getattr(self, "pfeil", False) else 20)
+                                                        + a * (0.9 if hv else 0.5))), 1))
+                p.drawRoundedRect(r, rund, rund)
+            else:                                         # Farbe: getönt wie der gewählte Ton in der Töne-Karte
+                b = heller(c, 0.28)
+                a1, a2 = (150, 70) if self._druck else (125, 62) if hv else (100, 48)
+                if aus:
+                    a1, a2 = 40, 20
+                g = QLinearGradient(r.topLeft(), r.topRight())
+                g.setColorAt(0, qf(b, a1))
+                g.setColorAt(1, qf(b, a2))
+                p.setPen(QPen(qf(heller(c, 0.45), 120 if aus else 225 if hv else 190), 1.2))
+                p.setBrush(QBrush(g))
+                p.drawRoundedRect(r, rund, rund)
+            if getattr(self, "pfeil", False):            # Auswahlfeld: kleiner Pfeil nach unten
+                chevron_unten(p, QPointF(self.width() - 18, self.height() / 2), 5, QColor(220, 228, 236, 200))
             p.end()
         super().paintEvent(e)
 
@@ -470,7 +537,7 @@ class Navigation(QWidget):
         for (k, text, symbol), r in self._rechtecke():
             aktiv, hover = k == self.aktiv, k == self._hover
             if aktiv:
-                glas(p, r.adjusted(0.5, 0.5, -0.5, -0.5), 10, False, False)
+                zeile_malen(p, r, 10, True)
                 g = QLinearGradient(0, r.top(), 0, r.bottom())
                 g.setColorAt(0, TUERKIS)
                 g.setColorAt(1, BLAU)
@@ -501,26 +568,29 @@ class Navigation(QWidget):
 
 
 class Marke(QWidget):
-    """Kleines Logo oben links: abgerundetes Quadrat im Verlauf mit „G“."""
+    """1.1.1: das Hub-Logo (Lib/GTA-Hub.png) oben links in der eigenen Titelleiste."""
+    _bild = None
 
     def __init__(self, eltern, x, y, d=26):
         super().__init__(eltern)
         self.setGeometry(int(x), int(y), int(d), int(d))
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        if Marke._bild is None:
+            import os
+            from PySide6.QtGui import QPixmap
+            Marke._bild = QPixmap(os.path.join(os.path.dirname(os.path.abspath(__file__)), "GTA-Hub.png"))
 
     def paintEvent(self, e) -> None:
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        g = QLinearGradient(r.topLeft(), r.bottomRight())
-        g.setColorAt(0, TUERKIS)
-        g.setColorAt(1, BLAU)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QBrush(g))
-        p.drawRoundedRect(r, 8, 8)
-        p.setFont(schrift(r.height() * 0.42, 800))
-        p.setPen(QColor("#FFFFFF"))
-        p.drawText(r, int(Qt.AlignmentFlag.AlignCenter), "G")
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        if Marke._bild is not None and not Marke._bild.isNull():
+            b = Marke._bild.scaled(self.width() * 2, self.height() * 2, Qt.AspectRatioMode.KeepAspectRatio,
+                                   Qt.TransformationMode.SmoothTransformation)
+            b.setDevicePixelRatio(2.0)
+            x = (self.width() - b.width() / 2) / 2
+            y = (self.height() - b.height() / 2) / 2
+            p.drawPixmap(QPointF(x, y), b)
         p.end()
 
 
@@ -578,3 +648,434 @@ class TastenKachel(QWidget):
         p.drawText(QRectF(8, kappe.bottom() + (8 if klein else 12), w - 16, h - kappe.bottom() - 10),
                    int(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop) | int(Qt.TextFlag.TextWordWrap), self.text)
         p.end()
+
+
+class _Tafel(QWidget):
+    """1.1.1: große Glas-Tafel wie die Karte „Töne & Bilder“ – Kopf mit rundem Abzeichen, Titel, Untertitel.
+    Unterklassen malen den Inhalt und melden Klickziele über self._ziele = [(QRectF, ziel)]."""
+    PAD = 22
+
+    def __init__(self, eltern, x, y, w, h, titel: str, unter: str, symbol: str, kompakt: bool = False):
+        super().__init__(eltern)
+        self.setGeometry(int(x), int(y), int(w), int(h))
+        self.titel, self.unter, self.symbol, self.kompakt = titel, unter, symbol, kompakt
+        self._ziele, self._hover = [], None
+        self.setMouseTracking(True)
+
+    def _treffer(self, pos):
+        for r, ziel in self._ziele:
+            if r.contains(pos):
+                return ziel
+        return None
+
+    def mouseMoveEvent(self, e) -> None:
+        h = self._treffer(e.position())
+        if h != self._hover:
+            self._hover = h
+            self.setCursor(Qt.CursorShape.PointingHandCursor if h is not None else Qt.CursorShape.ArrowCursor)
+            self.update()
+
+    def leaveEvent(self, e) -> None:
+        if self._hover is not None:
+            self._hover = None
+            self.update()
+
+    def mousePressEvent(self, e) -> None:
+        z = self._treffer(e.position())
+        if z is not None and e.button() == Qt.MouseButton.LeftButton:
+            self.klick(z)
+
+    def klick(self, ziel) -> None:
+        pass
+
+    def _kopf(self, p: QPainter) -> float:
+        r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        tafel_glas(p, r)
+        x0, y = r.left() + self.PAD, r.top() + self.PAD
+        if not self.titel:
+            return y
+        d = 34.0
+        k = QRectF(x0, y, d, d)
+        kg = QLinearGradient(k.topLeft(), k.bottomRight())
+        kg.setColorAt(0, TUERKIS)
+        kg.setColorAt(1, BLAU)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QBrush(kg))
+        p.drawEllipse(k)
+        p.setFont(schrift(13))
+        p.setPen(QColor("#FFFFFF"))
+        p.drawText(k, int(Qt.AlignmentFlag.AlignCenter), self.symbol)
+        tx = x0 + d + 12
+        tb = r.right() - self.PAD - tx
+        p.setFont(schrift(13, 800))
+        p.setPen(QColor("#F4F7FA"))
+        p.drawText(QRectF(tx, y - 2, tb, 22), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), self.titel)
+        f = schrift(9)
+        p.setFont(f)
+        p.setPen(QColor("#8C97A6"))
+        p.drawText(QRectF(tx, y + 18, tb, 18), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
+                   QFontMetricsF(f).elidedText(self.unter, Qt.TextElideMode.ElideRight, tb))
+        return y + 50
+
+
+class ListenTafel(_Tafel):
+    """Eine Liste in einer Tafel (Seite Debug): Zeile = Symbol, Name + Unterzeile, Bereich, Werte-Spalten, ›.
+    zeilen = [dict(key, symbol, name, unter, bereich, farbe, werte=[(text, farbe)])], kopf = Spaltennamen."""
+    geklickt = Signal(str)
+
+    def __init__(self, eltern, x, y, w, h, titel, unter, symbol, kopf, kompakt=False):
+        super().__init__(eltern, x, y, w, h, titel, unter, symbol, kompakt)
+        self.kopf = list(kopf)
+        self.zeilen = []
+
+    def setzen(self, zeilen) -> None:
+        if zeilen != self.zeilen:
+            self.zeilen = [dict(z) for z in zeilen]
+            self.update()
+
+    def klick(self, ziel) -> None:
+        self.geklickt.emit(ziel)
+
+    def zeile_hoehe(self) -> float:
+        return 54.0 if self.kompakt else 64.0
+
+    def paintEvent(self, e) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+        y = self._kopf(p)
+        x0 = self.PAD + 1.0
+        innen = self.width() - 2 * x0
+        # Spalten: Name | Bereich | Werte … | ›
+        wb = min(170.0, innen * 0.18)                     # Bereich
+        ww = min(110.0, innen * 0.11)                     # je Wert
+        nw = len(self.kopf) - 2
+        xb = x0 + innen - 36 - nw * ww - wb
+        p.setFont(schrift(7.5, 700))
+        p.setPen(QColor("#6B7480"))
+        lauf = [(x0 + 58, xb - x0 - 66, self.kopf[0]), (xb, wb, self.kopf[1])]
+        lauf += [(xb + wb + i * ww, ww, self.kopf[2 + i]) for i in range(nw)]
+        for lx, lw, txt in lauf:
+            p.drawText(QRectF(lx, y, lw, 16), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), txt.upper())
+        y += 24
+        zh, gap = self.zeile_hoehe(), 8.0
+        self._ziele = []
+        for z in self.zeilen:
+            zr = QRectF(x0, y, innen, zh)
+            hv = self._hover == z["key"]
+            zeile_malen(p, zr, 11, hv)
+            self._ziele.append((zr, z["key"]))
+            farbe = qf(z.get("farbe") or "22D3EE")
+            d = 32.0
+            k = QRectF(zr.left() + 12, zr.center().y() - d / 2, d, d)
+            g = QLinearGradient(k.topLeft(), k.bottomRight())
+            g.setColorAt(0, qf(farbe, 80))
+            g.setColorAt(1, qf(farbe, 26))
+            p.setPen(QPen(qf(farbe, 120), 1))
+            p.setBrush(QBrush(g))
+            p.drawEllipse(k)
+            p.setFont(schrift(11))
+            p.setPen(QColor("#FFFFFF"))
+            p.drawText(k, int(Qt.AlignmentFlag.AlignCenter), z.get("symbol", ""))
+            nx, nb = x0 + 58, xb - x0 - 66
+            fn, fu = schrift(10.5, 700), schrift(8.5)
+            p.setFont(fn)
+            p.setPen(QColor("#F2F5F8") if hv else QColor("#E3E8EE"))
+            p.drawText(QRectF(nx, zr.top() + zh * 0.16, nb, 20), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
+                       QFontMetricsF(fn).elidedText(z["name"], Qt.TextElideMode.ElideRight, nb))
+            p.setFont(fu)
+            p.setPen(QColor("#7D8794"))
+            p.drawText(QRectF(nx, zr.top() + zh * 0.16 + 20, nb, 16),
+                       int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
+                       QFontMetricsF(fu).elidedText(z.get("unter", ""), Qt.TextElideMode.ElideRight, nb))
+            # Bereich als kleine Pille mit Punkt
+            fb = schrift(8, 700)
+            fm = QFontMetricsF(fb)
+            bt = z.get("bereich", "")
+            bw = min(wb - 8, fm.horizontalAdvance(bt) + 26)
+            br = QRectF(xb, zr.center().y() - 11, bw, 22)
+            p.setPen(QPen(qf(farbe, 70), 1))
+            p.setBrush(qf(farbe, 22))
+            p.drawRoundedRect(br, 11, 11)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(farbe)
+            p.drawEllipse(QRectF(br.left() + 9, br.center().y() - 3, 6, 6))
+            p.setFont(fb)
+            p.setPen(qf(heller(farbe, 0.45), 240))
+            p.drawText(QRectF(br.left() + 19, br.top(), br.width() - 23, br.height()),
+                       int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
+                       fm.elidedText(bt, Qt.TextElideMode.ElideRight, br.width() - 23))
+            for i, (txt, fw) in enumerate(z.get("werte", [])[:nw]):
+                p.setFont(schrift(12, 700))
+                p.setPen(qf(fw or "E3E8EE"))
+                p.drawText(QRectF(xb + wb + i * ww, zr.top(), ww, zh),
+                           int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), str(txt))
+            pfeil_rechts(p, QPointF(zr.right() - 20, zr.center().y()), 6, QColor(255, 255, 255, 210 if hv else 90))
+            y += zh + gap
+        p.end()
+
+    def natuerliche_hoehe(self) -> int:
+        return int(self.PAD + 50 + 24 + len(self.zeilen) * (self.zeile_hoehe() + 8) + self.PAD - 8 + 2)
+
+
+class TastenTafel(_Tafel):
+    """Alle Hotkeys in einer Tafel: oben quer ein Schalter (wie in der Töne-Karte), darunter gleich breite Spalten
+    je Gruppe – Kopf mit Farbpunkt, Zeilen mit Tastenkappe + Funktion. gruppen = [(key, titel, farbe, [(taste, text)])]."""
+    umgeschaltet = Signal(bool)
+
+    def __init__(self, eltern, x, y, w, h, titel, unter, symbol, gruppen, schalter=("", ""), schalter_gruppe="",
+                 kompakt=False):
+        super().__init__(eltern, x, y, w, h, titel, unter, symbol, kompakt)
+        self.gruppen = list(gruppen)
+        self.schalter_titel, self.schalter_unter = schalter
+        self.schalter_gruppe = schalter_gruppe
+        self.wert = True
+
+    def setzen(self, wert: bool) -> None:
+        if bool(wert) != self.wert:
+            self.wert = bool(wert)
+            self.update()
+
+    def klick(self, ziel) -> None:
+        if ziel == "schalter":
+            self.wert = not self.wert
+            self.update()
+            self.umgeschaltet.emit(self.wert)
+
+    def zeile_hoehe(self) -> float:
+        return 38.0 if self.kompakt else 44.0
+
+    def natuerliche_hoehe(self) -> int:
+        n = max((len(g[3]) for g in self.gruppen), default=0)
+        zh = self.zeile_hoehe()
+        return int(self.PAD + 50 + (66 if self.schalter_titel else 0) + 18 + 36 + n * (zh + 6) + self.PAD - 6 + 2)
+
+    def paintEvent(self, e) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+        y = self._kopf(p)
+        x0 = self.PAD + 1.0
+        innen = self.width() - 2 * x0
+        self._ziele = []
+        if self.schalter_titel:                           # Schalter-Karte quer über die ganze Breite
+            sr = QRectF(x0, y, innen, 52)
+            hv = self._hover == "schalter"
+            p.setPen(QPen(QColor(255, 255, 255, 40 if hv else 22), 1))
+            p.setBrush(QColor(255, 255, 255, 16 if hv else 8))
+            p.drawRoundedRect(sr, 11, 11)
+            sw, sh = 40.0, 22.0
+            kr = QRectF(sr.right() - 14 - sw, sr.center().y() - sh / 2, sw, sh)
+            if self.wert:
+                g = QLinearGradient(kr.topLeft(), kr.topRight())
+                g.setColorAt(0, TUERKIS)
+                g.setColorAt(1, BLAU)
+                p.setBrush(QBrush(g))
+                p.setPen(Qt.PenStyle.NoPen)
+            else:
+                p.setBrush(QColor(255, 255, 255, 26))
+                p.setPen(QPen(QColor(255, 255, 255, 40), 1))
+            p.drawRoundedRect(kr, sh / 2, sh / 2)
+            kd = sh - 6
+            kx = kr.right() - 3 - kd if self.wert else kr.left() + 3
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor("#FFFFFF") if self.wert else QColor("#B7BEC8"))
+            p.drawEllipse(QRectF(kx, kr.top() + 3, kd, kd))
+            tl, tb = sr.left() + 14, kr.left() - sr.left() - 24
+            p.setFont(schrift(10, 700))
+            p.setPen(QColor("#EEF2F6") if self.wert else QColor("#AAB2BD"))
+            p.drawText(QRectF(tl, sr.top() + 8, tb, 18), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
+                       self.schalter_titel)
+            f = schrift(8.5)
+            p.setFont(f)
+            p.setPen(QColor("#7D8794"))
+            p.drawText(QRectF(tl, sr.top() + 27, tb, 16), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
+                       QFontMetricsF(f).elidedText(self.schalter_unter, Qt.TextElideMode.ElideRight, tb))
+            self._ziele.append((sr, "schalter"))
+            y += 64
+            p.setPen(QPen(QColor(255, 255, 255, 22), 1))
+            p.drawLine(QPointF(x0, y + 6), QPointF(x0 + innen, y + 6))
+            y += 18
+        n = max(1, len(self.gruppen))
+        gap = 14.0
+        sw = (innen - (n - 1) * gap) / n
+        zh = self.zeile_hoehe()
+        for i, (key, titel, farbe, liste) in enumerate(self.gruppen):
+            cx = x0 + i * (sw + gap)
+            c = qf(farbe)
+            p.save()
+            if key == self.schalter_gruppe and not self.wert:
+                p.setOpacity(0.38)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(c)
+            p.drawEllipse(QRectF(cx + 2, y + 5, 8, 8))
+            p.setFont(schrift(8.5, 800))
+            p.setPen(qf(c, 235))
+            p.drawText(QRectF(cx + 16, y, sw - 16, 18), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), titel)
+            yy = y + 36
+            kw = min(96.0, max(62.0, sw * 0.30))
+            for taste, text in liste:
+                zr = QRectF(cx, yy, sw, zh)
+                zeile_malen(p, zr, 9)
+                kappe_malen(p, QRectF(zr.left() + 7, zr.top() + 6, kw, zh - 14), taste, 9.5)
+                ft = schrift(9.5, 600)
+                tx = zr.left() + 7 + kw + 12
+                tb = zr.right() - 10 - tx
+                if QFontMetricsF(ft).horizontalAdvance(text) > tb:
+                    ft = schrift(8, 600)                  # passt nicht: kleiner und bis zu zwei Zeilen
+                p.setFont(ft)
+                p.setPen(QColor("#D5DBE2"))
+                p.drawText(QRectF(tx, zr.top() + 1, tb, zh - 2),
+                           int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter) | int(Qt.TextFlag.TextWordWrap),
+                           text)
+                yy += zh + 6
+            p.restore()
+        p.end()
+
+
+class Titelleiste(QWidget):
+    """1.1.1: eigene Titelleiste statt der von Windows – Logo + „GTA HUB“ links, — ▢ ✕ rechts.
+    Ziehen verschiebt das Fenster (mit Andocken von Windows), Doppelklick = maximieren / zurück."""
+    KNOEPFE = ("min", "max", "zu")
+
+    def __init__(self, fenster, hoehe: int):
+        super().__init__(fenster)
+        self.setGeometry(0, 0, fenster.width(), hoehe)
+        self.setMouseTracking(True)
+        self._hover = self._druck = None
+        self.marke = Marke(self, 14, (hoehe - 20) // 2, 20)
+
+    def _rechtecke(self):
+        bw = 46
+        for i, k in enumerate(reversed(self.KNOEPFE)):
+            yield k, QRectF(self.width() - (i + 1) * bw, 0, bw, self.height())
+
+    def _treffer(self, pos):
+        for k, r in self._rechtecke():
+            if r.contains(pos):
+                return k
+        return None
+
+    def mouseMoveEvent(self, e) -> None:
+        h = self._treffer(e.position())
+        if h != self._hover:
+            self._hover = h
+            self.update()
+
+    def leaveEvent(self, e) -> None:
+        self._hover = None
+        self.update()
+
+    def mousePressEvent(self, e) -> None:
+        if e.button() != Qt.MouseButton.LeftButton:
+            return
+        self._druck = self._treffer(e.position())
+        if self._druck is None:
+            w = self.window().windowHandle()
+            if w is not None:
+                w.startSystemMove()
+        self.update()
+
+    def mouseReleaseEvent(self, e) -> None:
+        k, self._druck = self._druck, None
+        self.update()
+        if k is None or k != self._treffer(e.position()):
+            return
+        f = self.window()
+        if k == "min":
+            f.showMinimized()
+        elif k == "max":
+            self.max_umschalten()
+        else:
+            f.close()
+
+    def mouseDoubleClickEvent(self, e) -> None:
+        if e.button() == Qt.MouseButton.LeftButton and self._treffer(e.position()) is None:
+            self.max_umschalten()
+
+    def max_umschalten(self) -> None:
+        f = self.window()
+        hub = getattr(f, "hub", None)
+        if f.isMaximized():
+            f.showNormal()
+            vm = getattr(hub, "_vor_max", None)
+            if vm:
+                f.resize(vm[1], vm[2])
+                f.move(vm[0])
+        else:
+            if hub is not None:
+                hub._vor_max = (f.pos(), f.width(), f.height())
+            f.showMaximized()
+
+    def paintEvent(self, e) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+        p.setFont(schrift(10.5, 800))
+        p.setPen(QColor("#EEF2F6"))
+        p.drawText(QRectF(42, 0, 140, self.height()), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
+                   "GTA HUB")
+        maxi = self.window().isMaximized()
+        for k, r in self._rechtecke():
+            hv, dr = self._hover == k, self._druck == k
+            if hv or dr:
+                p.setPen(Qt.PenStyle.NoPen)
+                if k == "zu":
+                    p.setBrush(QColor(196, 43, 28, 255 if dr else 225))
+                else:
+                    p.setBrush(QColor(255, 255, 255, 26 if dr else 16))
+                p.drawRect(r)
+            c = r.center()
+            p.setPen(QPen(QColor("#FFFFFF") if (hv and k == "zu") else QColor(220, 226, 234, 220), 1.1))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            if k == "min":
+                p.drawLine(QPointF(c.x() - 5, c.y()), QPointF(c.x() + 5, c.y()))
+            elif k == "max":
+                if maxi:
+                    p.drawRoundedRect(QRectF(c.x() - 5, c.y() - 3, 8, 8), 1.5, 1.5)
+                    p.drawPolyline([QPointF(c.x() - 3, c.y() - 5), QPointF(c.x() + 5, c.y() - 5),
+                                    QPointF(c.x() + 5, c.y() + 3)])
+                else:
+                    p.drawRoundedRect(QRectF(c.x() - 5, c.y() - 5, 10, 10), 1.5, 1.5)
+            else:
+                p.drawLine(QPointF(c.x() - 5, c.y() - 5), QPointF(c.x() + 5, c.y() + 5))
+                p.drawLine(QPointF(c.x() + 5, c.y() - 5), QPointF(c.x() - 5, c.y() + 5))
+        p.end()
+
+
+class Griff(QWidget):
+    """Unsichtbarer Rand zum Größe-Ziehen (das Fenster hat keinen Windows-Rahmen mehr)."""
+    CURSOR = {"l": Qt.CursorShape.SizeHorCursor, "r": Qt.CursorShape.SizeHorCursor, "o": Qt.CursorShape.SizeVerCursor,
+              "u": Qt.CursorShape.SizeVerCursor, "lo": Qt.CursorShape.SizeFDiagCursor,
+              "ru": Qt.CursorShape.SizeFDiagCursor, "ro": Qt.CursorShape.SizeBDiagCursor,
+              "lu": Qt.CursorShape.SizeBDiagCursor}
+
+    def __init__(self, fenster, art: str):
+        super().__init__(fenster)
+        self.art = art
+        self.setCursor(self.CURSOR[art])
+
+    def kanten(self):
+        e = Qt.Edge(0)
+        for z, k in (("l", Qt.Edge.LeftEdge), ("r", Qt.Edge.RightEdge), ("o", Qt.Edge.TopEdge), ("u", Qt.Edge.BottomEdge)):
+            if z in self.art:
+                e |= k
+        return e
+
+    def mousePressEvent(self, e) -> None:
+        if e.button() == Qt.MouseButton.LeftButton:
+            w = self.window().windowHandle()
+            if w is not None:
+                w.startSystemResize(self.kanten())
+
+    @staticmethod
+    def legen(griffe, w: int, h: int, sicht: bool) -> None:
+        d, ecke = 5, 10
+        orte = {"l": (0, ecke, d, h - 2 * ecke), "r": (w - d, ecke, d, h - 2 * ecke),
+                "o": (ecke, 0, w - 2 * ecke, 3), "u": (ecke, h - d, w - 2 * ecke, d),
+                "lo": (0, 0, ecke, ecke), "ro": (w - ecke, 0, ecke, 6), "lu": (0, h - ecke, ecke, ecke),
+                "ru": (w - ecke, h - ecke, ecke, ecke)}
+        for g in griffe:
+            g.setGeometry(*orte[g.art])
+            g.setVisible(sicht)
+            g.raise_()

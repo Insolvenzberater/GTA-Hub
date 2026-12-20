@@ -105,7 +105,7 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 | **Makros** | F1 Snacks, F2 Panzerung, F3 Auto einlagern, F5/F6 Sparrow, Maustaste 4 (seitlich) oder am Controller die Home-Taste (Xbox-Taste) = GTA Instant Stop. Nur aktiv, wenn GTA läuft. |
 | **Vollbild / Fenster** | Ein Klick schaltet GTA zwischen randlosem Vollbild und Fenster 1024 × 768 um (über GTAs eigenes Menü). |
 | **GTA stumm / minimieren** | Knöpfe in der Seitenleiste – stumm nur für GTA, im Windows-Lautstärkemixer. |
-| **Einstellungen** | Drei Kacheln mit Vorschau: GTA-Grafik, alle Werte der `settings.xml` (sicher im Hub, nach jedem Hub-Start wiederhergestellt) und der Hub selbst. Das Hub-Fenster lässt sich frei am Rand ziehen oder auf 860 × 620, 1600 × 900 bzw. 1920 × 1080 stellen. |
+| **Einstellungen** | Drei Kacheln mit Vorschau: GTA-Grafik, alle Werte der `settings.xml` (sicher im Hub, nach jedem Hub-Start wiederhergestellt) und der Hub selbst. Das Hub-Fenster hat eine eigene Titelleiste (ziehen, Doppelklick = maximieren) und lässt sich frei am Rand ziehen oder auf 860 × 620, 1600 × 900 bzw. 1920 × 1080 stellen. |
 | **Updates** | Die Versionsanzeige links prüft jede Stunde und jedes Mal, wenn du in den Hub wechselst (höchstens alle 10 Minuten). Grün = aktuell, gelb = Update da, ein Klick installiert es. |
 
 <details>
@@ -113,7 +113,8 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 
 Alle drei liegen im Reiter **Skripte**. Cashflow und Arena-Grind automatisieren GTA Online, während du nicht
 davor sitzt, Anti-Save ist ein Exploit. Das verstößt gegen Rockstars Nutzungsbedingungen – Nutzung auf eigenes
-Risiko. Arena-Grind und Anti-Save sind dort als „pausiert“ abgelegt, lassen sich aber weiter öffnen und starten.
+Risiko. Arena-Grind und Anti-Save liegen dort als Baustelle („WIP“), lassen sich aber weiter öffnen und starten.
+Der Controller-Modus (Cashflow über einen virtuellen Xbox-Controller statt der Tastatur) ist dort eine eigene Kachel.
 
 - **Cashflow** (braucht GTA+): schickt alle 50 Minuten Personal los, leert Safes und verhindert den AFK-Kick.
   Leere Safes und beschäftigtes Personal erkennt der Hub per Texterkennung und überspringt sie. GTA kommt nur

@@ -18,10 +18,10 @@ def _ue(text: str) -> str:
 
 
 class F:
-    BG = "18181B"
-    BG2 = "1F1F23"
-    AKTIV = "2E2E36"
-    LINIE = "27272A"
+    BG = "121519"
+    BG2 = "1A1E25"
+    AKTIV = "2A303B"
+    LINIE = "222731"
     TEXT = "E4E4E7"
     GEDIMMT = "8A8A93"
     LEISE = "71717A"
@@ -32,7 +32,7 @@ class F:
     GRAU = "A1A1AA"
     BTN_START = "15803D"
     BTN_STOPP = "7F1D1D"
-    BTN_NORM = "3F3F46"
+    BTN_NORM = "39404D"
     BLAU, BLAU_BG, BLAU_HELL = "60A5FA", "1E3A5F", "BFDBFE"
     VIOLETT, VIOLETT_BG, VIOLETT_HELL = "A78BFA", "33295A", "DDD6FE"
     ORANGE, ORANGE_BG, ORANGE_HELL = "FB923C", "4A2A12", "FED7AA"
