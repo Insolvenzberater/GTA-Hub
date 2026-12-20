@@ -1610,4 +1610,6 @@ EN.update({
     'Steam-Konto': 'Steam account',
     '{1} h · {2} Runs': '{1} h · {2} runs',
     'Cloud-Sicherung ist aus – Klick: einrichten': 'Cloud backup is off – click to set it up',
+    'M3 · Home-Taste': 'M3 · Home button',
+    'M3 · Home': 'M3 · Home',
 })

@@ -2,9 +2,9 @@
 
 F1–F3: 1:1 aus GTAHotkeys.ahk – Tasten-Codes, Halte- und Wartezeiten unverändert.
 F5/F6: Sparrow bestellen / einlagern (F4 bleibt frei für Alt+F4), Timings wie F3.
-M4:    Maustaste 4 (seitlich) = "GTA Instant Stop" – vorher ein Logitech-G-Hub-Makro auf M3, jetzt hier
-       (Tasten und Zeiten 1:1 aus G Hub). Nur, solange GTA vorne ist (Lib\\tasten.py). Wunsch 20.12.: von M3
-       auf M4 umgezogen – M3 belegst du in GTA selbst (Handy).
+M3:    mittlere Maustaste = "GTA Instant Stop" – vorher ein Logitech-G-Hub-Makro auf M3, jetzt hier
+       (Tasten und Zeiten 1:1 aus G Hub). Nur, solange GTA vorne ist (Lib\\tasten.py). Wunsch 21.12.: wieder
+       auf M3 (war zwischendurch auf Maustaste 4).
        Am Controller dasselbe mit der Home-Taste (Xbox-Taste, pad_starten).
 
 Die Zeiten stehen in Lib\\timings.py, in echten Millisekunden: Halten = Taste runter bis hoch,
@@ -34,7 +34,7 @@ _stopp_frei_ab = 0.0
 _stopp_laeuft = False
 
 LISTE = [("F1", "Snack-Menü"), ("F2", "Panzerungs-Menü"), ("F3", "Auto einlagern"),
-         ("F5", "Sparrow bestellen"), ("F6", "Sparrow einlagern"), ("M4 · Home", "GTA Instant Stop")]
+         ("F5", "Sparrow bestellen"), ("F6", "Sparrow einlagern"), ("M3 · Home", "GTA Instant Stop")]
 
 # G Hub "GTA Instant Stop" (aufgezeichnete Verzögerungen): F5 runter, 350 ms, F5 hoch, 115 ms,
 # Esc runter, 82 ms, Esc hoch – jetzt Folge "makro.m3" in Lib\timings.py.
@@ -55,7 +55,7 @@ def bereit() -> bool:
 
 
 def m3_gehoert_uns() -> bool:
-    """M4 (und die Home-Taste) nur, solange GTA vorne ist (und Makros an sind) – sonst normaler Klick."""
+    """M3 (und die Home-Taste) nur, solange GTA vorne ist (und Makros an sind) – sonst normaler Klick."""
     return aktiv and winapi.gta_aktiv()
 
 
@@ -210,7 +210,7 @@ def _pad_lesen():
 
 def pad_starten() -> None:
     """Wächter-Thread: Home-Taste -> Instant Stop. Einmal pro Druck (erst nach dem Loslassen wieder), nur wenn GTA
-    vorne ist und die Makros an sind – wie Maustaste 4."""
+    vorne ist und die Makros an sind – wie M3."""
     lesen = _pad_lesen()
     if not lesen:
         protokoll("Controller: XInputGetStateEx nicht gefunden – Home-Taste aus")
@@ -240,7 +240,7 @@ def pad_starten() -> None:
     threading.Thread(target=lauf, daemon=True, name="Controller-Home").start()
 
 
-# --- M4 / Home-Taste: GTA Instant Stop (vorher Logitech G Hub auf M3) ---
+# --- M3 / Home-Taste: GTA Instant Stop (wie früher im Logitech G Hub) ---
 def instant_stop() -> None:
     """Genau wie das G-Hub-Makro: kein Fenster-Aktivieren, keine Sperre, nichts losgelassen. Echte
     Millisekunden (zeit.schlafen), keine AutoHotkey-Zeiten. Standard: F5 350 ms halten, 115 ms, Esc 82 ms."""

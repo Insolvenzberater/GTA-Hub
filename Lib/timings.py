@@ -179,7 +179,7 @@ BEREICHE = {
                                                         ["Enter", 1, 30, 30], ["Up", 2, 30, 30], ["Enter", 1, 30, 30],
                                                         ["Down", 3, 30, 30], ["Enter", 1, 30, 30], ["Up", 2, 30, 30],
                                                         ["Enter", 1, 30, 30], ["BackSpace", 4, 30, 30]]),
-        ("makro.m3", "M4 GTA Instant Stop", "folge", [["F5", 1, 350, 115], ["Esc", 1, 82, 0]]),
+        ("makro.m3", "M3 GTA Instant Stop", "folge", [["F5", 1, 350, 115], ["Esc", 1, 82, 0]]),
         ("makro.sys_aktivieren", "Aktivieren", "wert", 110),
     ],
 }
@@ -228,7 +228,7 @@ MAKRO_REITER = (
         ("Inventar", "F1 und F2", ("makro.f1", "makro.f2")),
         ("Fahrzeuge", "F3, F5 und F6", ("makro.f3", "makro.f5", "makro.f6")))),
     ("instantstop", "Instant Stop", (
-        ("Instant Stop", "Maustaste 4 · Home-Taste", ("makro.m3",)),)),
+        ("Instant Stop", "M3 · Home-Taste", ("makro.m3",)),)),
 )
 FENSTER_SATZ = {"rein": "120", "raus": "60"}   # ins Fenster startet bei 120, zurück bei 60
 
