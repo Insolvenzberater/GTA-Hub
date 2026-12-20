@@ -63,6 +63,7 @@ class _Blatt(QWidget):
         self._a, self._seit, self._zu = 0.0, 0.0, False
         self._hover = None
         self._uhr = QTimer(self)
+        self._uhr.setTimerType(Qt.TimerType.PreciseTimer)   # 1.1.3: gleichmäßige Bilder (grober Takt ruckelt)
         self._uhr.timeout.connect(self._tick)
         self.hide()
 
@@ -95,7 +96,11 @@ class _Blatt(QWidget):
             self._a = 1 - (1 - min(1.0, t / self.EIN)) ** 3
             if t >= self.EIN:
                 self._uhr.stop()
-        self.update()
+        self.update(self.neu_malen())
+
+    def neu_malen(self):
+        """Fläche, die sich beim Ein-/Ausblenden ändert (Unterklassen: kleiner = flüssiger)."""
+        return self.rect()
 
     def zu(self) -> None:
         """Nach dem Ausblenden (für Unterklassen)."""
@@ -526,6 +531,18 @@ class TonBlatt(_Blatt):
 class ListenAuswahl(_Blatt):
     """Schlanke Liste unter einem Feld (ersetzt das Dropdown-Menü). eintraege: [(text, wert, aktiv)]."""
     ABDUNKELN = 0
+    EIN, AUS = 200, 140
+
+    def neu_malen(self):
+        # 1.1.3: nur die Liste neu malen, nicht das ganze Hub-Fenster darunter – das machte das Aufklappen ruckelig
+        return self.karte().adjusted(-8, -14, 8, 14).toAlignedRect()
+
+    def mouseMoveEvent(self, e) -> None:
+        h = self.treffer(e.position())
+        if h != self._hover:
+            self._hover = h
+            self.setCursor(Qt.CursorShape.PointingHandCursor if h is not None else Qt.CursorShape.ArrowCursor)
+            self.update(self.neu_malen())
 
     def __init__(self, eltern: QWidget, anker: QWidget, eintraege, gewaehlt, leer_text: str = ""):
         super().__init__(eltern)
@@ -563,9 +580,14 @@ class ListenAuswahl(_Blatt):
     def paintEvent(self, e) -> None:
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setOpacity(self._a)
+        p.setOpacity(min(1.0, self._a * 1.4))
         r = self.karte()
-        p.translate(0, -6 * (1 - self._a))
+        oben = r.top() < self.anker.mapTo(self.parentWidget(), self.anker.rect().topLeft()).y()
+        sicht = QRectF(r.left() - 4, r.top() - 4, r.width() + 8, (r.height() + 8) * (0.35 + 0.65 * self._a))
+        if oben:                                             # über dem Feld: wächst nach oben
+            sicht.moveBottom(r.bottom() + 4)
+        p.setClipRect(sicht)
+        p.translate(0, (4 if oben else -4) * (1 - self._a))
         _glas(p, r, 10, 1.4)
         zh = self._zeile()
         f = schrift(9.5, 600)
@@ -587,4 +609,147 @@ class ListenAuswahl(_Blatt):
             tb = zr.width() - 38
             p.drawText(QRectF(zr.left() + 26, zr.top(), tb, zh), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
                        fm.elidedText(text, Qt.TextElideMode.ElideRight, tb))
+        p.end()
+
+
+class QuellenBlatt(_Blatt):
+    """1.1.3: Woher der Chat kommt – eigene Karte statt direktem Umschalten. eintraege: [(wert, symbol, titel, unter)]."""
+
+    def __init__(self, eltern: QWidget, eintraege, gewaehlt: str, waehlen, fuss: str = ""):
+        super().__init__(eltern)
+        self.eintraege, self.gewaehlt, self.waehlen, self.fuss = list(eintraege), gewaehlt, waehlen, fuss
+        self._ziele = []
+
+    def zu(self) -> None:
+        self.deleteLater()
+
+    def _mass(self):
+        w, h = self.width(), self.height()
+        s = 1.0 if h < 760 else min(1.35, h / 760)
+        zh, pad = 54 * s, 22 * s
+        kh = pad * 2 + 50 * s + len(self.eintraege) * (zh + 6 * s) + (46 * s if self.fuss else 10 * s)
+        kb = min(w - 40, 560 * s)
+        r = QRectF((w - kb) / 2, max(12.0, (h - kh) / 2), kb, min(h - 24, kh))
+        return r, s, zh, pad
+
+    def karte(self) -> QRectF:
+        return self._mass()[0]
+
+    def treffer(self, pos: QPointF):
+        for r, z in reversed(self._ziele):
+            if r.contains(pos):
+                return z
+        return None
+
+    def klick(self, ziel) -> None:
+        if ziel[0] == "zu":
+            self.schliessen()
+            return
+        self.gewaehlt = ziel[1]
+        self.update()
+        self.schliessen()
+        self.waehlen(ziel[1])
+
+    def paintEvent(self, e) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+        a = self._a
+        p.fillRect(self.rect(), QColor(6, 8, 12, int(self.ABDUNKELN * a)))
+        r, s, zh, pad = self._mass()
+        p.setOpacity(a)
+        p.translate(0, 10 * s * (1 - a))
+        self._ziele = []
+        _glas(p, r, 16 * s, 1.8)
+        x0, y = r.left() + pad, r.top() + pad
+        innen = r.width() - 2 * pad
+        hv = self._hover
+        # Kopf
+        d = 34 * s
+        k = QRectF(x0, y, d, d)
+        kg = QLinearGradient(k.topLeft(), k.bottomRight())
+        kg.setColorAt(0, TUERKIS)
+        kg.setColorAt(1, BLAU)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QBrush(kg))
+        p.drawEllipse(k)
+        p.setFont(schrift(13 * s))
+        p.setPen(QColor("#FFFFFF"))
+        p.drawText(k, int(Qt.AlignmentFlag.AlignCenter), "📡")
+        tx = x0 + d + 12 * s
+        p.setFont(schrift(13 * s, 800))
+        p.setPen(QColor("#F4F7FA"))
+        p.drawText(QRectF(tx, y - 2 * s, innen, 22 * s), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
+                   ue("Woher kommt der Chat?"))
+        p.setFont(schrift(9 * s))
+        p.setPen(QColor("#8C97A6"))
+        p.drawText(QRectF(tx, y + 18 * s, innen - 40 * s, 18 * s),
+                   int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
+                   ue("Der Hub liest deinen Crew-Kanal unsichtbar mit"))
+        zk = QRectF(r.right() - pad - 28 * s, y + 3 * s, 28 * s, 28 * s)
+        p.setBrush(QColor(255, 255, 255, 34 if hv == ("zu",) else 14))
+        p.setPen(QPen(QColor(255, 255, 255, 40), 1))
+        p.drawEllipse(zk)
+        p.setPen(QPen(QColor("#DCE3EA"), 1.8 * s, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        m, q = zk.center(), 5 * s
+        p.drawLine(QPointF(m.x() - q, m.y() - q), QPointF(m.x() + q, m.y() + q))
+        p.drawLine(QPointF(m.x() + q, m.y() - q), QPointF(m.x() - q, m.y() + q))
+        self._ziele.append((zk.adjusted(-4, -4, 4, 4), ("zu",)))
+        y += 50 * s
+        # Zeilen
+        for wert, sym, titel, unter in self.eintraege:
+            zr = QRectF(x0, y, innen, zh)
+            gew, hover = wert == self.gewaehlt, hv == ("wahl", wert)
+            p.setPen(QPen(_mit(TUERKIS, 200), 1.4) if gew else QPen(QColor(255, 255, 255, 26 if hover else 14), 1))
+            p.setBrush(_mit(TUERKIS, 34) if gew else QColor(255, 255, 255, 20 if hover else 9))
+            p.drawRoundedRect(zr, 11 * s, 11 * s)
+            ik = QRectF(zr.left() + 12 * s, zr.center().y() - 15 * s, 30 * s, 30 * s)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(255, 255, 255, 22 if gew or hover else 12))
+            p.drawRoundedRect(ik, 9 * s, 9 * s)
+            p.setFont(schrift(12 * s))
+            p.setPen(QColor("#FFFFFF"))
+            p.drawText(ik, int(Qt.AlignmentFlag.AlignCenter), sym)
+            lx = ik.right() + 12 * s
+            lb = zr.right() - lx - 44 * s
+            f1 = schrift(10 * s, 700)
+            p.setFont(f1)
+            p.setPen(QColor("#FFFFFF") if gew else QColor("#D5DBE3") if hover else QColor("#BCC4CE"))
+            p.drawText(QRectF(lx, zr.top() + 8 * s, lb, 20 * s), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
+                       QFontMetricsF(f1).elidedText(titel, Qt.TextElideMode.ElideRight, lb))
+            f2 = schrift(8.5 * s)
+            p.setFont(f2)
+            p.setPen(QColor("#8C97A6"))
+            p.drawText(QRectF(lx, zr.top() + 27 * s, lb, 18 * s), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
+                       QFontMetricsF(f2).elidedText(unter, Qt.TextElideMode.ElideRight, lb))
+            ck = QRectF(zr.right() - 32 * s, zr.center().y() - 10 * s, 20 * s, 20 * s)
+            if gew:
+                cg = QLinearGradient(ck.topLeft(), ck.bottomRight())
+                cg.setColorAt(0, TUERKIS)
+                cg.setColorAt(1, BLAU)
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(QBrush(cg))
+                p.drawEllipse(ck)
+                pf = QPainterPath()
+                c = ck.center()
+                pf.moveTo(c.x() - 4.5 * s, c.y())
+                pf.lineTo(c.x() - 1.2 * s, c.y() + 3.4 * s)
+                pf.lineTo(c.x() + 4.8 * s, c.y() - 3.6 * s)
+                st = QPen(QColor("#FFFFFF"), 2 * s)
+                st.setCapStyle(Qt.PenCapStyle.RoundCap)
+                st.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+                p.setPen(st)
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.drawPath(pf)
+            else:
+                p.setPen(QPen(QColor(255, 255, 255, 70 if hover else 40), 1.4))
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.drawEllipse(ck)
+            self._ziele.append((zr, ("wahl", wert)))
+            y += zh + 6 * s
+        if self.fuss:
+            p.setFont(schrift(8.5 * s))
+            p.setPen(QColor("#7D8794"))
+            p.drawText(QRectF(x0, y + 4 * s, innen, 36 * s),
+                       int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop | Qt.TextFlag.TextWordWrap), self.fuss)
         p.end()

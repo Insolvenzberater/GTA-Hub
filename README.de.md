@@ -26,6 +26,8 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 - **Unabhängig von deiner Discord-App:** gelesen wird aus deinem Standardbrowser (Brave, Chrome, Edge, Opera,
   Vivaldi), unsichtbar und mit eigenem Discord-Profil. Dein normales Browser-Profil bleibt unberührt, und in
   der Discord-App kannst du machen, was du willst. Läuft GTA nicht, pausiert der Spiegel und spart Strom.
+  Ein Klick auf „Quelle“ öffnet eine Auswahl: Automatisch (Standardbrowser), jeder installierte Chromium-Browser
+  oder die Discord-App. Firefox geht nicht; ein anderer Browser heißt einmal neu bei Discord anmelden.
 - **Kein Bot, kein Discord-Token:** der Hub liest wie ein Screenreader (Windows-Bedienungshilfen) und tippt wie du.
 
 ### 🤝 Crew-Lobby beitreten und Commends
@@ -106,7 +108,7 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 | **Makros** | F1 Snacks, F2 Panzerung, F3 Auto einlagern, F5/F6 Sparrow, Maustaste 4 (seitlich) oder am Controller die Home-Taste (Xbox-Taste) = GTA Instant Stop. Nur aktiv, wenn GTA läuft. |
 | **Vollbild / Fenster** | Ein Klick schaltet GTA zwischen randlosem Vollbild und Fenster 1024 × 768 um (über GTAs eigenes Menü). |
 | **GTA stumm / minimieren** | Knöpfe in der Seitenleiste – stumm nur für GTA, im Windows-Lautstärkemixer. |
-| **Einstellungen** | Drei Kacheln mit Vorschau: GTA-Grafik, alle Werte der `settings.xml` (sicher im Hub, nach jedem Hub-Start wiederhergestellt) und der Hub selbst. Das Hub-Fenster hat eine eigene Titelleiste (ziehen, Doppelklick = maximieren) und lässt sich frei am Rand ziehen oder auf 860 × 620, 1600 × 900 bzw. 1920 × 1080 stellen. |
+| **Einstellungen** | Alles auf einer Seite: links GTA-Grafik und alle Werte der `settings.xml` (sicher im Hub, nach jedem Hub-Start wiederhergestellt), rechts der Hub (Updates, Fenstergröße, Cloud-Sicherung) und der Platz des GTA-Fensters beim Cashflow. Das Hub-Fenster hat eine eigene Titelleiste (ziehen, Doppelklick = maximieren) und lässt sich frei am Rand ziehen oder auf 860 × 620, 1600 × 900 bzw. 1920 × 1080 stellen. |
 | **Updates** | Die Versionsanzeige links prüft jede Stunde und jedes Mal, wenn du in den Hub wechselst (höchstens alle 10 Minuten). Grün = aktuell, gelb = Update da, ein Klick installiert es. |
 
 <details>

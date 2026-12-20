@@ -26,6 +26,8 @@ text that stays readable on any background.
 - **Independent of your Discord app:** the hub reads from your default browser (Brave, Chrome, Edge, Opera,
   Vivaldi), invisibly and with its own Discord profile. Your normal browser profile stays untouched, and you can
   do whatever you like in the Discord app. While GTA isn't running, the mirror pauses and saves power.
+  A click on “Source” opens a choice: automatic (default browser), any installed Chromium browser or the
+  Discord app. Firefox doesn't work; a different browser means signing in to Discord once more.
 - **No bot, no Discord token:** the hub reads like a screen reader (Windows accessibility) and types like you do.
 
 ### 🤝 Join the crew lobby and commends
@@ -104,7 +106,7 @@ text that stays readable on any background.
 | **Macros** | F1 snacks, F2 armor, F3 store car, F5/F6 Sparrow, mouse button 4 (side) or the Home button (Xbox button) on the controller = GTA instant stop. Only active while GTA runs. |
 | **Fullscreen / Window** | One click switches GTA between borderless fullscreen and a 1024 × 768 window (through GTA's own menu). |
 | **Mute / minimize GTA** | Buttons in the sidebar – mute affects only GTA, in the Windows volume mixer. |
-| **Settings** | Three tiles with a preview: GTA graphics, every value of your `settings.xml` (kept safe in the hub and restored after every hub start) and the hub itself. The hub window has its own title bar (drag it, double-click = maximize); drag its edge to any size, or pick 860 × 620, 1600 × 900 or 1920 × 1080. |
+| **Settings** | Everything on one page: on the left GTA graphics and every value of your `settings.xml` (kept safe in the hub and restored after every hub start), on the right the hub (updates, window size, cloud backup) and where the GTA window goes during cashflow. The hub window has its own title bar (drag it, double-click = maximize); drag its edge to any size, or pick 860 × 620, 1600 × 900 or 1920 × 1080. |
 | **Updates** | The version badge on the left checks every hour and every time you switch to the hub (at most every 10 minutes). Green = up to date, yellow = update available, one click installs it. |
 
 <details>

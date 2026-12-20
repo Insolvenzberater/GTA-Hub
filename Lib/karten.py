@@ -9,7 +9,7 @@ dunkles Glas, feine Ränder, Verlaufsrahmen Türkis → Blau bei Hover/Aktiv, we
 - Navigation: Seitenleiste mit Symbol, aktivem Eintrag und leisen Aktivitätspunkten
 """
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QBrush, QColor, QFontMetricsF, QLinearGradient, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QBrush, QColor, QFont, QFontMetricsF, QLinearGradient, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QWidget
 
 from .ui import F, Text, schrift
@@ -944,6 +944,8 @@ class Titelleiste(QWidget):
         self.setMouseTracking(True)
         self._hover = self._druck = None
         self.marke = Marke(self, 14, (hoehe - 20) // 2, 20)
+        self.marke.hide()                                   # 1.1.3: Logo wird in der Leiste selbst gemalt
+        self.leiste_b = 184                                 # Breite der Seitenleiste: Logo + Name stehen mittig darüber
 
     def _rechtecke(self):
         bw = 46
@@ -1011,10 +1013,7 @@ class Titelleiste(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
-        p.setFont(schrift(10.5, 800))
-        p.setPen(QColor("#EEF2F6"))
-        p.drawText(QRectF(42, 0, 140, self.height()), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
-                   "GTA HUB")
+        self._marke_malen(p)
         maxi = self.window().isMaximized()
         for k, r in self._rechtecke():
             hv, dr = self._hover == k, self._druck == k
@@ -1041,6 +1040,55 @@ class Titelleiste(QWidget):
                 p.drawLine(QPointF(c.x() - 5, c.y() - 5), QPointF(c.x() + 5, c.y() + 5))
                 p.drawLine(QPointF(c.x() + 5, c.y() - 5), QPointF(c.x() - 5, c.y() + 5))
         p.end()
+
+
+def _titel_marke(self, p: QPainter) -> None:
+    """1.1.3: Logo-Abzeichen (das grüne V auf dunklem Glas mit grünem Schein) + „GTA HUB“, zusammen mittig über
+    der Seitenleiste."""
+    h = self.height()
+    d = 22.0
+    f1, f2 = schrift(10.5, 800), schrift(10.5, 800)
+    f1.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 1.2)
+    f2.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 1.2)
+    w1 = QFontMetricsF(f1).horizontalAdvance("GTA ")
+    w2 = QFontMetricsF(f2).horizontalAdvance("HUB")
+    gesamt = d + 9 + w1 + w2
+    x = (self.leiste_b - gesamt) / 2
+    k = QRectF(x, (h - d) / 2, d, d)
+    for i, a in ((5, 14), (3, 22)):                       # leiser grüner Schein
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(74, 222, 128, a))
+        p.drawRoundedRect(k.adjusted(-i, -i, i, i), 7 + i, 7 + i)
+    g = QLinearGradient(k.topLeft(), k.bottomRight())
+    g.setColorAt(0, QColor("#16352A"))
+    g.setColorAt(1, QColor("#0B1A14"))
+    p.setBrush(QBrush(g))
+    rg = QLinearGradient(k.topLeft(), k.bottomRight())
+    rg.setColorAt(0, QColor(110, 231, 160, 200))
+    rg.setColorAt(1, QColor(34, 211, 238, 120))
+    p.setPen(QPen(QBrush(rg), 1.2))
+    p.drawRoundedRect(k, 7, 7)
+    b = Marke._bild
+    if b is not None and not b.isNull():
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        innen = k.adjusted(2.5, 2.5, -2.5, -2.5)
+        bb = b.scaled(int(innen.width() * 3), int(innen.height() * 3), Qt.AspectRatioMode.KeepAspectRatio,
+                      Qt.TransformationMode.SmoothTransformation)
+        bb.setDevicePixelRatio(3.0)
+        p.drawPixmap(QPointF(innen.center().x() - bb.width() / 6, innen.center().y() - bb.height() / 6), bb)
+    tx = k.right() + 9
+    p.setFont(f1)
+    p.setPen(QColor("#EEF2F6"))
+    p.drawText(QRectF(tx, 0, w1 + 2, h), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), "GTA ")
+    hg = QLinearGradient(tx + w1, 0, tx + w1 + w2, 0)
+    hg.setColorAt(0, QColor("#6EE7A0"))
+    hg.setColorAt(1, QColor("#22D3EE"))
+    p.setFont(f2)
+    p.setPen(QPen(QBrush(hg), 1))
+    p.drawText(QRectF(tx + w1, 0, w2 + 4, h), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), "HUB")
+
+
+Titelleiste._marke_malen = _titel_marke
 
 
 class Griff(QWidget):

@@ -949,7 +949,7 @@ class HubFenster(QWidget):
         for w in self.findChildren(QWidget, "", Qt.FindChildOption.FindDirectChildrenOnly):
             w.move(w.x(), w.y() + TB)
         self.titelleiste = Titelleiste(self, TB)
-        self.sync_kreis.move(152, (TB - self.sync_kreis.height()) // 2)
+        self.sync_kreis.move(158, (TB - self.sync_kreis.height()) // 2)
         self.sync_kreis.raise_()
         self.griffe = [Griff(self, a) for a in ("l", "r", "o", "u", "lo", "ro", "lu", "ru")]
         Griff.legen(self.griffe, self.width(), self.height(), not self.isMaximized())
@@ -1110,10 +1110,10 @@ class HubFenster(QWidget):
         self.cr_kt.setToolTip(ue("Schaltet das ganze Karten-Overlay an oder aus: die Webseite bei T, die angeheftete "
                                  "Minimap und den Karten-Browser im Hintergrund"))
         kw = (iw - 8) // 2
-        self.cr_karte_bereich = s.knopf(ix, y + KO, kw, ue("✂  Bereich einstellen"), F.BTN_NORM, F.TEXT, hk2, je(9, 10))
+        self.cr_karte_bereich = s.knopf(ix, y + KO, kw, ue("✂  Bereich einstellen"), F.BG2, F.TEXT, hk2, je(9, 10))
         self.cr_karte_bereich.geklickt.connect(self.crew_karte_bereich)
         self.cr_karte_bereich.setToolTip(ue("Welcher Teil der Webseite bei T zu sehen ist – über einem Bild der ganzen Seite"))
-        self.cr_karte_login = s.knopf(ix + kw + 8, y + KO, iw - kw - 8, ue("🌐  Seite einrichten"), F.BTN_NORM, F.TEXT,
+        self.cr_karte_login = s.knopf(ix + kw + 8, y + KO, iw - kw - 8, ue("🌐  Seite einrichten"), F.BG2, F.TEXT,
                                       hk2, je(9, 10))
         self.cr_karte_login.geklickt.connect(self.crew_karte_login)
         self.cr_karte_login.setToolTip(ue("Zeigt die Kartenseite als normales Fenster – dort einrichten (z. B. anmelden, "
@@ -1239,7 +1239,7 @@ class HubFenster(QWidget):
         self.cr_kwahl.farbe(F.TEXT if gew else F.GELB)
         self.cr_kwahl.setToolTip(gew["link"] if gew else "")
         for k in (self.cr_kumben, self.cr_kweg):
-            k.farbe(F.WEISS if gew else F.AUS, F.BTN_NORM if gew else F.BG2)
+            k.farbe(F.TEXT if gew else F.AUS, F.BG2)          # 1.1.3: wie das Kanal-Feld daneben
         self.cr_link_info.setzen(ue("{1} Kanäle gespeichert – oben wechseln", len(liste)) if len(liste) > 1
                                  else ue("Gespeichert – öffnet direkt die Discord-App") if hat
                                  else ue("Noch kein Link – ohne ihn weiß der Hub nicht, welcher Kanal"))
@@ -1266,7 +1266,7 @@ class HubFenster(QWidget):
             self.cr_karte_login.farbe(F.WEISS, F.BTN_START)
         else:
             self.cr_karte_login.setzen(ue("🌐  Seite einrichten"))
-            self.cr_karte_login.farbe(F.TEXT, F.BTN_NORM)
+            self.cr_karte_login.farbe(F.TEXT, F.BG2)
         self.cr_c_meldung.farbe({"ok": F.GRUEN, "warn": F.GELB, "fehler": F.ROT}.get(crew.commend_art, F.GEDIMMT))
         # Kanal-Spiegel
         sp, ov = kanal.an(), kanal.overlay_an()
@@ -1298,15 +1298,14 @@ class HubFenster(QWidget):
         br_name, br_exe = webkanal.browser()
         q = kanal.quelle()
         if q == "browser":
-            self.cr_quelle.setzen(ue("🌐  Quelle: {1}", br_name))
-            self.cr_quelle.setToolTip(ue("Dein {1} mit eigenem Discord-Profil (dein normales Profil bleibt unberührt), unsichtbar im "
-                                         "Crew-Kanal – unabhängig davon, was du in der Discord-App anschaust. Klick: Discord-App nehmen", br_name))
+            self.cr_quelle.setzen(ue("🌐  Quelle: Browser ({1})", br_name))
+            self.cr_quelle.setToolTip(ue("Dein {1} liest den Crew-Kanal unsichtbar mit eigenem Discord-Profil – Klick: Quelle wählen",
+                                         br_name))
         else:
             self.cr_quelle.setzen(ue("💬  Quelle: Discord-App"))
-            self.cr_quelle.setToolTip(ue("Liest die Discord-App – sie muss dafür den Crew-Kanal zeigen. Klick: deinen "
-                                         "Standardbrowser nehmen") if br_exe else
-                                      ue("Kein passender Browser gefunden (Brave, Chrome, Edge, Opera, Vivaldi)"))
-        self.cr_quelle.farbe(F.WEISS if br_exe else F.AUS, F.BTN_NORM if br_exe else F.BG2)
+            self.cr_quelle.setToolTip(ue("Liest die Discord-App – sie muss dafür den Crew-Kanal zeigen. Klick: Quelle wählen"))
+        self.cr_quelle.farbe(F.TEXT, F.BG2)
+        self.cr_quelle.pfeil = True                       # 1.1.3: öffnet eine Auswahl
         oeff = bool(crew.link()) and not kanal.sendet and not crew.laeuft
         blau = False
         if q == "browser":
@@ -1558,12 +1557,39 @@ class HubFenster(QWidget):
         self.aktualisieren()
 
     def crew_quelle_klick(self) -> None:
-        if not webkanal.browser()[1]:
-            self.hub.info(ue("Kein passender Browser gefunden (Brave, Chrome, Edge, Opera, Vivaldi)"), 3000)
-            return
-        kanal.quelle_setzen("app" if kanal.quelle() == "browser" else "browser")
-        self._kanal_stand = -1
-        self.aktualisieren()
+        """1.1.3: eigene Karte – Automatisch (Standardbrowser), jeder installierte Browser oder die Discord-App."""
+        from .tonblatt import QuellenBlatt
+        std_name, std_exe = webkanal.standard_browser()
+        liste = webkanal.browser_liste()
+        eintraege = []
+        if liste:
+            if std_exe:
+                unter = ue("Dein Standardbrowser – gerade {1}", std_name)
+            else:
+                unter = ue("{1} geht nicht – nimmt {2}", std_name or ue("Dein Standardbrowser"), liste[0][0])
+            eintraege.append(("auto", "✨", ue("Automatisch"), unter))
+            for name, exe in liste:
+                eintraege.append(("exe:" + exe, "🌐", name, ue("Unsichtbar mit eigenem Discord-Profil")))
+        eintraege.append(("app", "💬", ue("Discord-App"), ue("Liest die App – sie muss den Crew-Kanal zeigen")))
+        if kanal.quelle() != "browser":
+            gew = "app"
+        elif webkanal.automatisch():
+            gew = "auto"
+        else:
+            gew = "exe:" + webkanal.browser()[1]
+        fuss = ue("Geht mit jedem Chromium-Browser (Chrome, Edge, Brave, Opera, Vivaldi …), nicht mit Firefox. "
+                  "Ein anderer Browser heißt: einmal neu bei Discord anmelden.")
+
+        def waehlen(wert: str) -> None:
+            if wert == "app":
+                kanal.quelle_setzen("app")
+            else:
+                webkanal.browser_setzen("" if wert == "auto" else wert[4:])
+                kanal.quelle_setzen("browser")
+            protokoll(f"Kanal-Spiegel: Quelle {wert if wert in ('app', 'auto') else webkanal.browser()[0]}")
+            self._kanal_stand = -1
+            self.aktualisieren()
+        QuellenBlatt(self, eintraege, gew, waehlen, fuss).zeigen()
 
     def crew_senden_klick(self) -> None:
         t = self.cr_eingabe.text().strip()
@@ -2321,152 +2347,166 @@ class HubFenster(QWidget):
     # SEITE: GTA-Einstellungen
     # --------------------------------------------------------------------------
     def _seite_einstellungen(self) -> None:
+        """1.1.3: eine Seite, nichts versteckt – links GTA (Grafik + alle Werte), rechts der Hub."""
         s = self.seiten["einstellungen"] = Seite(self)
         s.titel(ue("Einstellungen"), ue("GTA-Grafik, alle GTA-Werte und der Hub selbst"), AKZENT["einstellungen"])
-        self.es_grund, self.es_erw, self.es_seg, self.es_feld = [], [], [], {}
-        ty = je(74, 112, 120)
-        # 1.1.0: Übersicht aus drei Kacheln mit Vorschau – Klick öffnet den Bereich, „‹ Übersicht“ führt zurück
-        kh = je(170, 210)
-        self.es_k_grafik = s.kachel(X1, ty, SP, kh, ue("GTA-Grafik"), "🖥️", F.ORANGE)
-        self.es_k_erw = s.kachel(X2, ty, SP, kh, ue("Alle GTA-Werte"), "🧾", F.ORANGE)
-        self.es_k_hub = s.kachel(X3, ty, SP, kh, "Hub", "🧩", F.TUERKIS)
-        self.es_k_grafik.geklickt.connect(lambda: self.es_tab_wechsel("grund"))
-        self.es_k_erw.geklickt.connect(lambda: self.es_tab_wechsel("erw"))
-        self.es_k_hub.geklickt.connect(lambda: self.es_tab_wechsel("hub"))
-        self.es_kacheln = [self.es_k_grafik, self.es_k_erw, self.es_k_hub]
-        self.es_bereich = s.text(CX, ty, CW - 170, 32, "", groesse=13, gewicht=800, fg=F.TEXT, mitte=True)
-        self.es_zurueck = s.knopf(CX + CW - 150, OBEN + 8, 150, ue("‹   Übersicht"), F.BG2, F.TEXT, 32, 9)
-        self.es_zurueck.geklickt.connect(lambda: self.es_tab_wechsel("start"))
-        self.es_status = s.text(CX, je(118, 164, 176), CW, None, "", groesse=9, gewicht=600, fg=F.GEDIMMT)
-        self.es_status_start = s.text(CX, ty + kh + 18, CW, None, "", groesse=9, gewicht=600, fg=F.GEDIMMT)
+        self.es_grund, self.es_erw, self.es_hub, self.es_seg, self.es_feld = [], [], [], [], {}
+        klein = GROESSE == "klein"
+        ty = je(66, 100, 108)
+        unten = HOEHE - je(18, 30)
+        luecke = je(12, 16)
+        LW = (CW - luecke) // 2 if klein else int((CW - luecke) * 0.56)
+        RW = CW - LW - luecke
+        LX, RX = CX, CX + LW + luecke
+        P, KOPF = je(14, 18), 44
+        lab = je(15, 17)                                   # Abstand Beschriftung -> Feld
 
-        # Bereich „Hub“ (1.1.0): vier Karten untereinander – Updates, Fenstergröße, Cloud-Sicherung, GTA-Fenster
-        self.es_hub = []
-        hk = []                                           # (y, h) der Karten
+        # --- links oben: GTA-Grafik ---------------------------------------------------------------------------
+        iw = LW - 2 * P
+        sp = je(10, 14)
+        y = ty + KOPF
+        r1 = y
+        y += lab + 28 + sp
+        r2 = y
+        seg_h = 32
+        modus_zeilen = 2 if klein else 1
+        y += lab + modus_zeilen * seg_h + (modus_zeilen - 1) * 6 + sp
+        r3 = y
+        y += lab + seg_h + sp
+        rs = y
+        y += 18 + je(8, 10)
+        rb = y
+        bh = je(32, 36)
+        y += bh + P
+        self.es_k_grafik = s.karte(LX, ty, LW, y - ty, ue("GTA-Grafik"), "🖥️", F.ORANGE)
+        self.es_k_grafik.lower()
+        gh = y - ty
 
-        def hkarte(yy, hh):
-            hk.append((yy, hh))
-        y = ty + 46
-        hkarte(y, 62)
-        bwu, bwa = je(170, 210), 150
-        self.es_upd_auto = s.text(CX + GW - bwa, y + 16, bwa, 30, "", groesse=9, gewicht=700, fg=F.GEDIMMT, bg=F.BG2,
-                                  ausrichtung="mitte", mitte=True)
-        self.es_upd_auto.geklickt.connect(self.es_update_auto_klick)
-        self.es_upd_auto.setToolTip(ue("Neue Versionen selbst installieren, sobald nichts läuft (auch mit offenem GTA)"))
-        self.es_upd = s.text(CX + GW - bwa - 8 - bwu, y + 16, bwu, 30, "", groesse=9, gewicht=700,
-                             fg=F.WEISS, bg=F.BTN_BLAU, ausrichtung="mitte", mitte=True)
-        self.es_upd.geklickt.connect(self.hub.update_klick)
-        self.es_upd_text = s.text(CX, y + 22, GW - bwa - 16 - bwu, None, "", groesse=9, gewicht=600,
-                                  fg=F.GEDIMMT, kuerzen=True)
-        self.es_hub += [self.es_upd, self.es_upd_auto, self.es_upd_text]
-        y += 62 + 12
-        hkarte(y, 104)
-        self.es_hub.append(s.label(CX, y + 14, CW, ue("FENSTERGRÖSSE  ·  ODER EINFACH AM RAND ZIEHEN")))
-        self.es_groesse = []
-        for x, name, unter in ((X1, "klein", "Kompakt"), (X2, "mittel", "Standard"), (X3, "gross", "Groß")):
-            k = s.text(x, y + 34, SP, 40, groesse_text(name), groesse=11, gewicht=700, fg=F.GEDIMMT, bg=F.BG2,
-                       ausrichtung="mitte", mitte=True)
-            k.geklickt.connect(lambda n=name: self.hub.groesse_wechseln(n))
-            self.es_groesse.append((k, name))
-            self.es_hub += [k, s.text(x, y + 80, SP, None, ue(unter), groesse=8, fg=F.LEISE, ausrichtung="mitte")]
-        y += 104 + 12
-        # Nutzerdaten in einen Drive-Ordner spiegeln (überlebt ein Neuaufsetzen von Windows)
-        hkarte(y, 62)
-        bw1, bw2, bw3 = je(96, 120), je(118, 150), je(104, 130)
-        bx3 = CX + GW - bw3
-        bx2 = bx3 - 8 - bw2
-        bx1 = bx2 - 8 - bw1
-        self.es_hub.append(s.label(CX, y + 12, 300, ue("CLOUD-SICHERUNG")))
-        self.es_sich_text = s.text(CX, y + 28, bx1 - CX - 10, None, "", groesse=9, fg=F.GEDIMMT, kuerzen=True)
-        self.es_sich_ordner = s.text(bx1, y + 16, bw1, 30, ue("📁  Ordner"), groesse=9, gewicht=700, fg=F.TEXT,
-                                     bg=F.BG2, ausrichtung="mitte", mitte=True)
-        self.es_sich_ordner.geklickt.connect(self.hub.sicherung_ordner_klick)
-        self.es_sich_zurueck = s.text(bx2, y + 16, bw2, 30, ue("↺  Zurückholen"), groesse=9, gewicht=700,
-                                      fg=F.TEXT, bg=F.BG2, ausrichtung="mitte", mitte=True)
-        self.es_sich_zurueck.geklickt.connect(self.hub.sicherung_zurueck_klick)
-        self.es_sich_an = s.text(bx3, y + 16, bw3, 30, "", groesse=9, gewicht=700, fg=F.GEDIMMT, bg=F.BG2,
-                                 ausrichtung="mitte", mitte=True)
-        self.es_sich_an.geklickt.connect(self.hub.sicherung_an_klick)
-        self.es_hub += [self.es_sich_text, self.es_sich_ordner, self.es_sich_zurueck, self.es_sich_an]
-        y += 62 + 12
-        # GTA-Fenster beim Cashflow: Platz auf deinen Monitoren – Rechteck mit der Maus ziehen
-        hh = HOEHE - je(28, 40) - y
-        hkarte(y, hh)
-        self.es_hub.append(s.label(CX, y + 14, CW, ue("GTA-FENSTER BEIM CASHFLOW")))
-        self.es_mon_reset = s.text(CX + GW - 150, y + 10, 150, 26, ue("Zurücksetzen"), groesse=8, gewicht=700,
-                                   fg=F.GEDIMMT, bg=F.BG2, ausrichtung="mitte", mitte=True)
-        self.es_mon_reset.geklickt.connect(self.hub.gta_platz_zuruecksetzen)
-        mh = hh - 44 - 40
-        self.es_mon = MonitorAnsicht(s, CX - s.OX, y + 44, GW, mh, gtafenster.FENSTER_B, gtafenster.FENSTER_H)
-        self.es_mon.verschoben.connect(self.hub.gta_platz_setzen)
-        self.es_mon_text = s.text(CX, y + 44 + mh + 8, GW, 28, "", groesse=8, fg=F.LEISE, umbruch=True)
-        self.es_hub += [self.es_mon_reset, self.es_mon, self.es_mon_text]
-        for yy, hh in hk:
-            k = s.karte(CX - 18, yy, GW + 36, hh)
-            k.lower()
-            self.es_hub.append(k)
-        y0 = je(156, 222, 246)                 # Bereich „Grafik“: Beginn der Felder
-
-        def g(w):
-            self.es_grund.append(w)
-            return w
-
-        def es_label(x, y, w, text):
-            return g(s.label(x, y, w, ue(text)))
-
-        def es_feld(x, y, w, key):
-            ed = g(Feld(s, x - s.OX, y, w, 28, nur_zahlen=True))
+        def es_feld(x, yy, w, key):
+            ed = Feld(s, x - s.OX, yy, w, 28, nur_zahlen=True)
             ed.textChanged.connect(lambda txt, k=key: self.es_feld_aenderung(k, txt))
             self.es_feld[key] = ed
 
-        def es_segment(x, y, w, key, wert, text):
-            sc = g(s.text(x, y, w, 32, ue(text), groesse=9, gewicht=600, fg=F.GEDIMMT, bg=F.BG2,
-                          ausrichtung="mitte", mitte=True))
+        def es_segment(x, yy, w, key, wert, text):
+            sc = s.text(x, yy, w, seg_h, ue(text), groesse=9, gewicht=600, fg=F.GEDIMMT, bg=F.BG2,
+                        ausrichtung="mitte", mitte=True)
             sc.geklickt.connect(lambda: self.es_segment_klick(key, wert))
             self.es_seg.append((sc, key, wert))
-        paar, seg_w = (SP - 8) // 2, (GW - 24) // 4
-        y1 = y0 + 16                                              # Auflösung · Anzeigemodus · VSync – je eine Karte
-        y2 = y1 + je(94, 124)
-        y3 = y2 + je(94, 124)
-        for yy, hh in ((y1, 78), (y2, 82), (y3, 82)):
-            g(s.karte(CX - 18, yy - 16, GW + 36, hh)).lower()
-        es_label(X1, y1, SP, "AUFLÖSUNG")
-        es_label(X2, y1, SP, "BILDRATE (HZ)")
-        es_label(X3, y1, SP, "FPS-LIMIT")
-        fw = je(88, 160)                                          # Zahlenfelder
-        es_feld(X1, y1 + 18, fw, "Breite")
-        g(s.text(X1 + fw, y1 + 23, 18, None, "×", groesse=10, fg=F.GEDIMMT, ausrichtung="mitte"))
-        es_feld(X1 + fw + 18, y1 + 18, fw, "Hoehe")
-        es_feld(X2, y1 + 18, je(100, 160), "Hz")
-        es_feld(X3, y1 + 18, je(100, 160), "Fps")
-        es_label(CX, y2, CW, "ANZEIGEMODUS")
-        for i, t in enumerate(["Vollbild", "Fenster", "Randloses Fenster", "Randlos Vollbild"]):
-            es_segment(CX + i * (seg_w + 8), y2 + 18, seg_w, "Modus", str(i), t)
-        es_label(X1, y3, SP, "VSYNC")
-        es_label(X2, y3, SP, "PAUSE IM HINTERGRUND")
-        es_label(X3, y3, SP, "RAYTRACING")
-        es_segment(X1, y3 + 18, paar, "VSync", "0", "Aus")
-        es_segment(X1 + paar + 8, y3 + 18, paar, "VSync", "1", "An")
-        g(s.text(X2, y3 + 18, SP, 32, ue("Immer aus – im Hintergrund stumm"), groesse=9, fg=F.GEDIMMT, mitte=True))
-        es_segment(X3, y3 + 18, paar, "RT", "false", "Aus")
-        es_segment(X3 + paar + 8, y3 + 18, paar, "RT", "true", "An")
 
-        ey = je(462, BY - 64)                                     # Feld „Wert setzen“
-        self.es_liste = Liste(s, CX - s.OX, je(150, y0), CW, ey - 12 - je(150, y0),
-                              [ue("Bereich"), ue("Einstellung"), ue("Wert")], je([100, 360, 140], [160, 560, 300]))
-        self.es_liste.itemSelectionChanged.connect(self.es_liste_auswahl)
-        self.es_wert = Feld(s, CX - s.OX, ey, CW - 132, 28)
-        self.es_setzen = s.knopf(CX + CW - 124, ey, 124, ue("Wert setzen"), F.BTN_NORM, F.TEXT, 28)
-        self.es_setzen.geklickt.connect(self.es_setzen_klick)
-        self.es_erw += [self.es_liste, self.es_wert, self.es_setzen]
-
-        self.es_speichern = s.knopf(X1, BY, SP, ue("Speichern"), F.BTN_START)
-        self.es_verwerfen = s.knopf(X2, BY, SP, ue("Verwerfen"), F.BTN_NORM, F.TEXT)
-        es_ordner = s.knopf(X3, BY, SP, ue("Datei zeigen"), F.BTN_NORM, F.TEXT)
-        self.es_xml = [self.es_status, self.es_speichern, self.es_verwerfen, es_ordner]   # nicht im Reiter „Hub“
+        x0 = LX + P
+        q = (iw - 2 * sp) // 4                             # Auflösung = 2 Viertel, Hz und FPS je eins
+        s.label(x0, r1, 2 * q, ue("AUFLÖSUNG"))
+        s.label(x0 + 2 * q + sp, r1, q, ue("HZ") if klein else ue("BILDRATE (HZ)"))
+        s.label(x0 + 3 * q + 2 * sp, r1, q + sp, ue("FPS-LIMIT"))
+        fw = (2 * q - 18) // 2
+        es_feld(x0, r1 + lab, fw, "Breite")
+        s.text(x0 + fw, r1 + lab + 5, 18, None, "×", groesse=10, fg=F.GEDIMMT, ausrichtung="mitte")
+        es_feld(x0 + fw + 18, r1 + lab, fw, "Hoehe")
+        es_feld(x0 + 2 * q + sp, r1 + lab, q, "Hz")
+        es_feld(x0 + 3 * q + 2 * sp, r1 + lab, iw - 3 * q - 2 * sp, "Fps")
+        s.label(x0, r2, iw, ue("ANZEIGEMODUS"))
+        modi = ["Vollbild", "Fenster", "Randloses Fenster", "Randlos Vollbild"]
+        if klein:
+            mw = (iw - 6) // 2
+            for i, tx in enumerate(modi):
+                es_segment(x0 + (i % 2) * (mw + 6), r2 + lab + (i // 2) * (seg_h + 6), mw, "Modus", str(i), tx)
+        else:
+            mw = (iw - 18) // 4
+            for i, tx in enumerate(modi):
+                es_segment(x0 + i * (mw + 6), r2 + lab, mw, "Modus", str(i), tx)
+        hw = (iw - sp) // 2 if klein else (iw - 2 * sp) // 3
+        paar = (hw - 6) // 2
+        s.label(x0, r3, hw, ue("VSYNC"))
+        s.label(x0 + hw + sp, r3, hw, ue("RAYTRACING"))
+        if not klein:
+            s.label(x0 + 2 * (hw + sp), r3, hw, ue("IM HINTERGRUND"))
+        es_segment(x0, r3 + lab, paar, "VSync", "0", "Aus")
+        es_segment(x0 + paar + 6, r3 + lab, paar, "VSync", "1", "An")
+        es_segment(x0 + hw + sp, r3 + lab, paar, "RT", "false", "Aus")
+        es_segment(x0 + hw + sp + paar + 6, r3 + lab, paar, "RT", "true", "An")
+        if not klein:
+            s.text(x0 + 2 * (hw + sp), r3 + lab, hw, seg_h, ue("stumm, Pause aus"), groesse=9, fg=F.GEDIMMT, mitte=True)
+        self.es_status = s.text(x0, rs, iw, 18, "", groesse=9, gewicht=600, fg=F.GEDIMMT, mitte=True, kuerzen=True)
+        kw = (iw - 2 * 8) // 3
+        self.es_speichern = s.knopf(x0, rb, kw, ue("Speichern"), F.BTN_START, hoch=bh, groesse=9)
+        self.es_verwerfen = s.knopf(x0 + kw + 8, rb, kw, ue("Verwerfen"), F.BTN_NORM, F.TEXT, bh, 9)
+        es_ordner = s.knopf(x0 + 2 * (kw + 8), rb, iw - 2 * (kw + 8),
+                             ue("📁  Datei") if klein else ue("📁  Datei zeigen"), F.BTN_NORM, F.TEXT, bh, 9)
         self.es_speichern.geklickt.connect(self.es_speichern_klick)
         self.es_verwerfen.geklickt.connect(self.es_verwerfen_klick)
         es_ordner.geklickt.connect(lambda: subprocess.Popen(["explorer.exe", "/select,", gtaeinstellungen.DATEI]))
+
+        # --- links unten: alle GTA-Werte -----------------------------------------------------------------------
+        wy = ty + gh + luecke
+        self.es_k_erw = s.karte(LX, wy, LW, unten - wy, ue("Alle GTA-Werte"), "🧾", F.ORANGE)
+        self.es_k_erw.lower()
+        ey = unten - P - 28
+        ly = wy + KOPF
+        self.es_liste = Liste(s, x0 - s.OX, ly, iw, max(40, ey - 10 - ly),
+                              [ue("Bereich"), ue("Einstellung"), ue("Wert")],
+                              je([80, 150, 60], [150, int(iw * 0.48), 120]))
+        self.es_liste.itemSelectionChanged.connect(self.es_liste_auswahl)
+        self.es_wert = Feld(s, x0 - s.OX, ey, iw - 132, 28)
+        self.es_wert.setPlaceholderText(ue("Zeile wählen, Wert eintippen …"))
+        self.es_setzen = s.knopf(x0 + iw - 124, ey, 124, ue("Wert setzen"), F.BTN_NORM, F.TEXT, 28, 9)
+        self.es_setzen.geklickt.connect(self.es_setzen_klick)
+
+        # --- rechts oben: Hub ----------------------------------------------------------------------------------
+        hx = RX + P
+        hw2 = RW - 2 * P
+        y = ty + KOPF
+        self.es_upd_text = s.text(hx, y, hw2, 18, "", groesse=9, gewicht=600, fg=F.GEDIMMT, mitte=True, kuerzen=True)
+        y += 18 + 8
+        bwa = je(118, 150)
+        self.es_upd = s.text(hx, y, hw2 - bwa - 8, 30, "", groesse=9, gewicht=700, fg=F.WEISS, bg=F.BTN_BLAU,
+                             ausrichtung="mitte", mitte=True)
+        self.es_upd.geklickt.connect(self.hub.update_klick)
+        self.es_upd_auto = s.text(hx + hw2 - bwa, y, bwa, 30, "", groesse=9, gewicht=700, fg=F.GEDIMMT, bg=F.BG2,
+                                  ausrichtung="mitte", mitte=True)
+        self.es_upd_auto.geklickt.connect(self.es_update_auto_klick)
+        self.es_upd_auto.setToolTip(ue("Neue Versionen selbst installieren, sobald nichts läuft (auch mit offenem GTA)"))
+        y += 30 + sp
+        s.label(hx, y, hw2, ue("FENSTERGRÖSSE  ·  ODER AM RAND ZIEHEN"))
+        self.es_groesse = []
+        gw3 = (hw2 - 12) // 3
+        for i, name in enumerate(("klein", "mittel", "gross")):
+            k = s.text(hx + i * (gw3 + 6), y + lab, gw3, seg_h, groesse_text(name), groesse=9, gewicht=700,
+                       fg=F.GEDIMMT, bg=F.BG2, ausrichtung="mitte", mitte=True)
+            k.geklickt.connect(lambda n=name: self.hub.groesse_wechseln(n))
+            self.es_groesse.append((k, name))
+        y += lab + seg_h + sp
+        s.label(hx, y, hw2, ue("CLOUD-SICHERUNG"))
+        self.es_sich_text = s.text(hx, y + lab, hw2, 18, "", groesse=9, fg=F.GEDIMMT, mitte=True, kuerzen=True)
+        y += lab + 18 + 6
+        b3 = (hw2 - 12) // 3
+        self.es_sich_ordner = s.text(hx, y, b3, 30, ue("📁  Ordner"), groesse=9, gewicht=700, fg=F.TEXT,
+                                     bg=F.BG2, ausrichtung="mitte", mitte=True)
+        self.es_sich_ordner.geklickt.connect(self.hub.sicherung_ordner_klick)
+        self.es_sich_zurueck = s.text(hx + b3 + 6, y, b3, 30, ue("↺  Zurückholen"), groesse=9, gewicht=700,
+                                      fg=F.TEXT, bg=F.BG2, ausrichtung="mitte", mitte=True)
+        self.es_sich_zurueck.geklickt.connect(self.hub.sicherung_zurueck_klick)
+        self.es_sich_an = s.text(hx + 2 * (b3 + 6), y, hw2 - 2 * (b3 + 6), 30, "", groesse=9, gewicht=700,
+                                 fg=F.GEDIMMT, bg=F.BG2, ausrichtung="mitte", mitte=True)
+        self.es_sich_an.geklickt.connect(self.hub.sicherung_an_klick)
+        y += 30 + P
+        self.es_k_hub = s.karte(RX, ty, RW, y - ty, "Hub", "🧩", F.TUERKIS)
+        self.es_k_hub.lower()
+
+        # --- rechts unten: GTA-Fenster beim Cashflow -----------------------------------------------------------
+        my = y + luecke
+        self.es_k_mon = s.karte(RX, my, RW, unten - my, ue("Cashflow-Fenster") if klein
+                                else ue("GTA-Fenster beim Cashflow"), "💸", F.GRUEN)
+        self.es_k_mon.lower()
+        rw_ = je(34, 120)
+        self.es_mon_reset = s.text(RX + RW - P - rw_, my + 10, rw_, 26, "↺" if klein else ue("Zurücksetzen"), groesse=8, gewicht=700,
+                                   fg=F.GEDIMMT, bg=F.BG2, ausrichtung="mitte", mitte=True)
+        self.es_mon_reset.geklickt.connect(self.hub.gta_platz_zuruecksetzen)
+        th = je(44, 34)
+        mh = unten - my - KOPF - P - th
+        self.es_mon = MonitorAnsicht(s, hx - s.OX, my + KOPF, hw2, max(60, mh), gtafenster.FENSTER_B,
+                                     gtafenster.FENSTER_H)
+        self.es_mon.verschoben.connect(self.hub.gta_platz_setzen)
+        self.es_mon_text = s.text(hx, my + KOPF + max(60, mh) + 4, hw2, th, "", groesse=8, fg=F.LEISE, umbruch=True)
 
     # --------------------------------------------------------------------------
     # SEITE: Debug – Tastenfolgen + Timings (Wunsch 12.12.)
@@ -3527,45 +3567,13 @@ class HubFenster(QWidget):
         self.es_sich_an.farbe(F.TUERKIS if an else F.GEDIMMT, F.TUERKIS_BG if an else F.BG2)
         self.es_sich_zurueck.farbe(F.TEXT if o else F.AUS, F.BG2)
 
-    def _akt_es_kacheln(self, status: str, farbe: str) -> None:
-        w = lambda k: gtaeinstellungen.wert(*gtaeinstellungen.GRUND[k])
-        modi = {"0": ue("Vollbild"), "1": ue("Fenster"), "2": ue("Randlos"), "3": ue("Randlos Vollbild")}
-        b, h = w("Breite"), w("Hoehe")
-        self.es_k_grafik.vorschau([(f"{b}×{h}" if b and h else "–", ue("Auflösung"), F.TEXT),
-                                   (w("Fps") or "–", ue("FPS-Limit"), F.TEXT),
-                                   (modi.get(w("Modus"), "–"), ue("Anzeige"), F.TEXT)])
-        n = len(gtaeinstellungen.eintraege)
-        self.es_k_erw.vorschau([(str(n), ue("Werte"), F.TEXT)], unter=ue("Jeder Wert aus GTAs settings.xml – "
-                                                                         "suchen und direkt ändern"))
-        sz = sicherung.zustand()
-        self.es_k_hub.vorschau([(f"{BREITE} × {HOEHE}", ue("Fenster"), F.TEXT), (VERSION, ue("Version"), F.TEXT),
-                                (ue("an") if sz else ue("aus"), ue("Cloud"), F.GRUEN if sz else F.LEISE)])
-        self.es_status_start.setzen(status)
-        self.es_status_start.farbe(farbe)
-
-    def es_tab_wechsel(self, tab: str) -> None:
-        self.es_tab = tab
+    def es_tab_wechsel(self, tab: str = "") -> None:
+        """1.1.3: alles steht auf einer Seite – nur Liste und Monitore frisch füllen."""
+        self.es_tab = "alle"
         if self.seite != "einstellungen":
             return
-        for w in self.es_grund:
-            w.setVisible(tab == "grund")
-        for w in self.es_erw:
-            w.setVisible(tab == "erw")
-        for w in self.es_hub:
-            w.setVisible(tab == "hub")
-        for w in self.es_xml:
-            w.setVisible(tab in ("grund", "erw"))
-        start = tab == "start"
-        for w in self.es_kacheln + [self.es_status_start]:
-            w.setVisible(start)
-        self.es_zurueck.setVisible(not start)
-        self.es_bereich.setVisible(not start)
-        self.es_bereich.setzen({"grund": "🖥️   " + ue("GTA-Grafik"), "erw": "🧾   " + ue("Alle GTA-Werte"),
-                                "hub": "🧩   Hub"}.get(tab, ""))
-        if tab == "erw":
-            self.es_liste_fuellen()
-        if tab == "hub":
-            self.es_mon_fuellen()
+        self.es_liste_fuellen()
+        self.es_mon_fuellen()
         self.aktualisieren()
 
     def es_mon_fuellen(self) -> None:
@@ -4020,14 +4028,14 @@ class HubFenster(QWidget):
             t, f = ue("● Wird in GTA geschrieben, sobald der Hub merkt, dass GTA zu ist"), F.GEDIMMT
         else:
             t, f = ue("✓ Gespeichert – genau so steht es auch in GTAs settings.xml"), F.GRUEN
-        if self.es_tab == "hub":
+        if True:
             ut, uf = self._update_text()
             self.es_upd_text.setzen(ut)
             self.es_upd_text.farbe(uf)
             self.es_upd_text.setToolTip(ut)
         self.es_status.farbe(f)
         self.es_status.setzen(t)
-        if self.es_tab == "hub":
+        if True:
             st = update.stand
             self.es_upd.setzen({"neu": ue("⬇  Update {1} installieren", update.neueste),
                                 "laedt": ue("Lädt …"), "sucht": ue("Sucht …"),
@@ -4038,8 +4046,10 @@ class HubFenster(QWidget):
             auto = update.automatisch()
             self.es_upd_auto.setzen(ue("●  Automatisch") if auto else ue("○  Automatisch"))
             self.es_upd_auto.farbe(F.ORANGE_HELL if auto else F.GEDIMMT, F.ORANGE_BG if auto else F.BG2)
-        if self.es_tab == "start":
-            self._akt_es_kacheln(t, f)
+        n = len(gtaeinstellungen.eintraege)
+        self.es_k_erw.setzen(rechts=ue("{1} Werte", n) if n else "")
+        sz = sicherung.zustand()
+        self.es_k_hub.setzen(rechts=f"v{VERSION}  ·  {BREITE} × {HOEHE}")
         for k, name in self.es_groesse:
             an = GROESSEN[name] == (BREITE, HOEHE)
             k.farbe(F.ORANGE_HELL if an else F.LEISE if groesse_passt(name) else F.AUS, F.ORANGE_BG if an else F.BG2)

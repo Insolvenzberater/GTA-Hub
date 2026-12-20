@@ -37,7 +37,10 @@ BEKANNTE = (r"%LOCALAPPDATA%\BraveSoftware\Brave-Browser\Application\brave.exe",
             r"%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe",
             r"%PROGRAMFILES(X86)%\Microsoft\Edge\Application\msedge.exe",
             r"%PROGRAMFILES%\Microsoft\Edge\Application\msedge.exe",
-            r"%LOCALAPPDATA%\Vivaldi\Application\vivaldi.exe")
+            r"%LOCALAPPDATA%\Vivaldi\Application\vivaldi.exe",
+            r"%LOCALAPPDATA%\Programs\Opera\launcher.exe",
+            r"%LOCALAPPDATA%\Programs\Opera GX\launcher.exe",
+            r"%LOCALAPPDATA%\Chromium\Application\chrome.exe")
 PROFIL_ENDE = "-GTA-Hub"     # …\BraveSoftware\Brave-Browser-GTA-Hub (neben dem normalen „Brave-Browser“)
 VERSTECKT_STIL = 0x80        # WS_EX_TOOLWINDOW: kein Taskleisten-Knopf
 BREITE, HOEHE = 1100, 860
@@ -66,24 +69,79 @@ def _exe_aus_befehl(befehl: str) -> str:
     return os.path.expandvars(m.group(1) or m.group(2)) if m else ""
 
 
+def _standard_exe() -> str:
+    prog = winapi.reg_lesen(winreg.HKEY_CURRENT_USER,
+                            r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice", "ProgId", "")
+    return _exe_aus_befehl(winapi.reg_lesen(winreg.HKEY_CLASSES_ROOT, prog + r"\shell\open\command", "", "")) if prog else ""
+
+
+def _name(exe: str) -> str:
+    n = CHROMIUM.get(os.path.basename(exe).lower(), "")
+    if n == "Opera" and "opera gx" in exe.lower():
+        return "Opera GX"
+    return n
+
+
+def standard_browser() -> tuple:
+    """(Name, Pfad) des Windows-Standardbrowsers – Name auch, wenn er kein Chromium ist (Pfad dann "")."""
+    exe = _standard_exe()
+    n = _name(exe)
+    if n and os.path.isfile(exe):
+        return n, exe
+    roh = os.path.splitext(os.path.basename(exe))[0]
+    return ({"firefox": "Firefox", "librewolf": "LibreWolf", "waterfox": "Waterfox"}.get(roh.lower(), roh.title()), "")
+
+
+def browser_liste() -> list:
+    """1.1.3: alle installierten Browser, die der Spiegel nutzen kann (Chromium): [(Name, Pfad)], Standard zuerst."""
+    gesehen, erg = set(), []
+    for exe in [_standard_exe()] + [os.path.expandvars(p) for p in BEKANNTE]:
+        n = _name(exe)
+        k = os.path.normcase(os.path.normpath(exe)) if exe else ""
+        if n and k not in gesehen and os.path.isfile(exe):
+            gesehen.add(k)
+            erg.append((n, exe))
+    return erg
+
+
+def _wahl() -> str:
+    try:
+        from Lib import ini, pfade
+        return ini.lesen(pfade.daten("hub.ini"), "Crew", "Browser", "")
+    except Exception:
+        return ""
+
+
+def browser_setzen(exe: str) -> None:
+    """1.1.3: Browser für den Spiegel festlegen ("" = automatisch: Standardbrowser, sonst ein installierter)."""
+    global _browser
+    from Lib import ini, pfade
+    pfade.daten_anlegen()
+    alt = browser()[1]
+    ini.schreiben(pfade.daten("hub.ini"), "Crew", "Browser", exe or "")
+    _browser = None
+    if os.path.normcase(browser()[1] or "") != os.path.normcase(alt or ""):
+        threading.Thread(target=beenden, daemon=True, name="Browser wechseln").start()   # neu mit dem neuen
+
+
 def browser() -> tuple:
-    """(Name, Pfad) des Browsers für den Spiegel oder ("", "") – Standardbrowser, wenn Chromium, sonst ein bekannter."""
+    """(Name, Pfad) des Browsers für den Spiegel oder ("", "") – deine Wahl, sonst der Standardbrowser, wenn
+    Chromium, sonst ein installierter."""
     global _browser
     if _browser is not None:
         return _browser
-    prog = winapi.reg_lesen(winreg.HKEY_CURRENT_USER,
-                            r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice", "ProgId", "")
-    kandidaten = []
-    if prog:
-        kandidaten.append(_exe_aus_befehl(winapi.reg_lesen(winreg.HKEY_CLASSES_ROOT, prog + r"\shell\open\command", "", "")))
-    kandidaten += [os.path.expandvars(p) for p in BEKANNTE]
-    for exe in kandidaten:
-        name = CHROMIUM.get(os.path.basename(exe).lower())
-        if name and os.path.isfile(exe):
-            _browser = (name, exe)
-            return _browser
-    _browser = ("", "")
+    w = _wahl()
+    if w and _name(w) and os.path.isfile(w):
+        _browser = (_name(w), w)
+        return _browser
+    liste = browser_liste()
+    _browser = liste[0] if liste else ("", "")
     return _browser
+
+
+def automatisch() -> bool:
+    w = _wahl()
+    return not (w and _name(w) and os.path.isfile(w))
 
 
 def profil(exe: str = "") -> str:

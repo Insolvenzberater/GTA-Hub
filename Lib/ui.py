@@ -18,10 +18,10 @@ def _ue(text: str) -> str:
 
 
 class F:
-    BG = "121519"
-    BG2 = "1A1E25"
+    BG = "0C0F13"
+    BG2 = "161A21"
     AKTIV = "2A303B"
-    LINIE = "222731"
+    LINIE = "1D222B"
     TEXT = "E4E4E7"
     GEDIMMT = "8A8A93"
     LEISE = "71717A"
