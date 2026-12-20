@@ -338,7 +338,7 @@ class ChatOverlay(QWidget):
     AUSBLENDEN = 2500            # … dann blendet sie so weich aus …
     RUHE = 0.42                  # … bis auf diese Deckkraft: alte Nachrichten bleiben grau lesbar (Wunsch 18.12.) …
     ALT_GROESSE = 0.78           # … und werden so viel kleiner (neue fallen auf, alte nehmen weniger Platz)
-    MAX_ZEILEN = 3               # ohne T: lange Nachrichten nach so vielen Zeilen mit „…“ kürzen (mit T: ganz)
+    MAX_ZEILEN = 0               # ohne T kürzen nach so vielen Zeilen – 0 = nie (Wunsch 20.12.: Nachrichten immer ganz)
     OFFEN_AUF = 260              # ms: T auf -> alte Nachrichten wachsen so weich auf und werden bunt (19.12.: war 180)
     OFFEN_ZU = 220               # ms: T zu -> Nachrichten schrumpfen so weich zurück (19.12.: war 160)
     TEXT_BREITE = 1.0            # Nachrichten höchstens so breit (Anteil der Chat-Fläche) – lange brechen um
@@ -887,7 +887,7 @@ class ChatOverlay(QWidget):
         if foto:                                         # Bild da: der Platzhalter „📎 Anhang“ entfällt
             texte_n = [z for z in texte_n if z != kanal._texte()["anhang"]]
         for z in texte_n:
-            if kurz and zeilen_n >= self.MAX_ZEILEN:
+            if kurz and self.MAX_ZEILEN and zeilen_n >= self.MAX_ZEILEN:
                 break
             if ist_einladung(z):
                 fk = QFontMetricsF(f["klein"])
@@ -911,7 +911,7 @@ class ChatOverlay(QWidget):
                     return None
                 return 1 * s + fmc.horizontalAdvance(w_.strip()) + 16 * s + (ft.horizontalAdvance(" ") if w_.endswith(" ") else 0)
             alle = umbrechen(ww, ft, breite - 3 * s, pille)   # 3 px Rand: Kontur der Schrift
-            if kurz and zeilen_n + len(alle) > self.MAX_ZEILEN:
+            if kurz and self.MAX_ZEILEN and zeilen_n + len(alle) > self.MAX_ZEILEN:
                 # Wunsch 18.12.: seltene lange Nachrichten nicht endlos – Rest mit „…“ (mit T steht alles da)
                 alle = alle[:max(1, self.MAX_ZEILEN - zeilen_n)]
                 letzte = list(alle[-1])
