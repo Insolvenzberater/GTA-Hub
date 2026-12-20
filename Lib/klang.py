@@ -197,6 +197,40 @@ def _harfe_samples() -> tuple:
     return _fertig(buf, 0.48, nass=0.28, hoehen=8000)
 
 
+def _blase(buf: list, beginn: float, f0: float, f1: float, dauer: float, laut: float) -> None:
+    """Eine Luftblase im Wasser: Sinus, dessen Tonhöhe schnell ansteigt (so klingt eine platzende Blase), weich."""
+    s0, n, phase = int(beginn * RATE), int(dauer * RATE), 0.0
+    for k in range(min(n, len(buf) - s0)):
+        x = k / n
+        f = f0 + (f1 - f0) * (1 - math.exp(-x * 4.5))
+        phase += 2 * math.pi * f / RATE
+        h = (0.5 - 0.5 * math.cos(math.pi * min(1.0, k / 90))) * math.exp(-x * 5.5)
+        buf[s0 + k] += math.sin(phase) * h * laut
+
+
+def _wasser_samples() -> tuple:
+    """Wasser (Wunsch 20.12.: „wässrig“): drei kleine Blasen steigen auf – blubb, blubb-blubb –, darunter ein leises,
+    tiefes Glucksen. Weich und dezent, viel Raum."""
+    buf = _leer(0.8)
+    _blase(buf, 0.00, 420, 980, 0.11, 0.9)
+    _blase(buf, 0.085, 560, 1260, 0.09, 0.7)
+    _blase(buf, 0.15, 700, 1520, 0.08, 0.55)
+    _blase(buf, 0.0, 190, 300, 0.16, 0.35)                           # tiefes Glucksen
+    return _fertig(buf, 0.26, nass=0.30, hoehen=6000)
+
+
+def _ruf_samples() -> tuple:
+    """Helfer-Gesuch (Wunsch 20.12.): warmer Vibraphon-Ruf – zwei weiche Töne eine Quarte aufwärts (D5 -> G5) mit
+    leisem Schweben, dazu ein dritter, leiserer Ton oben. Freundlich „da braucht wer Hilfe“, deutlich anders als
+    Kristall (Erwähnung) und Tropfen (Nachricht)."""
+    buf = _leer(1.6)
+    vibra = [(1.0, 1.0, 2.6), (4.0, 0.10, 9.0), (10.0, 0.03, 22.0)]
+    for beginn, f, laut in ((0.0, 587.33, 0.85), (0.16, 783.99, 1.0), (0.32, 1174.66, 0.35)):
+        _ton(buf, beginn, f, vibra, laut, einsatz=0.006)
+        _ton(buf, beginn, f * 1.004, [(1.0, 0.35, 2.6)], laut, einsatz=0.006)     # leises Schweben
+    return _fertig(buf, 0.44, nass=0.30, hoehen=7000)
+
+
 def _commend_ok_samples() -> tuple:
     """Commend gesendet (Wunsch 20.12.): freudig, aber sanft – weiche Harfen-Töne steigen über einen Dur-Akkord
     (G-Dur bis zur Oktave), oben ein leiser, gläserner Schimmer. Weicher Einsatz, viel Raum, gerundete Höhen."""
@@ -240,6 +274,8 @@ def _datei(name: str, samples) -> str:
 TOENE = {
     "plopp": ("Tropfen (leise)", _tropfen_samples),
     "glocke": ("Kristall", _kristall_samples),
+    "wasser": ("Wasser (Blubb)", _wasser_samples),
+    "ruf": ("Ruf (Vibraphon)", _ruf_samples),
     "sonar": ("Ping", _ping_samples),
     "akkord": ("Akkord", _akkord_samples),
     "harfe": ("Harfe", _harfe_samples),
@@ -247,7 +283,7 @@ TOENE = {
     "aus": ("Kein Ton", None),
 }
 TON_STAND = 3                                     # Dateiname ton-<schlüssel>-<stand>.wav: hochzählen = neu erzeugen
-STANDARD = {"neu": "plopp", "erwaehnt": "glocke"}
+STANDARD = {"neu": "plopp", "erwaehnt": "glocke", "gesuch": "ruf"}
 EIGEN = "eigen"                                   # eigene Datei (Daten\\Töne\\<art>.wav/.mp3)
 
 
@@ -348,6 +384,11 @@ def chat_neu() -> None:
 
 def chat_erwaehnt() -> None:
     spielen(wahl("erwaehnt"), "erwaehnt")
+
+
+def chat_gesuch() -> None:
+    """Wunsch 20.12.: jemand sucht Helfer (LF3 coke, need help selling …)."""
+    spielen(wahl("gesuch"), "gesuch")
 
 
 def commend(ok: bool) -> None:

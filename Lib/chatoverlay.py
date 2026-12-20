@@ -30,6 +30,7 @@ from .sprache import ue
 GTA_FARBEN = ("5DB6E5", "72CC72", "F0C850", "EA8E50", "9D86F0", "E0559F", "4DD0C4", "F06A6A")
 TUERKIS, BLAU, GELB, ORANGE, GRUEN, GRAU = "22D3EE", "3B82F6", "FBBF24", "F97316", "72CC72", "A3ADBA"
 WEISS = "F5F7FA"
+GESUCH = "F5B642"                                # Wunsch 20.12.: Helfer-Gesuche (LF3 coke …) bernsteinfarben
 ERWAEHNUNG = "7FB2FF"                            # @Erwähnungen hellblau (Wunsch 13.12.) – Rand der Pille
 ERWAEHNUNG_GRUND = "4F8DFF"                      # Wunsch 20.12.: Pille – zartes Blau, Rand in ERWAEHNUNG
 ERWAEHNUNG_TEXT = "FFFFFF"                       # weiße Schrift mit Kontur – auf hellem und dunklem Grund lesbar
@@ -459,7 +460,12 @@ class ChatOverlay(QWidget):
                     self._erst[k] = alt if nr and nr < self._max_id else jetzt   # nachgeladene ältere blitzen nicht auf
                     if self._erst[k] == jetzt and not kanal.von_mir(x) and not (
                             self.gesendet_um and jetzt - self.gesendet_um < 8000 and not kanal.ich):
-                        ton = "erwaehnt" if kanal.an_mich(x) or ton == "erwaehnt" else "neu"
+                        if kanal.an_mich(x) or ton == "erwaehnt":
+                            ton = "erwaehnt"
+                        elif kanal.sucht_hilfe(x) or ton == "gesuch":
+                            ton = "gesuch"               # Wunsch 20.12.: jemand sucht Helfer (LF3 coke …)
+                        else:
+                            ton = "neu"
                 self._max_id = max(self._max_id, nr)
         self._ton(ton, jetzt)
         if n == self._n and getattr(self, "_estand", -1) != emojis.stand:
@@ -490,6 +496,8 @@ class ChatOverlay(QWidget):
         from Lib import klang
         if art == "erwaehnt":
             klang.chat_erwaehnt()
+        elif art == "gesuch":
+            klang.chat_gesuch()
         elif jetzt - self._ton_um >= self.TON_ABSTAND:
             klang.chat_neu()
         else:
@@ -847,14 +855,28 @@ class ChatOverlay(QWidget):
             y += fk.ascent()
             teile.append(("t", _T(links, y, t, f["klein"], "C3CBD6")))
             y += fk.descent() + 2 * s
+        gesuch = kanal.sucht_hilfe(n)
         if autor and not folge:
             fn, fz = QFontMetricsF(f["name"]), QFontMetricsF(f["zeit"])
             y += fn.ascent()
             name = fn.elidedText(autor, Qt.TextElideMode.ElideRight, breite * self.ZITAT_BREITE)
             tn = _T(links, y, name, f["name"], farbe, verlauf=farbe)
             teile.append(("t", tn))
+            xr = links + tn.breite + 8 * s
             if n.get("zeit"):
-                teile.append(("t", _T(links + tn.breite + 8 * s, y, n["zeit"], f["zeit"], "AEB6C2")))
+                tz = _T(xr, y, n["zeit"], f["zeit"], "AEB6C2")
+                teile.append(("t", tz))
+                xr += tz.breite + 8 * s
+            if gesuch:
+                # Wunsch 20.12.: Helfer-Gesuch dezent markieren – kleiner bernsteinfarbener Chip „SUCHT HILFE“
+                fm_c = QFontMetricsF(f["chip"])
+                ct = ue("SUCHT HILFE")
+                cb, chh = fm_c.horizontalAdvance(ct) + 12 * s, fm_c.height() + 2 * s
+                if xr + cb <= links + breite:
+                    mitte_n = y - (fn.ascent() - fn.descent()) / 2
+                    cr = QRectF(xr, mitte_n - chh / 2, cb, chh)
+                    teile.append(("chip", cr, GESUCH, _T(cr.left() + 6 * s, mitte_n + (fm_c.ascent() - fm_c.descent()) / 2,
+                                                          ct, f["chip"], "1A1206")))
             y += fn.descent() + 1 * s
         ft = QFontMetricsF(f["text"])
         zeilen_n = 0
@@ -965,6 +987,8 @@ class ChatOverlay(QWidget):
         oben = 0.0 if folge else abstand + 1 * s
         unten = float(h) if weiter else h - 1 * s
         teile.insert(0, ("schiene", QRectF(links - 11 * s, oben, 3 * s, max(4 * s, unten - oben)), farbe, folge, weiter))
+        if gesuch:                                       # ganz leiser bernsteinfarbener Schimmer hinter der Nachricht
+            teile.insert(0, ("gesuch", QRectF(links - 6 * s, oben - 1 * s, breite + 4 * s, max(6 * s, h - oben))))
         return {"key": schluessel(n), "n": n, "h": h, "teile": teile, "farbe": farbe,
                 "waehlbar": bool(autor and n.get("id")), "y": 0, "einladung": False, "folge": folge, "inhalt": inhalt}
 
@@ -1359,6 +1383,14 @@ class ChatOverlay(QWidget):
                 q.drawPath(pfad.simplified())
             elif t[0] == "erw":                                    # @Erwähnung: Chip wie „EINLADUNG“
                 erw_pille_malen(q, t[1], t[2], self._s)
+            elif t[0] == "gesuch":
+                gg = QLinearGradient(t[1].left(), 0, t[1].right(), 0)
+                gg.setColorAt(0, farbe_a(GESUCH, 46))
+                gg.setColorAt(0.55, farbe_a(GESUCH, 16))
+                gg.setColorAt(1, farbe_a(GESUCH, 0))
+                q.setPen(Qt.PenStyle.NoPen)
+                q.setBrush(QBrush(gg))
+                q.drawRoundedRect(t[1], 8 * self._s, 8 * self._s)
             elif t[0] == "chip":
                 pille_malen(q, t[1], t[2], hell(t[2], 0.35).name()[1:], 230)
                 tt = t[3]

@@ -1476,7 +1476,8 @@ class HubFenster(QWidget):
             smil.setCheckable(True)
             smil.setChecked(emojis.an())
             wahl = {}
-            for art, titel in (("neu", ue("NEUE NACHRICHT")), ("erwaehnt", ue("ERWÄHNUNG / ANTWORT AN DICH"))):
+            for art, titel in (("neu", ue("NEUE NACHRICHT")), ("erwaehnt", ue("ERWÄHNUNG / ANTWORT AN DICH")),
+                               ("gesuch", ue("SUCHT HILFE (LF3, need help …)"))):
                 m.addSeparator()
                 kopf = m.addAction(titel)
                 kopf.setEnabled(False)

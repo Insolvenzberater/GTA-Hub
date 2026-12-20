@@ -38,6 +38,9 @@ text that stays readable on any background.
   If GTA is closed, the click wakes the mirror from its pause (the invite starts GTA). Needs the channel mirror.
 - **Chat sounds:** over GTA, a very quiet drop for new messages and two clear crystal bells when someone mentions you or
   replies to you – in stereo with a little room reverb. Your own messages make no sound. Can be turned off on the Overlay page (🔔); right-click it to pick other sounds: crystal, ping, chord, harp, coin or your own WAV/MP3 file (stays on your PC only).
+- **Help requests in the chat:** messages like “LF3 coke”, “lf 1-2 weed” or “can we sell acid lab?” get a small amber
+  “LF HELP” chip and a faint amber glow, plus their own sound (“Call”, choosable in the 🔔 menu). New sound for any
+  message: “Water (bubbles)”.
 - **Hints never at the mouse pointer:** with GTA in front a hint comes as a card over GTA (same style as the commend
   card), otherwise at the bottom of the hub window. Button explanations (hover) also show there instead of at the mouse.
 - **Pictures in the chat:** pictures someone posts show as a preview right in the chat (about 5 lines high, larger

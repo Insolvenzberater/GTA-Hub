@@ -491,6 +491,32 @@ def von_mir(n: dict) -> bool:
     return bool(ich) and _namen_gleich(n.get("autor", ""), ich)
 
 
+# Wunsch 20.12.: Helfer-Gesuche erkennen. Aus dem echten Kanal-Verlauf (20.12., 124 Nachrichten): fast immer
+# „LF“ + Zahl (+ Geschäft) – „LF 1 bunker“, „lf 3 weed“, „LF3 coke“, „lf 1-2 weed“ –, seltener als Frage („Can we sale
+# acid lab ?“, „need help selling“). Angebote („ANYONE NEED HELP??“) und Antworten („inv“) zählen nicht.
+_GESUCH = re.compile(
+    r"\blf\s*\d+(?:\s*[-/]\s*\d+)?\b"                         # LF3, lf 1-2, LF 1
+    r"|\blf\s*(?:help|helpers?|ppl|people|more|crew|players?|someone|anyone|sell|sale|cayo|heist|bunker|coke|weed|meth|"
+    r"cash|counterfeit|docs?|acid|nightclub|nc|hangar|cargo|crates?|salvage|mc|biker|ceo)\b"
+    r"|\blfg\b|\bneed\s+\d+(?:\s+more)?\b"
+    r"|\blooking\s+for\s+(?:\d+|help|helpers?|people|ppl|some(?:one|body)?|a\s+few|players?|crew)\b"
+    r"|\b(?:i|we)?\s*need\s+(?:\d+\s+)?(?:help|helpers?|more\s+(?:people|ppl|players?)|people|ppl|players?)\b"
+    r"|\bhelp\s+(?:me\s+|us\s+)?(?:sell|selling|with\s+(?:a\s+|my\s+|the\s+)?(?:sell|sale|heist|cayo))\b"
+    r"|\b(?:can|could|will|would)\s+(?:some(?:one|body)|anyone|any1|u|you|we|ya)\s+(?:help|sell|sale)\b"
+    r"|\bwho\s+(?:wants?|can|could)\s+(?:to\s+)?help\b"
+    r"|\bsuche?\s+(?:\d+|hilfe|helfer|leute|spieler)\b|\bbrauche?\s+(?:\d+\s+)?(?:hilfe|helfer|leute)\b",
+    re.IGNORECASE)
+_ANGEBOT = re.compile(r"\b(?:anyone|any1|anybody|who|u|you)\s+(?:still\s+)?needs?\s+(?:a\s+)?help", re.IGNORECASE)
+
+
+def sucht_hilfe(n: dict) -> bool:
+    """Sucht jemand Helfer (LF3 coke, need help selling …)? Eigene Nachrichten nie."""
+    if von_mir(n):
+        return False
+    t = " ".join(z for z in (n.get("text") or []) if not z.startswith("🎮"))
+    return bool(t) and len(t) <= 160 and bool(_GESUCH.search(t)) and not _ANGEBOT.search(t)
+
+
 def an_mich(n: dict) -> bool:
     """Wunsch 20.12.: Nachricht erwähnt dich (@Name) oder antwortet auf dich (für den markanteren Chat-Ton)."""
     if not ich or von_mir(n):
