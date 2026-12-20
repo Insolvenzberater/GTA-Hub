@@ -22,8 +22,8 @@ THEMEN = {
     "gruen": dict(r1="6EE7A0", r2="22D3EE", f1=(26, 38, 35), f2=(14, 18, 23), knopf1="6EE7A0", knopf2="22D3EE"),
     "blau": dict(r1="22D3EE", r2="3B82F6", f1=(28, 34, 46), f2=(14, 17, 24), knopf1="22D3EE", knopf2="3B82F6"),
     # Nachtgrün v2: tiefere Fläche, kräftigerer Rahmen, feiner Glanz oben – auf fast schwarzem Grund (ui.py)
-    "nacht": dict(r1="6EE7A0", r2="22D3EE", f1=(21, 44, 34), f2=(6, 10, 9), knopf1="6EE7A0", knopf2="22D3EE",
-                  rahmen=(175, 95, 220, 150), glanz=True),
+    "nacht": dict(r1="6EE7A0", r2="22D3EE", f1=(16, 25, 22), f2=(7, 10, 10), knopf1="6EE7A0", knopf2="22D3EE",
+                  rahmen=(140, 70, 195, 120), glanz=True),
 }
 
 
@@ -91,14 +91,14 @@ def glanz_malen(p: QPainter, r: QRectF, rund: float, name=None) -> None:
         return
     from PySide6.QtGui import QRadialGradient
     rg = QRadialGradient(r.left() + r.width() * 0.18, r.top(), max(r.width(), r.height()) * 0.6)
-    rg.setColorAt(0, QColor(110, 231, 160, 26))
+    rg.setColorAt(0, QColor(110, 231, 160, 11))
     rg.setColorAt(1, QColor(110, 231, 160, 0))
     p.setPen(Qt.PenStyle.NoPen)
     p.setBrush(QBrush(rg))
     p.drawRoundedRect(r.adjusted(1, 1, -1, -1), rund, rund)
     lg = QLinearGradient(r.left(), 0, r.right(), 0)
     lg.setColorAt(0, QColor(255, 255, 255, 0))
-    lg.setColorAt(0.3, QColor(200, 255, 225, 60))
+    lg.setColorAt(0.3, QColor(200, 255, 225, 42))
     lg.setColorAt(1, QColor(255, 255, 255, 0))
     p.setBrush(Qt.BrushStyle.NoBrush)
     p.setPen(QPen(QBrush(lg), 1))
