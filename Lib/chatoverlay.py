@@ -588,7 +588,8 @@ class ChatOverlay(QWidget):
         if self._bgeo != (w, s):
             self._bcache, self._bgeo = {}, (w, s)
         self._f = {"text": gta_schrift(17 * s), "name": gta_schrift(16 * s, "fett"), "zeit": gta_schrift(12.5 * s),
-                   "klein": gta_schrift(13.5 * s), "chip": gta_schrift(11.5 * s, "kopf"), "kopf": gta_schrift(13 * s, "kopf")}
+                   "klein": gta_schrift(13.5 * s), "chip": gta_schrift(11.5 * s, "kopf"), "kopf": gta_schrift(13 * s, "kopf"),
+                   "erw": gta_schrift(12.5 * s, "kopf")}
         links, rechts = 16 * s, 6 * s
         # Wunsch 18.12.: eine lange Nachricht soll den Chat nicht breit machen – sie bricht lieber um
         breite = (w - links - rechts) * self.TEXT_BREITE
@@ -782,23 +783,25 @@ class ChatOverlay(QWidget):
                 y += ft.ascent()
                 x = links
                 for wort, fb in zeile:
-                    erw = fb == ERWAEHNUNG and wort.strip()
+                    erw = fb == ERWAEHNUNG and wort.strip() and not any(e for _t, e in _teile(wort))
                     if erw:
-                        # Wunsch 20.12.: @Erwähnung wie der Einladungs-Chip – ganz runde Pille mit Farbverlauf, dunkle
-                        # Schrift ohne Kontur (nicht „realistisch“ mit Rand)
-                        x += 5 * s
-                        fb = ERWAEHNUNG_TEXT
+                        # Wunsch 20.12.: @Erwähnung genau wie der Einladungs-Chip – kompakt, schmale Bahnschrift
+                        # SemiBold in GROSSBUCHSTABEN, dunkel auf sattem Blau-Verlauf, mittig auf der Zeile
+                        fc = f["erw"]
+                        fmc = QFontMetricsF(fc)
+                        txt = wort.strip().upper()
+                        cb, ch = fmc.horizontalAdvance(txt) + 14 * s, fmc.height() + 4 * s
+                        mitte = y - (ft.ascent() - ft.descent()) / 2
+                        r = QRectF(x + 1 * s, mitte - ch / 2, cb, ch)
+                        base = mitte + (fmc.ascent() - fmc.descent()) / 2
+                        teile.append(("erw", r, _T(r.left() + 7 * s, base, txt, fc, ERWAEHNUNG_TEXT)))
+                        x = r.right() + ft.horizontalAdvance(" ")
+                        continue
                     for stueck, emo in _teile(wort):
                         t = _T(x, y, stueck, f["text"], fb, emoji=emo)
-                        if erw and stueck.strip() and not emo:
-                            b_ = ft.horizontalAdvance(stueck.rstrip())
-                            hoch = ft.ascent() + ft.descent() * 0.6
-                            teile.append(("erw", QRectF(t.x - 7 * s, y - ft.ascent() + 0.5 * s, b_ + 14 * s, hoch), t))
-                        elif stueck.strip():
+                        if stueck.strip():
                             teile.append(("t", t))
                         x += t.breite
-                    if erw:
-                        x += 5 * s
                 letzte = (x, y)
                 y += ft.descent() + 1 * s
         if n.get("bearbeitet"):
@@ -1151,10 +1154,10 @@ class ChatOverlay(QWidget):
                 q.setPen(Qt.PenStyle.NoPen)
                 q.setBrush(QBrush(g))
                 q.drawPath(pfad.simplified())
-            elif t[0] == "erw":                                    # @Erwähnung: runde Pille wie „EINLADUNG“
+            elif t[0] == "erw":                                    # @Erwähnung: Chip wie „EINLADUNG“
                 pille_malen(q, t[1], ERWAEHNUNG_GRUND, hell(ERWAEHNUNG_GRUND, 0.35).name()[1:], 230)
                 tt = t[2]
-                schrift(q, tt.x, tt.y, tt.text.rstrip(), tt.font, tt.farbe)
+                schrift(q, tt.x, tt.y, tt.text, tt.font, tt.farbe)
             elif t[0] == "chip":
                 pille_malen(q, t[1], t[2], hell(t[2], 0.35).name()[1:], 230)
                 tt = t[3]
