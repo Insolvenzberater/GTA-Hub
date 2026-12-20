@@ -118,6 +118,14 @@ def nacht_stil(stil: str) -> str:
 GRUND_STIL = nacht_stil(GRUND_STIL)
 
 
+def chat_hintergrund() -> str:
+    """1.1.12: Fläche des Crew-Chats im Hub – bei Nachtgrün fast schwarz mit sanftem Verlauf und feinem Rand."""
+    if AKZENT_WAHL == "nacht":
+        return ("background: qlineargradient(x1:0, y1:0, x2:0.35, y2:1, stop:0 #06110D, stop:0.35 #030806, "
+                "stop:1 #000000); border: 1px solid rgba(110, 231, 160, 45); border-radius: 14px;")
+    return f"background: #{F.BG2}; border: none; border-radius: 6px;"
+
+
 class Text(QLabel):
     """Wie ein AutoHotkey-Text-Control (auch als Knopf). h=None -> eine Zeile hoch."""
     geklickt = Signal()

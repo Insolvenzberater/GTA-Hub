@@ -100,6 +100,25 @@ def glas(p: QPainter, r: QRectF, rund: float, hover: bool = False, aktiv: bool =
 _KORN = None
 
 
+def _korn_staerke() -> float:
+    """1.1.12: Körnung der Nachtgrün-Kacheln (hub.ini [Hub] Koernung, 0 = glatt, 1 = sandig wie 1.1.11)."""
+    import os
+    w = os.environ.get("HUB_KORN", "")
+    if not w:
+        try:
+            from . import ini, pfade
+            w = ini.lesen(pfade.daten("hub.ini"), "Hub", "Koernung", "1")
+        except Exception:
+            w = "1"
+    try:
+        return max(0.0, min(1.5, float(w)))
+    except ValueError:
+        return 1.0
+
+
+KORN = _korn_staerke()
+
+
 def _koernung():
     """Kachel 96×96 aus winzigem Hell/Dunkel-Rauschen (Dithering) – macht dunkle Verläufe stufenlos."""
     global _KORN
@@ -112,10 +131,10 @@ def _koernung():
             for x in range(96):
                 v = rnd.random()
                 if v < 0.5:
-                    a = int(rnd.random() * 9)
+                    a = int(rnd.random() * 9 * KORN)
                     img.setPixelColor(x, y, QColor(0, 0, 0, a))
                 else:
-                    a = int(rnd.random() * 6)
+                    a = int(rnd.random() * 6 * KORN)
                     img.setPixelColor(x, y, QColor(170, 255, 210, a))
         _KORN = QPixmap.fromImage(img)
     return _KORN
@@ -133,8 +152,9 @@ def glanz_malen(p: QPainter, r: QRectF, rund: float, name=None) -> None:
     p.setPen(Qt.PenStyle.NoPen)
     p.setBrush(QBrush(rg))
     p.drawRoundedRect(r.adjusted(1, 1, -1, -1), rund, rund)
-    p.setBrush(QBrush(_koernung()))                   # feines Rauschen: bricht Farbstufen im Dunkeln auf
-    p.drawRoundedRect(r.adjusted(1, 1, -1, -1), rund, rund)
+    if KORN > 0:
+        p.setBrush(QBrush(_koernung()))               # feines Rauschen: bricht Farbstufen im Dunkeln auf
+        p.drawRoundedRect(r.adjusted(1, 1, -1, -1), rund, rund)
     lg = QLinearGradient(r.left(), 0, r.right(), 0)
     lg.setColorAt(0, QColor(255, 255, 255, 0))
     lg.setColorAt(0.3, QColor(200, 255, 225, 42))
@@ -281,6 +301,9 @@ class Knopf(Text):
             else:                                         # Farbe: getönt wie der gewählte Ton in der Töne-Karte
                 b = heller(c, 0.28)
                 a1, a2 = (150, 70) if self._druck else (125, 62) if hv else (100, 48)
+                if getattr(self, "kraeftig", False):          # 1.1.12: satt statt getönt (z. B. GTA schließen)
+                    b = c
+                    a1, a2 = (200, 160) if self._druck else (255, 215) if hv else (235, 185)
                 if aus:
                     a1, a2 = 40, 20
                 g = QLinearGradient(r.topLeft(), r.topRight())

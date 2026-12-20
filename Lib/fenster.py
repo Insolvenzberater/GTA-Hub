@@ -26,7 +26,7 @@ from .protokoll import protokoll
 from .sprache import ue
 from .karten import (CloudKachel, Griff, Karte, Kachel, Knopf, KontoKarte, ListenTafel, Navigation, ProfilKarte, Schalter, Taste,
                      TastenKachel, TastenTafel, Titelleiste, beschriften)
-from .ui import (F, nacht_stil, Balken, Feld, Liste, MonitorAnsicht, StringFeld, Text, auswahl, dunkel, frage, hinweis, schrift,
+from .ui import (F, chat_hintergrund, nacht_stil, Balken, Feld, Liste, MonitorAnsicht, StringFeld, Text, auswahl, dunkel, frage, hinweis, schrift,
                  zeilenhoehe)
 
 # Fenstergröße (Einstellungen -> Hub, Wunsch 12.12.). "klein" = das Fenster bis 1.0.0. In den großen bleiben Schrift,
@@ -689,8 +689,7 @@ class ChatAnsicht(QTextBrowser):
         self.setOpenLinks(False)
         self.setReadOnly(True)
         self.setFrameShape(QFrame.Shape.NoFrame)
-        self.setStyleSheet(f"QTextBrowser {{ background: #{F.BG2}; color: #{F.TEXT}; border: none; border-radius: 6px; "
-                           f"padding: 6px; }}")
+        self.setStyleSheet(f"QTextBrowser {{ {chat_hintergrund()} color: #{F.TEXT}; padding: 8px; }}")
 
     def setzen(self, inhalt: str) -> None:
         sb = self.verticalScrollBar()
@@ -708,7 +707,7 @@ class StatusKarte(QWidget):
         super().__init__(eltern)
         self.setGeometry(int(x), int(y), int(w), int(h))
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        self.setStyleSheet(f"StatusKarte {{ background: #{F.BG2}; border-radius: 6px; }}")
+        self.setStyleSheet(f"StatusKarte {{ {chat_hintergrund()} }}")
         self.symbol = QLabel(self)
         self.symbol.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.symbol.setFont(schrift(22))
@@ -3743,7 +3742,8 @@ class HubFenster(QWidget):
         self.gta_status.setzen(("●  " + ue("läuft")) if laeuft else ue("aus"))
         self.gta_status.farbe(F.GRUEN if laeuft else F.LEISE)
         self.gta_an.farbe(F.AUS if laeuft else F.WEISS, F.BG2 if laeuft else F.BTN_START)
-        self.gta_zu.farbe(F.WEISS if laeuft else F.AUS, F.BTN_STOPP if laeuft else F.BG2)
+        self.gta_zu.kraeftig = laeuft                     # 1.1.12: richtig rot, solange GTA läuft
+        self.gta_zu.farbe(F.WEISS if laeuft else F.AUS, "DC2626" if laeuft else F.BG2)
         mini = self.hub.gta_minimieren_geht() == ""
         self.gta_min.farbe(F.TEXT if mini else F.AUS, F.BTN_NORM if mini else F.BG2)
         stumm = gtaton.von_hand
