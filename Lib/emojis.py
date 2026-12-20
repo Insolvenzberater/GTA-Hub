@@ -161,3 +161,229 @@ def ersetzen(text: str) -> str:
     """Für reine Text-Anzeigen (Zitat, Hub-Seite): :name: -> passendes echtes Smiley."""
     from Lib import smileys
     return MUSTER.sub(lambda m: smileys.smiley(m.group(0)), text or "")
+
+
+# --- Wunsch 20.12.: schärfere Fassung -----------------------------------------------------------------------------
+# Im Browser zeichnet Discord ein Smiley nur ~22 px groß – das Foto davon wird beim Vergrößern matschig. Der unsichtbare
+# Browser hat die Smiley-Dateien aber in 40–96 px im Zwischenspeicher (Chromium-„Blockfile“-Cache). Der Hub erkennt das
+# abfotografierte Smiley dort wieder (Bildvergleich) und nimmt die scharfe Fassung; mit der Kennung holt er, wenn
+# möglich, sogar 128 px vom Discord-CDN (öffentliche Bild-Adresse, ohne Anmeldung, nichts Persönliches).
+HD = 60                                  # ab dieser Kantenlänge gilt ein Smiley als scharf
+VERGLEICH_GUT, VERGLEICH_ABSTAND = 20.0, 15.0   # eindeutig erkannt: so ähnlich – und so viel besser als das zweitbeste
+_GR = {1: 36, 2: 256, 3: 1024, 4: 4096}
+_KEY = re.compile(rb"cdn\.discordapp\.com/emojis/(\d+)\.(?:webp|png|gif)\?size=(\d+)(&animated=true)?")
+_verbessert_um = -10 ** 9
+_verbessern_laeuft = False
+
+
+def _geteilt_lesen(p: str) -> bytes:
+    """Datei lesen, die der Browser offen hält (Lesen mit Teilen für Lesen/Schreiben/Löschen)."""
+    import ctypes
+    from ctypes import wintypes
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateFileW.restype = wintypes.HANDLE
+    k32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD,
+                                wintypes.DWORD, wintypes.HANDLE]
+    h = k32.CreateFileW(p, 0x80000000, 7, None, 3, 0, None)
+    if not h or h == wintypes.HANDLE(-1).value:
+        raise OSError(ctypes.get_last_error(), "nicht lesbar", p)
+    try:
+        groesse = os.path.getsize(p)
+        puffer = ctypes.create_string_buffer(groesse)
+        n = wintypes.DWORD()
+        k32.ReadFile(h, puffer, groesse, ctypes.byref(n), None)
+        return puffer.raw[:n.value]
+    finally:
+        k32.CloseHandle(h)
+
+
+def _bgra(img):
+    import cv2
+    if img is None:
+        return None
+    if img.ndim == 2:
+        return cv2.cvtColor(img, cv2.COLOR_GRAY2BGRA)
+    if img.shape[2] == 3:
+        return cv2.cvtColor(img, cv2.COLOR_BGR2BGRA)
+    return img
+
+
+def cache_smileys(profil: str) -> dict:
+    """Kennung -> größtes Smiley-Bild (BGRA) aus dem Zwischenspeicher des Browsers."""
+    import numpy as np
+    import cv2
+    ordner = os.path.join(profil, "Default", "Cache", "Cache_Data")
+    dateien = {}
+
+    def datei(n):
+        if n not in dateien:
+            try:
+                dateien[n] = _geteilt_lesen(os.path.join(ordner, n))
+            except OSError:
+                dateien[n] = b""
+        return dateien[n]
+
+    def adresse(a, laenge):
+        if not a & 0x80000000 or laenge <= 0:
+            return b""
+        typ = (a >> 28) & 7
+        if typ == 0:
+            return datei("f_%06x" % (a & 0x0FFFFFFF))[:laenge]
+        if typ not in _GR:
+            return b""
+        o = 8192 + (a & 0xFFFF) * _GR[typ]
+        return datei("data_%d" % ((a >> 16) & 0xFF))[o:o + laenge]
+
+    beste = {}
+    d1 = datei("data_1")
+    for o in range(8192, len(d1) - 256, 256):
+        kl = int.from_bytes(d1[o + 32:o + 36], "little")
+        if not 20 < kl < 700:
+            continue
+        m = _KEY.search(d1[o + 96:o + 96 + min(kl, 900)])
+        if not m:
+            continue
+        laenge = int.from_bytes(d1[o + 44:o + 48], "little", signed=True)
+        roh = adresse(int.from_bytes(d1[o + 60:o + 64], "little"), laenge)
+        if not roh:
+            continue
+        img = _bgra(cv2.imdecode(np.frombuffer(roh, np.uint8), cv2.IMREAD_UNCHANGED))
+        if img is None:
+            continue
+        i = m.group(1).decode()
+        if i not in beste or max(img.shape[:2]) > max(beste[i].shape[:2]):
+            beste[i] = img
+    return beste
+
+
+_HG = (56, 51, 49)
+
+
+def _auf_grund(b):
+    import numpy as np
+    a = b[:, :, 3:4].astype(np.float32) / 255
+    return b[:, :, :3].astype(np.float32) * a + np.array(_HG, np.float32) * (1 - a), a[:, :, 0]
+
+
+def _abweichung(ref, kand, genau: bool) -> float:
+    """Wie verschieden sind Foto (k×k) und Kandidat (verkleinert, mittig)? genau: ±2 px und 3 Größen probieren."""
+    import numpy as np
+    import cv2
+    k = ref.shape[0]
+    h, w = kand.shape[:2]
+    r, ra = _auf_grund(ref)
+    bestes = 999.0
+    for ziel in ((k, k - 1, k - 2) if genau else (k,)):
+        f = ziel / max(h, w)
+        kl = cv2.resize(kand, (max(1, round(w * f)), max(1, round(h * f))), interpolation=cv2.INTER_AREA)
+        schritte = range(-2, 3) if genau else (0,)
+        for dy in schritte:
+            for dx in schritte:
+                feld = np.zeros((k + 8, k + 8, 4), np.uint8)
+                y0, x0 = 4 + (k - kl.shape[0]) // 2 + dy, 4 + (k - kl.shape[1]) // 2 + dx
+                feld[y0:y0 + kl.shape[0], x0:x0 + kl.shape[1]] = kl
+                c, ca = _auf_grund(feld[4:4 + k, 4:4 + k])
+                maske = np.maximum(ra, ca) > 0.1
+                if maske.any():
+                    bestes = min(bestes, float(np.abs(r - c).max(axis=2)[maske].mean()))
+    return bestes
+
+
+def _kennungen() -> dict:
+    import json
+    try:
+        with open(os.path.join(ORDNER, "kennungen.json"), encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def _kennung_merken(name: str, kennung: str) -> None:
+    import json
+    k = _kennungen()
+    k[name] = kennung
+    with open(os.path.join(ORDNER, "kennungen.json"), "w", encoding="utf-8") as f:
+        json.dump(k, f, indent=1)
+
+
+def _cdn(kennung: str):
+    """Smiley in 128 px vom Discord-CDN (öffentlich) – oder None."""
+    import urllib.request
+    import numpy as np
+    import cv2
+    try:
+        anfrage = urllib.request.Request(f"https://cdn.discordapp.com/emojis/{kennung}.png?size=128",
+                                         headers={"User-Agent": "GTA-Hub"})
+        with urllib.request.urlopen(anfrage, timeout=6) as r:
+            roh = r.read(2_000_000)
+        return _bgra(cv2.imdecode(np.frombuffer(roh, np.uint8), cv2.IMREAD_UNCHANGED))
+    except Exception:
+        return None
+
+
+def _hd_speichern(name: str, img) -> bool:
+    global stand
+    import numpy as np
+    import cv2
+    h, w = img.shape[:2]
+    if max(h, w) < HD:
+        return False
+    k = max(h, w)                                    # quadratisch, mittig (wie Discord es setzt)
+    feld = np.zeros((k, k, 4), np.uint8)
+    feld[(k - h) // 2:(k - h) // 2 + h, (k - w) // 2:(k - w) // 2 + w] = img
+    ok, daten = cv2.imencode(".png", feld)
+    if not ok:
+        return False
+    with _lock:
+        alt = pfad(name)
+        neu = _datei(name)[:-4] + f".{k}.png"
+        with open(neu, "wb") as f:
+            f.write(daten.tobytes())
+        if alt and alt != neu:
+            try:
+                os.remove(alt)
+            except OSError:
+                pass
+        _laden()[name] = k
+        stand += 1
+    return True
+
+
+def verbessern(profil: str) -> int:
+    """Alle unscharfen Smiley-Fotos im Zwischenspeicher wiedererkennen und durch die scharfe Fassung ersetzen.
+    -> Anzahl verbessert. Höchstens einmal pro Minute, nie zweimal gleichzeitig."""
+    global _verbessert_um, _verbessern_laeuft
+    import cv2
+    if _verbessern_laeuft or zeit.jetzt() - _verbessert_um < 60000:
+        return 0
+    unscharf = [n for n, k in _laden().items() if k < HD]
+    if not unscharf:
+        return 0
+    _verbessern_laeuft, _verbessert_um = True, zeit.jetzt()
+    try:
+        kandidaten = cache_smileys(profil)
+        bekannt = _kennungen()
+        vergeben = set(bekannt.values())
+        neu = 0
+        for name in unscharf:
+            ref = cv2.imread(pfad(name), cv2.IMREAD_UNCHANGED)
+            if ref is None or ref.ndim != 3 or ref.shape[2] != 4:
+                continue
+            kennung = bekannt.get(name)
+            if not kennung:
+                grob = sorted((_abweichung(ref, img, False), i) for i, img in kandidaten.items() if i not in vergeben)[:6]
+                fein = sorted((_abweichung(ref, kandidaten[i], True), i) for _w, i in grob)
+                if not fein or fein[0][0] > VERGLEICH_GUT \
+                        or (len(fein) > 1 and fein[1][0] - fein[0][0] < VERGLEICH_ABSTAND):
+                    continue                             # nicht eindeutig: lieber das Foto behalten
+                kennung = fein[0][1]
+                _kennung_merken(name, kennung)
+                vergeben.add(kennung)
+            img = _cdn(kennung)
+            if img is None or max(img.shape[:2]) < HD:
+                img = kandidaten.get(kennung)
+            if img is not None and _hd_speichern(name, img):
+                neu += 1
+        return neu
+    finally:
+        _verbessern_laeuft = False

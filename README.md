@@ -39,8 +39,9 @@ text that stays readable on any background.
 - **Chat sounds:** over GTA, a very quiet drop for new messages and two clear crystal bells when someone mentions you or
   replies to you – in stereo with a little room reverb. Your own messages make no sound. Can be turned off on the Overlay page (🔔); right-click it to pick other sounds: crystal, ping, chord, harp, coin or your own WAV/MP3 file (stays on your PC only).
 - **Server emojis:** the server's own Discord emojis (:kekw: …) show as real pictures in the chat – the hub
-  photographs each one once from the hidden browser (stored in `Daten\Smileys`, stays on your PC). Emoji-only messages
-  show them large. Until an emoji has been seen, a matching normal emoji stands in. Switch in the 🔔 menu.
+  photographs each one once from the hidden browser (stored in `Daten\Smileys`, stays on your PC). It then finds the same emoji in the
+  hidden browser's cache and swaps in the sharp version (up to 128 px, from Discord's public emoji CDN). Emoji-only
+  messages show them large. Until an emoji has been seen, a matching normal emoji stands in. Switch in the 🔔 menu.
 - **Map overlay:** a website (e.g. a collectibles map with cloud saving) next to the chat on T, pinned as a minimap
   over GTA. One switch turns the whole module on or off, minimap included. Which part of the page shows you set on the
   Overlay page with “✂ Set area” (over a picture of the whole page). The minimap section can also be changed on T with

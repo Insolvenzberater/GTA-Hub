@@ -693,6 +693,7 @@ class Leser:
         Liste durchgehen und die sichtbaren abfotografieren – jedes Smiley nur einmal (größer ersetzt kleiner)."""
         if not emojis.an() or zeit.jetzt() - self.emoji_zuletzt < 3000:
             return
+        self._smileys_schaerfen()
         namen = {m for n in nachrichten for z in (n.get("text") or []) for m in emojis.MUSTER.findall(z)}
         if not any(emojis.groesse(x) < 40 and emojis.braucht(x, 40) for x in namen):
             return
@@ -701,6 +702,24 @@ class Leser:
             self._smileys_fotografieren(uia, h, namen)
         except (OSError, COMError, AttributeError, ValueError) as e:
             protokoll(f"Smileys: Foto ging nicht ({e!r})")
+
+    @staticmethod
+    def _smileys_schaerfen() -> None:
+        """Wunsch 20.12.: unscharfe Fotos durch die scharfe Fassung aus dem Browser-Zwischenspeicher ersetzen
+        (im Hintergrund, höchstens einmal pro Minute – das Lesen des Chats wartet nie darauf)."""
+        if emojis.zeit.jetzt() - emojis._verbessert_um < 60000 or emojis._verbessern_laeuft:
+            return
+        if not any(k < emojis.HD for k in emojis._laden().values()):
+            return
+
+        def los():
+            try:
+                n = emojis.verbessern(profil())
+                if n:
+                    protokoll(f"Smileys: {n} Server-Smiley(s) in scharf ersetzt")
+            except Exception as e:
+                protokoll(f"Smileys: Schärfen ging nicht ({e!r})")
+        threading.Thread(target=los, name="Smileys-schaerfen", daemon=True).start()
 
     def _smileys_fotografieren(self, uia, h, namen) -> None:
         cr = uia.CreateCacheRequest()

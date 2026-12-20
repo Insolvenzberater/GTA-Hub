@@ -1306,7 +1306,7 @@ class ChatOverlay(QWidget):
             if t[0] == "t":
                 text_malen(q, t[1], s)
             elif t[0] == "bild":
-                img = self._smiley_bild(t[2])
+                img = self._smiley_bild(t[2], round(t[1].width() * dpr))
                 if img is not None:
                     q.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
                     q.drawImage(t[1], img)
@@ -1337,16 +1337,21 @@ class ChatOverlay(QWidget):
         b["bild"], b["rand"] = bild, rand
         return bild
 
-    def _smiley_bild(self, name: str):
-        """Server-Smiley-Foto (QImage, gemerkt) oder None."""
+    def _smiley_bild(self, name: str, kante: int = 0):
+        """Server-Smiley (QImage, gemerkt) – schon hochwertig auf die gezeichnete Größe gebracht (eine scharfe
+        128-px-Fassung flimmert sonst beim einfachen Verkleinern) – oder None."""
         from PySide6.QtGui import QImage
         if not hasattr(self, "_smileys"):
             self._smileys = {}
         p = emojis.pfad(name)
-        if p not in self._smileys:
+        k = (p, kante)
+        if k not in self._smileys:
             img = QImage(p) if p else QImage()
-            self._smileys[p] = None if img.isNull() else img
-        return self._smileys[p]
+            if not img.isNull() and kante > 0 and img.width() != kante:
+                img = img.scaled(kante, kante, Qt.AspectRatioMode.KeepAspectRatio,
+                                 Qt.TransformationMode.SmoothTransformation)
+            self._smileys[k] = None if img.isNull() else img
+        return self._smileys[k]
 
     def _grau_bild(self, b: dict) -> QPixmap:
         """Dasselbe Bild in Grau (alte Nachrichten ohne Farben, Wunsch 18.12.) – Helligkeit bleibt, Alpha bleibt."""
