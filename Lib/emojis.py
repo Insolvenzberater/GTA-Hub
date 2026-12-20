@@ -387,3 +387,65 @@ def verbessern(profil: str) -> int:
         return neu
     finally:
         _verbessern_laeuft = False
+
+
+# --- Bilder in Nachrichten (Wunsch 20.12.: „Bilder anzeigen“) -----------------------------------------------------
+# Der unsichtbare Browser zeichnet angehängte Bilder ohnehin – der Hub fotografiert das sichtbare Bild einmal ab
+# (Daten\Anhaenge\<Nachrichten-ID>.png) und das Overlay zeigt es als Vorschau. Discord nennt die Bild-Adresse in
+# den Bedienungshilfen nicht; ein Foto aus dem fertig gezeichneten Fenster reicht für die kleine Vorschau.
+ANHAENGE = pfade.daten("Anhaenge")
+ANHANG_MAX = 640                         # px: längste Seite der Ablage
+ANHANG_BEHALTEN = 400                    # so viele Bilder bleiben liegen, ältere werden gelöscht
+_anh_fehl = {}                           # Nachrichten-ID -> Zahl der Fehlversuche (noch nicht geladen …)
+
+
+def anhang_pfad(nid: str) -> str:
+    p = os.path.join(ANHAENGE, f"{nid}.png") if nid and str(nid).isdigit() else ""
+    return p if p and os.path.isfile(p) else ""
+
+
+def anhang_versuchen(nid: str) -> bool:
+    return _anh_fehl.get(nid, 0) < 6
+
+
+def anhang_fehlversuch(nid: str) -> None:
+    _anh_fehl[nid] = _anh_fehl.get(nid, 0) + 1
+
+
+def anhang_geladen(bgra) -> bool:
+    """Grauer Platzhalter / Ladekreis statt Bild? -> False (später nochmal)."""
+    import numpy as np
+    klein = bgra[::4, ::4, :3].astype(np.float32)
+    return klein.size > 0 and float(klein.std()) > 9.0
+
+
+def anhang_speichern(nid: str, bgra) -> bool:
+    global stand
+    import numpy as np
+    import cv2
+    h, w = bgra.shape[:2]
+    if h < 32 or w < 32 or not str(nid).isdigit() or not anhang_geladen(bgra):
+        return False
+    f = min(1.0, ANHANG_MAX / max(h, w))
+    bild = bgra[:, :, :3]
+    if f < 1.0:
+        bild = cv2.resize(bild, (round(w * f), round(h * f)), interpolation=cv2.INTER_AREA)
+    ok, daten = cv2.imencode(".png", np.ascontiguousarray(bild))
+    if not ok:
+        return False
+    with _lock:
+        os.makedirs(ANHAENGE, exist_ok=True)
+        with open(os.path.join(ANHAENGE, f"{nid}.png"), "wb") as fh:
+            fh.write(daten.tobytes())
+        stand += 1
+    _aufraeumen()
+    return True
+
+
+def _aufraeumen() -> None:
+    try:
+        dateien = sorted((e for e in os.scandir(ANHAENGE) if e.name.endswith(".png")), key=lambda e: e.stat().st_mtime)
+        for e in dateien[:-ANHANG_BEHALTEN]:
+            os.remove(e.path)
+    except OSError:
+        pass

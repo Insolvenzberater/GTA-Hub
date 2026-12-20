@@ -859,7 +859,11 @@ class ChatOverlay(QWidget):
         ft = QFontMetricsF(f["text"])
         zeilen_n = 0
         letzte = None                                    # (x hinter dem letzten Wort, Grundlinie) – für „(bearbeitet)“
-        for z in n.get("text") or []:
+        foto = emojis.anhang_pfad(n.get("id", "")) if n.get("bilder") and emojis.an() else ""
+        texte_n = list(n.get("text") or [])
+        if foto:                                         # Bild da: der Platzhalter „📎 Anhang“ entfällt
+            texte_n = [z for z in texte_n if z != kanal._texte()["anhang"]]
+        for z in texte_n:
             if kurz and zeilen_n >= self.MAX_ZEILEN:
                 break
             if ist_einladung(z):
@@ -931,6 +935,18 @@ class ChatOverlay(QWidget):
                 y += ft.descent() + 1 * s + luft
                 if jumbo:
                     y += ek - ft.height() + 3 * s
+        if foto:
+            # Wunsch 20.12.: Bild als Vorschau unter dem Text – zu: höchstens ~5 Zeilen hoch, mit T größer
+            img = self._foto_masse(foto)
+            if img:
+                hoch = ft.height() * (5.5 if kurz else 9.0)
+                fk_ = min(hoch / img[1], (breite - 3 * s) / img[0], 1.6)
+                fb_, fh_ = img[0] * fk_, img[1] * fk_
+                y += 3 * s
+                r = QRectF(links, y, fb_, fh_)
+                teile.append(("foto", r, foto))
+                y += fh_ + 3 * s
+                letzte = None
         if n.get("bearbeitet"):
             # Wunsch 20.12.: „(bearbeitet)“ abgesetzt – klein, kursiv, grau; hinter dem letzten Wort, sonst eigene Zeile
             fe = QFont(f["klein"])
@@ -945,7 +961,7 @@ class ChatOverlay(QWidget):
                 y += fme.descent() + 1 * s
         h = math.ceil(y + 2 * s)
         inhalt = max([t[1].x + t[1].breite for t in teile if t[0] == "t"]
-                     + [t[1].right() for t in teile if t[0] in ("bild", "erw")], default=links) + 4 * s
+                     + [t[1].right() for t in teile if t[0] in ("bild", "erw", "foto")], default=links) + 4 * s
         oben = 0.0 if folge else abstand + 1 * s
         unten = float(h) if weiter else h - 1 * s
         teile.insert(0, ("schiene", QRectF(links - 11 * s, oben, 3 * s, max(4 * s, unten - oben)), farbe, folge, weiter))
@@ -1305,6 +1321,20 @@ class ChatOverlay(QWidget):
         for t in b["teile"]:
             if t[0] == "t":
                 text_malen(q, t[1], s)
+            elif t[0] == "foto":
+                img = self._foto_bild(t[2], round(t[1].width() * dpr), round(t[1].height() * dpr))
+                if img is not None:
+                    rad = 6 * self._s
+                    pfad = QPainterPath()
+                    pfad.addRoundedRect(t[1], rad, rad)
+                    q.save()
+                    q.setClipPath(pfad)
+                    q.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+                    q.drawImage(t[1], img)
+                    q.restore()
+                    q.setPen(QPen(QColor(255, 255, 255, 46), 1.0 * self._s))
+                    q.setBrush(Qt.BrushStyle.NoBrush)
+                    q.drawRoundedRect(t[1].adjusted(0.5, 0.5, -0.5, -0.5), rad, rad)
             elif t[0] == "bild":
                 img = self._smiley_bild(t[2], round(t[1].width() * dpr))
                 if img is not None:
@@ -1336,6 +1366,31 @@ class ChatOverlay(QWidget):
         q.end()
         b["bild"], b["rand"] = bild, rand
         return bild
+
+    def _foto_masse(self, p: str):
+        """-> (Breite, Höhe) des abgelegten Bilds (gemerkt) oder None."""
+        from PySide6.QtGui import QImageReader
+        if not hasattr(self, "_fmasse"):
+            self._fmasse = {}
+        if p not in self._fmasse:
+            g = QImageReader(p).size()
+            self._fmasse[p] = (g.width(), g.height()) if g.isValid() and g.width() > 0 else None
+        return self._fmasse[p]
+
+    def _foto_bild(self, p: str, b: int, h: int):
+        """Bild aus einer Nachricht, schon hochwertig auf die gezeichnete Größe gebracht (gemerkt)."""
+        from PySide6.QtGui import QImage
+        if not hasattr(self, "_fotos"):
+            self._fotos = {}
+        k = (p, b, h)
+        if k not in self._fotos:
+            if len(self._fotos) > 120:
+                self._fotos.clear()
+            img = QImage(p)
+            if not img.isNull() and b > 0 and h > 0 and (img.width() != b or img.height() != h):
+                img = img.scaled(b, h, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+            self._fotos[k] = None if img.isNull() else img
+        return self._fotos[k]
 
     def _smiley_bild(self, name: str, kante: int = 0):
         """Server-Smiley (QImage, gemerkt) – schon hochwertig auf die gezeichnete Größe gebracht (eine scharfe

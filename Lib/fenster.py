@@ -1344,7 +1344,7 @@ class HubFenster(QWidget):
             schalter.setChecked(an)
             # Wunsch 20.12.: Server-Smileys (:kekw: …) als echtes Bild im Chat statt Ersatz-Smiley
             from Lib import emojis
-            smil = m.addAction(ue("😀  Server-Smileys als Bild im Chat"))
+            smil = m.addAction(ue("😀  Server-Smileys und Bilder im Chat"))
             smil.setCheckable(True)
             smil.setChecked(emojis.an())
             wahl = {}

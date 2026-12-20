@@ -39,6 +39,9 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
   Kanal-Spiegel.
 - **Chat-Töne:** über GTA ein sehr leiser Tropfen bei neuen Nachrichten und zwei klare Kristall-Glocken, wenn dich
   jemand erwähnt oder dir antwortet – in Stereo mit kleinem Raumhall. Eigene Nachrichten klingen nicht. Abstellbar auf der Seite Overlay (🔔), Rechtsklick darauf wählt andere Töne: Kristall, Ping, Akkord, Harfe, Münze oder eine eigene WAV/MP3-Datei (bleibt nur bei dir).
+- **Bilder im Chat:** gepostete Bilder erscheinen als Vorschau direkt im Chat (etwa 5 Zeilen hoch, mit T größer).
+  Der unsichtbare Browser fotografiert jedes Bild einmal ab, solange es zu sehen ist (`Daten\Anhaenge`, die neuesten
+  400 bleiben liegen). Schalter: 🔔-Menü, „Server-Smileys und Bilder im Chat“.
 - **Chat bleibt beim Raustabben:** das Chat-Overlay bleibt über GTA stehen, auch wenn ein anderes Fenster vorne ist –
   weg nur, wenn GTA minimiert ist oder ein anderes Fenster über der Chat-Fläche liegt.
 - **Server-Smileys:** die eigenen Discord-Smileys des Servers (:kekw: …) erscheinen als echtes Bild im Chat – der

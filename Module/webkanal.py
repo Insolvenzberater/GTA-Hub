@@ -524,7 +524,14 @@ def nachricht(li: Knoten, knopf_arten: dict, texte: dict, vorher: str = "") -> d
         erg["folge"] = True
     if bearbeitet:
         erg["bearbeitet"] = True
+    if zubehoer:                                 # Wunsch 20.12.: angehängte Bilder (Foto davon zeigt das Overlay)
+        n_bild = sum(1 for k in zubehoer.alle() if k.typ == T_BILD and k.name in BILD_NAMEN)
+        if n_bild:
+            erg["bilder"] = n_bild
     return erg
+
+
+BILD_NAMEN = {"Bild", "Image", "Afbeelding", "Imagen", "Immagine"}
 
 
 T_FARBE = 40008                              # UIA-Textattribut Vordergrundfarbe (0x00BBGGRR)
@@ -590,6 +597,7 @@ class Leser:
         self.farben = {}                         # Name -> Rollenfarbe "RRGGBB" ("" = keine), je Name einmal
         self.ich = ""                            # eigener Discord-Name (Benutzerbereich unten links)
         self.emoji_zuletzt = -10 ** 9            # wann zuletzt Server-Smileys abfotografiert wurden
+        self.anhang_zuletzt = -10 ** 9           # wann zuletzt Bilder in Nachrichten abfotografiert wurden
 
     def _suchen(self, uia, root) -> None:
         cr = _anfrage(uia, False)
@@ -668,6 +676,7 @@ class Leser:
                     if ohne_farbe:
                         self._farben_lesen(h, ohne_farbe)
                     self._smileys_pruefen(uia, h, erg["nachrichten"])
+                    self._anhaenge_pruefen(uia, h, erg["nachrichten"])
                     erg["farben"] = dict(self.farben)
                     erg["ich"] = self.ich
                 elif "/channels/" in erg["url"] and versuch == 0:
@@ -702,6 +711,63 @@ class Leser:
             self._smileys_fotografieren(uia, h, namen)
         except (OSError, COMError, AttributeError, ValueError) as e:
             protokoll(f"Smileys: Foto ging nicht ({e!r})")
+
+    # --- Bilder in Nachrichten abfotografieren (Wunsch 20.12.) -----------------------------------------------------
+    def _anhaenge_pruefen(self, uia, h, nachrichten) -> None:
+        """Nachrichten mit Bild ohne Foto? Höchstens alle 1,5 s die sichtbaren abfotografieren (jedes nur einmal)."""
+        if not emojis.an() or zeit.jetzt() - self.anhang_zuletzt < 1500:
+            return
+        offen = [n for n in nachrichten[-25:] if n.get("bilder") and n.get("id", "").isdigit()
+                 and not emojis.anhang_pfad(n["id"]) and emojis.anhang_versuchen(n["id"])]
+        if not offen:
+            return
+        self.anhang_zuletzt = zeit.jetzt()
+        try:
+            self._anhaenge_fotografieren(uia, h, offen)
+        except (OSError, COMError, AttributeError, ValueError) as e:
+            protokoll(f"Bilder: Foto ging nicht ({e!r})")
+
+    def _anhaenge_fotografieren(self, uia, h, offen) -> None:
+        cr = uia.CreateCacheRequest()
+        for p in (KLASSE, 30001):
+            cr.AddProperty(p)
+        lr = self.liste.CurrentBoundingRectangle
+        aufnahme, neu = None, 0
+        for n in offen:
+            el = self.liste.FindFirst(4, uia.CreatePropertyCondition(AUTO_ID, f"chat-messages-{n.get('kanal_id', '')}-{n['id']}"))
+            if not el:
+                continue
+            bilder = el.FindAllBuildCache(4, uia.CreatePropertyCondition(TYP, T_BILD), cr)
+            best = None
+            for i in range(bilder.Length if bilder else 0):
+                e = bilder.GetElement(i)
+                kl = str(e.GetCachedPropertyValue(KLASSE) or "")
+                if any(x in kl for x in ("emoji", "avatar", "roleIcon", "Avatar")):
+                    continue
+                r = e.CachedBoundingRectangle
+                b_, h_ = r.right - r.left, r.bottom - r.top
+                if b_ >= 48 and h_ >= 48 and (best is None or b_ * h_ > best[2] * best[3]):
+                    best = (r.left, r.top, b_, h_)
+            if best is None:
+                continue
+            x, y, b_, h_ = best
+            if y < lr.top or y + h_ > lr.bottom or x < lr.left or x + b_ > lr.right:
+                continue                                 # nicht ganz zu sehen -> nicht gezeichnet / abgeschnitten
+            if aufnahme is None:
+                from Lib import bild
+                aufnahme = bild.fenster(h) or False
+            if not aufnahme:
+                return
+            x0, y0 = x - aufnahme.x, y - aufnahme.y
+            stueck = aufnahme.bgra[max(0, y0):y0 + h_, max(0, x0):x0 + b_]
+            if stueck.shape[0] < h_ - 2 or stueck.shape[1] < b_ - 2:
+                continue
+            if emojis.anhang_speichern(n["id"], stueck.copy()):
+                neu += 1
+            else:
+                emojis.anhang_fehlversuch(n["id"])
+        if neu:
+            protokoll(f"Bilder: {neu} Bild(er) aus dem Chat abfotografiert")
 
     @staticmethod
     def _smileys_schaerfen() -> None:
