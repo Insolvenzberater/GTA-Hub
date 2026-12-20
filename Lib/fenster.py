@@ -1479,7 +1479,8 @@ class HubFenster(QWidget):
         if cashflow.sequenz_aktiv or arenagrind.laeuft() or gtastart.laeuft or gtafenster.laeuft:
             self.hub.info(ue("Geht nicht, solange ein Skript Tasten schickt"), 3000)
             return
-        crew.commend(senden)
+        if crew.commend(senden) and senden:
+            self.hub.commend_laeuft_zeigen()
         self.aktualisieren()
 
     def crew_karte_bereich(self) -> None:
@@ -4795,8 +4796,18 @@ class Hub(QObject):
         if cashflow.sequenz_aktiv or arenagrind.laeuft() or gtastart.laeuft or gtafenster.laeuft or makros.laeuft:
             crew._c_setzen(ue("Geht nicht, solange ein Skript Tasten schickt"), "warn")
             return
-        crew.commend(True)
+        if crew.commend(True):
+            self.commend_laeuft_zeigen()
         self.fenster.aktualisieren()
+
+    def commend_laeuft_zeigen(self) -> None:
+        """Wunsch 21.12.: gleich beim Start die Commend-Karte mit Ladeschnecke – das Ergebnis ersetzt sie."""
+        g = winapi.gta_fenster()
+        r = winapi.innen_rechteck(g) if g and not winapi.minimiert(g) else None
+        if r and r[2] >= 400 and r[3] >= 300:
+            self.commend_karte.laden(r, ue("Commende …"), ue("Spielerliste wird gelesen"),
+                                     lambda: (crew.commend_meldung or "").lstrip("✓ ").strip(),
+                                     lambda: crew.commend_laeuft)
 
     def cashflow_taste(self) -> None:
         """F8 in GTA (Wunsch 20.12.): wie „Einmal einsammeln“ – Rückmeldung per Ton, weil man in GTA den Hub nicht

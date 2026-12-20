@@ -334,7 +334,49 @@ def eigen_setzen(art: str, quelle: str) -> None:
     wahl_setzen(art, EIGEN)
 
 
-def _mci_spielen(pfad: str, max_s: float = 6.0) -> None:
+def lautstaerke(art: str) -> int:
+    """Wunsch 21.12.: Lautstärke je Art (neu / erwaehnt / gesuch) in Prozent, 0–100."""
+    from Lib import ini
+    try:
+        return max(0, min(100, int(ini.lesen(pfade.daten("hub.ini"), "Crew", "Laut_" + art, "100"))))
+    except ValueError:
+        return 100
+
+
+def lautstaerke_setzen(art: str, wert: int) -> None:
+    from Lib import ini
+    pfade.daten_anlegen()
+    ini.schreiben(pfade.daten("hub.ini"), "Crew", "Laut_" + art, str(max(0, min(100, int(wert)))))
+
+
+def _faktor(art: str) -> float:
+    return (lautstaerke(art) / 100) ** 1.6 if art in STANDARD else 1.0     # leiser klingt gleichmäßiger so
+
+
+_leiser = {}                                      # (Datei, Faktor) -> WAV-Bytes im Speicher
+
+
+def _leiser_wav(pfad: str, f: float) -> bytes:
+    """WAV mit kleinerer Lautstärke (Samples skaliert) – winsound kann selbst keine Lautstärke."""
+    import array
+    import io
+    k = (pfad, round(f, 3))
+    if k not in _leiser:
+        with wave.open(pfad, "rb") as w:
+            par = w.getparams()
+            a = array.array("h", w.readframes(par.nframes))
+        a = array.array("h", (int(v * f) for v in a))
+        puffer = io.BytesIO()
+        with wave.open(puffer, "wb") as w:
+            w.setparams(par)
+            w.writeframes(a.tobytes())
+        if len(_leiser) > 40:
+            _leiser.clear()
+        _leiser[k] = puffer.getvalue()
+    return _leiser[k]
+
+
+def _mci_spielen(pfad: str, max_s: float = 6.0, laut: float = 1.0) -> None:
     """WAV/MP3 über Windows-MCI (kein Zusatzpaket). Blockiert, bis der Ton fertig ist (läuft im eigenen Thread);
     lange Dateien werden nach max_s abgeschnitten, damit ein versehentlich gewähltes Lied nicht durchläuft."""
     global _mci_nr
@@ -346,6 +388,8 @@ def _mci_spielen(pfad: str, max_s: float = 6.0) -> None:
     if mci(f'open "{pfad}" type mpegvideo alias {alias}', None, 0, None) != 0:
         return
     try:
+        if laut < 0.999:
+            mci(f"setaudio {alias} volume to {int(1000 * laut)}", None, 0, None)
         mci(f"play {alias}", None, 0, None)
         puffer = ctypes.create_unicode_buffer(32)
         ende = time.monotonic() + max_s
@@ -362,17 +406,23 @@ def spielen(schluessel: str, art: str = "") -> None:
     """Ton aus TOENE (oder EIGEN = eigene Datei für art) im Hintergrund abspielen."""
     def los():
         try:
+            f = _faktor(art)
+            if f <= 0.001:
+                return
             if schluessel == EIGEN:
                 pfad = eigen_datei(art)
                 if pfad:
-                    _mci_spielen(pfad)
+                    _mci_spielen(pfad, laut=f)
                 return
             erzeuger = TOENE.get(schluessel, (None, None))[1]
             if erzeuger is None:
                 return
             import winsound
-            winsound.PlaySound(_datei(f"ton-{schluessel}-{TON_STAND}.wav", erzeuger),
-                               winsound.SND_FILENAME | winsound.SND_NODEFAULT)
+            pfad = _datei(f"ton-{schluessel}-{TON_STAND}.wav", erzeuger)
+            if f >= 0.999:
+                winsound.PlaySound(pfad, winsound.SND_FILENAME | winsound.SND_NODEFAULT)
+            else:
+                winsound.PlaySound(_leiser_wav(pfad, f), winsound.SND_MEMORY | winsound.SND_NODEFAULT)
         except Exception:
             pass
     threading.Thread(target=los, name="Sound " + schluessel, daemon=True).start()

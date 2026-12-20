@@ -152,6 +152,9 @@ class TonBlatt(_Blatt):
         self.smileys_an, self.smileys_umschalten = smileys_an, smileys_umschalten
         self.eigene_datei, self.nach_aenderung = eigene_datei, nach_aenderung
         self._ziele = []                                  # (rect, ziel) – beim Zeichnen gesammelt
+        self._regler = {}                                 # art -> Schiene (QRectF) der Lautstärke
+        self._zieht = None                                # art, solange ein Regler gezogen wird
+        self._laut = {}                                   # art -> Wert während des Ziehens
 
     def zu(self) -> None:
         if self.nach_aenderung:
@@ -164,7 +167,7 @@ class TonBlatt(_Blatt):
         s = 1.0 if klein else min(1.5, h / 760)
         zeilen = len(klang.TOENE) + 1
         zh = 26 * s
-        kopf = 50 * s + 64 * s + 18 * s + 44 * s          # Titel, Schalter, Linie, Spaltenkopf
+        kopf = 50 * s + 64 * s + 18 * s + 44 * s + 34 * s  # Titel, Schalter, Linie, Spaltenkopf, Lautstärke
         fuss = 34 * s
         pad = 22 * s
         noetig = pad * 2 + kopf + zeilen * (zh + 4 * s) + fuss
@@ -182,13 +185,47 @@ class TonBlatt(_Blatt):
     def treffer(self, pos: QPointF):
         for r, z in reversed(self._ziele):
             if r.contains(pos):
-                if z[0] == "ton" and not self.ton_an():
+                if z[0] in ("ton", "laut") and not self.ton_an():
                     return None
                 return z
         return None
 
+    # --- Lautstärke-Regler (Wunsch 21.12.) ----------------------------------------------------------------------
+    def _regler_wert(self, art: str, x: float) -> int:
+        r = self._regler.get(art)
+        if r is None or r.width() <= 0:
+            return klang.lautstaerke(art)
+        return int(round(max(0.0, min(1.0, (x - r.left()) / r.width())) * 20)) * 5      # in 5er-Schritten
+
+    def mousePressEvent(self, e) -> None:
+        z = self.treffer(e.position()) if not self._zu else None
+        if z is not None and z[0] == "laut" and e.button() == Qt.MouseButton.LeftButton:
+            self._zieht = z[1]
+            self._laut[z[1]] = self._regler_wert(z[1], e.position().x())
+            self.update()
+            return
+        super().mousePressEvent(e)
+
+    def mouseMoveEvent(self, e) -> None:
+        if self._zieht:
+            self._laut[self._zieht] = self._regler_wert(self._zieht, e.position().x())
+            self.update()
+            return
+        super().mouseMoveEvent(e)
+
+    def mouseReleaseEvent(self, e) -> None:
+        if self._zieht:
+            art, self._zieht = self._zieht, None
+            klang.lautstaerke_setzen(art, self._laut.pop(art, klang.lautstaerke(art)))
+            klang.spielen(klang.wahl(art), art)           # gleich in der neuen Lautstärke vorspielen
+            self.update()
+            return
+        super().mouseReleaseEvent(e)
+
     def klick(self, ziel) -> None:
         art = ziel[0]
+        if art == "laut":
+            return
         if art == "zu":
             self.schliessen()
         elif art == "ton_an":
@@ -287,6 +324,55 @@ class TonBlatt(_Blatt):
                    if an else ue("Töne sind aus – oben einschalten, dann kannst du sie auswählen"))
         p.end()
 
+    def _regler_malen(self, p, r, s, art, farbe, an) -> None:
+        """Lautsprecher links, Schiene mit Füllung in der Spaltenfarbe, Knopf, Prozent rechts."""
+        wert = self._laut.get(art, klang.lautstaerke(art))
+        hv = an and (self._hover == ("laut", art) or self._zieht == art)
+        # Lautsprecher (gezeichnet)
+        c = QPointF(r.left() + 8 * s, r.center().y())
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(255, 255, 255, 170 if hv else 120))
+        lp = QPainterPath()
+        lp.moveTo(c.x() - 6 * s, c.y() - 3 * s)
+        lp.lineTo(c.x() - 3 * s, c.y() - 3 * s)
+        lp.lineTo(c.x() + 1.5 * s, c.y() - 7 * s)
+        lp.lineTo(c.x() + 1.5 * s, c.y() + 7 * s)
+        lp.lineTo(c.x() - 3 * s, c.y() + 3 * s)
+        lp.lineTo(c.x() - 6 * s, c.y() + 3 * s)
+        lp.closeSubpath()
+        p.drawPath(lp)
+        if wert > 0:
+            p.setPen(QPen(QColor(255, 255, 255, 150 if hv else 100), 1.4 * s, Qt.PenStyle.SolidLine,
+                          Qt.PenCapStyle.RoundCap))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawArc(QRectF(c.x() - 2 * s, c.y() - 5 * s, 10 * s, 10 * s), -50 * 16, 100 * 16)
+        # Schiene
+        pw = 38 * s
+        sch = QRectF(r.left() + 24 * s, r.center().y() - 3 * s, r.width() - 24 * s - pw - 8 * s, 6 * s)
+        self._regler[art] = sch
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(255, 255, 255, 26))
+        p.drawRoundedRect(sch, 3 * s, 3 * s)
+        voll = QRectF(sch.left(), sch.top(), sch.width() * wert / 100, sch.height())
+        if voll.width() > 0:
+            g = QLinearGradient(voll.topLeft(), voll.topRight())
+            g.setColorAt(0, _mit(farbe, 120))
+            g.setColorAt(1, _mit(farbe, 235))
+            p.setBrush(QBrush(g))
+            p.drawRoundedRect(voll, 3 * s, 3 * s)
+        kd = (16 if hv else 14) * s
+        kx = sch.left() + sch.width() * wert / 100
+        p.setBrush(QColor(0, 0, 0, 80))
+        p.drawEllipse(QRectF(kx - kd / 2, sch.center().y() - kd / 2 + 1.5 * s, kd, kd))
+        p.setBrush(QColor("#FFFFFF"))
+        p.drawEllipse(QRectF(kx - kd / 2, sch.center().y() - kd / 2, kd, kd))
+        p.setFont(schrift(8.5 * s, 700))
+        p.setPen(QColor("#E3E8EE") if hv else QColor("#8C96A3"))
+        p.drawText(QRectF(r.right() - pw, r.top(), pw, r.height()),
+                   int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter), f"{wert} %")
+        self._ziele.append((QRectF(sch.left() - 10 * s, r.top() - 4 * s, sch.width() + 20 * s, r.height() + 8 * s),
+                            ("laut", art)))
+
     def _glocke(self, p: QPainter, k: QRectF, s: float) -> None:
         """Kleine Glocke (gezeichnet, nicht als Emoji – sieht überall gleich aus)."""
         c = k.center()
@@ -352,6 +438,8 @@ class TonBlatt(_Blatt):
                    int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
                    QFontMetricsF(f).elidedText(bsp, Qt.TextElideMode.ElideRight, w - 16 * s))
         y += 44 * s
+        self._regler_malen(p, QRectF(x, y, w, 22 * s), s, art, farbe, an)
+        y += 34 * s
         jetzt = klang.wahl(art)
         eigen = klang.eigen_datei(art)
         eintraege = [(schl, ue(name)) for schl, (name, _e) in klang.TOENE.items()]

@@ -37,7 +37,8 @@ text that stays readable on any background.
   and the hub then confirms the join question in GTA. Nothing comes to the front, and your mouse stays where it is.
   If GTA is closed, the click wakes the mirror from its pause (the invite starts GTA). Needs the channel mirror.
 - **Chat sounds:** over GTA, a very quiet drop for new messages and two clear crystal bells when someone mentions you or
-  replies to you – in stereo with a little room reverb. Your own messages make no sound. On the Overlay page, “🔔 Sounds & pictures” opens a card right in the hub: switch sounds and server emojis/pictures on or off, and pick a sound for new messages, mentions and help requests side by side – a click picks and plays it, ▶ just plays it. Choices: drop, crystal, water, call, ping, chord, harp, coin, none or your own WAV/MP3 file (stays on your PC only).
+  replies to you – in stereo with a little room reverb. Your own messages make no sound. On the Overlay page, “🔔 Sounds & pictures” opens a card right in the hub: switch sounds and server emojis/pictures on or off, and pick a sound for new messages, mentions and help requests side by side – a click picks and plays it, ▶ just plays it. Choices: drop, crystal, water, call, ping, chord, harp, coin, none or your own WAV/MP3 file (stays on your PC only). A slider above each column sets the volume (on release the sound plays as a sample).
+- **Sent = visible at once:** what you send via T shows right away at the bottom of the chat – faded with a small loading spinner – until it has really arrived in the channel. Then it becomes a normal message, in the right place in the history. If sending fails, it disappears again.
 - **Help requests in the chat:** messages like “LF3 coke”, “lf 1-2 weed” or “can we sell acid lab?” get a small amber
   “LF HELP” chip and a faint amber glow, plus their own sound (“Call”, choosable under 🔔 Sounds & pictures). New sound for any
   message: “Water (bubbles)”.
@@ -58,7 +59,7 @@ text that stays readable on any background.
   “✂ Section” in the slim bar above the map.
 - **Read crew:** reads the player list in GTA and writes a ready-to-copy `/commend` line for everyone in your
   CEO/MC.
-- **Commend (F11 or button):** afterwards a card with a frame appears at the top of GTA – green with ✓ and a soft,
+- **Commend (F11 or button):** while it runs, the card already shows at the top of GTA with a spinning loader and the current step; afterwards the result appears there with a frame – green with ✓ and a soft,
   happy sound when it was sent, grey with a neutral sound when not (with the reason).
 - **Your name in GTA is your Rockstar name**, not your Steam name: the hub reads it from the Rockstar Launcher's log
   while GTA runs and remembers it per Steam account. It shows at the top left and is used to find you in the player list.

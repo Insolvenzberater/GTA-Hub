@@ -18,7 +18,7 @@ import unicodedata
 import zlib
 
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
-from PySide6.QtGui import (QBrush, QColor, QFont, QFontDatabase, QFontMetricsF, QLinearGradient, QPainter, QPainterPath, QPen,
+from PySide6.QtGui import (QBrush, QColor, QConicalGradient, QFont, QFontDatabase, QFontMetricsF, QLinearGradient, QPainter, QPainterPath, QPen,
                            QPixmap, QTextLayout)
 from PySide6.QtWidgets import QLineEdit, QWidget
 
@@ -392,6 +392,8 @@ class ChatOverlay(QWidget):
         self._s = 1.0
         self._sig = None
         self._meldung = ("", "", 0.0)
+        self._warte = []                         # Wunsch 21.12.: gerade abgeschickt, noch nicht im Kanal (blass + Schnecke)
+        self._warte_nr = 0
         self._uhr = QTimer(self)
         self._uhr.setTimerType(Qt.TimerType.PreciseTimer)     # 16 ms beim Animieren = 60 FPS
         self._uhr.timeout.connect(self._tick)
@@ -449,6 +451,7 @@ class ChatOverlay(QWidget):
         neu_k = {schluessel(x) for x in n}
         weg = {_inhalt(x): self._erst[schluessel(x)] for x in self._n
                if schluessel(x) not in neu_k and schluessel(x) in self._erst}
+        warte_neu = self._warte_pruefen(n, jetzt)
         ton = ""
         for x in n:
             k = schluessel(x)
@@ -470,6 +473,8 @@ class ChatOverlay(QWidget):
         self._ton(ton, jetzt)
         if n == self._n and getattr(self, "_estand", -1) != emojis.stand:
             self._bauen()                                # Wunsch 20.12.: neues Smiley-Foto -> gleich als Bild zeigen
+        if n == self._n and warte_neu:
+            self._bauen()
         if n != self._n:
             aelter = bool(n and self._n and _nr(n[0]) and _nr(n[0]) < _nr(self._n[0]))
             self._n = n
@@ -508,7 +513,49 @@ class ChatOverlay(QWidget):
         """Alle Nachrichten fürs Overlay (alt -> neu); von den reinen Einladungen nur die neueste."""
         n = self._n
         letzte = next((i for i in range(len(n) - 1, -1, -1) if nur_einladung(n[i])), -1)
-        return [x for i, x in enumerate(n) if not nur_einladung(x) or i == letzte]
+        return [x for i, x in enumerate(n) if not nur_einladung(x) or i == letzte] + list(self._warte)
+
+    WARTE_MAX = 25000                            # ms: spätestens dann weg (Senden hat nicht geklappt)
+
+    def ausstehend(self, text: str) -> None:
+        """Wunsch 21.12.: abgeschickte Nachricht sofort unten zeigen – blass, mit kleiner Ladeschnecke –, bis sie
+        wirklich im Kanal steht. Dann tritt die echte an ihre Stelle (gleiche Einblendzeit, kein zweites Aufblitzen)."""
+        text = " ".join((text or "").split())
+        if not text:
+            return
+        self._warte_nr += 1
+        autor = next((x.get("autor", "") for x in reversed(self._n) if kanal.von_mir(x)), "") or kanal.ich or ue("Du")
+        w = {"id": f"warte:{self._warte_nr}", "autor": autor, "text": [text], "zeit": "", "seit": zeit.jetzt()}
+        self._warte.append(w)
+        self._erst[w["id"]] = zeit.jetzt()
+        self.ende = None
+        self._bauen()
+        self._tick(erzwingen=True)
+
+    def _warte_pruefen(self, n: list, jetzt: float) -> bool:
+        """Wartende abhaken: echte eigene Nachricht mit gleichem Text da -> sie übernimmt die Einblendzeit.
+        Senden fehlgeschlagen oder zu lange -> weg. True = etwas geändert."""
+        if not self._warte:
+            return False
+        def norm(x):
+            return " ".join(" ".join(x.get("text") or []).split()).casefold()
+        alt = {schluessel(x) for x in self._n}
+        neu_eigene = [x for x in n if schluessel(x) not in alt and (kanal.von_mir(x) or not kanal.ich)]
+        bleibt, geaendert = [], False
+        for w in self._warte:
+            treffer = next((x for x in neu_eigene if norm(x) == norm(w) or norm(w) in norm(x)), None)
+            if treffer is not None:
+                neu_eigene.remove(treffer)
+                self._erst[schluessel(treffer)] = self._erst.pop(w["id"], jetzt)
+                geaendert = True
+            elif jetzt - w["seit"] > self.WARTE_MAX or (not kanal.sendet and kanal.meldung_art == "fehler"
+                                                        and jetzt - w["seit"] > 1500):
+                self._erst.pop(w["id"], None)
+                geaendert = True
+            else:
+                bleibt.append(w)
+        self._warte = bleibt
+        return geaendert
 
     def waehlbar(self) -> list:
         """Nachrichten zum Antworten, neueste zuerst (nur mit Autor und ID) – auch ältere als die gezeigten."""
@@ -1160,11 +1207,14 @@ class ChatOverlay(QWidget):
                round(self._dunkel(jetzt) * 255), round(oa * 2000), self.ausblenden, round(self._x0 or 0, 1),
                round(self._scroll_rest(jetzt), 1), self._scroll_alt is not None,
                kanal.daten["kanal"], kanal.daten["hinweis"])
-        if erzwingen or sig != self._sig:
+        if erzwingen or sig != self._sig or self._warte:
             self._sig = sig
             self.update()
         dunkel = self._dunkel(jetzt)
-        animiert = bewegt or kanal.sendet or bool(self._lade_bis) or 0 < meld < 255 or 0 < info < 255 or 0 < dunkel < 1
+        if self._warte and self._warte_pruefen(self._n, jetzt):
+            self._bauen()
+        animiert = bewegt or kanal.sendet or bool(self._warte) or bool(self._lade_bis) or 0 < meld < 255 \
+            or 0 < info < 255 or 0 < dunkel < 1
         soll = 16 if animiert else 250
         if self._uhr.isActive() and self._uhr.interval() != soll:
             self._uhr.setInterval(soll)
@@ -1278,9 +1328,12 @@ class ChatOverlay(QWidget):
                 ziele = [(round(x0), round(y) - b["rand"])]
             else:
                 ziele = None
+            wartet = str(b["key"]).startswith("warte:")
             for pm, deck in ((bild, a * f), (grau if f < 0.999 else None, a * (1 - f))):
                 if pm is None or deck <= 0.01:
                     continue
+                if wartet:
+                    deck *= 0.5                          # noch nicht im Kanal: blass
                 p.setOpacity(deck)
                 if ziele:
                     p.drawPixmap(ziele[0][0], ziele[0][1], pm)
@@ -1289,6 +1342,9 @@ class ChatOverlay(QWidget):
                     h0 = pm.height() / pm.devicePixelRatio()
                     p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
                     p.drawPixmap(QRectF(x0, y - b["rand"] * sk, w0 * sk, h0 * sk), pm, QRectF(pm.rect()))
+            if wartet:
+                self._schnecke(p, QPointF(x0 + min(b.get("inhalt", 0) * sk, self.width() - 30 * self._s) + 14 * self._s,
+                                          y + b["hs"] - 13 * self._s), a, jetzt)
         p.setOpacity(1.0)
         if weich:
             kw = self.KANTE_WEICH * self._s
@@ -1312,6 +1368,27 @@ class ChatOverlay(QWidget):
             self._neuere_malen(p)
         self._kopf_malen(p, 1.0, jetzt)
         p.end()
+
+    def _schnecke(self, p: QPainter, m: QPointF, a: float, jetzt: float) -> None:
+        """Kleine Ladeschnecke (Wunsch 21.12.): Kreisbogen Türkis → Blau, dreht sich."""
+        s = self._s
+        r = 7 * s
+        p.save()
+        p.setOpacity(a)
+        p.setPen(QPen(QColor(0, 0, 0, 150), 4.2 * s))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawEllipse(m, r, r)
+        p.setPen(QPen(QColor(255, 255, 255, 50), 2.2 * s))
+        p.drawEllipse(m, r, r)
+        g = QConicalGradient(m, -(jetzt * 0.42) % 360)
+        g.setColorAt(0, farbe_a(TUERKIS, 255))
+        g.setColorAt(0.6, farbe_a(BLAU, 120))
+        g.setColorAt(1, farbe_a(BLAU, 0))
+        stift = QPen(QBrush(g), 2.4 * s)
+        stift.setCapStyle(Qt.PenCapStyle.RoundCap)
+        p.setPen(stift)
+        p.drawArc(QRectF(m.x() - r, m.y() - r, 2 * r, 2 * r), int((-(jetzt * 0.42) % 360) * 16), 260 * 16)
+        p.restore()
 
     DUNKEL_EIN = 180                             # ms – so schnell kommt die dunkle Fläche (T)
 
@@ -1683,7 +1760,10 @@ class ChatEingabe(QWidget):
         self._zu()
         if t and self.overlay:
             self.overlay.gesendet_um = zeit.jetzt()
-        if not t or not kanal.senden(t, self.gta, antwort) or not antwort:
+        geschickt = bool(t) and kanal.senden(t, self.gta, antwort)
+        if geschickt and self.overlay:
+            self.overlay.ausstehend(t)               # Wunsch 21.12.: sofort zeigen, blass + Schnecke, bis sie da ist
+        if not geschickt or not antwort:
             if self.gta and winapi.existiert(self.gta):
                 winapi.aktivieren(self.gta)          # Senden läuft im Hintergrund – du bist sofort wieder in GTA
 
@@ -2342,31 +2422,60 @@ class CommendMeldung(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.setWindowTitle("GTA Hub Commend")
         self.ok, self.titel, self.text = True, "", ""
+        self._quelle = None
         self._s, self._seit, self._stehen = 1.0, 0.0, self.STEHEN_OK
         self._uhr = QTimer(self)
         self._uhr.setTimerType(Qt.TimerType.PreciseTimer)
         self._uhr.timeout.connect(self._tick)
 
+    LADEN_MAX = 90000                # ms: so lange dreht die Schnecke höchstens (falls nie ein Ergebnis kommt)
+
+    def laden(self, r, titel: str, text: str, quelle=None, laeuft=None) -> None:
+        """Wunsch 21.12.: während des Commendens dieselbe Karte mit drehender Schnecke – man sieht, dass etwas passiert.
+        quelle() liefert laufend die zweite Zeile (was gerade passiert). Das Ergebnis (zeigen) ersetzt sie nahtlos."""
+        self._quelle, self._laeuft, self._aus_seit = quelle, laeuft, 0.0
+        self._karte(r, None, titel, text, self.LADEN_MAX)
+
     def zeigen(self, r, ok: bool, titel: str, text: str) -> None:
         """r = GTA-Innenbereich (x, y, b, h)."""
+        self._quelle = None
+        self._karte(r, ok, titel, text, self.STEHEN_OK if ok else self.STEHEN_NEIN)
+
+    def _karte(self, r, ok, titel: str, text: str, stehen: float) -> None:
         x, y, b, h = r
         s = max(0.7, h / 1080)
+        lief = self.isVisible() and self.ok is None and self._uhr.isActive()
         self.ok, self.titel, self.text, self._s = ok, titel, text, s
         fk, ft = gta_schrift(25 * s, "kopf"), gta_schrift(17 * s, "fett")
         breite = max(QFontMetricsF(fk).horizontalAdvance(titel.upper()) + 8 * s,
                      min(QFontMetricsF(ft).horizontalAdvance(text), b * 0.42)) + 112 * s
         breite = int(max(330 * s, min(breite, b * 0.5)))
         hoehe = int(86 * s)
+        if lief:                                      # Schnecke lief schon: nicht schmaler werden, nicht neu einblenden
+            breite = max(breite, self.width())
         self.setGeometry(x + (b - breite) // 2, y + int(h * self.OBEN), breite, hoehe)
-        self._stehen = self.STEHEN_OK if ok else self.STEHEN_NEIN
-        self._seit = zeit.jetzt()
-        self.setWindowOpacity(0.0)
+        self._stehen = stehen
+        self._seit = zeit.jetzt() - (self.EIN if lief else 0)
+        if not lief:
+            self.setWindowOpacity(0.0)
         self.show()
         self.raise_()
         self._uhr.start(16)
         self.update()
 
     def _tick(self) -> None:
+        if self.ok is None and getattr(self, "_laeuft", None) is not None:
+            try:                                         # Lauf ohne Ergebnis zu Ende: kurz warten, dann ausblenden
+                fertig = not self._laeuft()
+            except Exception:
+                fertig = True
+            if not fertig:
+                self._aus_seit = 0.0
+            elif not self._aus_seit:
+                self._aus_seit = zeit.jetzt()
+            elif zeit.jetzt() - self._aus_seit > 1500:
+                self._laeuft = None
+                self._stehen = max(0.0, zeit.jetzt() - self._seit - self.EIN)
         t = zeit.jetzt() - self._seit
         if t < self.EIN:
             a = t / self.EIN
@@ -2391,7 +2500,15 @@ class CommendMeldung(QWidget):
         heben = (1 - min(1.0, t / self.EIN)) ** 3 * 10 * s   # gleitet beim Einblenden ein Stück von oben herein
         r = QRectF(3 * s, 3 * s - heben, self.width() - 6 * s, self.height() - 6 * s)
         rund = 16 * s
-        f1, f2 = (GRUEN, TUERKIS) if self.ok else ("8A94A3", "5B6472")
+        laedt = self.ok is None
+        if laedt and self._quelle is not None:
+            try:
+                neu = self._quelle()
+                if neu:
+                    self.text = neu
+            except Exception:
+                pass
+        f1, f2 = (TUERKIS, BLAU) if laedt else (GRUEN, TUERKIS) if self.ok else ("8A94A3", "5B6472")
 
         # Glas-Karte: dunkel, leicht durchscheinend, oben ein Hauch heller
         g = QLinearGradient(0, r.top(), 0, r.bottom())
@@ -2422,14 +2539,30 @@ class CommendMeldung(QWidget):
         kg.setColorAt(0, farbe_a(f1, 255))
         kg.setColorAt(1, farbe_a(f2, 255))
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QBrush(kg))
-        p.drawEllipse(kreis)
+        if laedt:                                         # Schnecke: dunkler Kreis, Bogen im Verlauf dreht sich
+            p.setBrush(QColor(255, 255, 255, 18))
+            p.drawEllipse(kreis)
+            w = -(zeit.jetzt() * 0.36) % 360
+            g2 = QConicalGradient(kreis.center(), w)
+            g2.setColorAt(0, farbe_a(TUERKIS, 255))
+            g2.setColorAt(0.65, farbe_a(BLAU, 140))
+            g2.setColorAt(1, farbe_a(BLAU, 0))
+            st = QPen(QBrush(g2), max(2.5, 4.4 * s))
+            st.setCapStyle(Qt.PenCapStyle.RoundCap)
+            p.setPen(st)
+            ib = kreis.adjusted(5 * s, 5 * s, -5 * s, -5 * s)
+            p.drawArc(ib, int(w * 16), 270 * 16)
+        else:
+            p.setBrush(QBrush(kg))
+            p.drawEllipse(kreis)
         stift = QPen(QColor("#FFFFFF"), max(2.5, 4.2 * s))
         stift.setCapStyle(Qt.PenCapStyle.RoundCap)
         stift.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
         p.setPen(stift)
         cx, cy = kreis.center().x(), kreis.center().y()
-        if self.ok:
+        if laedt:
+            pass
+        elif self.ok:
             haken = QPainterPath(QPointF(cx - 10 * s, cy + 1 * s))
             haken.lineTo(cx - 3 * s, cy + 8 * s)
             haken.lineTo(cx + 11 * s, cy - 8 * s)
@@ -2443,7 +2576,7 @@ class CommendMeldung(QWidget):
         fk, ft = gta_schrift(25 * s, "kopf"), gta_schrift(17 * s, "fett")
         titel = QFontMetricsF(fk).elidedText(self.titel.upper(), Qt.TextElideMode.ElideRight, platz)
         text = QFontMetricsF(ft).elidedText(self.text, Qt.TextElideMode.ElideRight, platz)
-        tk = _T(x, r.center().y() - 3 * s, titel, fk, WEISS, verlauf=(f1 if self.ok else None))
+        tk = _T(x, r.center().y() - 3 * s, titel, fk, WEISS, verlauf=(f1 if self.ok or laedt else None))
         text_malen(p, tk, s, 0.8)
-        schrift(p, x, r.center().y() + 21 * s, text, ft, "D5DBE3" if self.ok else GRAU)
+        schrift(p, x, r.center().y() + 21 * s, text, ft, "D5DBE3" if self.ok or laedt else GRAU)
         p.end()

@@ -1562,4 +1562,7 @@ EN.update({
     'Geändert': 'Changed',
     'GTA ist zu – „AFK-Cashflow“ startet GTA mit und legt in der Lobby los.': 'GTA is closed – “AFK cashflow” starts GTA too and gets going in the lobby.',
     'Zeigt die Kartenseite als normales Fenster – dort einrichten (z. B. anmelden, Karte wählen), dann „Fertig“. Alles bleibt gespeichert': 'Shows the map page as a normal window – set it up there (e.g. sign in, pick the map), then “Done”. Everything stays saved',
+    'Commende …': 'Commending …',
+    'Spielerliste wird gelesen': 'Reading the player list',
+    'Du': 'You',
 })

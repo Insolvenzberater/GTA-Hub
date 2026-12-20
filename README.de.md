@@ -38,7 +38,8 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
   bleibt, wo sie ist. Ist GTA zu, holt der Klick den Spiegel aus der Pause (die Einladung startet GTA). Braucht den
   Kanal-Spiegel.
 - **Chat-Töne:** über GTA ein sehr leiser Tropfen bei neuen Nachrichten und zwei klare Kristall-Glocken, wenn dich
-  jemand erwähnt oder dir antwortet – in Stereo mit kleinem Raumhall. Eigene Nachrichten klingen nicht. Auf der Seite Overlay öffnet „🔔 Töne & Bilder“ eine Karte direkt im Hub: Töne und Server-Smileys/Bilder an- und ausschalten, und für neue Nachrichten, Erwähnungen und Helfer-Gesuche nebeneinander den Ton wählen – Klick wählt und spielt vor, ▶ spielt nur vor. Zur Wahl: Tropfen, Kristall, Wasser, Ruf, Ping, Akkord, Harfe, Münze, kein Ton oder eine eigene WAV/MP3-Datei (bleibt nur bei dir).
+  jemand erwähnt oder dir antwortet – in Stereo mit kleinem Raumhall. Eigene Nachrichten klingen nicht. Auf der Seite Overlay öffnet „🔔 Töne & Bilder“ eine Karte direkt im Hub: Töne und Server-Smileys/Bilder an- und ausschalten, und für neue Nachrichten, Erwähnungen und Helfer-Gesuche nebeneinander den Ton wählen – Klick wählt und spielt vor, ▶ spielt nur vor. Zur Wahl: Tropfen, Kristall, Wasser, Ruf, Ping, Akkord, Harfe, Münze, kein Ton oder eine eigene WAV/MP3-Datei (bleibt nur bei dir). Über jeder Spalte stellt ein Regler die Lautstärke ein (beim Loslassen spielt der Ton zur Probe).
+- **Abgeschickt = sofort zu sehen:** was du über T schickst, steht gleich unten im Chat – blass mit kleiner Ladeschnecke –, bis es wirklich im Kanal angekommen ist. Dann wird es zur normalen Nachricht, an der richtigen Stelle im Verlauf. Klappt das Senden nicht, verschwindet sie wieder.
 - **Helfer-Gesuche im Chat:** Nachrichten wie „LF3 coke“, „lf 1-2 weed“ oder „can we sell acid lab?“ bekommen einen
   kleinen bernsteinfarbenen Chip „SUCHT HILFE“ und einen leisen Schimmer, dazu einen eigenen Ton („Ruf“, unter 🔔 Töne & Bilder
   wählbar). Neuer Ton für alle Nachrichten: „Wasser (Blubb)“.
@@ -59,7 +60,7 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
   Seite). Den Minimap-Ausschnitt kannst du auch bei T mit „✂ Ausschnitt“ in der schlanken Leiste über der Karte ändern.
 - **Crew lesen:** liest die Spielerliste in GTA und schreibt für alle in deiner CEO/MC eine fertige
   `/commend`-Zeile zum Kopieren.
-- **Commenden (F11 oder Knopf):** danach erscheint oben in GTA eine Karte mit Rahmen – grün mit ✓ und einem sanften,
+- **Commenden (F11 oder Knopf):** schon währenddessen steht oben in GTA die Karte mit drehender Ladeschnecke und dem aktuellen Schritt; danach erscheint dort das Ergebnis mit Rahmen – grün mit ✓ und einem sanften,
   freudigen Ton, wenn es gesendet wurde, grau mit neutralem Ton, wenn nicht (mit Grund).
 - **Dein Name in GTA ist dein Rockstar-Name**, nicht der Steam-Name: der Hub liest ihn, während GTA läuft, aus dem Log
   des Rockstar Launchers und merkt ihn sich je Steam-Konto. Er steht oben links und damit findet der Hub dich in der
