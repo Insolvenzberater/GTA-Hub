@@ -1613,7 +1613,7 @@ class HubFenster(QWidget):
         if not crew.link():
             self.hub.info(ue("Erst den Link zum Discord-Kanal eintragen"), 3000)
             return
-        if cashflow.sequenz_aktiv or arenagrind.laeuft() or gtastart.laeuft or gtafenster.laeuft:
+        if cashflow.sequenz_aktiv or arenagrind.laeuft() or gtastart.laeuft or gtafenster.laeuft or makros.laeuft:
             self.hub.info(ue("Geht nicht, solange ein Skript Tasten schickt"), 3000)
             return
         crew.beitreten()
@@ -4779,13 +4779,7 @@ class Hub(QObject):
     def beitreten_taste(self) -> None:
         """F10 in GTA: wie der Knopf „Crew-Lobby beitreten“ (nochmal F10 = abbrechen) – Meldungen nur auf der Seite
         Crew bzw. im Overlay, nie ein Fenster über GTA."""
-        if crew.laeuft:
-            crew.abbrechen()
-        elif cashflow.sequenz_aktiv or arenagrind.laeuft() or gtastart.laeuft or gtafenster.laeuft or makros.laeuft:
-            crew._setzen(ue("Geht nicht, solange ein Skript Tasten schickt"), "warn")
-        else:
-            crew.beitreten()
-        self.fenster.aktualisieren()
+        self.fenster.crew_beitreten_klick()      # 1.1.4: genau derselbe Ablauf wie der Knopf (Wunsch 21.12.)
 
     def overlay_taste(self) -> None:
         """F7 in GTA (Wunsch 18.12.): Chat auf/zu – zu heißt nur ein dezenter Punkt, der bei Neuem aufleuchtet.
