@@ -1,6 +1,7 @@
 """Kleine Hub-Sounds, selbst erzeugt (keine Downloads): Geld – ein Bündel Scheine blättert unter dem
-Daumen durch, dann ein helles „Ka-tsching“. Chat – ein leiser „Plopp“ für neue Nachrichten und zwei helle
-Glockentöne, wenn du erwähnt wirst oder dir jemand antwortet. Jeweils einmal als WAV in Daten\\ abgelegt."""
+Daumen durch, dann ein helles „Ka-tsching“. Chat – ein leiser Tropfen für neue Nachrichten und zwei
+Kristall-Glocken, wenn du erwähnt wirst oder dir jemand antwortet (plus Auswahl). Jeweils einmal als WAV in
+Daten\\ abgelegt."""
 import math
 import os
 import random
@@ -58,163 +59,172 @@ def geld_datei() -> str:
     return pfad
 
 
-# --- Chat (Wunsch 20.12.): sehr dezent bei neuen Nachrichten, markanter bei @Erwähnung / Antwort an dich ---
+# --- Chat (Wunsch 20.12.): dezent bei neuen Nachrichten, markanter bei @Erwähnung / Antwort an dich ---
+# Wunsch 20.12. abends: „premium“ statt billig – Stereo, weiche Einsätze ohne Knacken, Teiltöne mit eigenem
+# Abklingen (wie echte Instrumente), FM-Glocken, ein kleiner Raumhall und sanfte Höhenrundung.
 
-def _chat_neu_samples() -> list:
-    """Weicher, kurzer „Plopp“ (wie ein Tropfen): Sinus gleitet 1250 -> 820 Hz, 110 ms, leise."""
-    n = int(RATE * 0.11)
-    s, phase = [], 0.0
+def _leer(dauer: float) -> list:
+    return [0.0] * int(RATE * dauer)
+
+
+def _ton(buf: list, beginn: float, f: float, teile, laut: float = 1.0, einsatz: float = 0.006) -> None:
+    """Instrumenten-Ton: teile = [(Verhältnis, Stärke, Abklingrate 1/s)] – jeder Teilton klingt eigen ab."""
+    b, n = int(beginn * RATE), len(buf)
+    ein = max(1, int(einsatz * RATE))
+    for verh, staerke, abkl in teile:
+        w = 2 * math.pi * f * verh / RATE
+        laenge = min(n - b, int(RATE * min(4.0, 7.0 / abkl)))       # bis ~-60 dB
+        for k in range(laenge):
+            h = math.exp(-abkl * k / RATE) * (0.5 - 0.5 * math.cos(math.pi * k / ein) if k < ein else 1.0)
+            buf[b + k] += math.sin(w * k) * staerke * laut * h
+
+
+def _fm(buf: list, beginn: float, f: float, verh: float, index: float, abkl: float, index_abkl: float,
+        laut: float = 1.0, einsatz: float = 0.004) -> None:
+    """FM-Glocke (wie bei hochwertigen Systemtönen): Modulator verh·f, Helligkeit (Index) klingt schneller ab."""
+    b, n = int(beginn * RATE), len(buf)
+    ein = max(1, int(einsatz * RATE))
+    wc, wm = 2 * math.pi * f / RATE, 2 * math.pi * f * verh / RATE
+    laenge = min(n - b, int(RATE * min(4.0, 7.0 / abkl)))
+    for k in range(laenge):
+        h = math.exp(-abkl * k / RATE) * (0.5 - 0.5 * math.cos(math.pi * k / ein) if k < ein else 1.0)
+        i = index * math.exp(-index_abkl * k / RATE)
+        buf[b + k] += math.sin(wc * k + i * math.sin(wm * k)) * laut * h
+
+
+def _tiefpass(x: list, fc: float) -> list:
+    a = 1 - math.exp(-2 * math.pi * fc / RATE)
+    y, v = [], 0.0
+    for s in x:
+        v += a * (s - v)
+        y.append(v)
+    return y
+
+
+def _hall(trocken: list, nass: float = 0.22, raum: float = 0.80, breite: int = 23) -> tuple:
+    """Kleiner Stereo-Raumhall (Freeverb-Art: 4 Kamm- + 2 Allpassfilter je Seite, rechts leicht versetzt)."""
+    def seite(versatz: int) -> list:
+        n = len(trocken)
+        aus = [0.0] * n
+        for d in (1116, 1188, 1277, 1356):
+            d = int((d + versatz) * RATE / 44100)
+            puffer, lp, j = [0.0] * d, 0.0, 0
+            for k in range(n):
+                y = puffer[j]
+                lp = y * 0.72 + lp * 0.28                          # Dämpfung: Hall wird nach hinten weicher
+                puffer[j] = trocken[k] * 0.16 + lp * raum
+                aus[k] += y
+                j = j + 1 if j + 1 < d else 0
+        for d in (556, 441):
+            d = int((d + versatz) * RATE / 44100)
+            puffer, j = [0.0] * d, 0
+            for k in range(n):
+                y = puffer[j]
+                puffer[j] = aus[k] + y * 0.5
+                aus[k] = y - aus[k]
+                j = j + 1 if j + 1 < d else 0
+        return aus
+    l, r = seite(0), seite(breite)
+    return ([t + nass * v for t, v in zip(trocken, l)], [t + nass * v for t, v in zip(trocken, r)])
+
+
+def _fertig(trocken: list, laut: float, nass: float = 0.22, hoehen: float = 9000, ausklang: float = 0.12) -> tuple:
+    """Höhen runden, Hall, sanft ausblenden (kein Abriss am Ende), auf Ziellautstärke bringen."""
+    l, r = _hall(_tiefpass(trocken, hoehen), nass)
+    n, aus = len(l), int(RATE * ausklang)
+    for k in range(max(0, n - aus), n):
+        g = 0.5 + 0.5 * math.cos(math.pi * (k - (n - aus)) / aus)
+        l[k] *= g
+        r[k] *= g
+    spitze = max(1e-9, max(max(abs(v) for v in l), max(abs(v) for v in r)))
+    return ([v / spitze * laut for v in l], [v / spitze * laut for v in r])
+
+
+def _tropfen_samples() -> tuple:
+    """Leise: ein weicher, runder Tropfen – kurzer Holz-/Marimba-Ton mit kleinem Aufwärtsgleiten. Sehr dezent."""
+    buf = _leer(0.55)
+    n, phase = int(RATE * 0.16), 0.0
     for k in range(n):
         x = k / RATE
-        f = 820 + 430 * math.exp(-x * 45)
+        f = 1180 + 260 * (1 - math.exp(-x * 60))                   # Tropfen „steigt“ ein wenig
         phase += 2 * math.pi * f / RATE
-        huelle = min(1.0, k / 90) * math.exp(-x * 38)
-        s.append(math.sin(phase) * huelle)
-    spitze = max(abs(v) for v in s)
-    return [v / spitze * 0.16 for v in s]            # bewusst leise: soll nur „flattern“, nicht stören
+        h = (0.5 - 0.5 * math.cos(math.pi * k / 180) if k < 180 else 1.0) * math.exp(-x * 34)
+        buf[k] += (math.sin(phase) + 0.12 * math.sin(2 * phase)) * h
+    _ton(buf, 0.0, 590, [(1.0, 0.25, 30)], einsatz=0.008)          # warmer Körper eine Oktave tiefer
+    return _fertig(buf, 0.20, nass=0.18, hoehen=7000)
 
 
-def _chat_erwaehnt_samples() -> list:
-    """Zwei helle Glockentöne aufwärts (E6 -> A6) mit Obertönen – deutlich, aber nicht schrill."""
-    n = int(RATE * 0.62)
-    s = [0.0] * n
-    for beginn, f0, laut in ((0.0, 1318.5, 0.85), (0.11, 1760.0, 1.0)):
-        b = int(beginn * RATE)
-        for k in range(n - b):
-            x = k / RATE
-            ton = (math.sin(2 * math.pi * f0 * x) + 0.35 * math.sin(2 * math.pi * f0 * 2.0 * x)
-                   + 0.12 * math.sin(2 * math.pi * f0 * 3.01 * x))
-            s[b + k] += ton * laut * math.exp(-x * 7.5) * min(1.0, k / 70)
-    spitze = max(abs(v) for v in s)
-    return [v / spitze * 0.5 for v in s]
+def _kristall_samples() -> tuple:
+    """Markant: zwei klare Kristall-Glocken aufwärts (E6 -> B6), FM wie bei edlen Systemtönen, mit Raum."""
+    buf = _leer(1.35)
+    for beginn, f, laut in ((0.0, 1318.5, 0.8), (0.12, 1975.5, 1.0)):
+        _fm(buf, beginn, f, 3.5, 1.6, 4.2, 9.0, laut)               # helle, glasige Glocke
+        _ton(buf, beginn, f, [(1.0, 0.45, 3.4), (2.0, 0.12, 8.0)], laut, einsatz=0.003)   # klarer Grundton
+    return _fertig(buf, 0.52, nass=0.26)
+
+
+def _ping_samples() -> tuple:
+    """Ping: ein ruhiger, sauberer Ton mit langem Raum – wie ein edles Sonar."""
+    buf = _leer(1.5)
+    _fm(buf, 0.0, 987.8, 2.0, 0.9, 3.0, 6.0, 1.0, einsatz=0.008)
+    _ton(buf, 0.0, 987.8, [(1.0, 0.6, 2.6)], einsatz=0.008)
+    return _fertig(buf, 0.45, nass=0.38, hoehen=7500)
+
+
+def _akkord_samples() -> tuple:
+    """Akkord: drei Kalimba-Töne schnell nacheinander (Dur-Septakkord) – freundlich und hochwertig."""
+    buf = _leer(1.3)
+    kalimba = [(1.0, 1.0, 7.0), (2.01, 0.18, 14.0), (5.8, 0.08, 30.0)]
+    for i, f in enumerate((783.99, 987.77, 1174.66, 1479.98)):
+        _ton(buf, i * 0.065, f, kalimba, 0.85 + 0.05 * i, einsatz=0.002)
+    return _fertig(buf, 0.48, nass=0.25)
+
+
+def _muenze_samples() -> tuple:
+    """Münze: zwei helle, metallische Klänge (FM), kurz und edel statt piepsig."""
+    buf = _leer(0.9)
+    _fm(buf, 0.0, 1975.5, 1.41, 2.2, 9.0, 18.0, 0.8, einsatz=0.002)
+    _fm(buf, 0.075, 2637.0, 1.41, 2.0, 8.0, 16.0, 1.0, einsatz=0.002)
+    return _fertig(buf, 0.42, nass=0.22, hoehen=11000)
+
+
+def _harfe_samples() -> tuple:
+    """Harfe: kurzes, weiches Aufwärts-Glissando – fällt auf, ohne zu stören."""
+    buf = _leer(1.3)
+    harfe = [(1.0, 1.0, 4.5), (2.0, 0.35, 7.0), (3.0, 0.12, 11.0)]
+    for i, f in enumerate((523.25, 659.25, 783.99, 1046.5, 1318.5)):
+        _ton(buf, i * 0.045, f, harfe, 0.7 + 0.06 * i, einsatz=0.003)
+    return _fertig(buf, 0.48, nass=0.28, hoehen=8000)
 
 
 def _datei(name: str, samples) -> str:
+    """WAV einmal erzeugen und in Daten ablegen. samples() liefert eine Liste (mono) oder (links, rechts)."""
     pfad = os.path.join(pfade.DATEN, name)
     if not os.path.exists(pfad):
         pfade.daten_anlegen()
+        daten = samples()
+        kanaele = daten if isinstance(daten, tuple) else (daten,)
         with wave.open(pfad, "wb") as w:
-            w.setnchannels(1)
+            w.setnchannels(len(kanaele))
             w.setsampwidth(2)
             w.setframerate(RATE)
-            w.writeframes(b"".join(struct.pack("<h", int(max(-1.0, min(1.0, v)) * 32767)) for v in samples()))
+            w.writeframes(b"".join(struct.pack("<" + "h" * len(kanaele),
+                                               *(int(max(-1.0, min(1.0, c[k])) * 32767) for c in kanaele))
+                                   for k in range(len(kanaele[0]))))
     return pfad
 
 
-def _normiert(s: list, laut: float) -> list:
-    spitze = max(1e-9, max(abs(v) for v in s))
-    return [v / spitze * laut for v in s]
-
-
-class _Resonator:
-    """Formant-Filter (2-Pol-Resonator) – formt aus einem Summen einen Vokal."""
-    def __init__(self, f: float, bw: float):
-        r = math.exp(-math.pi * bw / RATE)
-        self.a1, self.a2 = 2 * r * math.cos(2 * math.pi * f / RATE), -r * r
-        self.g = 1 - r
-        self.y1 = self.y2 = 0.0
-
-    def __call__(self, x: float) -> float:
-        y = self.g * x + self.a1 * self.y1 + self.a2 * self.y2
-        self.y2, self.y1 = self.y1, y
-        return y
-
-
-def _lache_samples() -> list:
-    """Piratenlache im „Ze-ha-ha-ha-haaa“-Rhythmus (Wunsch 20.12.): tiefe, raue Männerstimme, selbst erzeugt
-    (Formant-Synthese) – keine Aufnahme. Stimmband-Summen mit Rauheit + Hauch, durch die Formanten von „e“/„a“."""
-    rnd = random.Random(11)
-    # (Beginn s, Dauer s, Tonhöhe von, bis Hz, Vokal, Lautstärke, Hauch vorne s)
-    silben = [(0.00, 0.20, 150, 175, "e", 0.80, 0.00),          # „Ze“
-              (0.24, 0.15, 185, 165, "a", 1.00, 0.05),          # „ha“
-              (0.43, 0.15, 180, 158, "a", 0.95, 0.05),
-              (0.62, 0.15, 172, 150, "a", 0.90, 0.05),
-              (0.81, 0.15, 165, 142, "a", 0.85, 0.05),
-              (1.00, 0.46, 160, 105, "a", 0.90, 0.06)]          # langes, abfallendes „haaa“
-    vokale = {"e": ((480, 90), (1750, 120), (2500, 170)), "a": ((720, 110), (1150, 120), (2450, 180))}
-    n = int(RATE * 1.62)
-    s = [0.0] * n
-    for beginn, dauer, f_an, f_ab, vokal, laut, hauch in silben:
-        filter_ = [_Resonator(f, bw) for f, bw in vokale[vokal]]
-        b, m, h = int(beginn * RATE), int(dauer * RATE), int(hauch * RATE)
-        phase, fry, rausch = 0.0, 1.0, 0.0
-        for k in range(m + h):
-            if b + k >= n:
-                break
-            if k < h:                                            # „h“: nur Atemgeräusch durch die Formanten
-                quelle = rnd.uniform(-1, 1) * 0.55 * (k / max(1, h))
-            else:
-                t = (k - h) / max(1, m)
-                f0 = f_an + (f_ab - f_an) * t
-                f0 *= 1 + 0.035 * math.sin(2 * math.pi * 5.5 * (k / RATE)) + rnd.uniform(-0.02, 0.02)
-                phase += f0 / RATE
-                if phase >= 1.0:
-                    phase -= 1.0
-                    fry = 0.55 + rnd.random() * 0.45                 # Stimmbandrauheit: jeder Puls etwas anders
-                puls = (1.0 - 2 * phase) * fry                       # Sägezahn = obertonreiches Summen
-                rausch += 0.3 * (rnd.uniform(-1, 1) - rausch)
-                huelle = min(1.0, t * 14) * (1 - t) ** 0.6           # schneller Einsatz, weiches Ende
-                quelle = (puls * 0.85 + rausch * 0.35) * huelle
-            y = sum(f(quelle) * g for f, g in zip(filter_, (1.0, 0.55, 0.3)))
-            s[b + k] += y * laut
-    tief = 0.0                                                     # etwas Bauch: Tiefen dazumischen
-    for k in range(n):
-        tief += 0.02 * (s[k] - tief)
-        s[k] = s[k] + tief * 2.2
-    return _normiert(s, 0.6)
-
-
-def _sonar_samples() -> list:
-    """Sonar-„Ping“ mit Echo – ruhig, gut hörbar."""
-    n = int(RATE * 0.9)
-    s = [0.0] * n
-    for verz, laut in ((0.0, 1.0), (0.22, 0.35), (0.44, 0.12)):
-        b = int(verz * RATE)
-        for k in range(n - b):
-            x = k / RATE
-            s[b + k] += math.sin(2 * math.pi * 1046.5 * x) * laut * math.exp(-x * 9) * min(1.0, k / 120)
-    return _normiert(s, 0.42)
-
-
-def _funk_samples() -> list:
-    """Funkgerät: kurzes Knacken, zwei Piepser."""
-    rnd = random.Random(3)
-    n = int(RATE * 0.34)
-    s = [0.0] * n
-    for k in range(int(RATE * 0.025)):
-        s[k] += rnd.uniform(-1, 1) * 0.5 * (1 - k / (RATE * 0.025))
-    for beginn in (0.05, 0.19):
-        b = int(beginn * RATE)
-        for k in range(int(RATE * 0.09)):
-            x = k / RATE
-            ton = 1.0 if math.sin(2 * math.pi * 1400 * x) > 0 else -1.0
-            s[b + k] += ton * 0.35 * min(1.0, k / 60) * min(1.0, (RATE * 0.09 - k) / 120)
-    return _normiert(s, 0.3)
-
-
-def _muenze_samples() -> list:
-    """Münze: helles, kurzes „Kling“."""
-    n = int(RATE * 0.45)
-    s = [0.0] * n
-    for beginn, f0 in ((0.0, 2093.0), (0.06, 3136.0)):
-        b = int(beginn * RATE)
-        for k in range(n - b):
-            x = k / RATE
-            s[b + k] += (math.sin(2 * math.pi * f0 * x) + 0.3 * math.sin(2 * math.pi * f0 * 2.4 * x)) \
-                * math.exp(-x * 11) * min(1.0, k / 40)
-    return _normiert(s, 0.38)
-
-
-# Auswahl (Wunsch 20.12.): Schlüssel -> (Name, Erzeuger). „plopp“ und „glocke“ sind die bisherigen Töne.
+# Auswahl (Wunsch 20.12.): Schlüssel -> (Name, Erzeuger). „plopp“ / „glocke“ bleiben die Standards (neu gemacht).
 TOENE = {
-    "plopp": ("Plopp (leise)", _chat_neu_samples),
-    "glocke": ("Glocke", _chat_erwaehnt_samples),
-    "lache": ("Piratenlache „Zehahaha“", _lache_samples),
-    "sonar": ("Sonar", _sonar_samples),
-    "funk": ("Funkgerät", _funk_samples),
+    "plopp": ("Tropfen (leise)", _tropfen_samples),
+    "glocke": ("Kristall", _kristall_samples),
+    "sonar": ("Ping", _ping_samples),
+    "akkord": ("Akkord", _akkord_samples),
+    "harfe": ("Harfe", _harfe_samples),
     "muenze": ("Münze", _muenze_samples),
     "aus": ("Kein Ton", None),
 }
+TON_STAND = 3                                     # Dateiname ton-<schlüssel>-<stand>.wav: hochzählen = neu erzeugen
 STANDARD = {"neu": "plopp", "erwaehnt": "glocke"}
 EIGEN = "eigen"                                   # eigene Datei (Daten\\Töne\\<art>.wav/.mp3)
 
@@ -303,7 +313,7 @@ def spielen(schluessel: str, art: str = "") -> None:
             if erzeuger is None:
                 return
             import winsound
-            winsound.PlaySound(_datei(f"ton-{schluessel}-1.wav", erzeuger),
+            winsound.PlaySound(_datei(f"ton-{schluessel}-{TON_STAND}.wav", erzeuger),
                                winsound.SND_FILENAME | winsound.SND_NODEFAULT)
         except Exception:
             pass

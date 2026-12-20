@@ -36,8 +36,8 @@ text that stays readable on any background.
   Discord app checks it (*Join*, *Joined*, *Start game* or expired) and clicks *Join* invisibly in the background,
   and the hub then confirms the join question in GTA. Nothing comes to the front, and your mouse stays where it is.
   If GTA is closed, the click wakes the mirror from its pause (the invite starts GTA). Needs the channel mirror.
-- **Chat sounds:** over GTA, a very quiet “pop” for new messages and two bright chimes when someone mentions you or
-  replies to you. Your own messages make no sound. Can be turned off on the Overlay page (🔔); right-click it to pick other sounds: chime, pirate laugh “Zehahaha”, sonar, radio, coin or your own WAV/MP3 file (stays on your PC only).
+- **Chat sounds:** over GTA, a very quiet drop for new messages and two clear crystal bells when someone mentions you or
+  replies to you – in stereo with a little room reverb. Your own messages make no sound. Can be turned off on the Overlay page (🔔); right-click it to pick other sounds: crystal, ping, chord, harp, coin or your own WAV/MP3 file (stays on your PC only).
 - **Map on T:** a website (e.g. a collectibles map with cloud saving) next to the chat, pinned as a minimap over
   GTA. Which part of the page shows and which section becomes the minimap you set on the Overlay page with
   “✂ Set area” – over a picture of the whole page, not in the game.

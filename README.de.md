@@ -37,8 +37,8 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
   unsichtbar im Hintergrund, danach bestätigt der Hub die Beitrittsfrage in GTA. Nichts kommt nach vorne, deine Maus
   bleibt, wo sie ist. Ist GTA zu, holt der Klick den Spiegel aus der Pause (die Einladung startet GTA). Braucht den
   Kanal-Spiegel.
-- **Chat-Töne:** über GTA ein sehr leiser „Plopp“ bei neuen Nachrichten und zwei helle Glockentöne, wenn dich
-  jemand erwähnt oder dir antwortet. Eigene Nachrichten klingen nicht. Abstellbar auf der Seite Overlay (🔔), Rechtsklick darauf wählt andere Töne: Glocke, Piratenlache „Zehahaha“, Sonar, Funkgerät, Münze oder eine eigene WAV/MP3-Datei (bleibt nur bei dir).
+- **Chat-Töne:** über GTA ein sehr leiser Tropfen bei neuen Nachrichten und zwei klare Kristall-Glocken, wenn dich
+  jemand erwähnt oder dir antwortet – in Stereo mit kleinem Raumhall. Eigene Nachrichten klingen nicht. Abstellbar auf der Seite Overlay (🔔), Rechtsklick darauf wählt andere Töne: Kristall, Ping, Akkord, Harfe, Münze oder eine eigene WAV/MP3-Datei (bleibt nur bei dir).
 - **Karte bei T:** eine Webseite (z. B. eine Sammel-Karte mit Cloud-Speicher) links neben dem Chat, angeheftet als
   Minimap über GTA. Welcher Teil der Seite zu sehen ist und welcher Ausschnitt die Minimap wird, stellst du auf der
   Seite Overlay mit „✂ Bereich einstellen“ ein – über einem Bild der ganzen Seite, nicht im Spiel.
