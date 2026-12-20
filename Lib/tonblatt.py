@@ -18,10 +18,18 @@ from . import klang, zeit
 from .sprache import ue
 from .ui import schrift
 
-TUERKIS, BLAU = QColor("#22D3EE"), QColor("#3B82F6")
-ARTEN = (("neu", "NEUE NACHRICHT", "jede neue Nachricht im Kanal", QColor("#22D3EE")),
-         ("erwaehnt", "ERWÄHNUNG / ANTWORT", "@dich oder eine Antwort an dich", QColor("#60A5FA")),
-         ("gesuch", "SUCHT HILFE", "LF3, need help …", QColor("#F5B642")))
+from .ui import AKZENT_WAHL
+NACHT = AKZENT_WAHL == "nacht"
+if NACHT:                                                 # 1.1.15: Töne-Karte in Nachtgrün
+    TUERKIS, BLAU = QColor("#6EE7A0"), QColor("#2FBF8A")
+    ARTEN = (("neu", "NEUE NACHRICHT", "jede neue Nachricht im Kanal", QColor("#6EE7A0")),
+             ("erwaehnt", "ERWÄHNUNG / ANTWORT", "@dich oder eine Antwort an dich", QColor("#5EEAD4")),
+             ("gesuch", "SUCHT HILFE", "LF3, need help …", QColor("#F5B642")))
+else:
+    TUERKIS, BLAU = QColor("#22D3EE"), QColor("#3B82F6")
+    ARTEN = (("neu", "NEUE NACHRICHT", "jede neue Nachricht im Kanal", QColor("#22D3EE")),
+             ("erwaehnt", "ERWÄHNUNG / ANTWORT", "@dich oder eine Antwort an dich", QColor("#60A5FA")),
+             ("gesuch", "SUCHT HILFE", "LF3, need help …", QColor("#F5B642")))
 
 
 def _glas(p: QPainter, r: QRectF, rund: float, rahmen: float = 1.6, schein: bool = True) -> None:
@@ -32,14 +40,14 @@ def _glas(p: QPainter, r: QRectF, rund: float, rahmen: float = 1.6, schein: bool
             p.setBrush(QColor(0, 0, 0, a))
             p.drawRoundedRect(r.adjusted(-i, -i + 4, i, i + 4), rund + i, rund + i)
     g = QLinearGradient(0, r.top(), 0, r.bottom())
-    g.setColorAt(0, QColor(30, 35, 46, 252))
-    g.setColorAt(1, QColor(15, 18, 25, 252))
+    g.setColorAt(0, QColor(9, 17, 14, 253) if NACHT else QColor(30, 35, 46, 252))
+    g.setColorAt(1, QColor(1, 3, 2, 253) if NACHT else QColor(15, 18, 25, 252))
     p.setPen(Qt.PenStyle.NoPen)
     p.setBrush(QBrush(g))
     p.drawRoundedRect(r, rund, rund)
     rg = QLinearGradient(r.left(), r.top(), r.right(), r.bottom())
-    rg.setColorAt(0, QColor(0x22, 0xD3, 0xEE, 220))
-    rg.setColorAt(1, QColor(0x3B, 0x82, 0xF6, 160))
+    rg.setColorAt(0, _mit(TUERKIS, 200))
+    rg.setColorAt(1, _mit(BLAU, 110))
     p.setBrush(Qt.BrushStyle.NoBrush)
     p.setPen(QPen(QBrush(rg), rahmen))
     p.drawRoundedRect(r, rund, rund)
@@ -152,6 +160,7 @@ class TonBlatt(_Blatt):
 
     def __init__(self, eltern: QWidget, ton_an, ton_umschalten, smileys_an, smileys_umschalten, eigene_datei,
                  nach_aenderung=None):
+        """eigene_datei(art) öffnet den Datei-Dialog und liefert den neuen Schlüssel (oder "")."""
         super().__init__(eltern)
         self.ton_an, self.ton_umschalten = ton_an, ton_umschalten
         self.smileys_an, self.smileys_umschalten = smileys_an, smileys_umschalten
@@ -170,7 +179,7 @@ class TonBlatt(_Blatt):
         w, h = self.width(), self.height()
         klein = h < 760
         s = 1.0 if klein else min(1.5, h / 760)
-        zeilen = len(klang.TOENE) + 1
+        zeilen = len(klang.TOENE) + len(klang.eigene_toene()) + 1
         zh = 26 * s
         kopf = 50 * s + 64 * s + 18 * s + 44 * s + 34 * s  # Titel, Schalter, Linie, Spaltenkopf, Lautstärke
         fuss = 34 * s
@@ -190,7 +199,7 @@ class TonBlatt(_Blatt):
     def treffer(self, pos: QPointF):
         for r, z in reversed(self._ziele):
             if r.contains(pos):
-                if z[0] in ("ton", "laut") and not self.ton_an():
+                if z[0] in ("ton", "laut", "stumm", "weg") and not self.ton_an():
                     return None
                 return z
         return None
@@ -237,15 +246,26 @@ class TonBlatt(_Blatt):
             self.ton_umschalten()
         elif art == "smileys":
             self.smileys_umschalten()
+        elif art == "stumm":
+            klang.stumm_setzen(ziel[1], not klang.stumm(ziel[1]))
+            if not klang.stumm(ziel[1]):
+                klang.spielen(klang.wahl(ziel[1]), ziel[1])
+        elif art == "weg":
+            klang.eigen_loeschen(ziel[1])
         elif art == "ton":
             _a, wer, schl, nur_hoeren = ziel
-            if schl == klang.EIGEN and (not nur_hoeren or not klang.eigen_datei(wer)):
-                self.eigene_datei(wer)                    # Datei-Dialog (Windows) – danach neu zeichnen
+            if schl == klang.EIGEN:                       # „＋ Eigenen Ton hinzufügen“
+                neu = self.eigene_datei(wer)              # Datei-Dialog (Windows) – danach neu zeichnen
                 self.setFocus()
+                if neu:
+                    klang.wahl_setzen(wer, neu)
+                    klang.stumm_setzen(wer, False)
+                    klang.spielen(neu, wer)
             elif nur_hoeren:
                 klang.spielen(schl, wer)
             else:
                 klang.wahl_setzen(wer, schl)
+                klang.stumm_setzen(wer, False)
                 klang.spielen(schl, wer)
             if self.nach_aenderung:
                 self.nach_aenderung()
@@ -325,7 +345,7 @@ class TonBlatt(_Blatt):
         p.setFont(schrift(8.5 * s))
         p.setPen(QColor("#6B7480"))
         p.drawText(QRectF(x0, y, innen, 18 * s), int(Qt.AlignmentFlag.AlignCenter),
-                   ue("Klick wählt den Ton und spielt ihn vor  ·  ▶ nur anhören  ·  Esc oder Klick daneben schließt")
+                   ue("Klick wählt den Ton und spielt ihn vor  ·  ▶ nur anhören  ·  🗑 löscht eigene Töne")
                    if an else ue("Töne sind aus – oben einschalten, dann kannst du sie auswählen"))
         p.end()
 
@@ -427,15 +447,46 @@ class TonBlatt(_Blatt):
         p.drawText(QRectF(tl, r.top() + 27 * s, tb, 16 * s), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
                    QFontMetricsF(f).elidedText(unter, Qt.TextElideMode.ElideRight, tb))
 
+    def _stumm_malen(self, p, r, s, art, farbe, an) -> None:
+        """Kleiner Schalter „Ton an“ oben rechts in der Spalte – aus = kein Ton für diese Art."""
+        aus = klang.stumm(art)
+        hv = an and self._hover == ("stumm", art)
+        sw, sh = 30 * s, 16 * s
+        sr = QRectF(r.right() - sw, r.top() + 1 * s, sw, sh)
+        if not aus:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(_mit(farbe, 235 if hv else 205))
+        else:
+            p.setPen(QPen(QColor(255, 255, 255, 70 if hv else 45), 1))
+            p.setBrush(QColor(255, 255, 255, 20))
+        p.drawRoundedRect(sr, sh / 2, sh / 2)
+        kd = sh - 5 * s
+        kx = sr.right() - 2.5 * s - kd if not aus else sr.left() + 2.5 * s
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor("#06100C") if not aus else QColor("#9AA4AE"))
+        p.drawEllipse(QRectF(kx, sr.top() + 2.5 * s, kd, kd))
+        f = schrift(7.5 * s, 700)
+        p.setFont(f)
+        p.setPen(QColor("#6F7884") if aus else _mit(farbe, 220))
+        tw = QFontMetricsF(f).horizontalAdvance(ue("STUMM") if aus else ue("TON AN")) + 4 * s
+        p.drawText(QRectF(sr.left() - tw - 4 * s, sr.top(), tw, sh), int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter),
+                   ue("STUMM") if aus else ue("TON AN"))
+        self._ziele.append((QRectF(sr.left() - tw - 6 * s, sr.top() - 4 * s, sw + tw + 10 * s, sh + 8 * s), ("stumm", art)))
+
     def _spalte(self, p, r, s, zh, art, titel, bsp, farbe, an) -> None:
         x, y, w = r.left(), r.top(), r.width()
+        self._stumm_malen(p, QRectF(x, y, w, 18 * s), s, art, farbe, an)
+        aus = klang.stumm(art)
+        p.save()
+        if aus:
+            p.setOpacity(p.opacity() * 0.45)
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(farbe)
         p.drawEllipse(QRectF(x + 2 * s, y + 5 * s, 8 * s, 8 * s))
         p.setFont(schrift(8.5 * s, 800))
         p.setPen(_mit(farbe, 235))
-        p.drawText(QRectF(x + 16 * s, y, w - 16 * s, 18 * s), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
-                   titel)
+        p.drawText(QRectF(x + 16 * s, y, w - 16 * s - 80 * s, 18 * s),
+                   int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), titel)
         f = schrift(8 * s)
         p.setFont(f)
         p.setPen(QColor("#6F7884"))
@@ -446,15 +497,16 @@ class TonBlatt(_Blatt):
         self._regler_malen(p, QRectF(x, y, w, 22 * s), s, art, farbe, an)
         y += 34 * s
         jetzt = klang.wahl(art)
-        eigen = klang.eigen_datei(art)
         eintraege = [(schl, ue(name)) for schl, (name, _e) in klang.TOENE.items()]
-        eintraege.append((klang.EIGEN, ue("Eigene Datei: {1}", os.path.basename(eigen)) if eigen
-                          else ue("＋  Eigene Datei (WAV/MP3) …")))
+        eintraege += klang.eigene_toene()
+        eintraege.append((klang.EIGEN, ue("＋  Eigenen Ton hinzufügen …")))
         hv = self._hover
         for schl, name in eintraege:
             zr = QRectF(x, y, w, zh)
-            gew = schl == jetzt
-            hover = an and hv is not None and hv[0] == "ton" and hv[1] == art and hv[2] == schl
+            gew = schl == jetzt and not aus
+            plus = schl == klang.EIGEN
+            hover = an and hv is not None and hv[0] in ("ton", "weg") and hv[1] in (art, schl) and \
+                (hv[2] == schl if hv[0] == "ton" else hv[2] == art)
             rund = min(9 * s, zh / 2)
             if gew:
                 g = QLinearGradient(zr.topLeft(), zr.topRight())
@@ -462,6 +514,9 @@ class TonBlatt(_Blatt):
                 g.setColorAt(1, _mit(farbe, 22))
                 p.setBrush(QBrush(g))
                 p.setPen(QPen(_mit(farbe, 210), 1.3))
+            elif plus:
+                p.setBrush(QColor(255, 255, 255, 14 if hover else 4))
+                p.setPen(QPen(_mit(farbe, 120 if hover else 70), 1, Qt.PenStyle.DashLine))
             elif hover:
                 p.setBrush(QColor(255, 255, 255, 16))
                 p.setPen(QPen(QColor(255, 255, 255, 30), 1))
@@ -472,7 +527,9 @@ class TonBlatt(_Blatt):
             # Auswahl-Punkt links
             d = min(14 * s, zh - 8)
             kr = QRectF(x + 9 * s, zr.center().y() - d / 2, d, d)
-            if gew:
+            if plus:
+                pass
+            elif gew:
                 p.setPen(Qt.PenStyle.NoPen)
                 p.setBrush(farbe)
                 p.drawEllipse(kr)
@@ -485,9 +542,17 @@ class TonBlatt(_Blatt):
                 p.setBrush(Qt.BrushStyle.NoBrush)
                 p.setPen(QPen(QColor(255, 255, 255, 70 if hover else 45), 1.3))
                 p.drawEllipse(kr.adjusted(1, 1, -1, -1))
-            # ▶ anhören rechts (nicht bei „Kein Ton“)
-            pr = None
-            if schl != "aus" and (schl != klang.EIGEN or eigen):
+            # ▶ anhören rechts, bei eigenen Tönen davor 🗑 zum Löschen
+            pr = wr = None
+            if schl.startswith(klang.EIGEN_VOR):
+                pd = min(20 * s, zh - 6)
+                wr = QRectF(zr.right() - 6 * s - 2 * pd - 4 * s, zr.center().y() - pd / 2, pd, pd)
+                wh = an and hv == ("weg", schl, art)
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(QColor(248, 113, 113, 70) if wh else QColor(255, 255, 255, 16 if (hover or gew) else 7))
+                p.drawEllipse(wr)
+                self._eimer(p, wr, QColor("#FCA5A5") if wh else QColor(255, 255, 255, 150 if (hover or gew) else 80))
+            if not plus:
                 pd = min(20 * s, zh - 6)
                 pr = QRectF(zr.right() - 6 * s - pd, zr.center().y() - pd / 2, pd, pd)
                 ph = an and hv == ("ton", art, schl, True)
@@ -502,12 +567,13 @@ class TonBlatt(_Blatt):
                 tri.closeSubpath()
                 p.setBrush(QColor("#FFFFFF") if ph else QColor(255, 255, 255, 170 if (hover or gew) else 90))
                 p.drawPath(tri)
-            tl = kr.right() + 9 * s
-            tb = (pr.left() if pr else zr.right()) - tl - 6 * s
+            tl = (x + 12 * s) if plus else kr.right() + 9 * s
+            tb = ((wr or pr).left() if (wr or pr) else zr.right()) - tl - 6 * s
             f = schrift(9 * s, 700 if gew else 400)
             fm = QFontMetricsF(f)
             p.setFont(f)
-            p.setPen(QColor("#FFFFFF") if gew else QColor("#C5CCD5") if hover else QColor("#A6AEB9"))
+            p.setPen(_mit(farbe, 230) if plus else QColor("#FFFFFF") if gew else QColor("#D5DCE3") if hover
+                     else QColor("#AEB6C0"))
             text = fm.elidedText(name, Qt.TextElideMode.ElideRight, tb)
             p.drawText(QRectF(tl, zr.top(), tb, zh), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), text)
             if schl == klang.STANDARD[art]:                   # kleines „Standard“ dahinter, wenn Platz ist
@@ -525,7 +591,25 @@ class TonBlatt(_Blatt):
             self._ziele.append((zr, ("ton", art, schl, False)))
             if pr is not None:
                 self._ziele.append((pr.adjusted(-3, -3, 3, 3), ("ton", art, schl, True)))
+            if wr is not None:
+                self._ziele.append((wr.adjusted(-3, -3, 3, 3), ("weg", schl, art)))
             y += zh + 4 * s
+        p.restore()
+
+    def _eimer(self, p, r, farbe) -> None:
+        """Kleiner Papierkorb (gezeichnet)."""
+        c, q = r.center(), r.width() * 0.2
+        p.setPen(QPen(farbe, max(1.1, r.width() * 0.07), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
+                      Qt.PenJoinStyle.RoundJoin))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawLine(QPointF(c.x() - q * 1.25, c.y() - q * 0.85), QPointF(c.x() + q * 1.25, c.y() - q * 0.85))
+        p.drawLine(QPointF(c.x() - q * 0.4, c.y() - q * 1.2), QPointF(c.x() + q * 0.4, c.y() - q * 1.2))
+        korb = QPainterPath()
+        korb.moveTo(c.x() - q * 0.95, c.y() - q * 0.6)
+        korb.lineTo(c.x() - q * 0.7, c.y() + q * 1.2)
+        korb.lineTo(c.x() + q * 0.7, c.y() + q * 1.2)
+        korb.lineTo(c.x() + q * 0.95, c.y() - q * 0.6)
+        p.drawPath(korb)
 
 
 class ListenAuswahl(_Blatt):
@@ -600,7 +684,7 @@ class ListenAuswahl(_Blatt):
             zr = QRectF(r.left() + 6, r.top() + 6 + i * zh, r.width() - 12, zh)
             if aktiv or self._hover == i:
                 p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(QColor(0x22, 0xD3, 0xEE, 40) if aktiv else QColor(255, 255, 255, 18))
+                p.setBrush(_mit(TUERKIS, 40) if aktiv else QColor(255, 255, 255, 18))
                 p.drawRoundedRect(zr, 7, 7)
             if aktiv:
                 p.setBrush(TUERKIS)

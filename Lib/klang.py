@@ -141,17 +141,23 @@ def _fertig(trocken: list, laut: float, nass: float = 0.22, hoehen: float = 9000
 
 
 def _tropfen_samples() -> tuple:
-    """Leise: ein weicher, runder Tropfen – kurzer Holz-/Marimba-Ton mit kleinem Aufwärtsgleiten. Sehr dezent."""
-    buf = _leer(0.55)
-    n, phase = int(RATE * 0.16), 0.0
-    for k in range(n):
-        x = k / RATE
-        f = 1180 + 260 * (1 - math.exp(-x * 60))                   # Tropfen „steigt“ ein wenig
-        phase += 2 * math.pi * f / RATE
-        h = (0.5 - 0.5 * math.cos(math.pi * k / 180) if k < 180 else 1.0) * math.exp(-x * 34)
-        buf[k] += (math.sin(phase) + 0.12 * math.sin(2 * phase)) * h
-    _ton(buf, 0.0, 590, [(1.0, 0.25, 30)], einsatz=0.008)          # warmer Körper eine Oktave tiefer
-    return _fertig(buf, 0.20, nass=0.18, hoehen=7000)
+    """Leise (1.1.15): ein natürlicher Wassertropfen – kurze Luftblasen-Resonanz, deren Ton schnell steigt
+    (so klingt ein echter Tropfen), weich angehaucht, ohne harten Anschlag, dazu ein winziger Nachtropfen."""
+    buf = _leer(0.6)
+
+    def blase(beginn, f0, f1, dauer, laut, abkl):
+        k0, n, phase = int(RATE * beginn), int(RATE * dauer), 0.0
+        an = int(RATE * 0.004)
+        for k in range(n):
+            x = k / RATE
+            f = f0 + (f1 - f0) * (1 - math.exp(-x * 38))
+            phase += 2 * math.pi * f / RATE
+            h = (0.5 - 0.5 * math.cos(math.pi * k / an)) if k < an else 1.0
+            if k0 + k < len(buf):
+                buf[k0 + k] += math.sin(phase) * h * math.exp(-x * abkl) * laut
+    blase(0.0, 820, 1650, 0.14, 1.0, 30)                        # der Tropfen
+    blase(0.085, 1450, 2350, 0.07, 0.22, 55)                    # leiser Nachtropfen
+    return _fertig(buf, 0.17, nass=0.26, hoehen=4200, ausklang=0.2)
 
 
 def _kristall_samples() -> tuple:
@@ -280,19 +286,80 @@ TOENE = {
     "akkord": ("Akkord", _akkord_samples),
     "harfe": ("Harfe", _harfe_samples),
     "muenze": ("Münze", _muenze_samples),
-    "aus": ("Kein Ton", None),
 }
-TON_STAND = 3                                     # Dateiname ton-<schlüssel>-<stand>.wav: hochzählen = neu erzeugen
+TON_STAND = 4                                     # Dateiname ton-<schlüssel>-<stand>.wav: hochzählen = neu erzeugen
 STANDARD = {"neu": "plopp", "erwaehnt": "glocke", "gesuch": "ruf"}
 EIGEN = "eigen"                                   # eigene Datei (Daten\\Töne\\<art>.wav/.mp3)
 
 
-def wahl(art: str) -> str:
+EIGEN_ORDNER = "Töne"
+EIGEN_ENDUNGEN = (".wav", ".mp3")
+EIGEN_VOR = "eigen:"                              # 1.1.15: eigene Töne als Bibliothek, Schlüssel „eigen:<Datei>“
+_mci_lock = threading.Lock()
+_mci_nr = 0
+
+
+def _eigen_ordner() -> str:
+    return os.path.join(pfade.DATEN, EIGEN_ORDNER)
+
+
+def eigene_toene() -> list:
+    """Alle eigenen Töne aus Daten\\Töne: [(schlüssel, anzeigename)], nach Name sortiert."""
+    try:
+        namen = [n for n in os.listdir(_eigen_ordner()) if os.path.splitext(n)[1].lower() in EIGEN_ENDUNGEN]
+    except OSError:
+        return []
+    return [(EIGEN_VOR + n, os.path.splitext(n)[0]) for n in sorted(namen, key=str.lower)]
+
+
+def eigen_pfad(schluessel: str) -> str:
+    if not schluessel.startswith(EIGEN_VOR):
+        return ""
+    p = os.path.join(_eigen_ordner(), os.path.basename(schluessel[len(EIGEN_VOR):]))
+    return p if os.path.exists(p) else ""
+
+
+def eigen_hinzufuegen(quelle: str) -> str:
+    """Datei in die Bibliothek kopieren (Name bleibt, bei Gleichstand „(2)“ …) – liefert den Schlüssel."""
+    import shutil
+    stamm, endung = os.path.splitext(os.path.basename(quelle))
+    endung = endung.lower()
+    if endung not in EIGEN_ENDUNGEN:
+        raise ValueError(endung)
+    os.makedirs(_eigen_ordner(), exist_ok=True)
+    name, i = stamm + endung, 2
+    while os.path.exists(os.path.join(_eigen_ordner(), name)):
+        name, i = f"{stamm} ({i}){endung}", i + 1
+    shutil.copyfile(quelle, os.path.join(_eigen_ordner(), name))
+    return EIGEN_VOR + name
+
+
+def eigen_loeschen(schluessel: str) -> None:
+    """Eigenen Ton aus der Bibliothek löschen; wer ihn gewählt hatte, bekommt wieder den Standard."""
+    p = eigen_pfad(schluessel)
+    if p:
+        os.remove(p)
+    for art in STANDARD:
+        if _roh(art) == schluessel:
+            wahl_setzen(art, STANDARD[art])
+
+
+def _roh(art: str) -> str:
     from Lib import ini
-    w = ini.lesen(pfade.daten("hub.ini"), "Crew", "Ton_" + art, STANDARD[art])
-    if w == EIGEN and not eigen_datei(art):
-        return STANDARD[art]
-    return w if w in TOENE or w == EIGEN else STANDARD[art]
+    return ini.lesen(pfade.daten("hub.ini"), "Crew", "Ton_" + art, STANDARD[art])
+
+
+def wahl(art: str) -> str:
+    w = _roh(art)
+    if w == EIGEN:                                # alte Einzeldatei (bis 1.1.14): Daten\\Töne\\<art>.wav/.mp3
+        for e in EIGEN_ENDUNGEN:
+            if os.path.exists(os.path.join(_eigen_ordner(), art + e)):
+                w = EIGEN_VOR + art + e
+                wahl_setzen(art, w)
+                break
+    if w.startswith(EIGEN_VOR):
+        return w if eigen_pfad(w) else STANDARD[art]
+    return w if w in TOENE else STANDARD[art]
 
 
 def wahl_setzen(art: str, wert: str) -> None:
@@ -301,37 +368,17 @@ def wahl_setzen(art: str, wert: str) -> None:
     ini.schreiben(pfade.daten("hub.ini"), "Crew", "Ton_" + art, wert)
 
 
-# --- Eigene Töne (Wunsch 20.12.): du wählst selbst eine Datei (WAV/MP3) – sie bleibt nur bei dir in Daten\\Töne ---
-EIGEN_ORDNER = "Töne"
-EIGEN_ENDUNGEN = (".wav", ".mp3")
-_mci_lock = threading.Lock()
-_mci_nr = 0
+def stumm(art: str) -> bool:
+    """1.1.15: „Kein Ton“ ist ein eigener Schalter je Art, kein Eintrag in der Liste (alte Wahl „aus“ zählt mit)."""
+    from Lib import ini
+    w = ini.lesen(pfade.daten("hub.ini"), "Crew", "Stumm_" + art, "")
+    return w == "1" if w else _roh(art) == "aus"
 
 
-def eigen_datei(art: str) -> str:
-    """Eigener Ton für art ("neu" / "erwaehnt") – Pfad oder ""."""
-    ordner = os.path.join(pfade.DATEN, EIGEN_ORDNER)
-    for e in EIGEN_ENDUNGEN:
-        p = os.path.join(ordner, art + e)
-        if os.path.exists(p):
-            return p
-    return ""
-
-
-def eigen_setzen(art: str, quelle: str) -> None:
-    """Datei als eigenen Ton übernehmen (Kopie in Daten\\Töne) und auswählen."""
-    import shutil
-    endung = os.path.splitext(quelle)[1].lower()
-    if endung not in EIGEN_ENDUNGEN:
-        raise ValueError(endung)
-    ordner = os.path.join(pfade.DATEN, EIGEN_ORDNER)
-    os.makedirs(ordner, exist_ok=True)
-    for e in EIGEN_ENDUNGEN:
-        alt = os.path.join(ordner, art + e)
-        if os.path.exists(alt):
-            os.remove(alt)
-    shutil.copyfile(quelle, os.path.join(ordner, art + endung))
-    wahl_setzen(art, EIGEN)
+def stumm_setzen(art: str, wert: bool) -> None:
+    from Lib import ini
+    pfade.daten_anlegen()
+    ini.schreiben(pfade.daten("hub.ini"), "Crew", "Stumm_" + art, "1" if wert else "0")
 
 
 def lautstaerke(art: str) -> int:
@@ -409,8 +456,8 @@ def spielen(schluessel: str, art: str = "") -> None:
             f = _faktor(art)
             if f <= 0.001:
                 return
-            if schluessel == EIGEN:
-                pfad = eigen_datei(art)
+            if schluessel.startswith(EIGEN_VOR):
+                pfad = eigen_pfad(schluessel)
                 if pfad:
                     _mci_spielen(pfad, laut=f)
                 return
@@ -429,16 +476,19 @@ def spielen(schluessel: str, art: str = "") -> None:
 
 
 def chat_neu() -> None:
-    spielen(wahl("neu"), "neu")
+    if not stumm("neu"):
+        spielen(wahl("neu"), "neu")
 
 
 def chat_erwaehnt() -> None:
-    spielen(wahl("erwaehnt"), "erwaehnt")
+    if not stumm("erwaehnt"):
+        spielen(wahl("erwaehnt"), "erwaehnt")
 
 
 def chat_gesuch() -> None:
     """Wunsch 20.12.: jemand sucht Helfer (LF3 coke, need help selling …)."""
-    spielen(wahl("gesuch"), "gesuch")
+    if not stumm("gesuch"):
+        spielen(wahl("gesuch"), "gesuch")
 
 
 def commend(ok: bool) -> None:

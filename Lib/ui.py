@@ -123,6 +123,9 @@ def nacht_stil(stil: str) -> str:
 
 
 GRUND_STIL = nacht_stil(GRUND_STIL)
+GRUND_STIL += ("QLineEdit:disabled { color: #3E4844; background: #050807; border: 1px dashed rgba(255, 255, 255, 30); }"
+               if AKZENT_WAHL == "nacht" else
+               "QLineEdit:disabled { color: #4A515C; background: #15181E; border: 1px dashed rgba(255, 255, 255, 30); }")
 
 
 def chat_hintergrund() -> str:

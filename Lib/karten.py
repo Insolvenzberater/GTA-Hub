@@ -25,7 +25,7 @@ THEMEN = {
     "gruen": dict(r1="6EE7A0", r2="22D3EE", f1=(26, 38, 35), f2=(14, 18, 23), knopf1="6EE7A0", knopf2="22D3EE"),
     "blau": dict(r1="22D3EE", r2="3B82F6", f1=(28, 34, 46), f2=(14, 17, 24), knopf1="22D3EE", knopf2="3B82F6"),
     # Nachtgrün v2: tiefere Fläche, kräftigerer Rahmen, feiner Glanz oben – auf fast schwarzem Grund (ui.py)
-    "nacht": dict(r1="6EE7A0", r2="22D3EE", f1=(10, 18, 15), f2=(1, 3, 3), knopf1="6EE7A0", knopf2="22D3EE",
+    "nacht": dict(r1="6EE7A0", r2="22D3EE", f1=(8, 14, 12), f2=(1, 2, 2), knopf1="6EE7A0", knopf2="22D3EE",
                   rahmen=(140, 70, 195, 120), glanz=True),
 }
 
@@ -82,10 +82,10 @@ def _nacht_bild(w: int, h: int, hell: float, name=None):
     k = (1 - s) ** 2.2
     farbe = c2 + (c1 - c2) * k[..., None]
     s2 = np.clip(np.hypot(xx - w * 0.15, yy) / (m * 0.7), 0, 1)
-    ga = (13 / 255) * (1 - s2) ** 2.5                 # leiser grüner Schein oben links, mit eingerechnet
+    ga = (8 / 255) * (1 - s2) ** 2.5                 # leiser grüner Schein oben links, mit eingerechnet
     farbe = farbe * (1 - ga[..., None]) + np.array((110, 231, 160), dtype=np.float32) * ga[..., None]
     rng = np.random.default_rng(w * 7919 + h)
-    farbe += (rng.random((h, w, 1), dtype=np.float32) + rng.random((h, w, 1), dtype=np.float32) - 1.0)
+    farbe += (rng.random((h, w, 1), dtype=np.float32) + rng.random((h, w, 1), dtype=np.float32) - 1.0) * 0.6
     rgb = np.clip(np.rint(farbe), 0, 255).astype(np.uint8)
     roh = np.empty((h, w, 4), dtype=np.uint8)
     roh[..., :3] = rgb
@@ -331,6 +331,9 @@ class Knopf(Text):
             else:                                         # Farbe: getönt wie der gewählte Ton in der Töne-Karte
                 b = heller(c, 0.28)
                 a1, a2 = (150, 70) if self._druck else (125, 62) if hv else (100, 48)
+                if THEMA == "nacht" and c.value() < 70:       # 1.1.15: gewählte Felder deutlich statt kaum sichtbar
+                    b = QColor.fromHsv(c.hsvHue(), max(c.hsvSaturation(), 150), 165)
+                    a1, a2 = (175, 115) if self._druck else (165, 110) if hv else (140, 90)
                 if getattr(self, "kraeftig", False):          # 1.1.12: satt statt getönt (z. B. GTA schließen)
                     b = c
                     a1, a2 = (200, 160) if self._druck else (255, 215) if hv else (235, 185)

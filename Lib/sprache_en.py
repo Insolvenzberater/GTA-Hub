@@ -1612,4 +1612,10 @@ EN.update({
     'Cloud-Sicherung ist aus – Klick: einrichten': 'Cloud backup is off – click to set it up',
     'M3 · Home-Taste': 'M3 · Home button',
     'M3 · Home': 'M3 · Home',
+    'STUMM': 'MUTED',
+    'TON AN': 'SOUND ON',
+    '＋  Eigenen Ton hinzufügen …': '＋  Add your own sound …',
+    'Eigenen Ton hinzufügen': 'Add your own sound',
+    'Klick wählt den Ton und spielt ihn vor  ·  ▶ nur anhören  ·  🗑 löscht eigene Töne': 'Click picks the sound and plays it  ·  ▶ just listen  ·  🗑 deletes your own sounds',
+    'Nur bei Vollbild änderbar': 'Only adjustable in fullscreen',
 })

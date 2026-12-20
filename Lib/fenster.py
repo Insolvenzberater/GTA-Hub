@@ -1518,19 +1518,21 @@ class HubFenster(QWidget):
                                       self._ton_waehlen, self.aktualisieren)
         self._tonblatt.zeigen()
 
-    def _ton_waehlen(self, art: str) -> None:
+    def _ton_waehlen(self, art: str) -> str:
+        """1.1.15: eigenen Ton in die Bibliothek aufnehmen (Kopie in Daten\\Töne) – liefert den Schlüssel."""
         from PySide6.QtWidgets import QFileDialog
         from Lib import klang
-        datei, _f = QFileDialog.getOpenFileName(self, ue("Eigenen Ton wählen"), os.path.expanduser("~"),
+        datei, _f = QFileDialog.getOpenFileName(self, ue("Eigenen Ton hinzufügen"), os.path.expanduser("~"),
                                                 ue("Töne") + " (*.wav *.mp3)")
         if not datei:
-            return
+            return ""
         try:
-            klang.eigen_setzen(art, datei)
-            protokoll(f"Chat-Ton: eigener Ton für „{art}“ gesetzt ({os.path.basename(datei)})")
-            klang.spielen(klang.EIGEN, art)
+            schl = klang.eigen_hinzufuegen(datei)
+            protokoll(f"Chat-Ton: eigener Ton hinzugefügt ({os.path.basename(datei)})")
+            return schl
         except Exception as e:
             protokoll(f"Chat-Ton: Datei ging nicht ({e!r})")
+            return ""
 
     def crew_spiegel_klick(self) -> None:
         kanal.an_setzen(not kanal.an())
@@ -3744,7 +3746,8 @@ class HubFenster(QWidget):
         self.gta_status.farbe(F.GRUEN if laeuft else F.LEISE)
         self.gta_an.farbe(F.AUS if laeuft else F.WEISS, F.BG2 if laeuft else F.BTN_START)
         self.gta_zu.kraeftig = laeuft                     # 1.1.12: richtig rot, solange GTA läuft
-        self.gta_zu.farbe(F.WEISS if laeuft else F.AUS, "DC2626" if laeuft else F.BG2)
+        self.gta_zu.farbe(F.WEISS if laeuft else F.AUS, ("9F2B33" if AKZENT_WAHL == "nacht" else "DC2626") if laeuft
+                          else F.BG2)                     # 1.1.15: tiefes Weinrot statt grellem Rot
         mini = self.hub.gta_minimieren_geht() == ""
         self.gta_min.farbe(F.TEXT if mini else F.AUS, F.BTN_NORM if mini else F.BG2)
         stumm = gtaton.von_hand
@@ -4048,6 +4051,13 @@ class HubFenster(QWidget):
         for k, name in self.es_groesse:
             an = GROESSEN[name] == (BREITE, HOEHE)
             k.farbe(F.ORANGE_HELL if an else F.LEISE if groesse_passt(name) else F.AUS, F.ORANGE_BG if an else F.BG2)
+        hz = self.es_feld.get("Hz")                   # 1.1.15: Bildrate nur bei echtem Vollbild änderbar
+        if hz is not None:
+            b, n = gtaeinstellungen.GRUND["Modus"]
+            voll = gtaeinstellungen.wert(b, n) == "0"
+            if hz.isEnabled() != voll:
+                hz.setEnabled(voll)
+                hz.setToolTip("" if voll else ue("Nur bei Vollbild änderbar"))
         for sc, key, wert in self.es_seg:
             b, n = gtaeinstellungen.GRUND[key]
             aktiv = gtaeinstellungen.wert(b, n) == wert
