@@ -82,52 +82,132 @@ function tx($k) { $T[$script:L][$k] }
 
 function Protokoll($text) { Add-Content -Path $Log -Value ("[{0:HH:mm:ss}] {1}" -f (Get-Date), $text) -Encoding UTF8 }
 
-# --- Fenster -------------------------------------------------------------------------------------------------------
-$BG = [System.Drawing.Color]::FromArgb(20, 20, 28); $BG2 = [System.Drawing.Color]::FromArgb(32, 32, 44)
-$TXT = [System.Drawing.Color]::FromArgb(235, 235, 245); $DIM = [System.Drawing.Color]::FromArgb(150, 150, 170)
-$CYAN = [System.Drawing.Color]::FromArgb(34, 211, 238)
+# --- Fenster (1.1.23: Nachtgrün wie der Hub, ohne Windows-Rahmen) -------------------------------------------------
+Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition @"
+using System; using System.Runtime.InteropServices;
+public static class HubFenster {
+    [DllImport("user32.dll")] public static extern bool ReleaseCapture();
+    [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, IntPtr l);
+    [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr h, int a, ref int v, int s);
+    public static void Ziehen(IntPtr h) { ReleaseCapture(); SendMessage(h, 0xA1, (IntPtr)2, IntPtr.Zero); }
+    public static void Rund(IntPtr h) { int v = 2; try { DwmSetWindowAttribute(h, 33, ref v, 4); } catch { } }
+}
+public class GlattesPanel : System.Windows.Forms.Panel {
+    public GlattesPanel() { DoubleBuffered = true; ResizeRedraw = true; }
+}
+"@
+function Farbe($r, $g, $b, $a = 255) { [System.Drawing.Color]::FromArgb($a, $r, $g, $b) }
+$BG = Farbe 0 0 0; $BG2 = Farbe 7 11 10; $TXT = Farbe 230 236 233; $DIM = Farbe 142 156 150
+$CYAN = Farbe 110 231 160; $GRUEN = Farbe 110 231 160; $TUERKIS = Farbe 34 211 238
+$KARTE1 = Farbe 26 38 35; $KARTE2 = Farbe 14 18 23; $GEW = Farbe 10 40 29; $GEWH = Farbe 14 52 38
 $f = New-Object System.Windows.Forms.Form
-$f.Text = "GTA Hub Setup"; $f.ClientSize = New-Object System.Drawing.Size(560, 430)
-$f.FormBorderStyle = "FixedSingle"; $f.MaximizeBox = $false; $f.StartPosition = "CenterScreen"
+$f.Text = "GTA Hub Setup"; $f.ClientSize = New-Object System.Drawing.Size(560, 470)
+$f.FormBorderStyle = "None"; $f.StartPosition = "CenterScreen"; $f.ShowInTaskbar = $true
 $f.BackColor = $BG; $f.ForeColor = $TXT; $f.Font = New-Object System.Drawing.Font("Segoe UI", 10)
 if (Test-Path $Ico) { $f.Icon = New-Object System.Drawing.Icon($Ico) }
+$f.Add_HandleCreated({ [HubFenster]::Rund($f.Handle) })
+$f.GetType().GetProperty("DoubleBuffered", [Reflection.BindingFlags]"NonPublic,Instance").SetValue($f, $true, $null)
+
+function Gerundet([System.Drawing.RectangleF]$r, [single]$rad) {
+    $p = New-Object System.Drawing.Drawing2D.GraphicsPath; $d = $rad * 2
+    $p.AddArc($r.X, $r.Y, $d, $d, 180, 90); $p.AddArc($r.Right - $d, $r.Y, $d, $d, 270, 90)
+    $p.AddArc($r.Right - $d, $r.Bottom - $d, $d, $d, 0, 90); $p.AddArc($r.X, $r.Bottom - $d, $d, $d, 90, 90)
+    $p.CloseFigure(); return $p
+}
+# Fensterrand: feiner Verlauf Grün -> Türkis; Karte: dunkles Nachtgrün-Glas
+$f.Add_Paint({ param($s, $e)
+    $g = $e.Graphics; $g.SmoothingMode = "AntiAlias"
+    $r = New-Object System.Drawing.RectangleF(0.5, 0.5, ($f.ClientSize.Width - 1.5), ($f.ClientSize.Height - 1.5))
+    $karte = New-Object System.Drawing.RectangleF(16, 100, ($f.ClientSize.Width - 32), 176)
+    $kp = Gerundet $karte 14
+    $kb = New-Object System.Drawing.Drawing2D.LinearGradientBrush($karte, $KARTE1, $KARTE2, 45)
+    $g.FillPath($kb, $kp)
+    $g.DrawPath((New-Object System.Drawing.Pen((Farbe 110 231 160 120), 1.3)), $kp)
+    $rb = New-Object System.Drawing.Drawing2D.LinearGradientBrush($r, (Farbe 110 231 160 235), (Farbe 34 211 238 190), 90)
+    $g.DrawPath((New-Object System.Drawing.Pen($rb, 1.6)), (Gerundet $r 8))
+})
+
+# Titelleiste zum Ziehen, mit – und ✕
+$leiste = New-Object GlattesPanel; $leiste.SetBounds(1, 1, 558, 38); $leiste.BackColor = [System.Drawing.Color]::Transparent
+$leiste.Add_MouseDown({ if ($_.Button -eq "Left") { [HubFenster]::Ziehen($f.Handle) } })
+$f.Controls.Add($leiste)
+function Titelknopf($text, $x, $hoverFarbe, $aktion) {
+    $k = New-Object System.Windows.Forms.Label; $k.Text = $text; $k.SetBounds($x, 0, 44, 38)
+    $k.TextAlign = "MiddleCenter"; $k.ForeColor = $DIM; $k.Font = New-Object System.Drawing.Font("Segoe UI", 11)
+    $k.Cursor = "Hand"; $k.BackColor = [System.Drawing.Color]::Transparent
+    $k.Add_MouseEnter({ $this.BackColor = $hoverFarbe; $this.ForeColor = $TXT }.GetNewClosure())
+    $k.Add_MouseLeave({ $this.BackColor = [System.Drawing.Color]::Transparent; $this.ForeColor = $DIM })
+    $k.Add_Click($aktion); $leiste.Controls.Add($k)
+}
+Titelknopf "✕" 514 (Farbe 159 43 51) { $f.Close() }
+Titelknopf "–" 470 (Farbe 23 33 29) { $f.WindowState = "Minimized" }
 
 $logo = New-Object System.Windows.Forms.PictureBox
-$logo.SetBounds(24, 22, 64, 64); $logo.SizeMode = "Zoom"
+$logo.SetBounds(24, 30, 56, 56); $logo.SizeMode = "Zoom"; $logo.BackColor = [System.Drawing.Color]::Transparent
 $Png = Join-Path $PSScriptRoot "GTA-Hub.png"
 if (Test-Path $Png) { $logo.Image = [System.Drawing.Image]::FromStream((New-Object System.IO.MemoryStream(, [System.IO.File]::ReadAllBytes($Png)))) }
-$f.Controls.Add($logo)
+$logo.Add_MouseDown({ [HubFenster]::Ziehen($f.Handle) }); $f.Controls.Add($logo)
 $titel = New-Object System.Windows.Forms.Label
-$titel.Text = "GTA Hub"; $titel.Font = New-Object System.Drawing.Font("Segoe UI", 20, [System.Drawing.FontStyle]::Bold)
-$titel.SetBounds(100, 20, 420, 40); $f.Controls.Add($titel)
+$titel.Text = "GTA HUB"; $titel.Font = New-Object System.Drawing.Font("Segoe UI", 19, [System.Drawing.FontStyle]::Bold)
+$titel.ForeColor = $TXT; $titel.BackColor = [System.Drawing.Color]::Transparent
+$titel.SetBounds(94, 28, 400, 38); $titel.Add_MouseDown({ [HubFenster]::Ziehen($f.Handle) }); $f.Controls.Add($titel)
 $unter = New-Object System.Windows.Forms.Label
-$unter.ForeColor = $DIM; $unter.SetBounds(102, 60, 420, 24); $f.Controls.Add($unter)
+$unter.ForeColor = $DIM; $unter.BackColor = [System.Drawing.Color]::Transparent
+$unter.SetBounds(96, 64, 420, 22); $f.Controls.Add($unter)
 
+# Auswahl-Knöpfe im Hub-Stil: gewählt = tiefes Smaragd mit grünem Rand
+function Stil($k) {
+    $k.FlatStyle = "Flat"; $k.Appearance = "Button"; $k.TextAlign = "MiddleCenter"
+    $k.FlatAppearance.BorderSize = 1; $k.BackColor = $BG2; $k.ForeColor = $DIM
+    $k.FlatAppearance.BorderColor = (Farbe 34 50 44); $k.FlatAppearance.CheckedBackColor = $GEW
+    $k.FlatAppearance.MouseOverBackColor = (Farbe 14 24 20); $k.FlatAppearance.MouseDownBackColor = $GEWH
+    $k.Font = New-Object System.Drawing.Font("Segoe UI Semibold", 9.5); $k.Cursor = "Hand"
+    $k.Add_CheckedChanged({ if ($this.Checked) { $this.ForeColor = $GRUEN; $this.FlatAppearance.BorderColor = $GRUEN }
+                            else { $this.ForeColor = $DIM; $this.FlatAppearance.BorderColor = (Farbe 34 50 44) } })
+}
 $lSprache = New-Object System.Windows.Forms.Label
-$lSprache.ForeColor = $DIM; $lSprache.SetBounds(24, 108, 500, 22); $f.Controls.Add($lSprache)
-$rDe = New-Object System.Windows.Forms.RadioButton; $rDe.Text = "Deutsch"; $rDe.SetBounds(28, 132, 120, 26)
-$rEn = New-Object System.Windows.Forms.RadioButton; $rEn.Text = "English"; $rEn.SetBounds(160, 132, 120, 26)
+$lSprache.ForeColor = $DIM; $lSprache.BackColor = [System.Drawing.Color]::Transparent; $lSprache.SetBounds(32, 112, 300, 20)
+$lSprache.Font = New-Object System.Drawing.Font("Segoe UI Semibold", 8.5); $f.Controls.Add($lSprache)
+$rDe = New-Object System.Windows.Forms.RadioButton; $rDe.Text = "Deutsch"; $rDe.SetBounds(32, 136, 120, 32)
+$rEn = New-Object System.Windows.Forms.RadioButton; $rEn.Text = "English"; $rEn.SetBounds(160, 136, 120, 32)
+Stil $rDe; Stil $rEn
 $rDe.Checked = ($script:L -eq "de"); $rEn.Checked = ($script:L -eq "en")
 $f.Controls.AddRange(@($rDe, $rEn))
 
-$cDesk = New-Object System.Windows.Forms.CheckBox; $cDesk.SetBounds(28, 176, 510, 26); $cDesk.Checked = $true
-$cAuto = New-Object System.Windows.Forms.CheckBox; $cAuto.SetBounds(28, 206, 510, 26)
+$cDesk = New-Object System.Windows.Forms.CheckBox; $cDesk.SetBounds(32, 182, 496, 34)
+$cAuto = New-Object System.Windows.Forms.CheckBox; $cAuto.SetBounds(32, 224, 496, 34)
+foreach ($c in @($cDesk, $cAuto)) { Stil $c; $c.TextAlign = "MiddleLeft"; $c.Padding = New-Object System.Windows.Forms.Padding(10, 0, 0, 0)
+                                   $c.Add_CheckedChanged({ if ($script:Phase) { Texte } }) }
+$cDesk.Checked = $true
 $f.Controls.AddRange(@($cDesk, $cAuto))
 
-$bar = New-Object System.Windows.Forms.ProgressBar
-$bar.SetBounds(24, 252, 512, 10); $bar.Minimum = 0; $bar.Maximum = 100; $f.Controls.Add($bar)
+# Fortschritt: schmaler Balken mit Verlauf statt Windows-Balken
+$bar = New-Object GlattesPanel; $bar.SetBounds(24, 296, 512, 8); $bar.BackColor = $BG
+$bar | Add-Member -NotePropertyName Value -NotePropertyValue 0
+$bar.Add_Paint({ param($s, $e)
+    $g = $e.Graphics; $g.SmoothingMode = "AntiAlias"
+    $g.FillPath((New-Object System.Drawing.SolidBrush((Farbe 18 28 24))), (Gerundet (New-Object System.Drawing.RectangleF(0, 0, ($s.Width - 1), ($s.Height - 1))) 3.5))
+    $w = [single](($s.Width - 1) * [Math]::Max(0, [Math]::Min(100, $s.Value)) / 100)
+    if ($w -ge 8) {
+        $rr = New-Object System.Drawing.RectangleF(0, 0, $w, ($s.Height - 1))
+        $g.FillPath((New-Object System.Drawing.Drawing2D.LinearGradientBrush($rr, $GRUEN, $TUERKIS, 0)), (Gerundet $rr 3.5))
+    }
+})
+$f.Controls.Add($bar)
 $status = New-Object System.Windows.Forms.Label
-$status.SetBounds(24, 272, 512, 86); $status.ForeColor = $TXT; $f.Controls.Add($status)
+$status.SetBounds(24, 316, 512, 86); $status.ForeColor = $TXT; $status.BackColor = $BG; $f.Controls.Add($status)
 
 $knopf = New-Object System.Windows.Forms.Button
-$knopf.SetBounds(336, 370, 200, 40); $knopf.FlatStyle = "Flat"; $knopf.BackColor = [System.Drawing.Color]::FromArgb(14, 116, 144)
-$knopf.ForeColor = [System.Drawing.Color]::White; $knopf.FlatAppearance.BorderSize = 0
-$knopf.Font = New-Object System.Drawing.Font("Segoe UI", 10, [System.Drawing.FontStyle]::Bold)
+$knopf.SetBounds(336, 410, 200, 40); $knopf.FlatStyle = "Flat"; $knopf.BackColor = $GEW; $knopf.ForeColor = $GRUEN
+$knopf.FlatAppearance.BorderSize = 1; $knopf.FlatAppearance.BorderColor = $GRUEN
+$knopf.FlatAppearance.MouseOverBackColor = $GEWH; $knopf.FlatAppearance.MouseDownBackColor = (Farbe 18 66 48)
+$knopf.Font = New-Object System.Drawing.Font("Segoe UI", 10, [System.Drawing.FontStyle]::Bold); $knopf.Cursor = "Hand"
 $f.Controls.Add($knopf); $f.AcceptButton = $knopf
 
+function Haken($c) { if ($c.Checked) { [char]0x2713 + "   " } else { [char]0x25CB + "   " } }
 function Texte {
     $unter.Text = tx "Untertitel"; $lSprache.Text = tx "Sprache"
-    $cDesk.Text = tx "Desktop"; $cAuto.Text = tx "Autostart"
+    $cDesk.Text = (Haken $cDesk) + (tx "Desktop"); $cAuto.Text = (Haken $cAuto) + (tx "Autostart")
     if ($script:Phase -eq "bereit") { $knopf.Text = tx "Los"; $status.Text = tx "Bereit" }
     elseif ($script:Phase -eq "fertig") { $knopf.Text = tx "Starten"; $status.Text = tx "Fertig" }
 }
@@ -135,7 +215,7 @@ $rDe.Add_CheckedChanged({ if ($rDe.Checked) { $script:L = "de"; Texte } })
 $rEn.Add_CheckedChanged({ if ($rEn.Checked) { $script:L = "en"; Texte } })
 
 function Schritt($text, $prozent) {
-    $status.ForeColor = $TXT; $status.Text = $text; $bar.Value = [Math]::Min(100, $prozent)
+    $status.ForeColor = $TXT; $status.Text = $text; $bar.Value = [Math]::Min(100, $prozent); $bar.Invalidate()
     Protokoll $text; [System.Windows.Forms.Application]::DoEvents()
 }
 
@@ -243,7 +323,7 @@ function Installieren {
         }
     }
 
-    $bar.Value = 100
+    $bar.Value = 100; $bar.Invalidate()
     $script:Phase = "fertig"; Texte
     $status.ForeColor = $CYAN
     $knopf.Enabled = $true

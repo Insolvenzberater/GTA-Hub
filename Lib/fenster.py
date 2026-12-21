@@ -688,7 +688,7 @@ def _chat_flaeche(ziel, ox, oy, w, h) -> None:
     pfad = QPainterPath()
     pfad.addRoundedRect(QRectF(ox + 1, oy + 1, w - 2, h - 2), 13, 13)
     p.setClipPath(pfad)
-    p.drawImage(int(ox), int(oy), verlauf_bild(w, h, (12, 28, 21), (3, 7, 5), 0.35))
+    p.drawImage(int(ox), int(oy), verlauf_bild(w, h, (7, 17, 13), (1, 3, 2), 0.35))   # 1.1.23: dunkler
     p.end()
 
 
@@ -846,15 +846,16 @@ class HubHinweis(QWidget):
         r = QRectF(1.5, 1.5, self.width() - 3, self.height() - 3)
         rund = min(12.0, r.height() / 2)
         g = QLinearGradient(0, r.top(), 0, r.bottom())
-        g.setColorAt(0, QColor(32, 38, 49, 246))
-        g.setColorAt(1, QColor(16, 19, 26, 248))
+        nacht = AKZENT_WAHL == "nacht"                   # 1.1.23: Nachtgrün statt Blau
+        g.setColorAt(0, QColor(20, 32, 28, 248) if nacht else QColor(32, 38, 49, 246))
+        g.setColorAt(1, QColor(6, 10, 9, 250) if nacht else QColor(16, 19, 26, 248))
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QBrush(g))
         p.drawRoundedRect(r, rund, rund)
         rg = QLinearGradient(r.left(), 0, r.right(), 0)
         a1, a2 = (230, 170) if not self.hover else (120, 80)
-        rg.setColorAt(0, QColor(0x22, 0xD3, 0xEE, a1))
-        rg.setColorAt(1, QColor(0x3B, 0x82, 0xF6, a2))
+        rg.setColorAt(0, QColor(0x6E, 0xE7, 0xA0, a1) if nacht else QColor(0x22, 0xD3, 0xEE, a1))
+        rg.setColorAt(1, QColor(0x2F, 0xBF, 0x8A, a2) if nacht else QColor(0x3B, 0x82, 0xF6, a2))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.setPen(QPen(QBrush(rg), 1.6))
         p.drawRoundedRect(r, rund, rund)

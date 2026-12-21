@@ -54,8 +54,8 @@ def heller(c: QColor, f: float) -> QColor:
 
 def verlauf_rahmen(r: QRectF, a1: int = 220, a2: int = 160, name=None, einfarbig: bool = False) -> QBrush:
     th = thema(name)
-    if einfarbig and (name or THEMA) == "nacht":       # 1.1.22: Kacheln nebeneinander – ein ruhiges Grün, kein Verlauf
-        return QBrush(qf(th["r1"], int((a1 + a2) / 2 * 0.78)))
+    if einfarbig and (name or THEMA) == "nacht":       # 1.1.22: Kacheln nebeneinander – eine Farbe, kein Verlauf
+        return QBrush(qf(_rahmen_farbe(), int((a1 + a2) / 2 * 0.78)))
     if (name or THEMA) == "nacht":                    # 1.1.19: senkrecht – Nachbar-Kanten haben auf gleicher Höhe
         g = QLinearGradient(r.left(), r.top(), r.left(), r.bottom())   # dieselbe Farbe, nichts beißt sich
         g.setColorAt(0, qf(th["r1"], a1))
@@ -202,6 +202,26 @@ def glas(p: QPainter, r: QRectF, rund: float, hover: bool = False, aktiv: bool =
 
 
 _KORN = None
+
+
+RAHMEN_FARBEN = {"gruen": "6EE7A0", "blau": "38BDF8", "tuerkis": "2DE6C8"}
+_RAHMEN = None
+
+
+def _rahmen_farbe() -> str:
+    """1.1.23: Farbe der einfarbigen Kachel-Ränder (hub.ini [Hub] Rahmen = gruen/blau/tuerkis, env HUB_RAHMEN)."""
+    global _RAHMEN
+    if _RAHMEN is None:
+        import os
+        w = os.environ.get("HUB_RAHMEN", "")
+        if not w:
+            try:
+                from . import ini, pfade
+                w = ini.lesen(pfade.daten("hub.ini"), "Hub", "Rahmen", "")
+            except Exception:
+                w = ""
+        _RAHMEN = RAHMEN_FARBEN.get(w.strip().lower(), RAHMEN_FARBEN["gruen"])
+    return _RAHMEN
 
 
 def _korn_staerke() -> float:
@@ -381,8 +401,8 @@ class Knopf(Text):
                 p.setBrush(QColor(2, 6, 4, 255) if not hv else QColor(8, 20, 15, 255))
                 p.drawRoundedRect(r, rund, rund)
                 p.setBrush(Qt.BrushStyle.NoBrush)
-                ra = 35 if aus else 120 if hv else 75
-                p.setPen(QPen(QColor(110, 231, 160, ra), 1))
+                ra = 35 if aus else 215 if hv else 75          # 1.1.23: Hover deutlich heller
+                p.setPen(QPen(QColor(110, 231, 160, ra), 1.3 if hv else 1))
                 p.drawRoundedRect(r, rund, rund)
             elif c.hsvSaturation() < 70:                    # grau: matte helle Fläche, je heller die Farbe, desto mehr
                 a = max(4, min(34, (c.value() - 20) * 0.38))
@@ -434,11 +454,25 @@ class Knopf(Text):
                     p.end()
                     super().paintEvent(e)
                     return
+                if hv and THEMA == "nacht" and not self._druck:   # 1.1.23: Hover markant – heller, Schein, heller Rand
+                    a1, a2 = min(255, a1 + 55), min(255, a2 + 55)
                 g = QLinearGradient(r.topLeft(), r.topRight())
                 g.setColorAt(0, qf(b, a1))
                 g.setColorAt(1, qf(b, a2))
-                p.setPen(QPen(qf(heller(c, 0.45), 120 if aus else 225 if hv else 190), 1.2))
+                p.setPen(Qt.PenStyle.NoPen)
                 p.setBrush(QBrush(g))
+                p.drawRoundedRect(r, rund, rund)
+                if hv and THEMA == "nacht":
+                    gl = QLinearGradient(r.topLeft(), r.bottomLeft())
+                    gl.setColorAt(0, QColor(255, 255, 255, 34))
+                    gl.setColorAt(0.55, QColor(255, 255, 255, 0))
+                    p.setBrush(QBrush(gl))
+                    p.drawRoundedRect(r, rund, rund)
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                if hv and THEMA == "nacht":
+                    p.setPen(QPen(qf(heller(c, 0.8), 255), 1.6))
+                else:
+                    p.setPen(QPen(qf(heller(c, 0.45), 120 if aus else 225 if hv else 190), 1.2))
                 p.drawRoundedRect(r, rund, rund)
             if getattr(self, "pfeil", False):            # Auswahlfeld: kleiner Pfeil nach unten
                 chevron_unten(p, QPointF(self.width() - 18, self.height() / 2), 5, QColor(220, 228, 236, 200))
