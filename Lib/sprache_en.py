@@ -1127,6 +1127,7 @@ EN.update({
     'GTA hat nicht reagiert – bitte selbst in Discord „Beitreten“ klicken': 'GTA did not react – please click “Join” in Discord yourself',
     'GTA hat nicht reagiert': 'GTA did not react',
     'EIGENE': 'YOUR OWN',
+    'Neueste Einladung ist zu – probiere eine ältere …': 'Newest invite is closed – trying an older one …',
     'Noch keine eigenen Töne': 'No sounds of your own yet',
     'WAV oder MP3 unten hinzufügen': 'Add a WAV or MP3 below',
     'COMMEND – DEINE CEO/MC': 'COMMEND – YOUR CEO/MC',

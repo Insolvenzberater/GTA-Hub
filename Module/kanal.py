@@ -800,10 +800,12 @@ def beim_crew_lesen(zeilen: list, hoehe: int) -> None:
 crew.beim_lesen = beim_crew_lesen
 
 
-BEITRITT_SEITEN = 20         # Crew-Lobby beitreten: so oft im unsichtbaren Browser weiter nach oben (Wunsch 18.12.: 10–20)
+BEITRITT_SEITEN = 30         # Crew-Lobby beitreten: so oft im unsichtbaren Browser weiter nach oben (Wunsch 18.12.: 10–20)
 BEITRITT_LADEN = 4000        # ms: so lange je Seite auf ältere Nachrichten warten (Discord lädt manchmal 2–3 s) …
 BEITRITT_TAKT = 400          # … und so oft dabei nachsehen, ob sie schon da sind
 BEITRITT_RUHIG = 3           # so viele Seiten hintereinander nichts Neues -> Anfang des Kanals erreicht
+BEITRITT_GENUG = 5           # 1.1.28: so viele Einladungen gesammelt -> genug Kandidaten, nicht weiter hoch
+BEITRITT_KARTEN = 6000       # ms: unten so lange warten, bis Discord leere Karten („📎 Anhang“/„lädt“) gefüllt hat
 _beitritt = False            # sucht gerade -> Spiegel pausiert (Nachrichten bleiben stehen, Hinweis oben)
 
 
@@ -860,6 +862,17 @@ def einladung_im_browser():
 
     try:
         d = _unten_halten(h, d)                    # erst ganz nach unten – dort steht die neueste Einladung
+        # 1.1.28 (21.12.: Sykotiks Einladung „nicht gefunden“): Frisch geweckt füllt Discord die Karten erst nach
+        # ein paar Sekunden – vorher sah die Einladung aus wie ein leerer Anhang. Unten erst warten, bis sie da sind.
+        ende = zeit.jetzt() + BEITRITT_KARTEN
+        while any(z in (t["anhang"], t["laedt"]) for n in d["nachrichten"][-12:] if not n.get("bilder")
+                  for z in n["text"]) \
+                and zeit.jetzt() < ende and not crew._abbruch:
+            zeit.schlafen(BEITRITT_TAKT)
+            with _leser_lock:
+                d2 = _leser.lesen(h, crew.KNOPF_ARTEN, _texte(), LESEN_MAX)
+            if d2 and d2["kanal_id"] == soll:
+                d = d2
         for seite in range(BEITRITT_SEITEN + 1):
             neu = 0
             for n in d["nachrichten"]:
@@ -868,15 +881,11 @@ def einladung_im_browser():
             # 19.12. (Live-Bilder Session 2): Der Browser zeigt frisch gestartet „abgelaufen“, wo die Discord-App
             # „Beitreten · 4/32 Spieler“ zeigt – er kennt den Spielstand des Einladenden noch nicht. Darum entscheidet
             # er nichts mehr: Er liefert nur die NEUESTE Einladung (egal welcher Zustand), die App prüft und klickt.
+            # 1.1.28 (Wunsch 21.12.): nicht bei der ersten aufhören – mehrere sammeln (neueste zuerst). Ist die
+            # neueste kaputt/beendet, probiert die App die nächstältere.
             e = einladungen()
-            if e:
-                art, n = e[0]
-                if seite:
-                    protokoll(f"Crew: Einladung {seite} Seite(n) weiter oben im Spiegel gefunden")
-                protokoll(f"Crew: neueste Einladung {n.get('zeit', '')} (Browser sagt „{art}“) – die App entscheidet")
-                return art, n["id"], n.get("kanal_id") or d["kanal_id"]
             ruhig = 0 if neu else ruhig + 1
-            if seite == BEITRITT_SEITEN or ruhig >= BEITRITT_RUHIG or crew._abbruch:
+            if len(e) >= BEITRITT_GENUG or seite == BEITRITT_SEITEN or ruhig >= BEITRITT_RUHIG or crew._abbruch:
                 break
             with _leser_lock:
                 _leser.nach_oben()                 # älteste in Sicht -> Discord lädt davor nach
@@ -892,7 +901,13 @@ def einladung_im_browser():
                         break
                 if zeit.jetzt() >= ende or crew._abbruch:
                     break
-        return "", "", d["kanal_id"]
+        e = einladungen()
+        if not e:
+            return "", "", d["kanal_id"], []
+        protokoll(f"Crew: {len(e)} Einladung(en) im Spiegel – neueste {e[0][1].get('zeit', '')} (Browser sagt "
+                  f"„{e[0][0]}“), {seite} Seite(n) gelesen – die App entscheidet")
+        liste = [(a, n["id"], n.get("kanal_id") or d["kanal_id"]) for a, n in e]
+        return liste[0][0], liste[0][1], liste[0][2], liste
     finally:
         _verlauf, _runter = False, UNTEN_VERSUCHE  # beim nächsten Lesen wieder ganz unten (neueste Nachricht)
         try:

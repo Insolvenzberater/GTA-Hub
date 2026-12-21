@@ -24,6 +24,7 @@ LINK_MUSTER = re.compile(r"discord(?:app)?\.com/channels/(\d+|@me)/(\d+)(?:/(\d+
 ZURUECK_NACH = 1200       # nach dem Klick: so lange warten, dann Alt+← (zurück zum vorigen Kanal)
 GTA_WARTEN = 180000       # so lange wartet der Hub auf die Beitrittsfrage in GTA (Ladeschnecke)
 GTA_TAKT = 1000           # so oft liest er GTA
+VERSUCHE_MAX = 5          # 1.1.28: so viele Einladungen (neueste zuerst) probiert er in der App
 UNVERAENDERT_MS = 12000   # 1.1.27: zeigt GTA so lange nach dem Klick dasselbe, kam der Klick nicht an
 GTA_VOR_ENTER = 400       # GTA nach vorne bis Enter
 
@@ -199,7 +200,12 @@ def einladung_zustand(zeilen: list):
             if muster.search(t):
                 treffer.append((art, (x + b / 2, y + h / 2)))
                 break
-    return max(treffer, key=lambda e: e[1][1]) if treffer else None
+    if not treffer:
+        return None
+    unten = max(treffer, key=lambda e: e[1][1])
+    # 1.1.28: dazu die unterste OFFENE Karte („Beitreten“) darüber – falls die neueste kaputt/beendet ist
+    offen = [e for e in treffer if e[0] == "beitreten"]
+    return unten[0], unten[1], (max(offen, key=lambda e: e[1][1])[1] if offen else None)
 
 
 def beitritt_frage(t: str) -> bool:
@@ -283,15 +289,22 @@ def _beitreten() -> None:
             _setzen(ue("Kanal-Spiegel ist nicht bereit – „Spiegeln“ mit Quelle Browser einschalten (ggf. anmelden) "
                        "und nochmal versuchen"), "warn", (ue("Nicht beigetreten"), ue("Kanal-Spiegel ist nicht bereit")))
             return
-        art, nid, kid = b
+        art, nid, kid, liste = b
         if not art:
             _setzen(ue("Keine Einladung im Kanal – warte, bis jemand eine postet"), "warn",
                     (ue("Nicht beigetreten"), ue("Keine Einladung im Kanal")))
         else:
-            # 19.12.: Der Browser sagt nur, WELCHE Nachricht die neueste Einladung ist. Ob „Beitreten“, „Beigetreten“,
+            # 19.12.: Der Browser sagt nur, WELCHE Nachrichten Einladungen sind. Ob „Beitreten“, „Beigetreten“,
             # „Spiel starten“ oder abgelaufen, entscheidet die Discord-App – nur sie kennt den echten Stand.
+            # 1.1.28 (Wunsch 21.12.): Ist die neueste kaputt/beendet, die nächstältere probieren – bis eine offen ist.
             m = LINK_MUSTER.search(link())
-            _gezielt(f"discord://-/channels/{m.group(1)}/{kid}/{nid}", vorher)
+            for i, (_a, nid, kid) in enumerate(liste[:VERSUCHE_MAX]):
+                if i:
+                    protokoll(f"Crew: probiere die {i + 1}. neueste Einladung")
+                    _setzen(ue("Neueste Einladung ist zu – probiere eine ältere …"))
+                r = _gezielt(f"discord://-/channels/{m.group(1)}/{kid}/{nid}", vorher)
+                if r not in ("beendet", "abgelaufen") or _abbruch:
+                    break
     except Exception as e:                       # nie den Hub mitreißen
         _setzen(ue("Fehler: {1}", repr(e)), "fehler", (ue("Nicht beigetreten"), ue("Unerwarteter Fehler – siehe Protokoll")))
     finally:
@@ -341,7 +354,7 @@ class _Waechter:
             winapi.unsichtbar(self.h, False)
 
 
-def _gezielt(ziel: str, vorher, versuch: int = 1) -> None:
+def _gezielt(ziel: str, vorher, versuch: int = 1) -> str:
     """Wunsch 14.12./18.12.: Einladung ist schon bekannt (Spiegel) – Discord springt direkt an die Nachricht,
     unsichtbar und ohne dir den Fokus zu nehmen; gelesen und geklickt wird im Hintergrund, dann zurück zum vorigen
     Kanal, Discord zurück in seine Ebene (bzw. wieder minimiert) und dein Fenster bleibt vorne."""
@@ -359,7 +372,7 @@ def _gezielt(ziel: str, vorher, versuch: int = 1) -> None:
         if not h:
             _setzen(ue("Discord-Fenster nicht gefunden – läuft Discord?"), "fehler",
                     (ue("Nicht beigetreten"), ue("Discord-App nicht gefunden")))
-            return
+            return "fehler"
         if winapi.minimiert(h):
             winapi.ohne_fokus_zeigen(h)          # minimiert gibt es kein Bild (durchsichtig sieht man es nicht)
         render = winapi.kind_fenster(h, "Chrome_RenderWidgetHostHWND") or h
@@ -379,12 +392,16 @@ def _gezielt(ziel: str, vorher, versuch: int = 1) -> None:
                     gleich = gleich + 1 if e[0] == art else 1
                     art = e[0]
                     if gleich >= 3:                  # dreimal derselbe Zustand: Karte ist fertig geladen
+                        if art in ("beendet", "abgelaufen") and e[2]:
+                            # 1.1.28: unterste ist zu, aber darüber steht eine offene – die nehmen
+                            punkt = (r[0] + int(e[2][0]), r[1] + int(e[2][1]))
+                            protokoll(f"Crew: unterste Einladung ist {art} – nehme die offene darüber")
                         break
             _warte(250)
         try:
             if _abbruch:
                 _setzen(ue("Abgebrochen"), "warn", (ue("Abgebrochen"), ue("Beitreten abgebrochen")))
-                return
+                return "abbruch"
             if not punkt:
                 if art == "drin":
                     _setzen(ue("Du bist schon in dieser Lobby („Beigetreten“)"), "ok",
@@ -398,7 +415,7 @@ def _gezielt(ziel: str, vorher, versuch: int = 1) -> None:
                 else:
                     _setzen(ue("„Beitreten“ in Discord nicht gefunden – bitte selbst klicken"), "warn",
                             (ue("Nicht beigetreten"), ue("„Beitreten“ in Discord nicht gefunden")))
-                return
+                return art
             # 1.1.27: erst drüberfahren, kurz warten, dann drücken/loslassen – Discord nimmt den Klick sonst
             # manchmal nicht an (21.12.: „geklickt“, aber GTA blieb im Hauptmenü)
             winapi.klick_senden(render, *punkt, langsam=True)
@@ -416,6 +433,7 @@ def _gezielt(ziel: str, vorher, versuch: int = 1) -> None:
     if not war_vorne and vorher and vorher != h and winapi.existiert(vorher) and winapi.vordergrund() != vorher:
         winapi.aktivieren(vorher)
     _gta_bestaetigen(vorher, h, (lambda: _gezielt(ziel, vorher, 2)) if versuch == 1 else None)
+    return "geklickt"
 
 
 def _gta_text(g) -> str:
