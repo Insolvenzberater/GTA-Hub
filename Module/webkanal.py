@@ -605,10 +605,29 @@ def nachricht(li: Knoten, knopf_arten: dict, texte: dict, vorher: str = "") -> d
         n_bild = sum(1 for k in zubehoer.alle() if k.typ == T_BILD and k.name in BILD_NAMEN)
         if n_bild:
             erg["bilder"] = n_bild
+        # 1.1.55 (Wunsch 21.12.): Karte eines Bots ohne eigenen Text (z. B. „✅ 2 commendations sent“) – statt
+        # „📎 Anhang“ die ganze Karte abfotografieren und als Bild zeigen. Nur mit Inhalt (≥ 2 Texte), nie bei einer
+        # GTA-Einladung (die hat oben schon ihre Zeile bekommen) – so wird keine halb geladene Karte zum Bild.
+        elif text == [texte["anhang"]] and sum(1 for k in zubehoer.alle() if k.typ == T_TEXT and k.name) >= 2:
+            erg["bilder"], erg["karte"] = 1, True
     return erg
 
 
 BILD_NAMEN = {"Bild", "Image", "Afbeelding", "Imagen", "Immagine"}
+def _rand_weg(bgra, rand: int = 6):
+    """1.1.55: leeren Hintergrund rechts und unten abschneiden (Farbe wie in der Ecke unten rechts)."""
+    import numpy as np
+    b = bgra[:, :, :3].astype(np.int16)
+    hg = b[-2, -2]
+    anders = (np.abs(b - hg).max(axis=2) > 18)
+    sp = np.where(anders.any(axis=0))[0]
+    ze = np.where(anders.any(axis=1))[0]
+    if not len(sp) or not len(ze):
+        return bgra
+    return bgra[:min(bgra.shape[0], ze[-1] + 1 + rand), :min(bgra.shape[1], sp[-1] + 1 + rand)]
+
+
+NUR_DU = re.compile(r"nur du sehen|only you can see|nachricht verwerfen|dismiss message", re.I)
 
 
 T_FARBE = 40008                              # UIA-Textattribut Vordergrundfarbe (0x00BBGGRR)
@@ -805,17 +824,62 @@ class Leser:
         except (OSError, COMError, AttributeError, ValueError) as e:
             protokoll(f"Bilder: Foto ging nicht ({e!r})")
 
+    def _sichtbar(self, uia):
+        """1.1.55: sichtbarer Ausschnitt der Nachrichtenliste. Die Liste selbst ist viel höher als das Fenster
+        (Discord scrollt sie) – nur gegen sie geprüft, wurden halb rausgescrollte Bilder/Karten mit fotografiert."""
+        lr = self.liste.CurrentBoundingRectangle
+        oben, unten, links, rechts = lr.top, lr.bottom, lr.left, lr.right
+        e, w = self.liste, uia.RawViewWalker
+        for _ in range(8):
+            e = w.GetParentElement(e)
+            if not e:
+                break
+            r = e.CurrentBoundingRectangle
+            if r.bottom - r.top <= 0:
+                continue
+            oben, unten = max(oben, r.top), min(unten, r.bottom)
+            links, rechts = max(links, r.left), min(rechts, r.right)
+
+        class _R:
+            pass
+        x = _R()
+        x.top, x.bottom, x.left, x.right = oben, unten, links, rechts
+        return x
+
     def _anhaenge_fotografieren(self, uia, h, offen) -> None:
         cr = uia.CreateCacheRequest()
         for p in (KLASSE, 30001):
             cr.AddProperty(p)
-        lr = self.liste.CurrentBoundingRectangle
+        lr = self._sichtbar(uia)
         aufnahme, neu = None, 0
         for n in offen:
             el = self.liste.FindFirst(4, uia.CreatePropertyCondition(AUTO_ID, f"chat-messages-{n.get('kanal_id', '')}-{n['id']}"))
             if not el:
                 continue
-            bilder = el.FindAllBuildCache(4, uia.CreatePropertyCondition(TYP, T_BILD), cr)
+            if n.get("karte"):                           # 1.1.55: ganze Bot-Karte als ein Bild
+                kr = uia.CreateCacheRequest()            # der Karten-Rahmen steht nur in der Roh-Ansicht
+                kr.AddProperty(30011)
+                kr.AddProperty(30001)
+                kr.TreeFilter = uia.RawViewCondition
+                kz = el.FindFirstBuildCache(4, uia.CreatePropertyCondition(AUTO_ID, f"message-accessories-{n['id']}"), kr)
+                r = kz.CachedBoundingRectangle if kz else None
+                unten = r.bottom if r else 0
+                if r:                                    # „Diese Nachricht kannst nur du sehen · verwerfen“ nicht mit
+                    kr2 = uia.CreateCacheRequest()
+                    kr2.AddProperty(30005)
+                    kr2.AddProperty(30001)
+                    kr2.TreeFilter = uia.RawViewCondition
+                    alle = el.FindAllBuildCache(4, uia.CreateTrueCondition(), kr2)
+                    for i in range(alle.Length if alle else 0):
+                        x = alle.GetElement(i)
+                        nm, oy = str(x.CachedName or ""), x.CachedBoundingRectangle.top
+                        if len(nm) < 60 and oy > r.top + 24 and NUR_DU.search(nm):   # nicht die Beschriftung des Ganzen
+                            unten = min(unten, oy - 4)
+                karte_felder = [(r.left, r.top, r.right - r.left, unten - r.top)] if r and r.right - r.left >= 48 \
+                    and unten - r.top >= 32 else []
+                bilder = None
+            else:
+                bilder = el.FindAllBuildCache(4, uia.CreatePropertyCondition(TYP, T_BILD), cr)
             kand = []
             for i in range(bilder.Length if bilder else 0):
                 e = bilder.GetElement(i)
@@ -834,6 +898,8 @@ class Leser:
                 if not any(k[0] >= f[0] - 2 and k[1] >= f[1] - 2 and k[0] + k[2] <= f[0] + f[2] + 2
                            and k[1] + k[3] <= f[1] + f[3] + 2 for f in felder):
                     felder.append(k)
+            if n.get("karte"):
+                felder = karte_felder
             felder = sorted(felder, key=lambda k: (round(k[1] / 24), k[0]))[:emojis.ANHANG_PRO_NACHRICHT]
             if not felder:
                 continue
@@ -851,6 +917,8 @@ class Leser:
                 if st.shape[0] < h_ - 2 or st.shape[1] < b_ - 2 or not emojis.anhang_geladen(st):
                     stuecke = None
                     break
+                if n.get("karte"):
+                    st = _rand_weg(st)                   # rechts/unten leerer Discord-Hintergrund weg
                 stuecke.append(st.copy())
             if not stuecke:
                 emojis.anhang_fehlversuch(n["id"])
