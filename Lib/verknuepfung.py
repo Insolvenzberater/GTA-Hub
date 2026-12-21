@@ -22,7 +22,7 @@ def _soll():
     exe = sys.executable
     if exe.lower().endswith("python.exe"):
         exe = exe[:-10] + "pythonw.exe"
-    return exe, f'"{os.path.join(hier, "GTA-Hub.pyw")}"', hier, os.path.join(hier, "Lib", "GTA-Hub-Icon.ico")
+    return exe, f'"{os.path.join(hier, "GTA-Hub.pyw")}"', hier, os.path.join(hier, "Lib", "GTA-Hub-Symbol.ico")
 
 
 # --- Kennung (System.AppUserModel.ID) in die Verknüpfung schreiben -------------------------------------------------
@@ -86,10 +86,21 @@ def pflegen() -> str:
     da = os.path.exists(lnk)
     stimmt = da and os.path.normcase(l.TargetPath) == os.path.normcase(exe) and l.Arguments == args \
         and os.path.normcase(l.IconLocation) == os.path.normcase(ico + ",0")
-    desk = os.path.join(os.path.expanduser("~"), "Desktop", NAME)   # 1.1.8: Desktop-Verknüpfung bekommt das neue Logo
-    if os.path.exists(desk):
+    # 1.1.8: Desktop-Verknüpfung bekommt das neue Logo. 1.1.43: auch die an die Taskleiste angeheftete – dort holt
+    # Windows das Symbol her, solange der Hub angeheftet ist
+    angeheftet = os.path.join(os.environ.get("APPDATA", ""), r"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar")
+    andere = [os.path.join(os.path.expanduser("~"), "Desktop", NAME)]
+    try:
+        andere += [os.path.join(angeheftet, x) for x in os.listdir(angeheftet) if x.lower().endswith(".lnk")]
+    except OSError:
+        pass
+    for pfad in andere:
+        if not os.path.exists(pfad):
+            continue
         try:
-            d = sh.CreateShortcut(desk)
+            d = sh.CreateShortcut(pfad)
+            if "gta-hub.pyw" not in (d.Arguments or "").lower() and os.path.basename(pfad) != NAME:
+                continue                                  # fremdes Programm
             if os.path.normcase(d.IconLocation) != os.path.normcase(ico + ",0"):
                 d.IconLocation = ico + ",0"
                 d.Save()
