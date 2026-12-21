@@ -38,10 +38,10 @@ TOT = re.compile(r"\bwasted\b|\brespawn(ing)?\b|wiedereinstieg|\bverstorben\b|wi
 # Texterkennung liest die kleine Schrift manchmal falsch („Conflrm“) – darum etwas großzügig
 BESTAETIGEN = re.compile(r"^\s*(con[fl1i|]{1,3}r[mn]|confirm|best[äa]tig\w*|accept|annehmen|akzeptieren)\s*$", re.I)
 SPIEL_BEITRETEN = re.compile(r"^\s*(join\s+game|spiel\s+beitreten|beitreten|join)\s*$", re.I)
-OVERLAY = re.compile(r"game\s+invites|spieleinladungen|pending\s+invites|ausstehende", re.I)
+OVERLAY = re.compile(r"game\s+invites|spieleinladungen|pending\s+invites|offene\s+einladungen|ausstehende", re.I)
 # Rückfrage des Overlays: „Join …'s Game? Joining another session will end your current session.“
 RUECKFRAGE = re.compile(r"will\s+end\s+your\s+current\s+session|join\s+\S+\s*'?s\s+game|"
-                        r"beendet\s+deine\s+aktuelle\s+sitzung", re.I)
+                        r"aktuelle\s+sitzung\s+beendet|dem\s+spiel\s+von\s+.{1,40}beitreten", re.I)   # DE: Bilder 21.12.
 # Lobby (Bilder vom 21.12.): Menüpunkt „Ready to Play“ / „Bereit zum Spielen“, dazu rot „UNREADY“ / „NICHT BEREIT“
 BEREIT = re.compile(r"^\s*(ready\s+to\s+play|bereit\s+zum\s+spielen)\s*$", re.I)
 UNBEREIT = re.compile(r"^\s*(un\s*read\w*|not\s+ready|nicht\s+bereit)\s*$", re.I)   # „UNREAD“: Rand abgeschnitten
