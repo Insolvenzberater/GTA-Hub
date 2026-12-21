@@ -26,6 +26,7 @@ from .protokoll import protokoll
 from .sprache import ue
 from .karten import (CloudKachel, Griff, Karte, Kachel, Knopf, KontoKarte, ListenTafel, Navigation, ProfilKarte, Schalter, Taste,
                      TastenKachel, TastenTafel, Titelleiste, beschriften)
+from .ui import A, MODERN
 from .ui import (F, AKZENT_WAHL, chat_hintergrund, nacht_stil, Balken, Feld, Liste, MonitorAnsicht, StringFeld, Text, auswahl, dunkel, frage, hinweis, schrift,
                  zeilenhoehe)
 
@@ -688,7 +689,7 @@ def _chat_flaeche(ziel, ox, oy, w, h) -> None:
     pfad = QPainterPath()
     pfad.addRoundedRect(QRectF(ox + 1, oy + 1, w - 2, h - 2), 13, 13)
     p.setClipPath(pfad)
-    p.drawImage(int(ox), int(oy), verlauf_bild(w, h, (4, 22, 21), (0, 3, 5), 0.35))   # 1.1.23: dunkler
+    p.drawImage(int(ox), int(oy), verlauf_bild(w, h, A.CHAT[0], A.CHAT[1], 0.35))   # 1.1.29: je nach Thema
     p.end()
 
 
@@ -705,7 +706,7 @@ class ChatAnsicht(QTextBrowser):
         self.setStyleSheet(f"QTextBrowser {{ {chat_hintergrund()} color: #{F.TEXT}; padding: 8px; }}")
 
     def paintEvent(self, e) -> None:
-        if AKZENT_WAHL == "nacht":                        # 1.1.18: Verlauf als gedithertes Bild – keine Schlieren
+        if MODERN:                                        # 1.1.18: Verlauf als gedithertes Bild – keine Schlieren
             _chat_flaeche(self.viewport(), -self.viewport().x(), -self.viewport().y(), self.width(), self.height())
         super().paintEvent(e)
 
@@ -726,7 +727,7 @@ class StatusKarte(QWidget):
         self.setGeometry(int(x), int(y), int(w), int(h))
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setStyleSheet(f"StatusKarte {{ {chat_hintergrund()} }}")
-        self._nacht = AKZENT_WAHL == "nacht"
+        self._nacht = MODERN
         self.symbol = QLabel(self)
         self.symbol.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.symbol.setFont(schrift(22))
@@ -745,7 +746,7 @@ class StatusKarte(QWidget):
         self.balken.setFixedHeight(6)
         self.balken.setStyleSheet(f"QProgressBar {{ background: #{F.BG}; border: none; border-radius: 3px; }}"
                                   f"QProgressBar::chunk {{ border-radius: 3px; background: qlineargradient(x1:0, y1:0, x2:1, "
-                                  f"y2:0, {('stop:0 #14C5A0, stop:0.5 #15EBC6, stop:1 #98E0D6' if AKZENT_WAHL == 'nacht' else 'stop:0 #22D3EE, stop:0.5 #A78BFA, stop:1 #F472B6')}); }}")
+                                  f"y2:0, {(A.BALKEN if MODERN else 'stop:0 #22D3EE, stop:0.5 #A78BFA, stop:1 #F472B6')}); }}")
         rand = 22
         b = int(w) - 2 * rand
         hh = int(h)
@@ -846,16 +847,19 @@ class HubHinweis(QWidget):
         r = QRectF(1.5, 1.5, self.width() - 3, self.height() - 3)
         rund = min(12.0, r.height() / 2)
         g = QLinearGradient(0, r.top(), 0, r.bottom())
-        nacht = AKZENT_WAHL == "nacht"                   # 1.1.23: Nachtgrün statt Blau
-        g.setColorAt(0, QColor(6, 34, 32, 248) if nacht else QColor(32, 38, 49, 246))
-        g.setColorAt(1, QColor(1, 8, 10, 250) if nacht else QColor(16, 19, 26, 248))
+        nacht = MODERN                                   # 1.1.29: Farben des Themas (Nachtgrün oder Blau)
+        g.setColorAt(0, QColor(*A.HINWEIS[0], 248) if nacht else QColor(32, 38, 49, 246))
+        g.setColorAt(1, QColor(*A.HINWEIS[1], 250) if nacht else QColor(16, 19, 26, 248))
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QBrush(g))
         p.drawRoundedRect(r, rund, rund)
         rg = QLinearGradient(r.left(), 0, r.right(), 0)
         a1, a2 = (230, 170) if not self.hover else (120, 80)
-        rg.setColorAt(0, QColor(0x15, 0xEB, 0xC6, a1) if nacht else QColor(0x22, 0xD3, 0xEE, a1))
-        rg.setColorAt(1, QColor(0x0D, 0x8D, 0x6E, a2) if nacht else QColor(0x3B, 0x82, 0xF6, a2))
+        c1, c2 = QColor("#" + (A.H1 if nacht else "22D3EE")), QColor("#" + (A.H2 if nacht else "3B82F6"))
+        c1.setAlpha(a1)
+        c2.setAlpha(a2)
+        rg.setColorAt(0, c1)
+        rg.setColorAt(1, c2)
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.setPen(QPen(QBrush(rg), 1.6))
         p.drawRoundedRect(r, rund, rund)
@@ -864,8 +868,8 @@ class HubHinweis(QWidget):
             d = 18
             k = QRectF(12, (self.height() - d) / 2, d, d)
             kg = QLinearGradient(k.topLeft(), k.bottomRight())
-            kg.setColorAt(0, QColor("#15EBC6" if AKZENT_WAHL == "nacht" else "#22D3EE"))
-            kg.setColorAt(1, QColor("#0D8D6E" if AKZENT_WAHL == "nacht" else "#3B82F6"))
+            kg.setColorAt(0, QColor("#" + (A.H1 if MODERN else "22D3EE")))
+            kg.setColorAt(1, QColor("#" + (A.H2 if MODERN else "3B82F6")))
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QBrush(kg))
             p.drawEllipse(k)
@@ -1248,10 +1252,10 @@ class HubFenster(QWidget):
         for w in self.cr_karte_teile:
             w.setVisible(kanal.an() or karte.an())      # 19.12.: Karte (gtaweb) erst, wenn der Spiegel an ist
         geht = not crew.laeuft and bool(crew.link())
-        nacht = AKZENT_WAHL == "nacht"                    # 1.1.24: edel wie gewählte Felder, Abbrechen scharf rot
+        nacht = MODERN                                    # 1.1.24: edel wie gewählte Felder, Abbrechen scharf rot
         self.cr_beitreten.edel = nacht and geht
         self.cr_beitreten.scharf = nacht and crew.laeuft
-        self.cr_beitreten.farbe(("FCA5A5" if crew.laeuft else "A8EEE2") if nacht and (geht or crew.laeuft)
+        self.cr_beitreten.farbe(("FCA5A5" if crew.laeuft else A.TEXT_HELL) if nacht and (geht or crew.laeuft)
                                 else F.WEISS if geht or crew.laeuft else F.AUS,
                                 F.BTN_STOPP if crew.laeuft else F.BTN_BLAU if geht else F.BG2)
         self.cr_beitreten.setzen(ue("■  Abbrechen") if crew.laeuft else ue("🎮  Beitreten") if GROESSE == "klein"
@@ -1275,8 +1279,8 @@ class HubFenster(QWidget):
                               if crew.commend_laeuft else ue("● Bereit"))
         self.cr_status.farbe(F.TUERKIS if crew.laeuft or crew.commend_laeuft else F.GEDIMMT)
         c_geht = not crew.commend_laeuft and not crew.laeuft
-        self.cr_commend.edel = AKZENT_WAHL == "nacht" and c_geht
-        self.cr_commend.farbe(("A8EEE2" if AKZENT_WAHL == "nacht" else F.WEISS) if c_geht
+        self.cr_commend.edel = MODERN and c_geht
+        self.cr_commend.farbe((A.TEXT_HELL if MODERN else F.WEISS) if c_geht
                               else F.TUERKIS if crew.commend_laeuft else F.AUS,
                               F.BTN_BLAU if c_geht else F.BG2)
         self.cr_commend.setzen(ue("●  Liest …") if crew.commend_laeuft else ue("●  Sendet …") if kanal._commend
@@ -2503,6 +2507,16 @@ class HubFenster(QWidget):
                        fg=F.GEDIMMT, bg=F.BG2, ausrichtung="mitte", mitte=True)
             k.geklickt.connect(lambda n=name: self.hub.groesse_wechseln(n))
             self.es_groesse.append((k, name))
+        y += lab + seg_h + sp
+        # 1.1.29 (Wunsch 21.12.): Farbe des Hubs – Nachtgrün oder Blau (startet den Hub neu)
+        s.label(hx, y, hw2, ue("FARBE  ·  HUB STARTET NEU"))
+        self.es_thema = []
+        gw2 = (hw2 - 6) // 2
+        for i, (name, titel) in enumerate((("nacht", ue("Nachtgrün")), ("blau", ue("Blau")))):
+            k = s.text(hx + i * (gw2 + 6), y + lab, gw2 if i == 0 else hw2 - gw2 - 6, seg_h, titel, groesse=9,
+                       gewicht=700, fg=F.GEDIMMT, bg=F.BG2, ausrichtung="mitte", mitte=True)
+            k.geklickt.connect(lambda n=name: self.hub.thema_wechseln(n))
+            self.es_thema.append((k, name))
         y += lab + seg_h + sp
         s.label(hx, y, hw2, ue("CLOUD-SICHERUNG"))
         self.es_sich_text = s.text(hx, y + lab, hw2, 18, "", groesse=9, fg=F.GEDIMMT, mitte=True, kuerzen=True)
@@ -3775,10 +3789,10 @@ class HubFenster(QWidget):
         laeuft = gta.gta_da()
         self.gta_status.setzen(("●  " + ue("läuft")) if laeuft else ue("aus"))
         self.gta_status.farbe(F.GRUEN if laeuft else F.LEISE)
-        self.gta_an.edel = AKZENT_WAHL == "nacht" and not laeuft
-        self.gta_an.farbe(F.AUS if laeuft else ("A8EEE2" if AKZENT_WAHL == "nacht" else F.WEISS),
+        self.gta_an.edel = MODERN and not laeuft
+        self.gta_an.farbe(F.AUS if laeuft else (A.TEXT_HELL if MODERN else F.WEISS),
                           F.BG2 if laeuft else F.BTN_START)
-        ist_nacht = AKZENT_WAHL == "nacht"
+        ist_nacht = MODERN
         self.gta_zu.kraeftig = laeuft and not ist_nacht       # 1.1.18 Nachtgrün: dunkel mit scharfem rotem Rand
         self.gta_zu.scharf = laeuft and ist_nacht
         self.gta_zu.farbe(("FCA5A5" if ist_nacht else F.WEISS) if laeuft else F.AUS, ("9F2B33" if ist_nacht else "DC2626") if laeuft
@@ -4089,6 +4103,10 @@ class HubFenster(QWidget):
         self.es_k_erw.setzen(rechts=ue("{1} Werte", n) if n else "")
         sz = sicherung.zustand()
         self.es_k_hub.setzen(rechts=f"v{VERSION}  ·  {BREITE} × {HOEHE}")
+        for k, name in self.es_thema:
+            an = name == AKZENT_WAHL
+            k.setzen(("●  " if an else "") + (ue("Nachtgrün") if name == "nacht" else ue("Blau")))
+            k.farbe(F.ORANGE_HELL if an else F.TEXT, F.ORANGE_BG if an else F.BTN_NORM)
         for k, name in self.es_groesse:
             an = GROESSEN[name] == (BREITE, HOEHE)
             k.farbe(F.ORANGE_HELL if an else F.LEISE if groesse_passt(name) else F.AUS, F.ORANGE_BG if an else F.BG2)
@@ -4936,6 +4954,15 @@ class Hub(QObject):
             return
         self._upd_naechste = time.monotonic() + UPDATE_NOCHMAL
         threading.Thread(target=update.pruefen, daemon=True, name="Update-Prüfung").start()
+
+    def thema_wechseln(self, name: str) -> None:
+        """1.1.29: Farbe Nachtgrün/Blau merken und den Hub neu starten (die Farben werden beim Start geladen)."""
+        if name == AKZENT_WAHL:
+            return
+        ini.schreiben(pfade.daten("hub.ini"), "Hub", "Akzent", name)
+        protokoll(f"Farbe gewechselt: {name} – Hub startet neu")
+        self.info(ue("Farbe gewechselt – Hub startet neu …"), 2500)
+        self.neu_laden(nachgesehen=True)
 
     def groesse_wechseln(self, name: str) -> None:
         """Einstellungen -> Hub: Fenster in der neuen Größe neu aufbauen – Cashflow & Co. laufen weiter."""

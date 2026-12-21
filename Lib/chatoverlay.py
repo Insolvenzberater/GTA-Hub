@@ -29,9 +29,18 @@ from .sprache import ue
 # GTA-HUD-Farben (blau, grün, gelb, orange, lila, pink, türkis, rot) – je Name fest eine davon
 GTA_FARBEN = ("5DB6E5", "72CC72", "F0C850", "EA8E50", "9D86F0", "E0559F", "4DD0C4", "F06A6A")
 TUERKIS, BLAU, GELB, ORANGE, GRUEN, GRAU = "22D3EE", "3B82F6", "FBBF24", "F97316", "72CC72", "A3ADBA"
-PETROL, PETROL2 = "15EBC6", "0D8D6E"            # 1.1.27: Hub-Farben für die Karten über GTA
 OK1, OK2 = "6EE7A0", "15B886"                   # Erfolg: grün
 NEIN1, NEIN2 = "F87171", "B91C1C"               # nicht geklappt: rot
+# 1.1.29: Karten über GTA (Beitreten, Commend, Hinweise) in den Farben des Hub-Themas.
+# Nachtgrün: Petrol, Erfolg/Fehlschlag an Abzeichen und Titel. Blau: genau wie früher (Türkis -> Blau).
+from .ui import AKZENT_WAHL as _AW
+KARTE_NACHT = _AW == "nacht"
+if KARTE_NACHT:
+    PETROL, PETROL2 = "15EBC6", "0D8D6E"
+    KARTE_GLAS = ((6, 34, 32, 236), (1, 8, 10, 240))
+else:
+    PETROL, PETROL2 = TUERKIS, BLAU
+    KARTE_GLAS = ((30, 36, 46, 232), (12, 15, 21, 236))
 WEISS = "F5F7FA"
 GESUCH = "F5B642"                                # Wunsch 20.12.: Helfer-Gesuche (LF3 coke …) bernsteinfarben
 ERWAEHNUNG = "7FB2FF"                            # @Erwähnungen hellblau (Wunsch 13.12.) – Rand der Pille
@@ -2350,8 +2359,8 @@ class InfoMeldung(QWidget):
         r = QRectF(3 * s, 3 * s - heben, self.width() - 6 * s, self.height() - 6 * s)
         rund = 14 * s
         g = QLinearGradient(0, r.top(), 0, r.bottom())
-        g.setColorAt(0, QColor(6, 34, 32, 236))        # 1.1.27: Petrol-Glas wie der Hub
-        g.setColorAt(1, QColor(1, 8, 10, 240))
+        g.setColorAt(0, QColor(*KARTE_GLAS[0]))        # 1.1.29: Glas im Hub-Thema
+        g.setColorAt(1, QColor(*KARTE_GLAS[1]))
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QBrush(g))
         p.drawRoundedRect(r, rund, rund)
@@ -2514,18 +2523,22 @@ class CommendMeldung(QWidget):
             except Exception:
                 pass
         # 1.1.27: Karte immer Petrol-Türkis wie der Hub; Erfolg/Fehlschlag zeigen Abzeichen und Titel (grün/rot)
-        f1, f2 = PETROL, PETROL2
-        e1, e2 = (PETROL, PETROL2) if laedt else (OK1, OK2) if self.ok else (NEIN1, NEIN2)
+        if KARTE_NACHT:
+            f1, f2 = PETROL, PETROL2
+            e1, e2 = (PETROL, PETROL2) if laedt else (OK1, OK2) if self.ok else (NEIN1, NEIN2)
+        else:                                             # Blau: wie früher – Erfolg grün -> türkis, sonst grau
+            f1, f2 = (TUERKIS, BLAU) if laedt else (GRUEN, TUERKIS) if self.ok else ("8A94A3", "5B6472")
+            e1, e2 = f1, f2
 
         # Glas-Karte: dunkles Petrol, leicht durchscheinend, oben ein Hauch heller
         g = QLinearGradient(0, r.top(), 0, r.bottom())
-        g.setColorAt(0, QColor(6, 34, 32, 236))
-        g.setColorAt(1, QColor(1, 8, 10, 240))
+        g.setColorAt(0, QColor(*KARTE_GLAS[0]))
+        g.setColorAt(1, QColor(*KARTE_GLAS[1]))
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QBrush(g))
         p.drawRoundedRect(r, rund, rund)
         # sanfter Farbschein von links (nur bei Erfolg)
-        if not laedt:
+        if (not laedt) if KARTE_NACHT else self.ok:
             schein = QLinearGradient(r.left(), 0, r.left() + r.width() * 0.6, 0)
             schein.setColorAt(0, farbe_a(e1, 46 if self.ok else 34))
             schein.setColorAt(1, farbe_a(e1, 0))
@@ -2534,7 +2547,7 @@ class CommendMeldung(QWidget):
         # Rahmen mit Farbverlauf
         rg = QLinearGradient(r.left(), 0, r.right(), 0)
         rg.setColorAt(0, farbe_a(f1, 235))
-        rg.setColorAt(1, farbe_a(f2, 200))
+        rg.setColorAt(1, farbe_a(f2, 200 if KARTE_NACHT or self.ok else 150))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.setPen(QPen(QBrush(rg), max(1.5, 2.0 * s)))
         p.drawRoundedRect(r, rund, rund)
@@ -2583,7 +2596,9 @@ class CommendMeldung(QWidget):
         fk, ft = gta_schrift(25 * s, "kopf"), gta_schrift(17 * s, "fett")
         titel = QFontMetricsF(fk).elidedText(self.titel.upper(), Qt.TextElideMode.ElideRight, platz)
         text = QFontMetricsF(ft).elidedText(self.text, Qt.TextElideMode.ElideRight, platz)
-        tk = _T(x, r.center().y() - 3 * s, titel, fk, WEISS, verlauf=e1)
+        tk = _T(x, r.center().y() - 3 * s, titel, fk, WEISS,
+                verlauf=e1 if KARTE_NACHT or self.ok or laedt else None)
         text_malen(p, tk, s, 0.8)
-        schrift(p, x, r.center().y() + 21 * s, text, ft, "D5E8E4")
+        schrift(p, x, r.center().y() + 21 * s, text, ft,
+                "D5E8E4" if KARTE_NACHT else "D5DBE3" if self.ok or laedt else GRAU)
         p.end()

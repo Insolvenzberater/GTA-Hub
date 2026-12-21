@@ -66,6 +66,39 @@ if AKZENT_WAHL == "nacht":                     # Nachtgrün: neutrales Tiefschwa
     F.ORANGE_BG, F.ORANGE_HELL = "085248", "A8EEE2"
     F.GEDIMMT, F.LEISE, F.AUS = "8AA5A0", "6A8580", "47605C"
     F.TEXT = "E4EFEC"
+elif AKZENT_WAHL == "blau":                    # 1.1.29: Blau wie die Töne-Karte – tiefes Nachtblau, Türkis -> Blau
+    F.BG, F.BG2, F.LINIE, F.AKTIV = "05070C", "0B0F18", "151C2A", "18233A"
+    F.BTN_NORM = "22262E"   # wenig Sättigung: neutrale Knöpfe bleiben schwarz statt „gewählt“
+    F.TUERKIS, F.TUERKIS_BG = "22D3EE", "0B2A3A"
+    F.BLAU, F.BLAU_BG, F.BLAU_HELL = "60A5FA", "112A4E", "BAE6FD"
+    F.BTN_BLAU = "1D4ED8"
+    F.ORANGE_BG, F.ORANGE_HELL = "112A4E", "BAE6FD"      # gewählte Felder blau statt braun
+    F.GEDIMMT, F.LEISE, F.AUS = "8C96A8", "6B7589", "485164"
+    F.TEXT = "E5E9F1"
+
+MODERN = AKZENT_WAHL in ("nacht", "blau")     # 1.1.29: beide aktuellen Themen teilen Aufbau und Stil, nur die Farben
+
+
+class A:
+    """1.1.29: Akzentfarben der modernen Themen. nacht = Petrol-Smaragd, blau = Türkis -> Blau (wie die Töne-Karte)."""
+    if AKZENT_WAHL == "blau":
+        H1, H2 = "22D3EE", "3B82F6"                       # hell / zweite Farbe (Verläufe, Abzeichen, Ringe)
+        RGB = (34, 211, 238)                              # H1 als Zahlen (feine Ränder, Hover-Hauch)
+        TEXT_HELL = "BAE6FD"                              # Schrift auf gewählten/edlen Knöpfen
+        WAHL, WAHL_H = ((13, 38, 72), (5, 14, 32)), ((18, 50, 92), (8, 20, 44))     # Füllung gewählter Knöpfe
+        OLED, OLED_H = (2, 5, 10), (8, 16, 32)                                       # neutrale Knöpfe
+        CHAT = ((8, 17, 32), (1, 3, 8))                                              # Chat-Fläche im Hub
+        HINWEIS = ((14, 24, 42), (4, 7, 14))                                         # Hover-Hinweise
+        BALKEN = "stop:0 #22D3EE, stop:0.5 #38BDF8, stop:1 #3B82F6"
+    else:
+        H1, H2 = "15EBC6", "0D8D6E"
+        RGB = (21, 235, 198)
+        TEXT_HELL = "A8EEE2"
+        WAHL, WAHL_H = ((5, 49, 44), (2, 22, 24)), ((8, 62, 56), (3, 30, 30))
+        OLED, OLED_H = (1, 6, 8), (4, 24, 24)
+        CHAT = ((4, 22, 21), (0, 3, 5))
+        HINWEIS = ((6, 34, 32), (1, 8, 10))
+        BALKEN = "stop:0 #14C5A0, stop:0.5 #15EBC6, stop:1 #98E0D6"
 
 
 GEWICHT = {400: QFont.Weight.Normal, 600: QFont.Weight.DemiBold, 700: QFont.Weight.Bold, 800: QFont.Weight.ExtraBold}
@@ -112,12 +145,14 @@ QToolTip {{ background: #{F.BG2}; color: #{F.TEXT}; border: 1px solid #{F.BTN_NO
 """
 NACHT_ERSATZ = (("#1E2128", "#030605"), ("#33363F", "#18261F"), ("#3F6F86", "#2F6B52"), ("#18232A", "#04100B"),
                 ("#191B21", "#030605"), ("#262931", "#16221D"))
+BLAU_ERSATZ = (("#1E2128", "#04060B"), ("#33363F", "#1A2335"), ("#3F6F86", "#2F5C8A"), ("#18232A", "#060B16"),
+               ("#191B21", "#04060B"), ("#262931", "#182030"))
 
 
 def nacht_stil(stil: str) -> str:
     """OLED-Nachtgrün: graue Felder in Stilvorlagen schwarz, Rahmen mit Hauch Grün (sonst unverändert)."""
-    if AKZENT_WAHL == "nacht":
-        for _alt, _neu in NACHT_ERSATZ:
+    if MODERN:
+        for _alt, _neu in (NACHT_ERSATZ if AKZENT_WAHL == "nacht" else BLAU_ERSATZ):
             stil = stil.replace(_alt, _neu)
     return stil
 
@@ -125,13 +160,16 @@ def nacht_stil(stil: str) -> str:
 GRUND_STIL = nacht_stil(GRUND_STIL)
 GRUND_STIL += ("QLineEdit:disabled { color: #3E4844; background: #050807; border: 1px dashed rgba(255, 255, 255, 30); }"
                if AKZENT_WAHL == "nacht" else
+               "QLineEdit:disabled { color: #414A5C; background: #05070C; border: 1px dashed rgba(255, 255, 255, 30); }"
+               if AKZENT_WAHL == "blau" else
                "QLineEdit:disabled { color: #4A515C; background: #15181E; border: 1px dashed rgba(255, 255, 255, 30); }")
 
 
 def chat_hintergrund() -> str:
     """1.1.12: Fläche des Crew-Chats im Hub – bei Nachtgrün fast schwarz mit sanftem Verlauf und feinem Rand."""
-    if AKZENT_WAHL == "nacht":
-        return "background: transparent; border: 1.5px solid rgba(21, 235, 198, 140); border-radius: 14px;"
+    if MODERN:
+        r, g, b = A.RGB
+        return f"background: transparent; border: 1.5px solid rgba({r}, {g}, {b}, 140); border-radius: 14px;"
     return f"background: #{F.BG2}; border: none; border-radius: 6px;"
 
 
