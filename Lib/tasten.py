@@ -20,6 +20,9 @@ Eingabe-Sperre (solange Cashflow im Tastatur-Modus, ein GTA-Start oder Arena-Gri
   (Windows-eigene Sperre; die Hooks sehen die Tasten trotzdem). Strg+Alt+Entf geht immer.
 """
 import ctypes
+import os
+import subprocess
+import sys
 import threading
 import time
 from ctypes import wintypes
@@ -99,6 +102,13 @@ class Kuerzel:
         self.rad = None            # aktion(delta) – Mausrad, solange rad_an (Crew-Eingabe offen)
         self.rad_an = False
         self.rad_frei = None       # rad_frei(x, y) -> True: Rad NICHT abfangen (z. B. Maus über der Karte bei T)
+        # 1.1.34 (Wunsch 22.12.: ruckelig): M3 im eigenen Mini-Prozess (Lib/maushelfer.py) – sonst lief jede
+        # Mausbewegung in GTA durch Python im Hub und wartete, wenn der Hub gerade rechnete
+        self._helfer = None        # subprocess.Popen
+        self._helfer_bereit = False
+        self._helfer_an = None     # zuletzt an den Helfer gemeldet: Makros an?
+        self._helfer_starts = 0
+        self._helfer_lock = threading.Lock()
 
     def neu(self, taste: str, aktion, bedingung=None, mods=(), auch_gesperrt=False) -> None:
         """taste z. B. "F1" oder "T", mods z. B. ("shift",). aktion läuft in einem eigenen Thread.
@@ -127,16 +137,102 @@ class Kuerzel:
             self._posten(WM_APP_MAUS_AN)
 
     def _maus_noetig(self) -> bool:
-        return self.gesperrt or (self.gta_vorne and self.m3 is not None) or (self.rad_an and self.rad is not None)
+        return self.gesperrt or (self.gta_vorne and self.m3 is not None and not self._helfer_bereit) \
+            or (self.rad_an and self.rad is not None)
+
+    # --- 1.1.34: M3-Helfer (eigener Prozess) -------------------------------------------------------------------
+    HELFER_STARTS_MAX = 5
+
+    def helfer_starten(self) -> bool:
+        """Mini-Prozess für M3 starten. False = ging nicht -> der Hook im Hub übernimmt wie bisher."""
+        with self._helfer_lock:
+            if self._helfer is not None and self._helfer.poll() is None:
+                return True
+            if self._helfer_starts >= self.HELFER_STARTS_MAX:
+                return False
+            self._helfer_starts += 1
+            exe = sys.executable
+            if exe.lower().endswith("python.exe") and os.path.exists(exe[:-10] + "pythonw.exe"):
+                exe = exe[:-10] + "pythonw.exe"
+            skript = os.path.join(os.path.dirname(os.path.abspath(__file__)), "maushelfer.py")
+            try:
+                self._helfer = subprocess.Popen([exe, "-I", "-S", skript, hex(winapi.MARKE)], stdin=subprocess.PIPE,
+                                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                                creationflags=subprocess.CREATE_NO_WINDOW, close_fds=True)
+            except OSError as e:
+                protokoll(f"Maus-Helfer: Start ging nicht ({e!r}) – M3 läuft wie bisher im Hub")
+                self._helfer = None
+                return False
+            self._helfer_an = None
+            threading.Thread(target=self._helfer_lesen, args=(self._helfer,), name="Maus-Helfer", daemon=True).start()
+            return True
+
+    def _helfer_lesen(self, proc) -> None:
+        try:
+            for zeile in proc.stdout:
+                t = zeile.decode("utf-8", "replace").strip()
+                if t == "bereit":
+                    self._helfer_bereit = True
+                    self._helfer_an = None
+                    self.m3_an_setzen(self._m3_an_wunsch)
+                    self._posten(WM_APP_MAUS_AN)               # Hub-eigenen Maus-Hook für M3 aushängen
+                    protokoll(f"Maus-Helfer bereit (PID {proc.pid}) – M3 läuft außerhalb des Hubs")
+                elif t == "m3":
+                    self._m3_gedrueckt()
+        except Exception:
+            pass
+        if self._helfer is proc:                               # Helfer weg: Hub übernimmt wieder
+            self._helfer_bereit = False
+            self._posten(WM_APP_MAUS_AN)
+            if not getattr(self, "_endet", False):
+                protokoll("Maus-Helfer beendet – M3 läuft wieder im Hub")
+                threading.Timer(3.0, self.helfer_starten).start()
+
+    _m3_an_wunsch = False
+
+    def m3_an_setzen(self, an: bool) -> None:
+        """Makros an/aus an den Helfer melden (er nimmt M3 nur dann und nur mit GTA vorne)."""
+        self._m3_an_wunsch = bool(an) and self.m3 is not None
+        p = self._helfer
+        if p is None or not self._helfer_bereit or self._helfer_an == self._m3_an_wunsch:
+            return
+        try:
+            p.stdin.write(b"an 1\n" if self._m3_an_wunsch else b"an 0\n")
+            p.stdin.flush()
+            self._helfer_an = self._m3_an_wunsch
+        except OSError:
+            pass
+
+    def _m3_gedrueckt(self) -> None:
+        if not self.m3 or self.gesperrt:
+            return
+        aktion, _g, bedingung = self.m3
+        try:
+            frei = bedingung is None or bedingung()
+        except Exception:
+            frei = False
+        if frei:
+            threading.Thread(target=self._ausfuehren, args=(aktion,), name="M3", daemon=True).start()
+        else:
+            protokoll("M3: übersprungen – ein Skript läuft gerade")
 
     def starten(self) -> None:
         threading.Thread(target=self._schleife, name="Tastatur-Hook", daemon=True).start()
         self._bereit.wait(3)
+        if self.m3 is not None:
+            self.helfer_starten()
 
     def neu_einhaengen(self) -> None:
         self._posten(WM_APP_NEU)
 
     def beenden(self) -> None:
+        self._endet = True
+        p = self._helfer
+        if p is not None:
+            try:
+                p.stdin.close()                                    # Helfer beendet sich, sobald seine Eingabe endet
+            except OSError:
+                pass
         self._posten(0x0012)                                       # WM_QUIT
 
     def _posten(self, msg: int) -> None:
@@ -275,7 +371,7 @@ class Kuerzel:
                     self.rad(ctypes.c_short((info.mouseData >> 16) & 0xFFFF).value)
                     return 1
                 # Wunsch 21.12.: Instant Stop wieder auf M3 (mittlere Maustaste) – Maustaste 4 ist wieder frei
-                x1 = wparam in (WM_MBUTTONDOWN, WM_MBUTTONUP)
+                x1 = wparam in (WM_MBUTTONDOWN, WM_MBUTTONUP) and not self._helfer_bereit   # sonst: Helfer
                 if x1 and wparam == WM_MBUTTONDOWN and self.m3 and self.m3[1]():
                     aktion, _g, bedingung = self.m3
                     self._m3_unten = True

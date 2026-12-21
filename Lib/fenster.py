@@ -25,7 +25,7 @@ from .chatoverlay import CommendMeldung, InfoMeldung, KartenGriff, KartenHalter,
 from .protokoll import protokoll
 from .sprache import ue
 from .karten import (CloudKachel, Griff, Karte, Kachel, Knopf, KontoKarte, ListenTafel, Navigation, ProfilKarte, Schalter, Taste,
-                     TastenKachel, TastenTafel, Titelleiste, beschriften)
+                     TastenKachel, TastenTafel, Titelleiste, beschriften, glyphe, symbol_schrift)
 from .ui import A, MODERN
 from .ui import (F, AKZENT_WAHL, chat_hintergrund, nacht_stil, Balken, Feld, Liste, MonitorAnsicht, StringFeld, Text, auswahl, dunkel, frage, hinweis, schrift,
                  zeilenhoehe)
@@ -555,7 +555,11 @@ class Seite(QWidget):
     def titel(self, text, unter, akzent, zurueck=None) -> None:
         """Seitenkopf: Akzentstrich, Titel, eine Zeile darunter. zurueck = (Text, Seite) -> „‹ Text“ rechts oben."""
         strich = Text(self, CX - 14 - self.OX, OBEN + 6, 4, 38, "")
-        strich.setStyleSheet(f"background: #{akzent}; border-radius: 2px;")
+        if MODERN:                                       # 1.1.34: auf jeder Seite derselbe Strich im Farbverlauf
+            strich.setStyleSheet(f"background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #{A.H1}, "
+                                 f"stop:1 #{A.H2}); border-radius: 2px;")
+        else:
+            strich.setStyleSheet(f"background: #{akzent}; border-radius: 2px;")
         t = self.text(CX, OBEN, CW, None, text, groesse=18, gewicht=800, fg=F.TEXT)
         self.text(CX, OBEN + t.height(), CW - 180, None, unter, groesse=9, fg=F.GEDIMMT)
         if zurueck:
@@ -766,7 +770,10 @@ class StatusKarte(QWidget):
         if st == self._stand:
             return
         self._stand = st
-        self.symbol.setText(symbol)
+        g = glyphe(symbol) if MODERN else ""           # 1.1.34: klares Symbol statt Emoji
+        self.symbol.setFont(symbol_schrift(30) if g else schrift(22))
+        self.symbol.setStyleSheet(f"color: #{A.H2};" if g else "")
+        self.symbol.setText(g or symbol)
         self.text.setText(text)
         self.text.setStyleSheet(f"color: #{farbe};")
         self.unter.setText(unter)
@@ -1939,7 +1946,7 @@ class HubFenster(QWidget):
                                ue("Cashflow über einen virtuellen Xbox-Controller statt der Tastatur"))
         self.sk_pad.geklickt.connect(self.hub.controller_klick)
         y += 22 + kh + je(22, 36)
-        s.label(CX, y, GW, ue("🚧  BAUSTELLE"))
+        s.label(CX, y, GW, ue("🚧  BAUSTELLE").replace("🚧", "").strip() if MODERN else ue("🚧  BAUSTELLE"))
         self.sk_arena = s.kachel(X1, y + 22, SP, kh, ue("Arena-Grind"), "🏟️", F.VIOLETT,
                                  ue("AP farmen mit 2–3 Accounts"))
         self.sk_arena.geklickt.connect(lambda: self.seite_zeigen("arena"))
@@ -2014,7 +2021,7 @@ class HubFenster(QWidget):
         sw = je(44, 64)
         self.btn_afk = s.knopf(X1, y + 18, SP, ue("▶  AFK-Cashflow"), F.BG2, F.AUS, h, 11)
         self.btn_einmal = s.knopf(X2, y + 18, SP - sw - 6, ue("💸  Einmal einsammeln"), F.BG2, F.AUS, h, je(10, 11))
-        self.btn_selbst = s.knopf(X2 + SP - sw, y + 18, sw, "✋", F.VIOLETT_BG, F.VIOLETT_HELL, h, 14)
+        self.btn_selbst = s.knopf(X2 + SP - sw, y + 18, sw, "✋", F.BG2, F.TEXT, h, 11 if MODERN else 14)
         self.btn_selbst.setToolTip(ue("Selbst eingesammelt – nur die Zeit merken und erinnern, wenn wieder fällig"))
         self.btn_fenster_afk = s.knopf(X3, y + 18, SP, "", F.BG2, F.AUS, h, je(9, 10))
         self.btn_afk.geklickt.connect(lambda: self.hub.start_modus_klick("afk"))
@@ -2033,12 +2040,10 @@ class HubFenster(QWidget):
         self.btn_personal.geklickt.connect(lambda: self.hub.manuell_klick("personal"))
         self.btn_safes.geklickt.connect(lambda: self.hub.manuell_klick("safes"))
         # Anti-AFK-Abstand (18.12.): Dropdown rechts in derselben Reihe
-        self.cf_afk_box = s.text(X3, ym, SP, hm, "", bg=F.BG2)
-        self.cf_afk_wahl = s.text(X3 + 10, ym, SP - 36, hm, "", groesse=je(9, 10), gewicht=600, fg=F.TEXT, bg=F.BG2,
-                                  kuerzen=True, mitte=True)
-        cf_pfeil = s.text(X3 + SP - 26, ym, 18, hm, "▾", groesse=11, fg=F.GEDIMMT, bg=F.BG2, ausrichtung="mitte",
-                          mitte=True)
-        for w in (self.cf_afk_box, self.cf_afk_wahl, cf_pfeil):
+        # 1.1.34: ein einziges Auswahlfeld wie „Quelle“ (vorher drei Teile mit eigenem Kästchen für den Pfeil)
+        self.cf_afk_wahl = self.cf_afk_box = s.knopf(X3, ym, SP, "", F.BG2, F.TEXT, hm, je(9, 10))
+        self.cf_afk_wahl.pfeil = True
+        for w in (self.cf_afk_wahl,):
             w.geklickt.connect(self.cashflow_afk_menue)
             w.setToolTip(ue("Anti-AFK-Abstand. Bis 90 s geht GTA dazwischen in den Hintergrund, darüber bleibt "
                             "GTA vorne (im Hintergrund wirft GTA dich nach ~90 s raus)"))
@@ -3913,7 +3918,8 @@ class HubFenster(QWidget):
         self.btn_einmal.farbe(F.WEISS if einmal_geht else F.BLAU if l_einmal else F.AUS,
                               F.BTN_BLAU if einmal_geht else F.BG2)
         self.btn_einmal.setzen(ue("●  Sammelt ein …") if l_einmal else ue("💸  Einmal einsammeln"))
-        self.btn_selbst.farbe(F.VIOLETT_HELL if not lauf else F.AUS, F.VIOLETT_BG if not lauf else F.BG2)
+        self.btn_selbst.farbe((F.TEXT if MODERN else F.VIOLETT_HELL) if not lauf else F.AUS,
+                              F.BG2 if MODERN or lauf else F.VIOLETT_BG)
         f_geht = cashflow.modus == "tastatur" and not lauf and bool(gtafenster.ziel())
         an = cashflow.fenster_beim_afk
         self.btn_fenster_afk.setzen(ue("🖥  Fenster beim AFK: {1}", ue("an") if an else ue("aus")))
@@ -4104,10 +4110,16 @@ class HubFenster(QWidget):
         self.es_k_erw.setzen(rechts=ue("{1} Werte", n) if n else "")
         sz = sicherung.zustand()
         self.es_k_hub.setzen(rechts=f"v{VERSION}  ·  {BREITE} × {HOEHE}")
+        gemerkt = self.hub.thema_gemerkt()                # 1.1.34: gewählt, aber der Neustart wartet noch
         for k, name in self.es_thema:
             an = name == AKZENT_WAHL
-            k.setzen(("●  " if an else "") + (ue("Nachtgrün") if name == "nacht" else ue("Blau")))
-            k.farbe(F.ORANGE_HELL if an else F.TEXT, F.ORANGE_BG if an else F.BTN_NORM)
+            titel = ue("Nachtgrün") if name == "nacht" else ue("Blau")
+            if name == gemerkt and not an:
+                k.setzen("◌  " + titel + "  ·  " + ue("beim Neustart"))
+                k.farbe(F.ORANGE_HELL, F.BTN_NORM)
+            else:
+                k.setzen(("●  " if an else "") + titel)
+                k.farbe(F.ORANGE_HELL if an else F.TEXT, F.ORANGE_BG if an else F.BTN_NORM)
         for k, name in self.es_groesse:
             an = GROESSEN[name] == (BREITE, HOEHE)
             k.farbe(F.ORANGE_HELL if an else F.LEISE if groesse_passt(name) else F.AUS, F.ORANGE_BG if an else F.BG2)
@@ -4377,6 +4389,7 @@ class Hub(QObject):
             self.kanal_overlay()
             self.minimap_takt()
             self.update_takt()
+            self._thema_takt()                   # 1.1.34: gemerkte Farbe, sobald nichts mehr läuft
             sicherung.takt()                     # Wunsch 19.12.: Daten in den Drive-Ordner spiegeln
         except Exception as e:
             protokoll(f"Anzeige: Fehler {e!r}")
@@ -4960,14 +4973,44 @@ class Hub(QObject):
         self._upd_naechste = time.monotonic() + UPDATE_NOCHMAL
         threading.Thread(target=update.pruefen, daemon=True, name="Update-Prüfung").start()
 
+    def thema_gemerkt(self) -> str:
+        """Farbe, die in hub.ini steht (gilt ab dem nächsten Start)."""
+        try:
+            return ini.lesen(pfade.daten("hub.ini"), "Hub", "Akzent", AKZENT_WAHL)
+        except Exception:
+            return AKZENT_WAHL
+
     def thema_wechseln(self, name: str) -> None:
-        """1.1.29: Farbe Nachtgrün/Blau merken und den Hub neu starten (die Farben werden beim Start geladen)."""
-        if name == AKZENT_WAHL:
-            return
+        """1.1.29: Farbe Nachtgrün/Blau merken und den Hub neu starten (die Farben werden beim Start geladen).
+        1.1.34 (21.12.: „bei ihm geht das Farbe wechseln nicht“): Läuft gerade Cashflow & Co., darf der Hub nicht neu
+        starten – vorher stand dann nur kurz ein Hinweis da und es sah aus, als ginge es nicht. Jetzt: gemerkt, der Knopf
+        zeigt „beim Neustart“, und der Hub startet von selbst neu, sobald nichts mehr läuft."""
+        pfade.daten_anlegen()
         ini.schreiben(pfade.daten("hub.ini"), "Hub", "Akzent", name)
+        if name == AKZENT_WAHL:                          # zurück zur laufenden Farbe: nichts zu tun
+            self._thema_neustart = False
+            self.fenster.aktualisieren()
+            return
+        if not self._neustart_frei():
+            self._thema_neustart = True
+            protokoll(f"Farbe gewählt: {name} – Neustart, sobald nichts mehr läuft")
+            self.info(ue("Farbe gemerkt – der Hub startet neu, sobald Cashflow & Co. fertig sind"), 4000)
+            self.fenster.aktualisieren()
+            return
         protokoll(f"Farbe gewechselt: {name} – Hub startet neu")
         self.info(ue("Farbe gewechselt – Hub startet neu …"), 2500)
         self.neu_laden(nachgesehen=True)
+
+    def _neustart_frei(self) -> bool:
+        return not (cashflow.aktiv() or gtastart.laeuft or makros.laeuft or arenagrind.laeuft() or antisave.aktiv()
+                    or gtaeinstellungen.geaendert or crew.laeuft or kanal.sendet)
+
+    def _thema_takt(self) -> None:
+        if getattr(self, "_thema_neustart", False) and self._neustart_frei():
+            self._thema_neustart = False
+            if self.thema_gemerkt() != AKZENT_WAHL:
+                protokoll("Farbe: nichts läuft mehr – Hub startet jetzt neu")
+                self.neu_laden(nachgesehen=True)
 
     def groesse_wechseln(self, name: str) -> None:
         """Einstellungen -> Hub: Fenster in der neuen Größe neu aufbauen – Cashflow & Co. laufen weiter."""

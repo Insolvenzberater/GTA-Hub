@@ -487,8 +487,65 @@ def _namen_gleich(a: str, b: str) -> bool:
     return bool(na) and na == re.sub(r"[\W_]+", "", (b or "").lower())
 
 
+# 1.1.34 (Wunsch 22.12.: im Chat stand der Discord-Name): Auf HeistTeams soll man sich wie in Rockstar nennen – Pflicht ist
+# es nicht. Unten links zeigt Discord aber den Anzeigenamen, im Kanal steht ggf. ein anderer (Server-Name).
+# Dann erkannte der Hub die eigenen Nachrichten nicht: die blasse „wird gesendet“-Nachricht blieb 25 s stehen, die echte
+# kam daneben, und es gab einen Ton für die eigene Nachricht. Jetzt zählen als „ich“: der Discord-Name, der
+# Rockstar-Name und jeder Name, unter dem eine gerade abgeschickte Nachricht im Kanal auftaucht (gelernt, gespeichert).
+ICH_NAMEN_MAX = 6
+_ich_gelernt = None            # [Name, …] aus hub.ini [Crew] IchNamen
+_rockstar = ("", -1.0)         # (Name, wann gelesen)
+
+
+def rockstar_name() -> str:
+    """Eigener Rockstar-Name (Konten / Launcher) – 30 s gemerkt, das Lesen kostet."""
+    global _rockstar
+    if zeit.jetzt() - _rockstar[1] > 30000 or _rockstar[1] < 0:
+        try:
+            _rockstar = ((crew.eigener_name() or "").strip(), zeit.jetzt())
+        except Exception:
+            _rockstar = ("", zeit.jetzt())
+    return _rockstar[0]
+
+
+def _gelernt() -> list:
+    global _ich_gelernt
+    if _ich_gelernt is None:
+        w = ini.lesen(crew.INI, "Crew", "IchNamen", "")
+        _ich_gelernt = [x for x in w.split("|") if x.strip()][:ICH_NAMEN_MAX]
+    return _ich_gelernt
+
+
+def ich_lernen(name: str) -> None:
+    """Unter diesem Namen stand gerade die eigene, abgeschickte Nachricht im Kanal -> künftig „ich“."""
+    name = (name or "").strip()
+    if not name or von_mir({"autor": name}):
+        return
+    neu = ([name] + _gelernt())[:ICH_NAMEN_MAX]
+    _gelernt()[:] = neu
+    try:
+        pfade.daten_anlegen()
+        ini.schreiben(crew.INI, "Crew", "IchNamen", "|".join(neu))
+    except Exception:
+        pass
+    protokoll(f"Kanal: „{name}“ bist du (deine Nachricht kam unter diesem Namen an)")
+
+
+def ich_namen() -> list:
+    return [x for x in (ich, rockstar_name(), *_gelernt()) if x]
+
+
 def von_mir(n: dict) -> bool:
-    return bool(ich) and _namen_gleich(n.get("autor", ""), ich)
+    a = n.get("autor", "")
+    return bool(a) and any(_namen_gleich(a, x) for x in ich_namen())
+
+
+def anzeige_name(n: dict) -> str:
+    """Name im Chat (Overlay/Hub): eigene Nachrichten mit dem Rockstar-Namen, sonst wie im Kanal."""
+    a = (n.get("autor") or "").strip()
+    if a and von_mir(n):
+        return rockstar_name() or a
+    return a
 
 
 # Wunsch 20.12.: Helfer-Gesuche erkennen. Aus dem echten Kanal-Verlauf (20.12., 124 Nachrichten): fast immer
@@ -519,12 +576,13 @@ def sucht_hilfe(n: dict) -> bool:
 
 def an_mich(n: dict) -> bool:
     """Wunsch 20.12.: Nachricht erwähnt dich (@Name) oder antwortet auf dich (für den markanteren Chat-Ton)."""
-    if not ich or von_mir(n):
+    namen = ich_namen()
+    if not namen or von_mir(n):
         return False
     wer = (n.get("antwort") or "").split(" ", 1)[0]
-    if wer.startswith("@") and _namen_gleich(wer[1:], ich):
+    if wer.startswith("@") and any(_namen_gleich(wer[1:], x) for x in namen):
         return True
-    return any(w.startswith("@") and _namen_gleich(w[1:], ich)
+    return any(w.startswith("@") and any(_namen_gleich(w[1:], x) for x in namen)
                for z in (n.get("text") or []) for w in z.split())
 
 
@@ -1527,7 +1585,7 @@ def als_html(nachrichten: list, farben: dict, letzte: int = 0) -> str:
         if n.get("antwort"):
             bloecke.append((f'color:#{farben["antwort"]}', f'↪ {html.escape(emojis.ersetzen(n["antwort"]))}'))
         if n.get("autor"):
-            bloecke.append(("", f'<span style="color:#{farben["autor"]};font-weight:700">{html.escape(n["autor"])}</span>'
+            bloecke.append(("", f'<span style="color:#{farben["autor"]};font-weight:700">{html.escape(anzeige_name(n))}</span>'
                                 f'&nbsp;&nbsp;<span style="color:#{farben["zeit"]}">{html.escape(n["zeit"])}</span>'))
         for z in n.get("text", []):
             bloecke.append((f'color:#{farben["einladung"] if z.startswith("🎮") else farben["text"]}',

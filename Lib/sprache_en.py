@@ -1127,6 +1127,8 @@ EN.update({
     'GTA hat nicht reagiert – bitte selbst in Discord „Beitreten“ klicken': 'GTA did not react – please click “Join” in Discord yourself',
     'GTA hat nicht reagiert': 'GTA did not react',
     'EIGENE': 'YOUR OWN',
+    'beim Neustart': 'on restart',
+    'Farbe gemerkt – der Hub startet neu, sobald Cashflow & Co. fertig sind': 'Colour saved – the hub restarts as soon as Cashflow & co. are done',
     'GTA meldet einen Fehler: {1}': 'GTA reports an error: {1}',
     'GTA: {1}': 'GTA: {1}',
     'GTA betritt die Crew-Lobby …': 'GTA is joining the crew lobby …',

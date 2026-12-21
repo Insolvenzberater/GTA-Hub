@@ -336,7 +336,8 @@ def main() -> int:
     def hook_wache():
         """Makro-Tasten auch dann, wenn GTA nach dem Hub startet (GTAs Hook kommt sonst zuerst dran)."""
         aktiv = winapi.gta_aktiv()
-        k.gta_vorne_setzen(aktiv)                # Maus-Hook (M4) nur, solange GTA vorne ist
+        k.gta_vorne_setzen(aktiv)                # Maus-Hook (M3) nur, solange GTA vorne ist (und kein Helfer läuft)
+        k.m3_an_setzen(makros.aktiv)             # 1.1.34: M3-Helfer (eigener Prozess) – Makros an/aus
         if aktiv and not war_aktiv[0]:
             k.neu_einhaengen()
             protokoll("Tastatur-Hook neu eingehängt (GTA ist aktiv geworden)")

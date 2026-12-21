@@ -536,8 +536,11 @@ class ChatOverlay(QWidget):
         if not text:
             return
         self._warte_nr += 1
-        autor = next((x.get("autor", "") for x in reversed(self._n) if kanal.von_mir(x)), "") or kanal.ich or ue("Du")
-        w = {"id": f"warte:{self._warte_nr}", "autor": autor, "text": [text], "zeit": "", "seit": zeit.jetzt()}
+        # 1.1.34: mit dem Rockstar-Namen (nicht dem Discord-Anzeigenamen) – Farbe wie die eigenen Nachrichten
+        zuletzt = next((x.get("autor", "") for x in reversed(self._n) if kanal.von_mir(x)), "")
+        autor = kanal.rockstar_name() or zuletzt or kanal.ich or ue("Du")
+        w = {"id": f"warte:{self._warte_nr}", "autor": autor, "text": [text], "zeit": "", "seit": zeit.jetzt(),
+             "farbe_autor": zuletzt}
         self._warte.append(w)
         self._erst[w["id"]] = zeit.jetzt()
         self.ende = None
@@ -552,14 +555,21 @@ class ChatOverlay(QWidget):
         def norm(x):
             return " ".join(" ".join(x.get("text") or []).split()).casefold()
         alt = {schluessel(x) for x in self._n}
-        neu_eigene = [x for x in n if schluessel(x) not in alt and (kanal.von_mir(x) or not kanal.ich)]
+        # 1.1.34: nach dem TEXT zuordnen, nicht nach dem Namen – heißt man im Kanal anders als in Discord unten links
+        # (Anzeigename), fand der Hub die eigene Nachricht nicht und die blasse blieb 25 s neben der echten stehen
+        neu = [x for x in n if schluessel(x) not in alt and not nur_einladung(x)]
+        neu.sort(key=lambda x: not kanal.von_mir(x))             # eigene zuerst
         bleibt, geaendert = [], False
         for w in self._warte:
-            treffer = next((x for x in neu_eigene if norm(x) == norm(w) or norm(w) in norm(x)), None)
+            passend = [x for x in neu if norm(x) == norm(w) or (norm(w) and norm(w) in norm(x))]
+            treffer = passend[0] if passend else None
             if treffer is not None:
-                neu_eigene.remove(treffer)
+                neu.remove(treffer)
                 self._erst[schluessel(treffer)] = self._erst.pop(w["id"], jetzt)
                 geaendert = True
+                # eindeutig und nicht nur „ok“: unter diesem Namen schreibst du -> merken (Name, Ton, Erwähnungen)
+                if not kanal.von_mir(treffer) and len(passend) == 1 and len(norm(w)) >= 4:
+                    kanal.ich_lernen(treffer.get("autor", ""))
             elif jetzt - w["seit"] > self.WARTE_MAX or (not kanal.sendet and kanal.meldung_art == "fehler"
                                                         and jetzt - w["seit"] > 1500):
                 self._erst.pop(w["id"], None)
@@ -876,8 +886,8 @@ class ChatOverlay(QWidget):
         """folge = hängt an der Nachricht davor (gleicher Name: kein Kopf, Schiene geht oben weiter);
         weiter = die nächste hängt hier dran (Schiene geht unten weiter)."""
         s, f = self._s, self._f
-        autor = (n.get("autor") or "").strip()
-        farbe = autor_farbe(autor)
+        autor = kanal.anzeige_name(n)                    # 1.1.34: eigene Nachrichten mit dem Rockstar-Namen
+        farbe = autor_farbe(n.get("farbe_autor") or (n.get("autor") or "").strip() or autor)
         teile = []
         abstand = 9 * s
         if nur_einladung(n):

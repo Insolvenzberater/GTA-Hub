@@ -91,14 +91,14 @@ class A:
         HINWEIS = ((14, 24, 42), (4, 7, 14))                                         # Hover-Hinweise
         BALKEN = "stop:0 #22D3EE, stop:0.5 #38BDF8, stop:1 #3B82F6"
     else:
-        H1, H2 = "15EBC6", "0D8D6E"
-        RGB = (21, 235, 198)
-        TEXT_HELL = "A8EEE2"
+        H1, H2 = "6EE7A0", "22D3EE"                       # 1.1.34: Mint -> Türkis wie Logo und Konto-Karte
+        RGB = (72, 221, 199)
+        TEXT_HELL = "B4F5DC"
         WAHL, WAHL_H = ((5, 49, 44), (2, 22, 24)), ((8, 62, 56), (3, 30, 30))
         OLED, OLED_H = (1, 6, 8), (4, 24, 24)
         CHAT = ((4, 22, 21), (0, 3, 5))
         HINWEIS = ((6, 34, 32), (1, 8, 10))
-        BALKEN = "stop:0 #14C5A0, stop:0.5 #15EBC6, stop:1 #98E0D6"
+        BALKEN = "stop:0 #6EE7A0, stop:1 #22D3EE"
 
 
 GEWICHT = {400: QFont.Weight.Normal, 600: QFont.Weight.DemiBold, 700: QFont.Weight.Bold, 800: QFont.Weight.ExtraBold}

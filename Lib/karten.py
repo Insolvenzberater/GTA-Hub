@@ -8,8 +8,9 @@ dunkles Glas, feine Ränder, Verlaufsrahmen Türkis → Blau bei Hover/Aktiv, we
 - Taste:     Tastenkappe (Hotkeys)
 - Navigation: Seitenleiste mit Symbol, aktivem Eintrag und leisen Aktivitätspunkten
 """
-from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QBrush, QColor, QFont, QFontMetricsF, QLinearGradient, QPainter, QPainterPath, QPen
+from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import (QBrush, QColor, QFont, QFontMetricsF, QGradient, QLinearGradient, QPainter, QPainterPath,
+                           QPen)
 from PySide6.QtWidgets import QWidget
 
 from .ui import F, Text, schrift
@@ -17,8 +18,8 @@ from .ui import A, MODERN                         # 1.1.29: Nachtgrün und Blau 
 
 TUERKIS, BLAU = QColor("#22D3EE"), QColor("#3B82F6")
 from .ui import AKZENT_WAHL as _AW
-if _AW == "nacht":                                    # 1.1.14: Schalter, Ringe usw. in Nachtgrün statt Blau
-    TUERKIS, BLAU = QColor("#15EBC6"), QColor("#14C5A0")
+if _AW == "nacht":                                    # 1.1.34: Mint -> Türkis wie Logo und Konto-Karte
+    TUERKIS, BLAU = QColor("#6EE7A0"), QColor("#22D3EE")
 
 # 1.1.8 (Wunsch 21.12.): alle Karten im Look der Konto-Karte – Glas mit Verlauf und Verlaufsrahmen.
 # Zwei Farbwelten: „gruen“ (Nachtgrün, wie die Konto-Karte) und „blau“ (Türkis → Blau, wie die Töne-Karte).
@@ -28,8 +29,9 @@ THEMEN = {
     "blau": dict(r1="22D3EE", r2="3B82F6", f1=(20, 30, 50), f2=(4, 7, 14), knopf1="22D3EE", knopf2="3B82F6",
                  rahmen=(240, 190, 255, 225), rahmen_breite=1.6),
     # Nachtgrün v2: tiefere Fläche, kräftigerer Rahmen, feiner Glanz oben – auf fast schwarzem Grund (ui.py)
-    "nacht": dict(r1="15EBC6", r2="0FB8A0", f1=(8, 44, 41), f2=(2, 12, 15), knopf1="15EBC6", knopf2="14C5A0",
-                  rahmen=(240, 190, 255, 225), rahmen_breite=1.6),   # 1.1.17: alle Kacheln wie die Konto-Karte
+    # 1.1.34: Nachtgrün = genau der Look der Konto-Karte (Mint -> Türkis, graphitgrünes Glas) auf allen Kacheln
+    "nacht": dict(r1="6EE7A0", r2="22D3EE", f1=(26, 38, 35), f2=(14, 18, 23), knopf1="6EE7A0", knopf2="22D3EE",
+                  rahmen=(225, 205, 255, 235), rahmen_breite=1.6),
 }
 
 
@@ -53,6 +55,121 @@ def heller(c: QColor, f: float) -> QColor:
                       int(c.blue() + (255 - c.blue()) * f), c.alpha())
     f = -f
     return QColor(int(c.red() * (1 - f)), int(c.green() * (1 - f)), int(c.blue() * (1 - f)), c.alpha())
+
+
+# 1.1.34 (Wunsch 21.12.): der Verlaufsrand der Konto-Karte auf ALLEN Kacheln – aber als ein Farbfeld über das ganze
+# Fenster statt je Kachel. Jede Kachel zeigt den Ausschnitt an ihrer Stelle; wo zwei Kacheln sich gegenüberliegen,
+# haben ihre Ränder dieselbe Farbe (vorher traf Grün auf Türkis, darum waren die Ränder einfarbig geworden).
+# Der Verlauf läuft schräg Mint -> Türkis und gespiegelt wieder zurück (eine Welle ≈ eine große Kachel).
+def rahmen_paar(name=None):
+    """Die beiden Randfarben: Konto-Karten immer Mint -> Türkis, sonst nach Thema."""
+    th = THEMEN.get(name or THEMA) or THEMEN["gruen"]
+    return th["r1"], th["r2"]
+
+
+def feld_rahmen(feld: QPointF, fenster, alpha: int, name=None) -> QBrush:
+    """Randfarbe aus dem Fenster-Farbfeld. feld = Lage der Kachel im Fenster, fenster = (Breite, Höhe)."""
+    c1, c2 = rahmen_paar(name)
+    fw, fh = fenster
+    welle = max(380.0, 0.32 * (fw + fh))                     # x+y-Strecke von Mint bis Türkis
+    x0, y0 = 0.14 * fw - feld.x(), 0.13 * fh - feld.y()      # Anker: oben links im Inhalt
+    g = QLinearGradient(x0, y0, x0 + welle / 2, y0 + welle / 2)
+    g.setSpread(QGradient.Spread.ReflectSpread)
+    g.setColorAt(0, qf(c1, alpha))
+    g.setColorAt(1, qf(c2, alpha))
+    return QBrush(g)
+
+
+def fenster_lage(w: QWidget):
+    """(Lage im Fenster, (Breite, Höhe) des Fensters) – für feld_rahmen."""
+    f = w.window()
+    return QPointF(w.mapTo(f, QPoint(0, 0))), (float(f.width()), float(f.height()))
+
+
+# 1.1.34: klare Windows-Symbole (Segoe Fluent Icons, auf Windows 10 Segoe MDL2 Assets) statt bunter Emojis –
+# einheitlich in einer Farbe, wirken nicht mehr wie „KI-Blasen“. Fehlt ein Zeichen, bleibt das Emoji.
+SYMBOLE = {
+    "💬": "\uE8BD", "⌨️": "\uE765", "⌨": "\uE765", "🚗": "\uE804", "⚡": "\uE945", "🛠️": "\uEC7A", "🛠": "\uEC7A",
+    "⚙️": "\uE713", "⚙": "\uE713", "🎮": "\uE7FC", "👏": "\uE8E1", "👍": "\uE8E1", "🗺️": "\uE81E", "🗺": "\uE81E",
+    "📞": "\uE717", "🅿️": "\uE80F", "🅿": "\uE80F", "💸": "\uE825", "💰": "\uE719", "🧑‍💼": "\uE716",
+    "✋": "\uE815", "🏟️": "\uECAD", "🏟": "\uECAD", "🛡️": "\uEA18", "🛡": "\uEA18", "🖥️": "\uE7F4", "🖥": "\uE7F4",
+    "🧾": "\uE71D", "🧩": "\uEA86", "🎛️": "\uE9E9", "🎛": "\uE9E9", "📁": "\uE8B7", "📂": "\uE838",
+    "🔔": "\uEA8F", "🔕": "\uE7ED", "🔑": "\uE8D7", "⏳": "\uE823", "⌛": "\uE823", "✨": "\uF4A5", "🔍": "\uE721",
+    "📌": "\uE718", "🔊": "\uE767", "🔇": "\uE74F", "⏱️": "\uE916", "⏱": "\uE916", "🚧": "\uE90F",
+    "✂": "\uE8C6", "✂️": "\uE8C6", "⏻": "\uE7E8", "⬇": "\uE896", "⬇️": "\uE896", "🗑": "\uE74D", "🗑️": "\uE74D",
+    "✎": "\uE70F", "✏️": "\uE70F", "⚠": "\uE7BA", "⚠️": "\uE7BA", "↺": "\uE72C", "↻": "\uE72C", "🔄": "\uE72C",
+    "📱": "\uE8EA", "⏹️": "\uE71A", "⏹": "\uE71A", "🌐": "\uE774", "🔥": "\uECAD", "▶": "\uE768", "▸": "\uE768",
+    "■": "\uE71A", "⏸": "\uE769", "✕": "\uE711", "✓": "\uE73E", "＋": "\uE710", "+": "\uE710", "☁": "\uE753",
+    "🎵": "\uE8D6", "🖼️": "\uEB9F", "🖼": "\uEB9F", "📋": "\uF0E3", "🔗": "\uE71B", "👤": "\uE77B", "👥": "\uE716",
+}
+_SYM_SCHLUESSEL = sorted(SYMBOLE, key=len, reverse=True)
+_SYM_FAMILIE = None
+_SYM_DA = {}
+
+
+def symbol_familie() -> str:
+    global _SYM_FAMILIE
+    if _SYM_FAMILIE is None:
+        from PySide6.QtGui import QFontDatabase
+        fam = set(QFontDatabase.families())
+        _SYM_FAMILIE = next((f for f in ("Segoe Fluent Icons", "Segoe MDL2 Assets") if f in fam), "")
+    return _SYM_FAMILIE
+
+
+def symbol_schrift(px: float) -> QFont:
+    f = QFont(symbol_familie())
+    f.setPixelSize(max(6, int(round(px))))
+    f.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
+    return f
+
+
+def glyphe(sym: str) -> str:
+    """Windows-Symbol für ein Emoji – "" wenn es keins gibt (dann malt der Aufrufer das Emoji wie bisher)."""
+    if not sym:
+        return ""
+    g = SYMBOLE.get(sym) or SYMBOLE.get(sym.replace("\ufe0f", ""))
+    if not g or not symbol_familie():
+        return ""
+    da = _SYM_DA.get(g)
+    if da is None:
+        da = _SYM_DA[g] = QFontMetricsF(symbol_schrift(16)).inFontUcs4(ord(g))
+    return g if da else ""
+
+
+def symbol_abtrennen(text: str):
+    """„💸  Einmal“ -> (Windows-Symbol, „Einmal“); ohne bekanntes Symbol vorn -> ("", text)."""
+    if text and ord(text[0]) > 0x2000 or text[:1] == "+":
+        for k in _SYM_SCHLUESSEL:
+            if text.startswith(k):
+                rest = text[len(k):]
+                if k == "+" and rest[:1] not in ("", " "):
+                    break
+                g = glyphe(k)
+                return (g, rest.strip()) if g else ("", text)
+    return "", text
+
+
+def symbol_malen(p: QPainter, r: QRectF, sym: str, px: float, farbe, emoji_gr: float = 10.5) -> None:
+    """Symbol mittig in r: Windows-Symbol in farbe (QColor oder Verlauf), sonst das Emoji.
+    sym darf das Emoji oder schon das Windows-Zeichen sein (Bereich U+E000–U+F8FF)."""
+    g = sym if len(sym) == 1 and 0xE000 <= ord(sym) <= 0xF8FF and symbol_familie() else glyphe(sym)
+    if g:
+        p.setFont(symbol_schrift(px))
+        p.setPen(QPen(farbe if isinstance(farbe, QBrush) else QBrush(farbe), 1))
+        p.drawText(r, int(Qt.AlignmentFlag.AlignCenter), g)
+    else:
+        p.setFont(schrift(emoji_gr))
+        p.setPen(QColor("#FFFFFF"))
+        p.drawText(r, int(Qt.AlignmentFlag.AlignCenter), sym)
+
+
+def paar_verlauf(r: QRectF, a1: int = 255, a2: int = 255, name=None, quer: bool = False) -> QBrush:
+    """Mint -> Türkis (bzw. Türkis -> Blau) über r: schräg oder quer."""
+    c1, c2 = rahmen_paar(name)
+    g = QLinearGradient(r.topLeft(), r.topRight() if quer else r.bottomRight())
+    g.setColorAt(0, qf(c1, a1))
+    g.setColorAt(1, qf(c2, a2))
+    return QBrush(g)
 
 
 def verlauf_rahmen(r: QRectF, a1: int = 220, a2: int = 160, name=None, einfarbig: bool = False) -> QBrush:
@@ -111,7 +228,8 @@ def _nacht_bild(w: int, h: int, hell: float, name=None):
 # Verlauf bleibt nur bei der GTA-Box (verlauf=True) und der Konto-/Profilkarte (eigenes Thema „gruen“).
 # Machart wie früher der blaue Chat und die Töne-Karte: deckendes dunkles Glas in einem Ton, oben nur ein Hauch
 # heller (senkrecht, gedithert – keine Stufen), dazu der feine scharfe Rand. Blau genau in den Tönen von damals.
-FLACH = {"nacht": ((8, 31, 30), (2, 11, 12)), "blau": ((28, 34, 47), (13, 16, 24))}   # oben, unten
+FLACH = {"nacht": ((26, 38, 35), (14, 18, 23)), "blau": ((28, 34, 47), (13, 16, 24))}   # oben, unten
+FLACH_SCHRAEG = {"nacht": 0.0, "blau": 1.0}         # 1.1.34: Nachtgrün schräg wie die Konto-Karte, Blau senkrecht
 
 
 def glas_flaeche(r: QRectF, name=None, hell: float = 0.0, flach: bool = False) -> QBrush:
@@ -119,7 +237,8 @@ def glas_flaeche(r: QRectF, name=None, hell: float = 0.0, flach: bool = False) -
         from PySide6.QtGui import QTransform
         oben, unten = FLACH[name or THEMA]
         oben = tuple(min(255, c + 5 * hell) for c in oben)            # Hover: oben eine Spur heller
-        br = QBrush(verlauf_bild(int(r.width() + 1.999), int(r.height() + 1.999), oben, unten, 1.0))
+        br = QBrush(verlauf_bild(int(r.width() + 1.999), int(r.height() + 1.999), oben, unten,
+                                 FLACH_SCHRAEG.get(name or THEMA, 1.0)))
         br.setTransform(QTransform.fromTranslate(r.left(), r.top()))
         return br
     th = thema(name)
@@ -199,14 +318,23 @@ def verlauf_bild(w: int, h: int, c1, c2, senkrecht: float = 0.0):
 
 
 def glas(p: QPainter, r: QRectF, rund: float, hover: bool = False, aktiv: bool = False, akzent=None,
-         name=None, verlauf: bool = False) -> None:
-    """1.1.8: Glas wie die Konto-Karte – Verlaufsfläche, Verlaufsrahmen (Hover/Aktiv kräftiger)."""
+         name=None, verlauf: bool = False, feld=None) -> None:
+    """1.1.8: Glas wie die Konto-Karte – Verlaufsfläche, Verlaufsrahmen (Hover/Aktiv kräftiger).
+    1.1.34: feld = fenster_lage(widget) -> Rand aus dem Farbfeld über das ganze Fenster (Nachbarn passen zusammen)."""
     p.setPen(Qt.PenStyle.NoPen)
     p.setBrush(glas_flaeche(r, name, 1.0 if hover else 0.0, flach=not verlauf and name is None))
     p.drawRoundedRect(r, rund, rund)
     p.setBrush(Qt.BrushStyle.NoBrush)
     if aktiv and akzent is not None:
         p.setPen(QPen(qf(akzent, 220), 1.5))
+    elif feld is not None and MODERN and (name is None or name == "gruen"):
+        ra = thema(name).get("rahmen", (115, 55, 165, 100))
+        a = 250 if aktiv else (ra[2] + ra[3]) // 2 if hover else (ra[0] + ra[1]) // 2
+        p.setPen(QPen(feld_rahmen(feld[0], feld[1], a, name), 1.6 if (aktiv or name is None) else 1.3))
+    elif verlauf and MODERN:                          # Einzelstück (GTA-Box): Verlauf je Kachel wie die Konto-Karte
+        ra = thema(name).get("rahmen", (115, 55, 165, 100))
+        p.setPen(QPen(paar_verlauf(r, ra[2] if hover else ra[0], ra[3] if hover else ra[1], name),
+                      thema(name).get("rahmen_breite", 1.2)))
     elif aktiv:
         p.setPen(QPen(verlauf_rahmen(r, 240, 190, name, not verlauf and name is None), 1.6))
     else:
@@ -300,13 +428,16 @@ def glanz_malen(p: QPainter, r: QRectF, rund: float, name=None) -> None:
     p.drawLine(QPointF(r.left() + rund, r.top() + 1.2), QPointF(r.right() - rund, r.top() + 1.2))
 
 
-def tafel_glas(p: QPainter, r: QRectF, rund: float = 16, rahmen: float = 1.6) -> None:
-    """Die große Glas-Tafel der Töne-Karte: dunkles Blau-Glas mit Verlaufsrahmen Türkis → Blau."""
+def tafel_glas(p: QPainter, r: QRectF, rund: float = 16, rahmen: float = 1.6, feld=None) -> None:
+    """Die große Glas-Tafel der Töne-Karte: dunkles Glas mit Verlaufsrahmen (1.1.34: aus dem Fenster-Farbfeld)."""
     p.setPen(Qt.PenStyle.NoPen)
     p.setBrush(glas_flaeche(r, flach=True))
     p.drawRoundedRect(r, rund, rund)
     p.setBrush(Qt.BrushStyle.NoBrush)
-    p.setPen(QPen(verlauf_rahmen(r, 200, 140, einfarbig=True), rahmen))
+    if feld is not None and MODERN:
+        p.setPen(QPen(feld_rahmen(feld[0], feld[1], 215), rahmen))
+    else:
+        p.setPen(QPen(verlauf_rahmen(r, 200, 140, einfarbig=True), rahmen))
     p.drawRoundedRect(r, rund, rund)
     glanz_malen(p, r, rund)
 
@@ -323,8 +454,8 @@ def zeile_malen(p: QPainter, r: QRectF, rund: float, hover: bool = False, gewaeh
         p.setBrush(QColor(*A.RGB, 14) if MODERN else QColor(255, 255, 255, 16))
         p.setPen(QPen(QColor(*A.RGB, 60) if MODERN else QColor(255, 255, 255, 30), 1))
     else:
-        p.setBrush(QColor(0, 0, 0, 160) if MODERN else QColor(255, 255, 255, 5))
-        p.setPen(QPen(QColor(*A.RGB, 22), 1) if MODERN else Qt.PenStyle.NoPen)
+        p.setBrush(QColor(255, 255, 255, 7) if MODERN else QColor(255, 255, 255, 5))   # 1.1.34: kein schwarzes Loch
+        p.setPen(QPen(QColor(255, 255, 255, 13), 1) if MODERN else Qt.PenStyle.NoPen)
     p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), rund, rund)
 
 
@@ -373,6 +504,7 @@ class Knopf(Text):
 
     def __init__(self, *a, rund: float = 9, **k):
         self._bg, self._hover, self._druck, self._rund = None, False, False, rund
+        self._ikon, self._ikon_text = "", ""
         super().__init__(*a, **k)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
@@ -387,6 +519,43 @@ class Knopf(Text):
         self._bg = bg
         self.setStyleSheet(f"color: #{fg}; background: transparent;")
         self.update()
+
+    def setzen(self, text: str) -> None:
+        """1.1.34: ein Emoji vorn wird zum klaren Windows-Symbol (selbst gemalt, Text daneben)."""
+        if text == self._roh:
+            return
+        self._ikon, self._ikon_text = symbol_abtrennen(text) if MODERN else ("", text)
+        super().setzen(text)
+        if self._ikon:
+            self.update()
+
+    def _ikon_malen(self, p: QPainter) -> None:
+        f = self.font()
+        fm = QFontMetricsF(f)
+        px = max(12.0, round(fm.ascent() * 1.0))
+        luecke = round(px * 0.5) if self._ikon_text else 0
+        rand = 6.0
+        rechts = 26.0 if getattr(self, "pfeil", False) else 0.0
+        frei = self.width() - 2 * rand - rechts - px - luecke
+        text = fm.elidedText(self._ikon_text, Qt.TextElideMode.ElideRight, max(0.0, frei)) if self._ikon_text else ""
+        tw = fm.horizontalAdvance(text)
+        breite = px + luecke + tw
+        al = self.alignment()
+        if al & Qt.AlignmentFlag.AlignHCenter:
+            x0 = (self.width() - rechts - breite) / 2
+        elif al & Qt.AlignmentFlag.AlignRight:
+            x0 = self.width() - rand - breite
+        else:
+            x0 = rand
+        h = self.height()
+        fg = qf(self._farbe[0] if self._farbe else F.TEXT)
+        p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+        symbol_malen(p, QRectF(x0 - 2, 0, px + 4, h), self._ikon, px, qf(fg, min(255, int(fg.alpha() * 0.92))))
+        if text:
+            p.setFont(f)
+            p.setPen(fg)
+            p.drawText(QRectF(x0 + px + luecke, 0, tw + 4, h),
+                       int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), text)
 
     def enterEvent(self, e) -> None:
         self._hover = True
@@ -417,13 +586,16 @@ class Knopf(Text):
             c = qf(self._bg)
             aus = self._farbe and self._farbe[0] in (F.AUS, F.LEISE)          # ausgegraut: kein Hover
             hv = self._hover and not aus
-            if (c.hsvSaturation() < 80 or c.value() < 30) and MODERN:   # OLED: schwarze Fläche, feiner Akzent-Rand statt grau
+            if (c.hsvSaturation() < 80 or c.value() < 30) and MODERN:
+                # 1.1.34: ruhige Fläche – ein Hauch heller als die Kachel, feiner heller Rand; Hover: Rand im Verlauf
                 p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(QColor(*A.OLED, 255) if not hv else QColor(*A.OLED_H, 255))
+                p.setBrush(QColor(255, 255, 255, 5 if aus else 9 if self._druck else 15 if hv else 8))
                 p.drawRoundedRect(r, rund, rund)
                 p.setBrush(Qt.BrushStyle.NoBrush)
-                ra = 35 if aus else 215 if hv else 75          # 1.1.23: Hover deutlich heller
-                p.setPen(QPen(QColor(*A.RGB, ra), 1.3 if hv else 1))
+                if hv:
+                    p.setPen(QPen(paar_verlauf(r, 230, 230, quer=True), 1.3))
+                else:
+                    p.setPen(QPen(QColor(255, 255, 255, 12 if aus else 26), 1))
                 p.drawRoundedRect(r, rund, rund)
             elif c.hsvSaturation() < 70:                    # grau: matte helle Fläche, je heller die Farbe, desto mehr
                 a = max(4, min(34, (c.value() - 20) * 0.38))
@@ -479,10 +651,18 @@ class Knopf(Text):
                         p.setBrush(QBrush(gl))
                         p.drawRoundedRect(r, rund, rund)
                     p.setBrush(Qt.BrushStyle.NoBrush)
-                    p.setPen(QPen(qf(rc, 90 if aus else 255 if hv else 215), 1.2))
+                    if gruen and not getattr(self, "scharf", False):   # 1.1.34: Rand im Verlauf wie die Kacheln
+                        a = 90 if aus else 255 if hv else 220
+                        p.setPen(QPen(paar_verlauf(r, a, a, quer=True), 1.3))
+                    else:
+                        p.setPen(QPen(qf(rc, 90 if aus else 255 if hv else 215), 1.2))
                     p.drawRoundedRect(r, rund, rund)
                     if getattr(self, "pfeil", False):
                         chevron_unten(p, QPointF(self.width() - 18, self.height() / 2), 5, QColor(220, 228, 236, 200))
+                    if self._ikon:
+                        self._ikon_malen(p)
+                        p.end()
+                        return
                     p.end()
                     super().paintEvent(e)
                     return
@@ -508,7 +688,17 @@ class Knopf(Text):
                 p.drawRoundedRect(r, rund, rund)
             if getattr(self, "pfeil", False):            # Auswahlfeld: kleiner Pfeil nach unten
                 chevron_unten(p, QPointF(self.width() - 18, self.height() / 2), 5, QColor(220, 228, 236, 200))
+            if self._ikon:
+                self._ikon_malen(p)
+                p.end()
+                return
             p.end()
+        elif self._ikon:
+            p = QPainter(self)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            self._ikon_malen(p)
+            p.end()
+            return
         super().paintEvent(e)
 
 
@@ -568,16 +758,22 @@ class Karte(QWidget):
         if self.symbol:
             d = 26.0
             k = QRectF(x, cy - d / 2, d, d)
-            ak = qf(self.akzent or "22D3EE")
-            g = QLinearGradient(k.topLeft(), k.bottomRight())
-            g.setColorAt(0, qf(ak, 70))
-            g.setColorAt(1, qf(ak, 28))
-            p.setPen(QPen(qf(ak, 90), 1))
-            p.setBrush(QBrush(g))
-            p.drawRoundedRect(k, 8, 8)
-            p.setFont(schrift(10.5))
-            p.setPen(QColor("#FFFFFF"))
-            p.drawText(k, int(Qt.AlignmentFlag.AlignCenter), self.symbol)
+            if MODERN and glyphe(self.symbol):               # 1.1.34: alle Abzeichen gleich – Symbol im Farbverlauf
+                p.setPen(QPen(paar_verlauf(k, 95, 45, self.thema), 1))
+                p.setBrush(paar_verlauf(k, 34, 10, self.thema))
+                p.drawRoundedRect(k.adjusted(0.5, 0.5, -0.5, -0.5), 8, 8)
+                symbol_malen(p, k, self.symbol, 14, paar_verlauf(k.adjusted(6, 6, -6, -6), name=self.thema))
+            else:
+                ak = qf(self.akzent or "22D3EE")
+                g = QLinearGradient(k.topLeft(), k.bottomRight())
+                g.setColorAt(0, qf(ak, 70))
+                g.setColorAt(1, qf(ak, 28))
+                p.setPen(QPen(qf(ak, 90), 1))
+                p.setBrush(QBrush(g))
+                p.drawRoundedRect(k, 8, 8)
+                p.setFont(schrift(10.5))
+                p.setPen(QColor("#FFFFFF"))
+                p.drawText(k, int(Qt.AlignmentFlag.AlignCenter), self.symbol)
             x += d + 10
         p.setFont(schrift(10.5, 700))
         p.setPen(QColor("#EEF2F6"))
@@ -603,7 +799,8 @@ class Karte(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
         glas(p, QRectF(self.rect()).adjusted(1, 1, -1, -1), self.rund, self._hover, self.aktiv,
-             self.akzent if self.aktiv and self.thema is None else None, self.thema, self.verlauf)
+             self.akzent if self.aktiv and self.thema is None else None, self.thema, self.verlauf,
+             None if self.verlauf else fenster_lage(self))
         self.malen_kopf(p)
         self.malen_inhalt(p)
         p.end()
@@ -672,7 +869,8 @@ class Kachel(Karte):
             fm = QFontMetricsF(f)
             pause = self.abzeichen.startswith("⏸")
             text = self.abzeichen.lstrip("⏸").strip()
-            bw = fm.horizontalAdvance(text) + 18 + (12 if pause else 0)
+            ik, text = symbol_abtrennen(text) if MODERN else ("", text)   # 1.1.34: z. B. 🚧 als klares Symbol
+            bw = fm.horizontalAdvance(text) + 18 + (12 if pause else 0) + (15 if ik else 0)
             r = QRectF(16, self.height() - 16 - 22, bw, 22)
             p.setPen(QPen(QColor(255, 255, 255, 40), 1))
             p.setBrush(QColor(255, 255, 255, 14))
@@ -684,6 +882,9 @@ class Kachel(Karte):
                 p.drawRoundedRect(QRectF(tx, r.center().y() - 4, 2.5, 8), 1, 1)
                 p.drawRoundedRect(QRectF(tx + 5, r.center().y() - 4, 2.5, 8), 1, 1)
                 tx += 13
+            if ik:
+                symbol_malen(p, QRectF(tx - 1, r.top(), 13, r.height()), ik, 11, QColor("#AAB2BD"))
+                tx += 15
             p.setFont(f)
             p.setPen(QColor("#AAB2BD"))
             p.drawText(QRectF(tx, r.top(), r.right() - tx, r.height()),
@@ -866,9 +1067,14 @@ class Navigation(QWidget):
                 p.setPen(Qt.PenStyle.NoPen)
                 p.setBrush(QColor(255, 255, 255, 10))
                 p.drawRoundedRect(r, 10, 10)
-            p.setFont(schrift(11))
-            p.setPen(QColor("#FFFFFF") if aktiv else QColor(200, 206, 214, 170 if hover else 120))
-            p.drawText(QRectF(r.left() + 12, r.top(), 24, r.height()), int(Qt.AlignmentFlag.AlignCenter), symbol)
+            sr = QRectF(r.left() + 12, r.top(), 24, r.height())
+            if glyphe(symbol):                               # 1.1.34: klare Symbole, aktiv im Farbverlauf
+                symbol_malen(p, sr, symbol, 16, paar_verlauf(sr.adjusted(4, 8, -4, -8)) if aktiv
+                             else QColor(200, 206, 214, 210 if hover else 150))
+            else:
+                p.setFont(schrift(11))
+                p.setPen(QColor("#FFFFFF") if aktiv else QColor(200, 206, 214, 170 if hover else 120))
+                p.drawText(sr, int(Qt.AlignmentFlag.AlignCenter), symbol)
             p.setFont(schrift(10, 700 if aktiv else 600))
             p.setPen(QColor("#F2F5F8") if aktiv else QColor("#C5CCD5") if hover else QColor("#8D96A3"))
             p.drawText(QRectF(r.left() + 44, r.top(), r.width() - 64, r.height()),
@@ -1008,7 +1214,7 @@ class _Tafel(QWidget):
 
     def _kopf(self, p: QPainter) -> float:
         r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
-        tafel_glas(p, r)
+        tafel_glas(p, r, feld=fenster_lage(self))
         x0, y = r.left() + self.PAD, r.top() + self.PAD
         if not self.titel:
             return y
@@ -1020,9 +1226,7 @@ class _Tafel(QWidget):
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QBrush(kg))
         p.drawEllipse(k)
-        p.setFont(schrift(13))
-        p.setPen(QColor("#FFFFFF"))
-        p.drawText(k, int(Qt.AlignmentFlag.AlignCenter), self.symbol)
+        symbol_malen(p, k, self.symbol, 17, QColor("#FFFFFF"), 13)
         tx = x0 + d + 12
         tb = r.right() - self.PAD - tx
         p.setFont(schrift(13, 800))
@@ -1086,15 +1290,21 @@ class ListenTafel(_Tafel):
             farbe = qf(z.get("farbe") or "22D3EE")
             d = 32.0
             k = QRectF(zr.left() + 12, zr.center().y() - d / 2, d, d)
-            g = QLinearGradient(k.topLeft(), k.bottomRight())
-            g.setColorAt(0, qf(farbe, 80))
-            g.setColorAt(1, qf(farbe, 26))
-            p.setPen(QPen(qf(farbe, 120), 1))
-            p.setBrush(QBrush(g))
-            p.drawEllipse(k)
-            p.setFont(schrift(11))
-            p.setPen(QColor("#FFFFFF"))
-            p.drawText(k, int(Qt.AlignmentFlag.AlignCenter), z.get("symbol", ""))
+            if MODERN and glyphe(z.get("symbol", "")):     # 1.1.34: wie die Abzeichen der Kacheln
+                p.setPen(QPen(paar_verlauf(k, 95, 45), 1))
+                p.setBrush(paar_verlauf(k, 34, 10))
+                p.drawEllipse(k.adjusted(0.5, 0.5, -0.5, -0.5))
+                symbol_malen(p, k, z["symbol"], 15, paar_verlauf(k.adjusted(8, 8, -8, -8)))
+            else:
+                g = QLinearGradient(k.topLeft(), k.bottomRight())
+                g.setColorAt(0, qf(farbe, 80))
+                g.setColorAt(1, qf(farbe, 26))
+                p.setPen(QPen(qf(farbe, 120), 1))
+                p.setBrush(QBrush(g))
+                p.drawEllipse(k)
+                p.setFont(schrift(11))
+                p.setPen(QColor("#FFFFFF"))
+                p.drawText(k, int(Qt.AlignmentFlag.AlignCenter), z.get("symbol", ""))
             nx, nb = x0 + 58, xb - x0 - 66
             fn, fu = schrift(10.5, 700), schrift(8.5)
             p.setFont(fn)
