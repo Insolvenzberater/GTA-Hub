@@ -18,7 +18,7 @@ ALT_HUB = next((p for p in (os.path.join(os.path.dirname(HUB), "GTA-Hub"),
 
 DLL = os.path.join(LIB, "ViGEmClient.dll")
 TREIBER_MSI = os.path.join(LIB, "ViGEmBusSetup_x64.msi")
-ICON = os.path.join(LIB, "GTA-Hub-Marke.ico")   # neuer Dateiname bei jedem neuen Logo (1.1.8, 1.1.43, 1.1.45, 1.1.46): Windows
+ICON = os.path.join(LIB, "GTA-Hub-Dreieck.ico")   # neuer Dateiname bei jedem neuen Logo (1.1.8, 1.1.43, 1.1.45, 1.1.46, 1.1.50): Windows
 # merkt sich Symbole je Pfad – am alten Pfad zeigen Taskleiste und Verknüpfungen sonst ewig das alte Bild
 
 

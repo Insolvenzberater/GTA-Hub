@@ -1754,6 +1754,53 @@ def _wirbel(p, c, w: float, n: int) -> None:
         p.drawEllipse(o, rk, rk)
 
 
+PENROSE = {}                                          # zum Ausprobieren: Werte überschreiben
+
+
+def _penrose(p, c, w: float, n: int) -> None:
+    """1.1.50 (Wunsch 21.12.: „eher dreieckig – das Paradoxon-Dreieck, in Hub-Farben“): unmögliches Dreieck aus drei
+    gleichen Balken. Jeder Balken läuft außen an einer Seite entlang und knickt an der Ecke nach innen auf die
+    nächste Seite – so scheint jeder über und unter dem nächsten zu liegen. Drei Töne (Mint, Grün, Türkis) geben
+    die Flächen, feine dunkle Fugen trennen sie."""
+    v = PENROSE
+    winzig = n < 40
+    r = w * v.get("r", 0.42 if not winzig else 0.46)            # Umkreis des Dreiecks
+    t = r * v.get("t", 0.175 if not winzig else 0.2)           # Balkenbreite (Abstand der Linien; Innenkreis = r/2)
+    # Ecken (Spitze oben), Seiten s = Ecke s -> Ecke s+1, Normale nach innen
+    ecken = [QPointF(c.x() + r * math.cos(math.radians(-90 + 120 * i)),
+                     c.y() + r * math.sin(math.radians(-90 + 120 * i))) for i in range(3)]
+    seiten = []
+    for s in range(3):
+        a_, b_ = ecken[s], ecken[(s + 1) % 3]
+        dx, dy = b_.x() - a_.x(), b_.y() - a_.y()
+        l = math.hypot(dx, dy)
+        nx, ny = -dy / l, dx / l
+        if (c.x() - a_.x()) * nx + (c.y() - a_.y()) * ny < 0:
+            nx, ny = -nx, -ny
+        seiten.append((nx, ny, nx * a_.x() + ny * a_.y()))      # Tiefe = nx*x + ny*y - k
+
+    def schnitt(i, di, j, dj):
+        (a1, b1, k1), (a2, b2, k2) = seiten[i % 3], seiten[j % 3]
+        c1, c2 = k1 + di, k2 + dj
+        det = a1 * b2 - a2 * b1
+        return QPointF((c1 * b2 - c2 * b1) / det, (a1 * c2 - a2 * c1) / det)
+
+    toene = v.get("toene", ("#6EE7A0", "#22D3EE", "#16A37A"))
+    fuge = max(0.8, n / 150) if not winzig else max(0.6, n / 60)
+    from PySide6.QtGui import QPolygonF
+    for s in range(3):
+        poly = QPolygonF([schnitt(s, 0, s - 1, t), schnitt(s, 0, s + 1, 0), schnitt(s + 1, 0, s, t),
+                          schnitt(s, t, s + 1, t), schnitt(s + 1, t, s + 2, 2 * t), schnitt(s + 2, 2 * t, s + 1, 2 * t),
+                          schnitt(s + 1, 2 * t, s, t), schnitt(s, t, s - 1, t)])
+        hell = QColor(toene[s % 3])
+        g = QLinearGradient(poly.boundingRect().topLeft(), poly.boundingRect().bottomRight())
+        g.setColorAt(0, hell.lighter(112))
+        g.setColorAt(1, hell.darker(118))
+        p.setBrush(QBrush(g))
+        p.setPen(QPen(QColor("#08110E"), fuge, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.MiterJoin))
+        p.drawPolygon(poly)
+
+
 def logo_bild(n: int, schein: bool = True):
     """Das Hub-Logo (grünes Dreier-Zeichen auf dunklem Glas mit Verlaufsrahmen) als quadratisches Bild n×n – für Titelleiste,
     Fenster-/Tray-Symbol, Setup und die .ico-Datei.
@@ -1796,7 +1843,7 @@ def logo_bild(n: int, schein: bool = True):
     # 1.1.45 (Wunsch 21.12.: „V ist lame – Kai'Sa-Dreieck, Pyke-Haken als Akzent, edel“): eigenes Zeichen – drei
     # klingenartige Locken wachsen aus den Ecken eines feinen Dreiecks, je ein leuchtender Kern in einer dunklen
     # Fassung, außen ein scharfer Widerhaken. Winzig (Taskleiste/Tray): kräftiger, ohne Haken und Schein.
-    _wirbel(p, QPointF(k.center().x(), k.center().y() + w * 0.045), w, n)
+    _penrose(p, QPointF(k.center().x(), k.center().y() + w * 0.05), w, n)
     p.end()
     return img
 
