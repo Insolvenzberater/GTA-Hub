@@ -24,7 +24,8 @@ LINK_MUSTER = re.compile(r"discord(?:app)?\.com/channels/(\d+|@me)/(\d+)(?:/(\d+
 ZURUECK_NACH = 800        # nach dem Klick: so lange warten, dann Alt+← (zurück zum vorigen Kanal)
 GTA_WARTEN = 8000         # 1.1.33: so lange nach dem Klick auf Frage / Ladeanzeige / Fehler in GTA warten
 GTA_TAKT = 350            # so oft liest er GTA (ein Lesen dauert selbst ~0,1–0,3 s)
-GTA_NACHSEHEN = 75000     # 1.1.33: nach „lädt“ so lange im Hintergrund auf eine GTA-Fehlermeldung achten
+GTA_NACHSEHEN = 240000    # 1.1.33: nach „lädt“ so lange im Hintergrund auf eine GTA-Fehlermeldung achten
+                          # 1.1.37: und darauf, dass die Ladeanzeige weg ist (dann „angekommen“ statt „betritt …“)
 GTA_NACHSEHEN_TAKT = 1500
 VERSUCHE_MAX = 5          # 1.1.28: so viele Einladungen (neueste zuerst) probiert er in der App
 UNVERAENDERT_MS = 5000    # 1.1.33: zeigt GTA so lange nach dem Klick nichts davon, wird einmal neu geklickt
@@ -611,7 +612,7 @@ def _gta_bestaetigen(vorher, discord, wiederholen=None) -> None:
         if gta_laedt(ecke) or gta_laedt(t):
             protokoll("Crew: GTA lädt (Ladeanzeige erkannt) – melde sofort, achte im Hintergrund auf Fehler")
             _setzen(ue("GTA betritt die Crew-Lobby …"), "ok", (ue("Lobby wird geladen"), ue("GTA betritt die Crew-Lobby")))
-            _nachsehen_starten()
+            _nachsehen_starten(laedt=True)
             return
         treffer = treffer + 1 if beitritt_frage(t) else 0
         if treffer >= 2:
@@ -659,24 +660,38 @@ def _enter_in_gta(g) -> None:
 _nachsehen_nr = 0
 
 
-def _nachsehen_starten() -> None:
+def _nachsehen_starten(laedt: bool = False) -> None:
     """1.1.33: Nach „lädt“ ist der Beitritt fertig gemeldet. Wirft GTA danach eine Fehlermeldung (Sitzung weg …),
-    kommt eine zweite Karte. Endet nach GTA_NACHSEHEN, sobald ein neuer Beitritt startet oder GTA zu ist."""
+    kommt eine zweite Karte. Endet nach GTA_NACHSEHEN, sobald ein neuer Beitritt startet oder GTA zu ist.
+    1.1.37 (Wunsch 21.12.): Ist die Ladeanzeige wieder weg, steht im Hub „In der Crew-Lobby angekommen“ statt
+    weiter „GTA betritt die Crew-Lobby …“. laedt = die Ladeanzeige war beim Start schon zu sehen."""
     global _nachsehen_nr
     _nachsehen_nr += 1
     nr = _nachsehen_nr
 
+    def angekommen(text: str) -> None:
+        if nr == _nachsehen_nr and not laeuft and meldung_art == "ok":
+            _setzen(text, "ok")
+
     def lauf():
-        ende, n = zeit.jetzt() + GTA_NACHSEHEN, 0
+        ende, n, lud, ohne = zeit.jetzt() + GTA_NACHSEHEN, 0, laedt, 0
         while zeit.jetzt() < ende and nr == _nachsehen_nr and not laeuft:
             zeit.schlafen(GTA_NACHSEHEN_TAKT)
             g = winapi.gta_fenster()
             if not g:
                 return
             try:
-                t = _gta_text(g)
+                t, ecke = _gta_text(g, ecke=True)
             except Exception:
                 return
+            if gta_laedt(ecke) or gta_laedt(t):
+                lud, ohne = True, 0
+            elif lud:
+                ohne += 1
+                if ohne >= 2 and not gta_fehler(t):          # zweimal hintereinander keine Ladeanzeige: drin
+                    protokoll("Crew: Ladeanzeige ist weg – in der Lobby angekommen")
+                    angekommen(ue("In der Crew-Lobby angekommen"))
+                    return
             n = n + 1 if gta_fehler(t) else 0
             if n >= 2 and nr == _nachsehen_nr and not laeuft:
                 _setzen(ue("GTA meldet beim Laden einen Fehler: {1}", _kurz_text(t)), "fehler")
@@ -686,6 +701,8 @@ def _nachsehen_starten() -> None:
                     except Exception as e:
                         protokoll(f"Crew: Rückmeldung ging nicht ({e!r})")
                 return
+        if zeit.jetzt() >= ende:                             # lange nichts Auffälliges: „betritt …“ nicht ewig stehen lassen
+            angekommen(ue("Lobby beigetreten"))
     threading.Thread(target=lauf, daemon=True, name="Crew-Nachsehen").start()
 
 

@@ -1678,4 +1678,5 @@ EN.update({
     'F10: beitreten': 'F10: join',
     'Einladung ist da – „Crew-Lobby beitreten“': 'Invite is here – “Join crew lobby”',
     'Schon gefragt': 'Already asked',
+    'In der Crew-Lobby angekommen': 'Arrived in the crew lobby',
 })
