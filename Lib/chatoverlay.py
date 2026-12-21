@@ -542,9 +542,10 @@ class ChatOverlay(QWidget):
         if not text:
             return
         self._warte_nr += 1
-        # 1.1.34: mit dem Rockstar-Namen (nicht dem Discord-Anzeigenamen) – Farbe wie die eigenen Nachrichten
+        # 1.1.39: mit dem Namen, unter dem deine letzte Nachricht im Kanal steht (Server-Spitzname) – so sieht die
+        # wartende genauso aus wie die echte danach. Noch keine eigene im Spiegel: Rockstar-Name, dann Discord-Name.
         zuletzt = next((x.get("autor", "") for x in reversed(self._n) if kanal.von_mir(x)), "")
-        autor = kanal.rockstar_name() or zuletzt or kanal.ich or ue("Du")
+        autor = zuletzt or kanal.rockstar_name() or kanal.ich or ue("Du")
         w = {"id": f"warte:{self._warte_nr}", "autor": autor, "text": [text], "zeit": "", "seit": zeit.jetzt(),
              "farbe_autor": zuletzt}
         self._warte.append(w)
@@ -892,7 +893,7 @@ class ChatOverlay(QWidget):
         """folge = hängt an der Nachricht davor (gleicher Name: kein Kopf, Schiene geht oben weiter);
         weiter = die nächste hängt hier dran (Schiene geht unten weiter)."""
         s, f = self._s, self._f
-        autor = kanal.anzeige_name(n)                    # 1.1.34: eigene Nachrichten mit dem Rockstar-Namen
+        autor = kanal.anzeige_name(n)                    # 1.1.39: genau wie im Kanal (auch eigene)
         farbe = autor_farbe(n.get("farbe_autor") or (n.get("autor") or "").strip() or autor)
         teile = []
         abstand = 9 * s

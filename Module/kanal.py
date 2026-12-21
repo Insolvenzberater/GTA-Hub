@@ -541,11 +541,9 @@ def von_mir(n: dict) -> bool:
 
 
 def anzeige_name(n: dict) -> str:
-    """Name im Chat (Overlay/Hub): eigene Nachrichten mit dem Rockstar-Namen, sonst wie im Kanal."""
-    a = (n.get("autor") or "").strip()
-    if a and von_mir(n):
-        return rockstar_name() or a
-    return a
+    """Name im Chat (Overlay/Hub): genau wie im Discord-Kanal (der Server-Spitzname). 1.1.39 (Wunsch 21.12.): auch
+    eigene Nachrichten – vorher stand dort der Rockstar-Name aus dem Hub, der vom Kanal abweichen kann."""
+    return (n.get("autor") or "").strip()
 
 
 # Wunsch 20.12.: Helfer-Gesuche erkennen. Aus dem echten Kanal-Verlauf (20.12., 124 Nachrichten): fast immer
