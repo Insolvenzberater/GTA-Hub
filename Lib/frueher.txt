@@ -1,0 +1,22 @@
+# Dateien, die früher zum GTA Hub gehörten und jetzt nicht mehr – der Hub entfernt sie beim Start (1.1.58).
+GTA-Hub.ahk
+Lib/FindText.ahk
+Lib/GTA-Hub-Icon.ico
+Lib/GTA-Hub-Logo.ico
+Lib/GTA-Hub-Marke.ico
+Lib/GTA-Hub-Symbol.ico
+Lib/GTA-Hub-Zeichen.ico
+Lib/Overlay.ahk
+Lib/Sprache.ahk
+Lib/UI.ahk
+Lib/ViGEm.ahk
+Module/ArenaGrind.ahk
+Module/ArenaWar.ahk
+Module/Cashflow.ahk
+Module/GtaEinstellungen.ahk
+Module/GtaStart.ahk
+Module/GtaTon.ahk
+Module/Makros.ahk
+docs/cashflow.png
+docs/gta-start.png
+docs/settings.png

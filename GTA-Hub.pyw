@@ -21,6 +21,7 @@ import shutil
 import subprocess
 import sys
 import time
+import threading
 
 HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HIER)
@@ -431,6 +432,11 @@ def main() -> int:
         protokoll(f"Bot: Start ging nicht ({e!r})")
 
     protokoll(f"Hub gestartet{' im Hintergrund' if VERSTECKT else ''} (Python, PID {os.getpid()})")
+    try:
+        from Lib import update as _upd               # 1.1.58: Altlasten früherer Versionen weg (im Hintergrund)
+        threading.Thread(target=_upd.aufraeumen, name="Aufraeumen", daemon=True).start()
+    except Exception as e:
+        protokoll(f"Aufräumen: Fehler {e!r}")
     gta.frisch()
     return app.exec()
 

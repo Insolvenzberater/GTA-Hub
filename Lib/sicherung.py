@@ -157,9 +157,21 @@ def finden() -> str:
     return ""
 
 
+_vorschlag = ("", -1e9)
+
+
 def vorschlag() -> str:
     """Standard (Wunsch 19.12.): Google Drive „Meine Ablage\\Gaming\\GTA-Hub“ auf dem Drive-Laufwerk (meist G:),
-    sonst OneDrive/Dropbox. Änderbar über „📁 Ordner“."""
+    sonst OneDrive/Dropbox. Änderbar über „📁 Ordner“. 1.1.58: höchstens einmal pro Minute auf allen Laufwerken
+    nachsehen (leere Kartenleser/Netzlaufwerke können dabei hängen – die Einstellungsseite fragt oft)."""
+    global _vorschlag
+    if time.monotonic() - _vorschlag[1] < 60:
+        return _vorschlag[0]
+    _vorschlag = (_vorschlag_suchen(), time.monotonic())
+    return _vorschlag[0]
+
+
+def _vorschlag_suchen() -> str:
     for lw in string.ascii_uppercase[2:]:
         for w in WURZELN[:5]:
             p = os.path.join(lw + ":\\", w)

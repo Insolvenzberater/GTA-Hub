@@ -160,6 +160,66 @@ def entpacken(zip_pfad: str, hub: str) -> tuple:
     return geaendert, dateien.get("requirements.txt", req_alt).strip() != req_alt.strip()
 
 
+FRUEHER = "Lib/frueher.txt"    # 1.1.58: Dateien, die früher zum Hub gehörten und jetzt nicht mehr (aus git, je Release)
+
+
+def aufraeumen(hub: str = "") -> int:
+    """1.1.58 (Wunsch 21.12.: „Update soll keine Leichen hinterlassen“): beim Start im Hintergrund Altlasten weg –
+    Dateien aus Lib/frueher.txt (alte Icons, alte AutoHotkey-Dateien …), „.alt“-Reste von gesperrten Dateien,
+    verwaiste __pycache__-Dateien und leer gewordene Ordner. Nie: Daten, .venv, .git; nie in einem Git-Ordner.
+    Nur, was laut Liste früher zum Hub gehörte – eigene Dateien bleiben. -> Anzahl entfernter Dateien."""
+    hub = hub or pfade.HUB
+    if os.path.isdir(os.path.join(hub, ".git")):
+        return 0
+    weg, ordner = 0, set()
+
+    def loeschen(pfad: str) -> None:
+        nonlocal weg
+        try:
+            os.remove(pfad)
+            weg += 1
+            ordner.add(os.path.dirname(pfad))
+        except OSError:
+            pass                                         # gesperrt -> beim nächsten Start
+
+    liste = os.path.join(hub, *FRUEHER.split("/"))
+    try:
+        with open(liste, encoding="utf-8") as f:
+            frueher = [z.strip() for z in f if z.strip() and not z.startswith("#")]
+    except OSError:
+        frueher = []
+    for rel in frueher:
+        if not _sicher(rel):
+            continue
+        p = os.path.join(hub, *rel.split("/"))
+        if os.path.isfile(p):
+            loeschen(p)
+    for wurzel, dirs, files in os.walk(hub):
+        rel_w = os.path.relpath(wurzel, hub).replace("\\", "/")
+        if rel_w != "." and any((rel_w + "/").startswith(n) for n in NIE if n != "__pycache__/"):
+            dirs[:] = []
+            continue
+        dirs[:] = [d for d in dirs if d not in (".git", ".venv", "Daten", "Daten-vorher")]
+        for name in files:
+            if name.endswith(".alt"):
+                loeschen(os.path.join(wurzel, name))
+        if os.path.basename(wurzel) == "__pycache__":   # .pyc ohne .py daneben (gelöschtes Modul)
+            eltern = os.path.dirname(wurzel)
+            for name in files:
+                if name.endswith(".pyc") and not os.path.isfile(os.path.join(eltern, name.split(".")[0] + ".py")):
+                    loeschen(os.path.join(wurzel, name))
+    for d in sorted(ordner, key=len, reverse=True):     # leer gewordene Ordner (nie den Hub selbst)
+        while d and os.path.normcase(d) != os.path.normcase(hub) and os.path.isdir(d):
+            try:
+                os.rmdir(d)                               # geht nur, wenn leer
+            except OSError:
+                break
+            d = os.path.dirname(d)
+    if weg:
+        protokoll(f"Update: {weg} alte Datei(en) aufgeräumt")
+    return weg
+
+
 def _pip(hub: str) -> None:
     py = os.path.join(hub, ".venv", "Scripts", "python.exe")
     if not os.path.isfile(py):
