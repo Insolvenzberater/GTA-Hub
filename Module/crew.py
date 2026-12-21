@@ -186,6 +186,30 @@ KARTEN_TEXT = ((re.compile(r"einladung\s+ist\s+abgelaufen|invite\s+(?:has\s+)?ex
                (re.compile(r"spiel\s+ist\s+beendet|neues\s+spiel\s+starten|game\s+has\s+ended", re.IGNORECASE), "beendet"))
 
 
+# 1.1.30: fremde Karten mit „Beitreten“ (Spotify-Mithören o. Ä.) – deren Knopf nie klicken
+FREMD = re.compile(r"spotify|mith[öo]ren|listen\s*along|zuh[öo]rer|listener|youtube|gemeinsam\s+(?:ansehen|anschauen)"
+                   r"|watch\s+together|crunchyroll|twitch", re.IGNORECASE)
+
+
+GTA_KARTE = re.compile(r"spieleinladung|game\s+invite|grand\s+theft|\bgta\b|\d+\s*/\s*\d+\s*(?:spieler|players)",
+                       re.IGNORECASE)
+
+
+def _fremd(zeilen: list, x: float, y: float, b: float, h: float) -> bool:
+    """Gehört der Knopf zu einer fremden Karte? Spotify-/Mithören-Text knapp darunter („Spotify wird nicht erkannt“)
+    oder darüber (bis ~200 px) – darüber nur, wenn zwischen ihm und dem Knopf kein GTA-Kartentext steht
+    (sonst wäre es eine Nachricht über einer echten GTA-Einladung)."""
+    nah = [(y2, t2) for t2, x2, y2, b2, h2 in zeilen if x2 < x + b + 300 and x2 + b2 > x - 120]
+    if any(FREMD.search(t2) for y2, t2 in nah if y + h <= y2 <= y + h + 50):
+        return True
+    for y2, t2 in sorted((e for e in nah if y - 200 <= e[0] < y), reverse=True):   # vom Knopf nach oben
+        if GTA_KARTE.search(t2):
+            return False
+        if FREMD.search(t2):
+            return True
+    return False
+
+
 def einladung_zustand(zeilen: list):
     """OCR-Zeilen der Discord-App -> (art, Mitte) der UNTERSTEN Einladungskarte oder None.
     art: beitreten / drin (Beigetreten) / beendet (Spiel starten) / abgelaufen. Knöpfe zählen nur, wenn die Zeile
@@ -194,7 +218,8 @@ def einladung_zustand(zeilen: list):
     for t, x, y, b, h in zeilen:
         k = re.sub(r"[^a-zäöü]", "", t.lower())
         if k in KNOPF_ARTEN:
-            treffer.append((KNOPF_ARTEN[k], (x + b / 2, y + h / 2)))
+            if not _fremd(zeilen, x, y, b, h):           # 1.1.30: Spotify & Co. nicht mitzählen
+                treffer.append((KNOPF_ARTEN[k], (x + b / 2, y + h / 2)))
             continue
         for muster, art in KARTEN_TEXT:
             if muster.search(t):

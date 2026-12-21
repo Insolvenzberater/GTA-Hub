@@ -865,7 +865,7 @@ def einladung_im_browser():
         # 1.1.28 (21.12.: Sykotiks Einladung „nicht gefunden“): Frisch geweckt füllt Discord die Karten erst nach
         # ein paar Sekunden – vorher sah die Einladung aus wie ein leerer Anhang. Unten erst warten, bis sie da sind.
         ende = zeit.jetzt() + BEITRITT_KARTEN
-        while any(z in (t["anhang"], t["laedt"]) for n in d["nachrichten"][-12:] if not n.get("bilder")
+        while any(z in (t["anhang"], t["laedt"]) for n in d["nachrichten"][-12:] if not n.get("bilder") and not n.get("fremd")
                   for z in n["text"]) \
                 and zeit.jetzt() < ende and not crew._abbruch:
             zeit.schlafen(BEITRITT_TAKT)

@@ -511,6 +511,17 @@ ABGELAUFEN = re.compile(r"abgelaufen|expired", re.IGNORECASE)
 BEENDET = re.compile(r"beendet|neues\s+spiel\s+starten|ended|start\s+a\s+new|no\s+longer|vorbei", re.IGNORECASE)
 
 
+# 1.1.30 (21.12.: Spotify-„Mithören“ wurde als GTA-Einladung geklickt): Karten mit eigenem „Beitreten“, die
+# keine Spiel-Einladung sind – Spotify, Musik/Video gemeinsam, Aktivitäten. Solche zählen nie als Einladung.
+FREMD = re.compile(r"spotify|mith[öo]ren|listen\s*along|zuh[öo]rer|listener|youtube|gemeinsam\s+(?:ansehen|anschauen)"
+                   r"|watch\s+together|crunchyroll|twitch", re.IGNORECASE)
+
+
+def fremde_karte(zubehoer: Knoten) -> bool:
+    """True, wenn die angehängte Karte eine fremde Einladung ist (Spotify o. Ä.), keine GTA-Einladung."""
+    return any(FREMD.search(k.name) for k in zubehoer.alle() if k.name)
+
+
 def _spieleinladung(zubehoer: Knoten) -> tuple:
     """-> (art, spieler) für die neue Karte, sonst ("", ""). art: beitreten / beendet / abgelaufen / laedt."""
     namen = [k.name for k in zubehoer.alle() if k.typ == T_TEXT and k.name]
@@ -560,7 +571,13 @@ def nachricht(li: Knoten, knopf_arten: dict, texte: dict, vorher: str = "") -> d
         bearbeitet = bool(n_)
         text += [z.strip() for z in roh.split("\n") if z.strip()]
     zubehoer = li.finde("message-accessories-")
-    if zubehoer:
+    if zubehoer and fremde_karte(zubehoer):          # 1.1.30: Spotify & Co. – keine Einladung, nur Anhang
+        if not text:
+            text.append(texte["anhang"])
+        zubehoer_einladung = False
+    else:
+        zubehoer_einladung = True
+    if zubehoer and zubehoer_einladung:
         art = next((knopf_arten[n] for k in zubehoer.alle() if k.typ == T_KNOPF
                     if (n := re.sub(r"[^a-zäöü]", "", k.name.lower())) in knopf_arten), "")
         spieler = ""
@@ -580,6 +597,8 @@ def nachricht(li: Knoten, knopf_arten: dict, texte: dict, vorher: str = "") -> d
            "zeit": _zeit(_text(zeit_k)) if zeit_k else "", "text": text, "antwort": antwort}
     if folge:
         erg["folge"] = True
+    if not zubehoer_einladung:
+        erg["fremd"] = True                      # 1.1.30: Spotify & Co. – fertig geladen, nicht darauf warten
     if bearbeitet:
         erg["bearbeitet"] = True
     if zubehoer:                                 # Wunsch 20.12.: angehängte Bilder (Foto davon zeigt das Overlay)
