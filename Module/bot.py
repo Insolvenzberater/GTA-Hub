@@ -129,11 +129,12 @@ def entscheiden(zeilen) -> tuple:
     p = _finden(zeilen, SPIEL_BEITRETEN)
     if p and re.search(r"are\s+you\s+sure|bist\s+du\s+sicher|another\s+session|andere\s+sitzung", alles, re.I):
         return "join", p
-    if crew.beitritt_frage(alles):
+    z = next((z for z in zeilen if BEREIT.search(z[0])), None)
+    # GTA-Rückfrage nur ohne Lobby-Menü und nur mit „Sitzung/Session“ – Enter in einer Lobby wäre falsch
+    if not z and crew.beitritt_frage(alles) and re.search(r"sitzung|session", alles, re.I):
         return "gta_frage", None
     if TOT.search(alles):
         return "tot", None
-    z = next((z for z in zeilen if BEREIT.search(z[0])), None)
     if z and any(UNBEREIT.search(x[0]) for x in zeilen):
         return "bereit", z
     return "", None
