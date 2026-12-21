@@ -22,7 +22,7 @@ def _soll():
     exe = sys.executable
     if exe.lower().endswith("python.exe"):
         exe = exe[:-10] + "pythonw.exe"
-    return exe, f'"{os.path.join(hier, "GTA-Hub.pyw")}"', hier, os.path.join(hier, "Lib", "GTA-Hub-Zeichen.ico")
+    return exe, f'"{os.path.join(hier, "GTA-Hub.pyw")}"', hier, os.path.join(hier, "Lib", "GTA-Hub-Marke.ico")
 
 
 # --- Kennung (System.AppUserModel.ID) in die Verknüpfung schreiben -------------------------------------------------

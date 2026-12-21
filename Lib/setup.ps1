@@ -14,7 +14,7 @@ Add-Type -AssemblyName System.Drawing
 [System.Windows.Forms.Application]::EnableVisualStyles()
 
 $Root   = Split-Path -Parent $PSScriptRoot
-$Ico    = Join-Path $PSScriptRoot "GTA-Hub-Zeichen.ico"
+$Ico    = Join-Path $PSScriptRoot "GTA-Hub-Marke.ico"
 $Pyw    = Join-Path $Root "GTA-Hub.pyw"
 $Venv   = Join-Path $Root ".venv"
 $VPy    = Join-Path $Venv "Scripts\python.exe"

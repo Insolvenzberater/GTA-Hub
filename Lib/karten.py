@@ -1650,14 +1650,25 @@ def _pol(o, r: float, a: float):
     return QPointF(o.x() + r * math.cos(a), o.y() + r * math.sin(a))
 
 
+WIRBEL = {}                                           # zum Ausprobieren: Werte überschreiben
+
+
 def _wirbel(p, c, w: float, n: int) -> None:
-    """Das Zeichen im Logo (Mitte c, Kachelbreite w, Bildgröße n)."""
+    """Das Zeichen im Logo (Mitte c, Kachelbreite w, Bildgröße n): drei Locken um je einen Kern, mit Widerhaken."""
     klein, winzig = n < 72, n < 32
-    d, r1, bogen, enger = 0.2, 0.15, 280, 0.48
-    dick = 0.072 if winzig else 0.062 if klein else 0.048
-    tri, tri_dick, kern = 0.125, (0.05 if klein else 0.022), (0.045 if klein else 0.026)
-    # Haken nur als kurzer, scharfer Akzent (Wunsch: edel, „nicht zu fantasy“)
-    haken, haken_t, haken_b, haken_zurueck = (0.0 if winzig else 0.1 if klein else 0.1), 0.42, 0.2, 0.18
+    # 1.1.46 (Wunsch 21.12.: „zu filigran, simpler“): kräftige Locken, kein Dreieck, kein Schein – nur je ein
+    # kleiner Haken als Akzent und ein heller Kern in dunkler Fassung
+    d, r1, bogen, enger = 0.2, 0.15, 260, 0.35
+    dick = 0.095 if winzig else 0.085
+    tri, tri_dick, kern = 0.125, 0.022, (0.04 if klein else 0.03)
+    haken, haken_t, haken_b, haken_zurueck = 0.1, 0.42, 0.2, 0.18
+    dreieck_an, deko = False, False
+    v = WIRBEL
+    d, r1, bogen, enger = v.get("d", d), v.get("r1", r1), v.get("bogen", bogen), v.get("enger", enger)
+    dick, kern = v.get("dick", dick), v.get("kern", kern)
+    haken = 0.0 if winzig else v.get("haken", haken)
+    haken_t, haken_b, haken_zurueck = v.get("haken_t", haken_t), v.get("haken_b", haken_b), v.get("haken_zurueck", haken_zurueck)
+    dreieck_an, deko = v.get("dreieck", dreieck_an), v.get("deko", deko)
 
     def kante(t):                                     # Radius der Locke und Klingenbreite bei t (0..1)
         rho = w * r1 * (1 - enger * t ** 1.4)
@@ -1711,15 +1722,16 @@ def _wirbel(p, c, w: float, n: int) -> None:
     g.setColorAt(0, QColor("#E8FFF3"))
     g.setColorAt(0.45, QColor("#6EE7A0"))
     g.setColorAt(1, QColor("#1FB5A3"))
-    st = QPen(QBrush(g), w * tri_dick)
-    st.setJoinStyle(Qt.PenJoinStyle.MiterJoin)
-    p.setPen(st)
-    p.setBrush(Qt.BrushStyle.NoBrush)
-    p.drawPath(dreieck)
+    if dreieck_an:
+        st = QPen(QBrush(g), w * tri_dick)
+        st.setJoinStyle(Qt.PenJoinStyle.MiterJoin)
+        p.setPen(st)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawPath(dreieck)
     p.setPen(Qt.PenStyle.NoPen)
     p.setBrush(QBrush(g))
     p.drawPath(arme)
-    if not klein:                                     # feine Lichtkante auf den Klingen
+    if deko:                                          # feine Lichtkante auf den Klingen
         p.setPen(QPen(QColor(255, 255, 255, 60), max(1.0, w / 260)))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawPath(arme)
@@ -1728,7 +1740,7 @@ def _wirbel(p, c, w: float, n: int) -> None:
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(6, 14, 12, 235))           # dunkle Fassung
         p.drawEllipse(o, rk * (1.6 if klein else 2.1), rk * (1.6 if klein else 2.1))
-        if not winzig:
+        if deko:
             glow = QRadialGradient(o, rk * 3.2)
             glow.setColorAt(0, QColor(110, 231, 160, 120))
             glow.setColorAt(1, QColor(34, 211, 238, 0))
