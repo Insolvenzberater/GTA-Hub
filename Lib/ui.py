@@ -131,7 +131,8 @@ GRUND_STIL += ("QLineEdit:disabled { color: #3E4844; background: #050807; border
 def chat_hintergrund() -> str:
     """1.1.12: Fläche des Crew-Chats im Hub – bei Nachtgrün fast schwarz mit sanftem Verlauf und feinem Rand."""
     if AKZENT_WAHL == "nacht":
-        return "background: transparent; border: 1px solid rgba(110, 231, 160, 60); border-radius: 14px;"
+        return ("background: transparent; border: 1.5px solid qlineargradient(x1:0, y1:0, x2:0, y2:1, "
+                "stop:0 rgba(110, 231, 160, 215), stop:1 rgba(34, 211, 238, 165)); border-radius: 14px;")
     return f"background: #{F.BG2}; border: none; border-radius: 6px;"
 
 

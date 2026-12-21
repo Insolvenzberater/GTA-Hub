@@ -54,6 +54,11 @@ def heller(c: QColor, f: float) -> QColor:
 
 def verlauf_rahmen(r: QRectF, a1: int = 220, a2: int = 160, name=None) -> QBrush:
     th = thema(name)
+    if (name or THEMA) == "nacht":                    # 1.1.19: senkrecht – Nachbar-Kanten haben auf gleicher Höhe
+        g = QLinearGradient(r.left(), r.top(), r.left(), r.bottom())   # dieselbe Farbe, nichts beißt sich
+        g.setColorAt(0, qf(th["r1"], a1))
+        g.setColorAt(1, qf(th["r2"], a2))
+        return QBrush(g)
     g = QLinearGradient(r.topLeft(), r.bottomRight())
     g.setColorAt(0, qf(th["r1"], a1))
     g.setColorAt(1, qf(th["r2"], a2))
@@ -112,6 +117,38 @@ def glas_flaeche(r: QRectF, name=None, hell: float = 0.0) -> QBrush:
 
 
 _VERLAUF_CACHE = {}
+
+
+_HG_CACHE = {}
+
+
+def hintergrund_bild(w: int, h: int):
+    """1.1.19: Hintergrund des Hubs – tiefes Nachtgrün, ultra glatt: zwei sehr weiche Lichtflecken (oben links
+    grünlich, unten rechts tief petrol) auf fast schwarzem Grund, mit unsichtbarem Rauschen gegen Stufen."""
+    w, h = max(1, int(w)), max(1, int(h))
+    img = _HG_CACHE.get((w, h))
+    if img is not None:
+        return img
+    import numpy as np
+    from PySide6.QtGui import QImage
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    m = float(max(w, h))
+    basis = np.array((2.0, 5.0, 4.0), np.float32)
+    d1 = np.hypot((xx - w * 0.18) / m, (yy - h * 0.0) / m) / 0.75
+    d2 = np.hypot((xx - w * 0.95) / m, (yy - h * 1.05) / m) / 0.65
+    k1 = np.exp(-(d1 ** 2) * 2.2)
+    k2 = np.exp(-(d2 ** 2) * 2.6)
+    farbe = basis + np.array((7.0, 22.0, 15.0), np.float32) * k1[..., None] \
+        + np.array((2.0, 13.0, 13.0), np.float32) * k2[..., None]
+    rng = np.random.default_rng(w * 13 + h * 7)
+    farbe += rng.random((h, w, 1), dtype=np.float32) + rng.random((h, w, 1), dtype=np.float32) - 1.0
+    roh = np.empty((h, w, 4), np.uint8)
+    roh[..., :3] = np.clip(np.rint(farbe), 0, 255).astype(np.uint8)
+    roh[..., 3] = 255
+    img = QImage(roh.data, w, h, w * 4, QImage.Format.Format_RGBA8888).copy()
+    _HG_CACHE.clear()
+    _HG_CACHE[(w, h)] = img
+    return img
 
 
 def verlauf_bild(w: int, h: int, c1, c2, senkrecht: float = 0.0):

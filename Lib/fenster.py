@@ -957,6 +957,15 @@ class HubFenster(QWidget):
            None, ("debug", "Debug", "🛠️"), ("einstellungen", "Einstellungen", "⚙️"))
     NAV_ZU = {"cashflow": "skripte", "arena": "skripte", "antisave": "skripte"}   # Unterseiten -> Eintrag
 
+    def paintEvent(self, e) -> None:
+        if AKZENT_WAHL != "nacht":
+            return super().paintEvent(e)
+        from .karten import hintergrund_bild          # 1.1.19: glatter Nachtgrün-Verlauf hinter allem
+        p = QPainter(self)
+        p.drawImage(0, 0, hintergrund_bild(self.width(), self.height()))
+        p.fillRect(0, 0, 184, self.height(), QColor(0, 0, 0, 70))      # Seitenleiste eine Spur dunkler
+        p.end()
+
     def _rahmen_stil(self) -> None:
         """Ohne Windows-Rahmen: trotzdem Minimieren über die Taskleiste, Win+Pfeiltasten und runde Ecken (Win 11)."""
         try:
@@ -3782,8 +3791,14 @@ class HubFenster(QWidget):
                                 if stumm else ue("GTA stumm schalten – nur GTA, im Windows-Lautstärkemixer "
                                                  "(im Hintergrund ist GTA ohnehin stumm)"))
         voll, fen = self.hub.gta_modus_moeglich()
-        self.gta_voll.farbe(F.BLAU_HELL if voll else F.AUS, F.BLAU_BG if voll else F.BG2)
-        self.gta_fen.farbe(F.BLAU_HELL if fen else F.AUS, F.BLAU_BG if fen else F.BG2)
+        # 1.1.19: der aktuelle Modus ist „gewählt“ (grün), der andere ein normaler Knopf zum Wechseln
+        for k, wechselbar, aktuell in ((self.gta_voll, voll, fen and not voll), (self.gta_fen, fen, voll and not fen)):
+            if wechselbar:
+                k.farbe(F.TEXT, F.BTN_NORM)
+            elif aktuell:
+                k.farbe(F.BLAU_HELL, F.BLAU_BG)
+            else:
+                k.farbe(F.AUS, F.BG2)
         # Cashflow-Weg: Tastatur (Standard) oder – klein daneben – der virtuelle Controller
         if cashflow.modus != "controller":
             t, f = "○  " + ue("Controller-Modus"), F.GEDIMMT
