@@ -20,6 +20,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 
 HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HIER)
@@ -345,9 +346,22 @@ def main() -> int:
                 protokoll("Tastatur-Hook neu eingehängt (GTA ist aktiv geworden)")
         war_aktiv[0] = aktiv
 
+    # 1.1.57: Wächter – hängt die Oberfläche (nichts kann gezeichnet werden), steht im Protokoll wann und wie lange.
+    # Für PCs, auf denen Animationen stocken, die hier flüssig laufen (alle 100 ms, höchstens alle 10 s eine Zeile).
+    haenger = {"zuletzt": time.perf_counter(), "gemeldet": 0.0}
+
+    def haenger_pruefen():
+        jetzt_ = time.perf_counter()
+        luecke = (jetzt_ - haenger["zuletzt"]) * 1000 - 100
+        haenger["zuletzt"] = jetzt_
+        if luecke >= 300 and jetzt_ - haenger["gemeldet"] >= 10:
+            haenger["gemeldet"] = jetzt_
+            protokoll(f"Oberfläche hing {luecke:.0f} ms")
+
     timer = []
     # 1.1.35: alle 400 ms die Kürzel-Tabelle für den Eingabe-Helfer (wird nur bei Änderungen geschickt, ~0,2 ms)
-    for ms, fn in ((5000, alle_5s), (300, gtaton.pruefen), (1000, wache), (400, k.zustand_pruefen)):
+    for ms, fn in ((5000, alle_5s), (300, gtaton.pruefen_anstossen), (1000, wache), (400, k.zustand_pruefen),
+                   (100, haenger_pruefen)):
         t = QTimer(app)
 
         def lauf(f=fn):

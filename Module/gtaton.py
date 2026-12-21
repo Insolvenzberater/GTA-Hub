@@ -34,13 +34,41 @@ von_hand = ini.lesen(pfade.daten("hub.ini"), "GTA", "Stumm", "0") == "1"   # Kno
 _lock = threading.Lock()
 
 
+auch_vorne = lambda: False    # 1.1.57: Hub-Fenster, die zu GTA gehören (T-Eingabe) – dann gilt GTA als vorne
+_arbeit = threading.Event()
+_arbeiter = None
+
+
+def pruefen_anstossen() -> None:
+    """1.1.57 (Bruder: beim Schließen von T stockte die Animation): Alle 300 ms vom Oberflächen-Thread – die
+    eigentliche Arbeit (alle Audiogeräte und Tonkanäle durchgehen) macht ein eigener Thread. Vorher lief sie im
+    Oberflächen-Thread; mit vielen Audiogeräten dauerte das spürbar, genau im Moment, wenn GTA wieder vorne ist."""
+    global _arbeiter
+    if _arbeiter is None or not _arbeiter.is_alive():
+        _arbeiter = threading.Thread(target=_schleife, name="GTA-Ton", daemon=True)
+        _arbeiter.start()
+    _arbeit.set()
+
+
+def _schleife() -> None:
+    comtypes.CoInitialize()
+    while True:
+        _arbeit.wait()
+        _arbeit.clear()
+        try:
+            pruefen()
+        except Exception as e:                       # nie still sterben – beim nächsten Anstoß geht es weiter
+            protokoll(f"GTA-Ton: Fehler {e!r}")
+            time.sleep(1)
+
+
 def pruefen() -> None:
-    """Alle 300 ms im Oberflächen-Thread (COM ist dort schon initialisiert)."""
+    """Vom Ton-Thread (pruefen_anstossen): GTA hinten -> stumm, vorne -> laut."""
     global _zuletzt, _gemeldet_pid
     pid = gta_pid()
     if not pid:
         return
-    if von_hand or not winapi.gta_aktiv():
+    if von_hand or not (winapi.gta_aktiv() or auch_vorne()):
         stumm = os.path.exists(FLAG)
         if zeit.jetzt() - _zuletzt < (NACHLEGEN if stumm else NOCH_KEIN_TON):
             return

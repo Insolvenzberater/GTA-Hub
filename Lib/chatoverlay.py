@@ -1887,8 +1887,11 @@ class ChatEingabe(QWidget):
         self._wache.timeout.connect(self._wache_pruefen)
 
     # --- öffnen / schließen -------------------------------------------------------------------------------------
+    ist_offen = False                            # 1.1.57: für den Ton-Thread (GTA gilt bei offener Eingabe als vorne)
+
     def oeffnen(self, gta: int, r) -> None:
         self.gta, self.gta_rechteck = gta, r
+        self.ist_offen = True
         g = kanal.overlay_groesse()
         self._s = s = max(0.6, r[3] / 1080 * g["schrift"] / 100)
         x, y, w, h = (self.overlay or ChatOverlay()).flaeche(r)
@@ -1919,6 +1922,7 @@ class ChatEingabe(QWidget):
             self.rad(True)
 
     def _zu(self) -> None:
+        self.ist_offen = False
         self._wache.stop()
         if self.rad:
             self.rad(False)

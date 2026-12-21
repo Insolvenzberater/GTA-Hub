@@ -138,6 +138,7 @@ class Bote(QObject):
     overlay_taste = Signal()         # F7 in GTA: Chat-Overlay ein/aus (Wunsch 18.12.)
     beitreten_taste = Signal()       # F10 in GTA: Crew-Lobby beitreten (Wunsch 18.12.)
     update_fertig = Signal()         # Update entpackt -> neu starten
+    minimap_neu = Signal()           # 1.1.57: Minimap-Bild im Hintergrund gespeichert -> anzeigen
     neustart_ohne_update = Signal()  # Umschalt+F12: nachgesehen, kein Update -> normal neu starten
     commend_taste = Signal()         # F11 in GTA: Crew commenden (Wunsch 18.12.)
     cashflow_taste = Signal()        # F8 in GTA: Cashflow einmal einsammeln (Wunsch 20.12.)
@@ -4438,6 +4439,8 @@ class Hub(QObject):
             self.minimap.laden(karte.minimap_datei())
         self.chat_eingabe.erlaubt = self.karte_erlaubt
         self.chat_eingabe.bei_zu = self.karte_zu
+        self.bote.minimap_neu.connect(lambda: self.minimap.laden(karte.minimap_datei()))
+        gtaton.auch_vorne = lambda: self.chat_eingabe.ist_offen   # 1.1.57: beim Chatten GTA nicht stumm schalten
         kanal.pause_wenn = lambda: (cashflow.sequenz_aktiv or arenagrind.laeuft() or arenawar.laeuft() or bool(autos.laeuft)
                                     or bool(gtafenster.laeuft) or gtastart.laeuft or crew.laeuft or crew.commend_laeuft
                                     or self.gta_modus_laeuft or self.db_test_laeuft)
@@ -4751,21 +4754,33 @@ class Hub(QObject):
             self.karten_rahmen.hide()
 
     def karte_zu(self) -> None:
+        """1.1.57 (Bruder: beim Schließen von T keine Schrumpf-Animation, blasse Nachricht kommt spät): Foto der
+        Karte für die Minimap, Speichern und Zurückholen von GTA liefen hier im Oberflächen-Thread – so lange konnte
+        der Hub nichts zeichnen (nur mit Karte/Minimap, darum nicht bei jedem). Jetzt alles im Hintergrund."""
         self._karte_neu_geladen = False                  # beim nächsten T darf wieder einmal neu geladen werden
         self._rahmen_zu()
-        if karte.offen and karte.angeheftet():
-            self._minimap_bild()                         # Minimap an: was du zuletzt gesehen hast, wird die Minimap
+        mit_bild = karte.offen and karte.angeheftet()    # Minimap an: was du zuletzt gesehen hast, wird die Minimap
+        war_offen = karte.offen
         if self.karten_leiste.isVisible():
             self.karten_leiste.hide()
         if self.karten_griff.isVisible():
             self.karten_griff.hide()
-        if karte.offen:
-            threading.Thread(target=karte.verstecken, daemon=True).start()
         g = self.chat_eingabe.gta
-        if g and winapi.existiert(g) and karte.gehoert(winapi.vordergrund()):
-            winapi.aktivieren(g)                         # aus der Karte heraus geschlossen: zurück in GTA
+        zurueck = bool(g and winapi.existiert(g) and karte.gehoert(winapi.vordergrund()))
 
-    def _minimap_bild(self) -> bool:
+        def hinten() -> None:
+            if mit_bild and self._minimap_speichern():
+                self.bote.minimap_neu.emit()
+            if war_offen:
+                karte.verstecken()
+            if zurueck:
+                winapi.aktivieren(g)                     # aus der Karte heraus geschlossen: zurück in GTA
+        if mit_bild or war_offen or zurueck:
+            threading.Thread(target=hinten, name="Karte-zu", daemon=True).start()
+
+    @staticmethod
+    def _minimap_speichern() -> bool:
+        """Ausschnitt der Karte als Minimap-Datei ablegen (ohne Qt – läuft auch im Hintergrund)."""
         import cv2
         a = karte.zuschneiden(karte.bild())                # nur der im Hub gewählte Ausschnitt
         if a is None or not a.size:
@@ -4774,6 +4789,11 @@ class Hub(QObject):
             return False                                 # Wunsch 20.12.: graue/leere Karte nie zur Minimap machen
         pfade.daten_anlegen()
         cv2.imwrite(karte.minimap_datei(), cv2.cvtColor(a, cv2.COLOR_BGRA2BGR))
+        return True
+
+    def _minimap_bild(self) -> bool:
+        if not self._minimap_speichern():
+            return False
         self.minimap.laden(karte.minimap_datei())
         return True
 
