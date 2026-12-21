@@ -21,11 +21,13 @@ INI = pfade.daten("hub.ini")
 DISCORD_EXE = ("discord.exe", "discordptb.exe", "discordcanary.exe")
 LINK_MUSTER = re.compile(r"discord(?:app)?\.com/channels/(\d+|@me)/(\d+)(?:/(\d+))?", re.IGNORECASE)
 
-ZURUECK_NACH = 1200       # nach dem Klick: so lange warten, dann Alt+← (zurück zum vorigen Kanal)
-GTA_WARTEN = 180000       # so lange wartet der Hub auf die Beitrittsfrage in GTA (Ladeschnecke)
-GTA_TAKT = 1000           # so oft liest er GTA
+ZURUECK_NACH = 800        # nach dem Klick: so lange warten, dann Alt+← (zurück zum vorigen Kanal)
+GTA_WARTEN = 8000         # 1.1.33: so lange nach dem Klick auf Frage / Ladeanzeige / Fehler in GTA warten
+GTA_TAKT = 350            # so oft liest er GTA (ein Lesen dauert selbst ~0,1–0,3 s)
+GTA_NACHSEHEN = 75000     # 1.1.33: nach „lädt“ so lange im Hintergrund auf eine GTA-Fehlermeldung achten
+GTA_NACHSEHEN_TAKT = 1500
 VERSUCHE_MAX = 5          # 1.1.28: so viele Einladungen (neueste zuerst) probiert er in der App
-UNVERAENDERT_MS = 12000   # 1.1.27: zeigt GTA so lange nach dem Klick dasselbe, kam der Klick nicht an
+UNVERAENDERT_MS = 5000    # 1.1.33: zeigt GTA so lange nach dem Klick nichts davon, wird einmal neu geklickt
 GTA_VOR_ENTER = 400       # GTA nach vorne bis Enter
 
 laeuft = False
@@ -233,13 +235,40 @@ def einladung_zustand(zeilen: list):
     return unten[0], unten[1], (max(offen, key=lambda e: e[1][1])[1] if offen else None)
 
 
+# 1.1.33 (Wunsch 21.12.: „schnell wissen, was abgeht“): GTA-Fehlermeldungen beim Beitreten und die Ladeanzeige
+# unten rechts („GTA Online wird betreten“) – vorher sah der Hub nur die Bildmitte und wartete bis zu 3 Minuten.
+GTA_FEHLER = re.compile(r"nicht\s+mehr\s+verf[üu]gbar|nicht\s+verf[üu]gbar|no\s+longer\s+available|unavailable|"
+                        r"zeit[üu]berschreitung|timed?\s*out|fehlgeschlagen|\bfailed|konnte\s+nicht|could\s+not|"
+                        r"unable\s+to|kein[e]?\s+verbindung|ist\s+voll|is\s+full|\bfehler\b|\berror\b|abgelehnt|"
+                        r"declined|nicht\s+beitreten|cannot\s+join|can.t\s+join|aus\s+der\s+sitzung\s+entfernt|"
+                        r"removed\s+from|kicked", re.IGNORECASE)
+GTA_LAEDT = re.compile(r"wird\s+betreten|betritt\s+gta|joining|beitritt\s+l[äa]uft|wird\s+beigetreten|"
+                       r"sitzung\s+wird|session\s+wird|loading|l[äa]dt\b|wird\s+geladen|transition|"
+                       r"entering\s+gta|lade\s+gta", re.IGNORECASE)
+
+
 def beitritt_frage(t: str) -> bool:
     """OCR-Text aus GTA -> True, wenn es die Frage „… beitreten?“ nach dem Klick auf die Einladung ist.
-    Vorsichtig: Enter nur, wenn „beitreten“ UND ein Wort zur Sitzung/Einladung dasteht."""
+    Vorsichtig: Enter nur, wenn „beitreten“, ein Wort zur Sitzung/Einladung UND eine Frage dasteht – und keine
+    Fehlermeldung („Die Sitzung, der du beitreten wolltest, ist nicht mehr verfügbar“ hat auch „beitreten“)."""
     t = (t or "").lower()
     if not re.search(r"beitreten|beizutreten|\bjoin", t):
         return False
-    return bool(re.search(r"sitzung|einladung|lobby|session|invite|spieler|spiel\b", t))
+    if not re.search(r"sitzung|einladung|lobby|session|invite|spieler|spiel\b", t):
+        return False
+    if GTA_FEHLER.search(t):
+        return False
+    return bool(re.search(r"sicher|willst|m[öo]chtest|are\s+you\s+sure|want\s+to|\?", t))
+
+
+def gta_fehler(t: str) -> bool:
+    """1.1.33: GTA zeigt eine Fehlermeldung zum Beitreten (Sitzung weg, voll, Zeitüberschreitung …)."""
+    return bool(t) and not beitritt_frage(t) and bool(GTA_FEHLER.search(t))
+
+
+def gta_laedt(t: str) -> bool:
+    """1.1.33: GTA lädt gerade (Ladeanzeige unten rechts, z. B. „GTA Online wird betreten“)."""
+    return bool(t) and bool(GTA_LAEDT.search(t))
 
 
 beitreten_rueckmeldung = None   # vom Hub gesetzt: (ok, titel, text) -> Ton + Karte über GTA (Wunsch 21.12.)
@@ -294,9 +323,10 @@ def _beitreten() -> None:
     """Wunsch 19.12.: nur noch über den unsichtbaren Browser (Kanal-Spiegel) – nie mehr Discord nach vorne holen,
     blättern und per Texterkennung suchen wie früher. Der Spiegel findet die neueste offene Einladung exakt, dann
     klickt _gezielt sie unsichtbar in der Discord-App (nur die App kann GTA die Einladung schicken)."""
-    global laeuft, _ergebnis
+    global laeuft, _ergebnis, _nachsehen_nr
     vorher = winapi.vordergrund()
     _ergebnis = None
+    _nachsehen_nr += 1                           # ein altes Nachsehen (vorheriger Beitritt) hört auf
     try:
         if not protokoll_link(link()):
             _setzen(ue("Erst den Link zum Discord-Kanal eintragen"), "warn", (ue("Nicht beigetreten"), ue("Erst den Kanal-Link eintragen")))
@@ -461,11 +491,12 @@ def _gezielt(ziel: str, vorher, versuch: int = 1) -> str:
     return "geklickt"
 
 
-def _gta_text(g) -> str:
-    """GTA-Bild (auch im Hintergrund) -> OCR-Text der Bildmitte, wo GTA seine Abfragen zeigt. "" = kein Bild."""
+def _gta_text(g, ecke: bool = False):
+    """GTA-Bild (auch im Hintergrund) -> OCR-Text der Bildmitte, wo GTA seine Abfragen zeigt. "" = kein Bild.
+    ecke=True (1.1.33) -> (mitte, ecke): dazu die Ecke unten rechts, wo die Ladeanzeige steht."""
     a = bild.fenster(g)
     if a is None:
-        return ""
+        return ("", "") if ecke else ""
     b = a.bgra[:, :, :3]
     hh, ww = b.shape[:2]
     mitte = b[int(hh * 0.18): int(hh * 0.85), int(ww * 0.12): int(ww * 0.88)]
@@ -473,7 +504,11 @@ def _gta_text(g) -> str:
         import cv2
         f = 900 / mitte.shape[0]
         mitte = cv2.resize(mitte, None, fx=f, fy=f, interpolation=cv2.INTER_AREA)
-    return ocr.text(mitte.copy()) or ""
+    t = ocr.text(mitte.copy()) or ""
+    if not ecke:
+        return t
+    unten = b[int(hh * 0.86): hh, int(ww * 0.55): ww]   # kleine Schrift: in Originalgröße lesen
+    return t, ocr.text(unten.copy()) or ""
 
 
 def _aehnlich(a: str, b: str) -> float:
@@ -482,56 +517,115 @@ def _aehnlich(a: str, b: str) -> float:
 
 
 def _gta_bestaetigen(vorher, discord, wiederholen=None) -> None:
-    """Nach dem Klick: Ladeschnecke abwarten, dann die Beitrittsfrage in GTA mit Enter bestätigen.
-    Enter nur, wenn die Frage zweimal hintereinander erkannt wurde. 1.1.27: Bleibt GTA unverändert (Klick kam
-    nicht an), wird einmal neu geklickt; aus dem Hauptmenü lädt GTA ohne Frage – das zählt als Erfolg."""
-    ende, treffer, gesehen = zeit.jetzt() + GTA_WARTEN, 0, set()
-    start, erst, veraendert = zeit.jetzt(), None, False
-    while zeit.jetzt() < ende:
+    """Nach dem Klick schnell klären, was GTA macht (1.1.33, Wunsch 21.12.: „nicht 30 s orgeln und nix liefern“):
+    · Beitrittsfrage (man ist schon in einer Lobby) -> zweimal erkannt -> Enter -> fertig
+    · Fehlermeldung (Sitzung weg, voll, Zeitüberschreitung …) -> sofort melden
+    · Ladeanzeige unten rechts („GTA Online wird betreten“, aus dem Hauptmenü kommt keine Frage) -> sofort „lädt“
+      melden und im Hintergrund noch auf eine Fehlermeldung achten (GTA wirft einen sonst still ins Hauptmenü)
+    · nichts davon nach UNVERAENDERT_MS -> einmal neu klicken; danach nach GTA_WARTEN ehrlich melden."""
+    start, treffer, fehler_n, gesehen = zeit.jetzt(), 0, 0, set()
+    erst, veraendert = None, False
+    while zeit.jetzt() - start < GTA_WARTEN:
         if not _warte(GTA_TAKT):
             _setzen(ue("Abgebrochen"), "warn", (ue("Abgebrochen"), ue("Beitreten abgebrochen")))
             return
         g = winapi.gta_fenster()
         if not g:
             continue
-        t = _gta_text(g)
+        t, ecke = _gta_text(g, ecke=True)
+        alles = (t + " | " + ecke).strip(" |")
         if erst is None and t.strip():
             erst = t
-        elif erst is not None and t.strip() != "" and _aehnlich(erst, t) < 0.45:
-            veraendert = True                    # GTA zeigt etwas anderes: Ladebildschirm / Frage / Lobby
-        if not veraendert and wiederholen and zeit.jetzt() - start > UNVERAENDERT_MS:
-            protokoll("Crew: GTA zeigt nach dem Klick nach wie vor dasselbe – Klick kam nicht an, versuche es noch einmal")
-            _setzen(ue("Klick kam nicht an – versuche es noch einmal …"))
-            wiederholen()
-            return
-        kurz = re.sub(r"\s+", " ", t)[:160]
+        elif erst is not None and t.strip() and _aehnlich(erst, t) < 0.45:
+            veraendert = True
+        kurz = re.sub(r"\s+", " ", alles)[:160]
         if kurz and kurz not in gesehen and len(gesehen) < 12:     # fürs Protokoll: was GTA gerade zeigt
             gesehen.add(kurz)
             protokoll("Crew: GTA zeigt: " + kurz)
-        treffer = treffer + 1 if beitritt_frage(t) else 0
-        if treffer < 2:
-            continue
-        winapi.aktivieren(g)                     # Tasten nimmt GTA nur vorne an
-        zeit.schlafen(GTA_VOR_ENTER)
-        if winapi.vordergrund() != g:
-            _setzen(ue("GTA kam nicht nach vorne – bitte selbst mit Enter bestätigen"), "warn",
-                    (ue("Fast geschafft"), ue("In GTA selbst mit Enter bestätigen")))
+        fehler_n = fehler_n + 1 if gta_fehler(t) else 0
+        if fehler_n >= 2:
+            _setzen(ue("GTA meldet einen Fehler: {1}", _kurz_text(t)), "fehler",
+                    (ue("Nicht beigetreten"), ue("GTA: {1}", _kurz_text(t, 70))))
             return
-        winapi.eingaben_sperren(True)
-        try:
-            winapi.taste("Enter", False)
-            zeit.schlafen(65)
-            winapi.taste("Enter", True)
-        finally:
-            winapi.eingaben_sperren(False)
-        _setzen(ue("Beitritt in GTA bestätigt"), "ok", (ue("Lobby beigetreten"), ue("Beitritt in GTA bestätigt")))
-        return                                   # Wunsch 17.12.: danach in GTA bleiben (nicht zurück zum Hub)
+        if gta_laedt(ecke) or gta_laedt(t):
+            protokoll("Crew: GTA lädt (Ladeanzeige erkannt) – melde sofort, achte im Hintergrund auf Fehler")
+            _setzen(ue("GTA betritt die Crew-Lobby …"), "ok", (ue("Lobby wird geladen"), ue("GTA betritt die Crew-Lobby")))
+            _nachsehen_starten()
+            return
+        treffer = treffer + 1 if beitritt_frage(t) else 0
+        if treffer >= 2:
+            _enter_in_gta(g)
+            return
+        if wiederholen and zeit.jetzt() - start > UNVERAENDERT_MS:
+            protokoll("Crew: GTA zeigt nach dem Klick weder Frage noch Ladeanzeige – Klick kam wohl nicht an, "
+                      "versuche es noch einmal")
+            _setzen(ue("Klick kam nicht an – versuche es noch einmal …"))
+            wiederholen()
+            return
     if veraendert:
-        _setzen(ue("GTA lädt die Lobby (ohne Beitrittsfrage)"), "ok",
-                (ue("Lobby wird geladen"), ue("GTA lädt die Crew-Lobby")))
+        _setzen(ue("GTA zeigt etwas anderes, aber keine Ladeanzeige – schau kurz in GTA"), "warn",
+                (ue("Unklar"), ue("Keine Ladeanzeige erkannt – schau kurz in GTA")))
+        _nachsehen_starten()
         return
     _setzen(ue("GTA hat nicht reagiert – bitte selbst in Discord „Beitreten“ klicken"), "warn",
             (ue("Nicht beigetreten"), ue("GTA hat nicht reagiert")))
+
+
+def _kurz_text(t: str, n: int = 110) -> str:
+    """OCR-Text einer GTA-Meldung -> eine Zeile ohne Kopf („Achtung“/„Alert“)."""
+    t = re.sub(r"^\s*(achtung|warnung|alert|warning)\s*\|?\s*", "", re.sub(r"\s+", " ", t or ""), flags=re.IGNORECASE)
+    return t[:n].rstrip() + ("…" if len(t) > n else "")
+
+
+def _enter_in_gta(g) -> None:
+    winapi.aktivieren(g)                         # Tasten nimmt GTA nur vorne an
+    zeit.schlafen(GTA_VOR_ENTER)
+    if winapi.vordergrund() != g:
+        _setzen(ue("GTA kam nicht nach vorne – bitte selbst mit Enter bestätigen"), "warn",
+                (ue("Fast geschafft"), ue("In GTA selbst mit Enter bestätigen")))
+        return
+    winapi.eingaben_sperren(True)
+    try:
+        winapi.taste("Enter", False)
+        zeit.schlafen(65)
+        winapi.taste("Enter", True)
+    finally:
+        winapi.eingaben_sperren(False)
+    _setzen(ue("Beitritt in GTA bestätigt"), "ok", (ue("Lobby beigetreten"), ue("Beitritt in GTA bestätigt")))
+    # Wunsch 17.12.: danach in GTA bleiben (nicht zurück zum Hub)
+
+
+_nachsehen_nr = 0
+
+
+def _nachsehen_starten() -> None:
+    """1.1.33: Nach „lädt“ ist der Beitritt fertig gemeldet. Wirft GTA danach eine Fehlermeldung (Sitzung weg …),
+    kommt eine zweite Karte. Endet nach GTA_NACHSEHEN, sobald ein neuer Beitritt startet oder GTA zu ist."""
+    global _nachsehen_nr
+    _nachsehen_nr += 1
+    nr = _nachsehen_nr
+
+    def lauf():
+        ende, n = zeit.jetzt() + GTA_NACHSEHEN, 0
+        while zeit.jetzt() < ende and nr == _nachsehen_nr and not laeuft:
+            zeit.schlafen(GTA_NACHSEHEN_TAKT)
+            g = winapi.gta_fenster()
+            if not g:
+                return
+            try:
+                t = _gta_text(g)
+            except Exception:
+                return
+            n = n + 1 if gta_fehler(t) else 0
+            if n >= 2 and nr == _nachsehen_nr and not laeuft:
+                _setzen(ue("GTA meldet beim Laden einen Fehler: {1}", _kurz_text(t)), "fehler")
+                if beitreten_rueckmeldung:
+                    try:
+                        beitreten_rueckmeldung(False, ue("Beitritt fehlgeschlagen"), ue("GTA: {1}", _kurz_text(t, 70)))
+                    except Exception as e:
+                        protokoll(f"Crew: Rückmeldung ging nicht ({e!r})")
+                return
+    threading.Thread(target=lauf, daemon=True, name="Crew-Nachsehen").start()
 
 
 # --- Commend (12.12.): Spielerliste in GTA (Z) lesen, eigene CEO/MC-Gruppe an der Farbe erkennen ----------------

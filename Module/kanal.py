@@ -801,11 +801,13 @@ crew.beim_lesen = beim_crew_lesen
 
 
 BEITRITT_SEITEN = 30         # Crew-Lobby beitreten: so oft im unsichtbaren Browser weiter nach oben (Wunsch 18.12.: 10–20)
-BEITRITT_LADEN = 4000        # ms: so lange je Seite auf ältere Nachrichten warten (Discord lädt manchmal 2–3 s) …
+BEITRITT_LADEN = 2500        # ms: so lange je Seite auf ältere Nachrichten warten (1.1.33: vorher 4 s) …
 BEITRITT_TAKT = 400          # … und so oft dabei nachsehen, ob sie schon da sind
 BEITRITT_RUHIG = 3           # so viele Seiten hintereinander nichts Neues -> Anfang des Kanals erreicht
 BEITRITT_GENUG = 5           # 1.1.28: so viele Einladungen gesammelt -> genug Kandidaten, nicht weiter hoch
-BEITRITT_KARTEN = 6000       # ms: unten so lange warten, bis Discord leere Karten („📎 Anhang“/„lädt“) gefüllt hat
+BEITRITT_KARTEN = 4000       # ms: unten so lange warten, bis Discord leere Karten („📎 Anhang“/„lädt“) gefüllt hat
+BEITRITT_ZEIT = 7000         # 1.1.33 (Wunsch 21.12.: schneller): so lange höchstens nach oben blättern
+BEITRITT_NACH_FUND = 1       # 1.1.33: nach der ersten gefundenen Einladung nur noch so viele Seiten weiter
 _beitritt = False            # sucht gerade -> Spiegel pausiert (Nachrichten bleiben stehen, Hinweis oben)
 
 
@@ -873,6 +875,7 @@ def einladung_im_browser():
                 d2 = _leser.lesen(h, crew.KNOPF_ARTEN, _texte(), LESEN_MAX)
             if d2 and d2["kanal_id"] == soll:
                 d = d2
+        blaettern_bis, fund_seite = zeit.jetzt() + BEITRITT_ZEIT, None
         for seite in range(BEITRITT_SEITEN + 1):
             neu = 0
             for n in d["nachrichten"]:
@@ -885,7 +888,13 @@ def einladung_im_browser():
             # neueste kaputt/beendet, probiert die App die nächstältere.
             e = einladungen()
             ruhig = 0 if neu else ruhig + 1
-            if len(e) >= BEITRITT_GENUG or seite == BEITRITT_SEITEN or ruhig >= BEITRITT_RUHIG or crew._abbruch:
+            if e and fund_seite is None:
+                fund_seite = seite
+            # 1.1.33: nicht mehr bis zu 30 Seiten à 4 s – nach dem ersten Fund noch eine Seite (ältere Kandidaten,
+            # falls die neueste kaputt ist), und insgesamt höchstens BEITRITT_ZEIT
+            if len(e) >= BEITRITT_GENUG or seite == BEITRITT_SEITEN or ruhig >= BEITRITT_RUHIG or crew._abbruch \
+                    or (fund_seite is not None and seite - fund_seite >= BEITRITT_NACH_FUND) \
+                    or zeit.jetzt() >= blaettern_bis:
                 break
             with _leser_lock:
                 _leser.nach_oben()                 # älteste in Sicht -> Discord lädt davor nach
