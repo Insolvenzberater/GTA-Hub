@@ -45,6 +45,13 @@ RUECKFRAGE = re.compile(r"will\s+end\s+your\s+current\s+session|join\s+\S+\s*'?s
 # Lobby (Bilder vom 21.12.): Menüpunkt „Ready to Play“ / „Bereit zum Spielen“, dazu rot „UNREADY“ / „NICHT BEREIT“
 BEREIT = re.compile(r"^\s*(ready\s+to\s+play|bereit\s+zum\s+spielen)\s*$", re.I)
 UNBEREIT = re.compile(r"^\s*(un\s*read\w*|not\s+ready|nicht\s+bereit)\s*$", re.I)   # „UNREAD“: Rand abgeschnitten
+# Ergebnis nach dem Job (Bild 21.12.): unten „Like ↵  Dislike ␣  No Vote Esc“ – Enter = Like, Lobby geht schneller weiter
+LIKE = re.compile(r"\b(like|gef[äa]llt\s+mir)\b", re.I)
+DISLIKE = re.compile(r"\b(dislike|gef[äa]llt\s+mir\s+nicht|no\s+vote|keine\s+(stimme|wertung|bewertung))\b", re.I)
+# Die kleinen Wörter „Like“/„Dislike“ liest die Texterkennung oft nicht – „Nominate Job“/„Bookmark Job“ aus derselben
+# Leiste dagegen sicher (DE geraten: „Job nominieren/vorschlagen“, „Lesezeichen“)
+ERGEBNIS = re.compile(r"nominate\s+job|bookmark\s+job|job\s+(nominieren|vorschlagen|merken)|lesezeichen", re.I)
+LIKE_PAUSE = 8000             # ms: nach „Like“ so lange nicht nochmal
 MENUE = re.compile(r"\b(ready|bereit|lobby|players|spieler|launch|starten|settings|einstellungen|job|"
                    r"vote|abstimm|replay|wiederholen|continue|weiter|team)\b", re.I)
 
@@ -55,6 +62,7 @@ zaehler = {"einladungen": 0, "respawns": 0, "bereit": 0, "afk": 0}
 letzte = ""                   # letzte Aktion (Text)
 _letzte_eingabe = 0.0
 _bereit_um = 0.0
+_like_um = 0.0
 
 
 def gemerkt() -> bool:
@@ -135,6 +143,9 @@ def entscheiden(zeilen) -> tuple:
         return "gta_frage", None
     if TOT.search(alles):
         return "tot", None
+    if ERGEBNIS.search(alles) or (DISLIKE.search(alles) and any(LIKE.search(x[0]) and not DISLIKE.search(x[0])
+                                                              for x in zeilen)):
+        return "like", None
     if z and any(UNBEREIT.search(x[0]) for x in zeilen):
         return "bereit", z
     return "", None
@@ -233,29 +244,61 @@ def _markiert(a, zeile) -> bool:
     return feld.size > 0 and float(feld.mean()) > 150
 
 
+def _lobby(g):
+    """-> (zeile „Bereit zum Spielen“, aufnahme) solange noch „UNREADY“ dasteht, sonst (None, aufnahme/None)."""
+    r = _lesen(g)
+    if not r:
+        return None, None
+    zeilen, a = r
+    z = next((z for z in zeilen if BEREIT.search(z[0])), None)
+    if not z or not any(UNBEREIT.search(x[0]) for x in zeilen):
+        return None, a
+    return z, a
+
+
 def _bereit(g, zeile) -> None:
+    """Lobby: „Ready to Play“ / „Bereit zum Spielen“ markieren und Enter. 1.1.51 (Test 21.12.: „macht sich noch nicht
+    bereit“): zuerst mit der Maus auf die Zeile zeigen (GTA markiert die Zeile unter dem Mauszeiger), dann mit ↓,
+    jeder Schritt steht im Protokoll; klappt es nicht, liegt ein Bild in Daten\\bot-lobby.png."""
     global _bereit_um, zustand
     if zeit.jetzt() - _bereit_um < BEREIT_PAUSE:
         return
     _bereit_um = zeit.jetzt()
     zustand = ue("Lobby – macht sich bereit")
     if not _vorne(g):
+        protokoll("Bot: Lobby – GTA ließ sich nicht nach vorne holen")
         return
-    for _ in range(8):                              # mit ↓ auf „Bereit zum Spielen“, bis die Zeile markiert ist
-        r = _lesen(g)
-        if not r:
-            return
-        zeilen, a = r
-        z = next((z for z in zeilen if BEREIT.search(z[0])), None)
-        if not z or not any(UNBEREIT.search(x[0]) for x in zeilen):
-            return                                  # inzwischen bereit (oder Lobby weg)
+    protokoll("Bot: Lobby mit „UNREADY“ erkannt – mache mich bereit")
+    weg = "maus"
+    for versuch in range(10):
+        z, a = _lobby(g)
+        if not z:
+            if versuch:
+                _merken(ue("Lobby: bereit gemacht"), "bereit")
+            return                                  # bereit (oder Lobby weg)
         if _markiert(a, z):
             _taste("Enter", 80)
-            _merken(ue("Lobby: bereit gemacht"), "bereit")
-            return
-        _taste("Down", 60)
-        zeit.schlafen(250)
-    protokoll("Bot: „Bereit zum Spielen“ ließ sich nicht markieren")
+            protokoll(f"Bot: „{z[0]}“ markiert ({weg}) – Enter")
+            zeit.schlafen(900)
+            continue                                # nachsehen, ob „UNREADY“ weg ist
+        if weg == "maus":                           # auf die Zeile zeigen: GTA markiert sie dann
+            _t, x, y, b, h = z
+            winapi.maus_bewegen(int(x + b / 2), int(y + h / 2))
+            zeit.schlafen(120)
+            winapi.maus_ruck(2, 0)                  # kleine Bewegung, damit GTA die Maus bemerkt
+            zeit.schlafen(300)
+            if versuch >= 1:
+                weg = "tasten"
+            continue
+        _taste("Down", 70)
+        zeit.schlafen(300)
+    try:
+        a = bild.fenster(g)
+        if a is not None:
+            a.speichern(pfade.daten("bot-lobby.png"))
+    except Exception:
+        pass
+    protokoll("Bot: Lobby – „Bereit zum Spielen“ ließ sich nicht wählen (Bild in Daten\\bot-lobby.png)")
 
 
 def _anti_afk(g, menue: bool) -> None:
@@ -274,7 +317,7 @@ def _anti_afk(g, menue: bool) -> None:
 
 
 def _lauf() -> None:
-    global zustand
+    global zustand, _like_um
     while an:
         try:
             g = winapi.gta_fenster()
@@ -306,6 +349,11 @@ def _lauf() -> None:
                 _wiederbeleben(g)
             elif art == "bereit":
                 _bereit(g, w)
+            elif art == "like":                       # Ergebnis-Bildschirm: Enter = Like (Wunsch 21.12.)
+                if zeit.jetzt() - _like_um >= LIKE_PAUSE and _vorne(g):
+                    _like_um = zeit.jetzt()
+                    _taste("Enter", 80)
+                    _merken(ue("Job bewertet: Like (Enter)"))
             else:
                 zustand = ue("Aktiv – wartet auf Einladungen")
             if an and zeit.jetzt() - _letzte_eingabe >= AFK_ABSTAND:

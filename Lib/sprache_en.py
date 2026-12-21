@@ -1705,6 +1705,7 @@ EN.update({
     'EINLADUNGEN': 'INVITES',
     'WIEDERBELEBT': 'RESPAWNED',
     'BEREIT GEMACHT': 'SET READY',
+    'Job bewertet: Like (Enter)': 'Job rated: Like (Enter)',
     'Schon gefragt': 'Already asked',
     'In der Crew-Lobby angekommen': 'Arrived in the crew lobby',
 })
