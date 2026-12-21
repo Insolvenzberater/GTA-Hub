@@ -14,6 +14,7 @@ Das Overlay klickt sonst durch; die Eingabe nimmt den Fokus nur zum Tippen und g
 """
 import math
 import time
+import threading
 import unicodedata
 import zlib
 
@@ -1933,23 +1934,27 @@ class ChatEingabe(QWidget):
 
     def abbrechen(self) -> None:
         self._zu()
-        if self.gta and winapi.existiert(self.gta):
-            winapi.aktivieren(self.gta)
+        if self.gta and winapi.existiert(self.gta):      # 1.1.53: im Hintergrund – das Zugehen läuft sofort weich
+            threading.Thread(target=winapi.aktivieren, args=(self.gta,), daemon=True).start()
 
     def _enter(self) -> None:
+        """1.1.53 (Bruder: Nachricht erschien erst nach 1–2 s): GTA nach vorne holen kann dauern, bis GTA reagiert –
+        vorher passierte das HIER, und so lange stand die Oberfläche (keine blasse Nachricht, kein Bild). Jetzt
+        zuerst Eingabe zu + blasse Nachricht mit Schnecke sofort zeichnen, GTA holt der Sende-Thread nach vorne."""
         t = self.feld.text().strip()
         antwort = {"id": self.antwort.get("id", ""), "autor": self.antwort.get("autor", "")} if self.antwort else None
-        if t and not antwort and self.gta and winapi.existiert(self.gta):
-            winapi.aktivieren(self.gta)              # erst GTA vorne, dann Eingabe zu -> Overlay bleibt durchgehend stehen
+        gta = self.gta if self.gta and winapi.existiert(self.gta) else 0
         self._zu()
         if t and self.overlay:
             self.overlay.gesendet_um = zeit.jetzt()
-        geschickt = bool(t) and kanal.senden(t, self.gta, antwort)
+        # Antwort: Discord braucht kurz den Fokus und gibt ihn danach selbst an GTA zurück
+        vorher = (lambda: winapi.aktivieren(gta)) if gta and not antwort else None
+        geschickt = bool(t) and kanal.senden(t, gta, antwort, vorher=vorher)
         if geschickt and self.overlay:
             self.overlay.ausstehend(t)               # Wunsch 21.12.: sofort zeigen, blass + Schnecke, bis sie da ist
-        if not geschickt or not antwort:
-            if self.gta and winapi.existiert(self.gta):
-                winapi.aktivieren(self.gta)          # Senden läuft im Hintergrund – du bist sofort wieder in GTA
+            self.overlay.repaint()                   # gleich jetzt zeichnen, nicht erst im nächsten Takt
+        if not geschickt and gta:
+            threading.Thread(target=winapi.aktivieren, args=(gta,), daemon=True).start()
 
     def changeEvent(self, e) -> None:
         from PySide6.QtCore import QEvent

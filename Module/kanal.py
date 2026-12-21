@@ -1273,10 +1273,11 @@ def mit_erwaehnung(text: str, autor: str) -> str:
     return f"@{autor} {text}"
 
 
-def senden(text: str, zurueck: int = 0, antwort: dict | None = None) -> bool:
+def senden(text: str, zurueck: int = 0, antwort: dict | None = None, vorher=None) -> bool:
     """Text in den Crew-Kanal schicken (im Hintergrund). zurueck: dieses Fenster danach wieder nach vorne
     (0 = das, was beim Aufruf vorne war). antwort: {"id", "autor"} = als Discord-Antwort auf diese Nachricht
-    (geht das nicht, mit @Erwähnung). False = gar nicht erst versucht."""
+    (geht das nicht, mit @Erwähnung). vorher: läuft zuerst im Sende-Thread (1.1.53: GTA nach vorne holen, ohne
+    dass die Oberfläche darauf wartet). False = gar nicht erst versucht."""
     global sendet
     text = re.sub(r"\s+", " ", text or "").strip()[:MAX_ZEICHEN]
     if not text or sendet or crew.laeuft:
@@ -1285,7 +1286,7 @@ def senden(text: str, zurueck: int = 0, antwort: dict | None = None) -> bool:
         _meldung(ue("Slash-Befehle (z. B. /commend) gehen so nicht – Discord braucht dafür die Auswahl im Menü"), "warn")
         return False
     sendet = True
-    threading.Thread(target=_senden, args=(text, zurueck or winapi.vordergrund(), antwort), daemon=True).start()
+    threading.Thread(target=_senden, args=(text, zurueck or winapi.vordergrund(), antwort, vorher), daemon=True).start()
     return True
 
 
@@ -1331,9 +1332,14 @@ def _sperren_an() -> None:
     _gesperrt = True
 
 
-def _senden(text: str, zurueck: int, antwort: dict | None = None) -> None:
+def _senden(text: str, zurueck: int, antwort: dict | None = None, vorher=None) -> None:
     global sendet, _gesperrt
     _gesperrt = False
+    if vorher:
+        try:
+            vorher()
+        except Exception as e:
+            protokoll(f"Kanal-Spiegel: vor dem Senden Fehler {e!r}")
     try:
         if quelle() == "browser":
             h = webkanal.fenster()
