@@ -1638,6 +1638,11 @@ class Griff(QWidget):
 
 
 # --- 1.1.6: Logo, Cloud-Kachel, Profil-Karte ----------------------------------------------------------------------------
+# 1.1.42 (Wunsch 21.12.: Taskleiste „immer noch zu klobig“): klein = 1-Pixel-Rahmen, schlankes V, etwas Luft –
+# trotzdem so groß wie andere Taskleisten-Symbole (Wunsch 1.1.x)
+KLEIN_RAND, KLEIN_RB, KLEIN_S = 0.06, 40, 0.085
+
+
 def logo_bild(n: int, schein: bool = True):
     """Das Hub-Logo (grünes V auf dunklem Glas mit Verlaufsrahmen) als quadratisches Bild n×n – für Titelleiste,
     Fenster-/Tray-Symbol, Setup und die .ico-Datei.
@@ -1650,7 +1655,7 @@ def logo_bild(n: int, schein: bool = True):
     p = QPainter(img)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     klein = n < 72
-    rand = n * (0.075 if schein and not klein else 0.02)
+    rand = n * (0.075 if schein and not klein else KLEIN_RAND)
     k = QRectF(rand, rand, n - 2 * rand, n - 2 * rand)
     w = k.width()
     rund = w * 0.24
@@ -1665,7 +1670,7 @@ def logo_bild(n: int, schein: bool = True):
     rg = QLinearGradient(k.topLeft(), k.bottomRight())
     rg.setColorAt(0, QColor(110, 231, 160, 255 if klein else 235))
     rg.setColorAt(1, QColor(34, 211, 238, 255 if klein else 215))
-    rb = max(1.0, n / 22) if klein else max(1.0, n / 90)
+    rb = max(1.0, n / KLEIN_RB) if klein else max(1.0, n / 90)
     p.setBrush(QBrush(g))
     p.setPen(QPen(QBrush(rg), rb))
     p.drawRoundedRect(k.adjusted(rb / 2, rb / 2, -rb / 2, -rb / 2), rund, rund)
@@ -1679,7 +1684,7 @@ def logo_bild(n: int, schein: bool = True):
         p.drawRoundedRect(k.adjusted(e, e, -e, -e), rund - e, rund - e)
     # V aus zwei Facetten: linker Arm Mint (hell), rechter Arm Türkis-Grün – schlank, unten spitz
     c = k.center()
-    s = 0.125 if n <= 24 else 0.105 if klein else 0.075   # Strichstärke (Anteil der Breite)
+    s = max(KLEIN_S, 1.6 / w) if klein else 0.075        # Strichstärke (Anteil der Breite), mind. 1,6 Bildpunkte
     oben, unten, b = -0.235, 0.255, 0.255                # Höhe und halbe Spannweite
     def pt(x, y):
         return QPointF(c.x() + w * x, c.y() + w * y)
