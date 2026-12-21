@@ -433,22 +433,28 @@ class ChatOverlay(QWidget):
         self.ausstehend(text, ab=ChatFlug.ANKUNFT)
         self._flug.starten(r, self.geometry(), text)
 
-    def flaeche(self, r) -> tuple:
+    def flaeche(self, r, offen=None) -> tuple:
         """GTA-Innenbereich (x, y, b, h) -> Lage des Overlays: rechts, unter der Geld-Anzeige. Breite, Höhe und
-        Abstand oben stellt man auf der Seite Crew ein („Chat-Größe“, % des GTA-Bilds)."""
+        Abstand oben stellt man auf der Seite Crew ein („Chat-Größe“, % des GTA-Bilds). offen: Fläche mit T
+        (None = wie gerade)."""
+        offen = self.offen if offen is None else offen
         x, y, b, h = r
         g = self.groesse or kanal.overlay_groesse()
         w = max(240, int(b * g["breite"] / 100))
         hh = max(160, int(h * g["hoehe"] / 100))
         oben = int(h * g["oben"] / 100)
-        if self.offen and g["oben"] > self.OBEN_OFFEN:   # Wunsch 20.12.: mit T nach oben größer – unten bleibt
+        if offen and g["oben"] > self.OBEN_OFFEN:   # Wunsch 20.12.: mit T nach oben größer – unten bleibt
             mehr = oben - int(h * self.OBEN_OFFEN / 100)
             oben, hh = oben - mehr, hh + mehr
         return x + b - w - max(6, int(b * 0.004)), y + oben, w, hh
 
     def platzieren(self, r) -> None:
         self._gta_r = r                          # für den F7-Hinweis: halbe Höhe des GTA-Bilds
-        geo = self.flaeche(r)
+        # 1.1.52 (Wunsch 21.12.: beim Schließen von T flackert es / unten kurz abgeschnitten): das Fenster hat IMMER
+        # die große Fläche (wie mit T). Vorher wurde es bei T auf/zu umgesetzt – Windows zeigte dann kurz das alte
+        # Bild an der neuen Stelle (auf langsamen PCs bis ~1 s). Jetzt gleitet nur die obere Kante im Bild.
+        geo = self.flaeche(r, offen=True)
+        self._oben_zu = max(0, self.flaeche(r, offen=False)[1] - geo[1])
         g = self.groesse or kanal.overlay_groesse()
         s = max(0.6, r[3] / 1080 * g["schrift"] / 100)
         if geo == self._geo and s == self._s:
@@ -625,12 +631,11 @@ class ChatOverlay(QWidget):
             self._zu_seit = 0.0 if offen else zeit.jetzt()
             if not offen:                        # Eingabe zu: wieder unten, Browser wieder ganz nach unten
                 self._hover = ""
+                self._zu_sprung = True           # 1.1.52: nicht durch alle älteren gleiten – kurz nachrutschen
                 self._ende_setzen(None)
-            if getattr(self, "_gta_r", None):    # Wunsch 20.12.: mit T höher – Fläche gleich anpassen
-                geo = self.flaeche(self._gta_r)
-                if geo != self._geo:
-                    self._geo = geo
-                    self.setGeometry(*geo)
+                if self._scroll_alt is None:     # war gar nicht geblättert: nichts nachzurutschen
+                    self._zu_sprung = False
+            # (Fenster bleibt gleich groß – mit T gleitet nur die obere Kante hoch, siehe _oben_rand)
             self._bauen()                        # mit T: lange Nachrichten ganz, ohne T: gekürzt
             self._bilder_fertig()                # 19.12.: erst alles fertig zeichnen, DANN läuft die Animation los
             if offen:                            # (sonst fehlen ihr die ersten Bilder – sah nach zu wenig FPS aus)
@@ -899,6 +904,13 @@ class ChatOverlay(QWidget):
                 self._block_bild(b)
             if not b.get("grau"):
                 self._grau_bild(b)
+
+    _oben_zu = 0
+
+    def _oben_rand(self, jetzt: float) -> float:
+        """Obere Kante des Chats im Fenster: ohne T so weit unten wie eingestellt, mit T ganz oben – dazwischen
+        gleitet sie mit dem Auf-/Zugehen (gleiche Kurve wie die Größe der Nachrichten)."""
+        return self._oben_zu * (1 - self._offen_anteil(jetzt))
 
     def _hinweis_hoehe(self) -> float:
         return 24 * self._s
@@ -1288,7 +1300,8 @@ class ChatOverlay(QWidget):
             return
         # von unten nach oben: alte Nachrichten sind kleiner (weich, über die Ausblendzeit) – die Lage ergibt sich
         # jedes Bild neu, so rutscht beim Schrumpfen nichts, und neue unten fallen auf
-        unten, oben_min = self._unten, self._kopf_hoehe() - 2 * self._s
+        rand = self._oben_rand(jetzt)
+        unten, oben_min = self._unten, rand + self._kopf_hoehe() - 2 * self._s
         rechts = self.width() - 6 * self._s
         lagen = []
         for b in reversed(self._bloecke):
@@ -1306,6 +1319,10 @@ class ChatOverlay(QWidget):
         if self._scroll_alt is not None:                 # gerade geblättert: von der alten Lage aus hingleiten
             alt, self._scroll_alt = self._scroll_alt, None
             d = next((alt[b["key"]] - y for b, _a, _dy, _f, _sk, y in lagen if b["key"] in alt), 0.0)
+            if getattr(self, "_zu_sprung", False):       # T zu nach dem Blättern: direkt unten, nur sanft nachrutschen
+                self._zu_sprung = False                  # (vorher flogen alle Nachrichten dazwischen kurz vorbei)
+                d = -18 * self._s                        # von etwas weiter oben herein: unten nie angeschnitten
+                self._raus_kandidaten = []
             if abs(d) >= 1:
                 self._scroll_von, self._scroll_seit = d, jetzt
                 da = {b["key"] for b, *_r in lagen}
@@ -1349,7 +1366,7 @@ class ChatOverlay(QWidget):
         x0 = self._x0
         if self.offen:                                   # unsichtbare Fläche: Klicks zwischen den Zeilen landen hier
             p.fillRect(self.rect(), QColor(0, 0, 0, 1))
-            self._dunkel_malen(p, self._dunkel(jetzt), x0)
+            self._dunkel_malen(p, self._dunkel(jetzt), x0, rand)
         # Wunsch 20.12.: Nachrichten auf eine eigene Ebene – oben (und unten beim Blättern) weich ausblenden
         hart = p
         weich = bool(self.offen or versatz or raus or any(y < oben_min for *_r, y in lagen))
@@ -1419,6 +1436,7 @@ class ChatOverlay(QWidget):
             p.drawPixmap(0, 0, ebene)
         if self._neuere:
             self._neuere_malen(p)
+        p.translate(0, rand)
         self._kopf_malen(p, 1.0, jetzt)
         p.end()
 
@@ -1451,13 +1469,13 @@ class ChatOverlay(QWidget):
         a = max(0.0, min(1.0, (jetzt - self._dunkel_seit) / self.DUNKEL_EIN))
         return 1 - (1 - a) ** 3                          # schnell hin, dann stehen (kein Nachzuckeln)
 
-    def _dunkel_malen(self, p: QPainter, a: float, x0: float = 0.0) -> None:
+    def _dunkel_malen(self, p: QPainter, a: float, x0: float = 0.0, oben: float = 0.0) -> None:
         """Mit T: leicht dunkle, durchsichtige Fläche hinter dem Chat (besser lesbar) – nach oben weich auslaufend,
         keine harte Kante, GTA bleibt durchsichtig dahinter."""
         if a <= 0:
             return
         s = self._s
-        r = QRectF(max(2 * s, x0), 0, self.width() - max(2 * s, x0) - 2 * s, self.height() - 2 * s)
+        r = QRectF(max(2 * s, x0), oben, self.width() - max(2 * s, x0) - 2 * s, self.height() - 2 * s - oben)
         g = QLinearGradient(0, r.top(), 0, r.bottom())
         g.setColorAt(0.0, QColor(6, 8, 14, 0))
         g.setColorAt(0.16, QColor(6, 8, 14, round(92 * a)))

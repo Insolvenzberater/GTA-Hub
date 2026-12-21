@@ -1311,7 +1311,10 @@ class HubFenster(QWidget):
         # Kanal-Spiegel
         sp, ov = kanal.an(), kanal.overlay_an()
         self.cr_spiegel.setzen(ue("●  Spiegeln") if sp else ue("○  Spiegeln"))
-        self.cr_spiegel.farbe(F.TUERKIS if sp else F.GEDIMMT, F.TUERKIS_BG if sp else F.BG2)
+        if not sp and crew.link():                     # 1.1.52: Kanal da, Spiegel aus -> Knopf lädt zum Klicken ein
+            self.cr_spiegel.farbe(F.WEISS, F.BTN_START)
+        else:
+            self.cr_spiegel.farbe(F.TUERKIS if sp else F.GEDIMMT, F.TUERKIS_BG if sp else F.BG2)
         self.cr_overlay.farbe(F.TEXT, F.BTN_NORM)
         ton = kanal.ton_an()
         self.cr_ton.setzen(ue("🔔  Töne & Bilder") if ton else ue("🔕  Töne & Bilder"))
@@ -1400,7 +1403,19 @@ class HubFenster(QWidget):
                 self.cr_link.blockSignals(True)
                 self.cr_link.clear()
                 self.cr_link.blockSignals(False)
+                self._spiegel_mit_kanal()
                 self._kanal_gewaehlt(alt)
+
+    def _spiegel_mit_kanal(self) -> None:
+        """1.1.52 (Wunsch 21.12.: Einrichten wirkte komisch – Spiegeln musste man extra finden): neuer Kanal
+        eingefügt -> Spiegeln geht von selbst an."""
+        if kanal.an():
+            self.hub.info(ue("Kanal gespeichert"))
+            return
+        kanal.an_setzen(True)
+        self._kanal_stand = -1
+        protokoll("Crew: neuer Kanal eingefügt – Spiegeln eingeschaltet")
+        self.hub.info(ue("Kanal gespeichert – Spiegeln ist jetzt an"), 3000)
 
     def _kanal_gewaehlt(self, alt: str) -> None:
         if crew._kid(crew.link()) != crew._kid(alt):
@@ -1450,8 +1465,7 @@ class HubFenster(QWidget):
         if not self.cr_link.text().strip():
             return
         if crew.kanal_hinzufuegen(self.cr_link.text()):
-            if not leise:
-                self.hub.info(ue("Link gespeichert"))
+            self._spiegel_mit_kanal()
         elif not leise:
             self.hub.info(ue("Das ist kein Discord-Kanal-Link (https://discord.com/channels/…)"), 3000)
         self.aktualisieren()
