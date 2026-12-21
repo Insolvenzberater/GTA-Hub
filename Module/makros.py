@@ -40,18 +40,23 @@ LISTE = [("F1", "Snack-Menü"), ("F2", "Panzerungs-Menü"), ("F3", "Auto einlage
 # Esc runter, 82 ms, Esc hoch – jetzt Folge "makro.m3" in Lib\timings.py.
 
 
-def bereit() -> bool:
+def bereit(melden: bool = True) -> bool:
     """Hotkeys nur aktiv, wenn eingeschaltet, GTA läuft, Arena War nicht läuft und GTA nicht
-    gerade hochfährt. Ohne GTA bleiben die F-Tasten für andere Programme frei."""
+    gerade hochfährt. Ohne GTA bleiben die F-Tasten für andere Programme frei.
+    melden=False: still (1.1.35: der Hub rechnet das laufend für den Eingabe-Helfer aus)."""
     global _zuletzt_gemeldet
     from Module import arenagrind, cashflow
-    gta = winapi.gta_fenster()
+    gta = winapi.gta_fenster() if aktiv else 0
     b = aktiv and bool(gta) and not arenagrind.laeuft() and not cashflow.hochfahren
-    if not b and zeit.jetzt() - _zuletzt_gemeldet > 1500:
+    if not b and melden and zeit.jetzt() - _zuletzt_gemeldet > 1500:
         _zuletzt_gemeldet = zeit.jetzt()
         protokoll(f"Makro: F-Taste nicht abgefangen (an={int(aktiv)} GTA={1 if gta else 0} "
                   f"ArenaWar={int(arenagrind.laeuft())} GTA-Start={int(cashflow.hochfahren)})")
     return b
+
+
+def bereit_still() -> bool:
+    return bereit(False)
 
 
 def m3_gehoert_uns() -> bool:

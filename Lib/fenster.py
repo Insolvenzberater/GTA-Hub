@@ -5187,6 +5187,9 @@ class Hub(QObject):
         pfade.daten_anlegen()
         ini.schreiben(pfade.daten("hub.ini"), "Makros", "An", "1" if an else "0")    # 19.12.: Wahl bleibt
         protokoll("Makros " + ("eingeschaltet" if an else "ausgeschaltet"))
+        from . import tasten                             # 1.1.35: Eingabe-Helfer sofort Bescheid geben
+        tasten.kuerzel.m3_an_setzen(an)
+        tasten.kuerzel.zustand_pruefen()
         self.fenster.aktualisieren()
 
     # --- Arena-Grind -------------------------------------------------------------

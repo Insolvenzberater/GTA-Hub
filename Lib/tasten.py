@@ -18,6 +18,12 @@ Eingabe-Sperre (solange Cashflow im Tastatur-Modus, ein GTA-Start oder Arena-Gri
   ein normaler Klick; in GTA gehört M3 dem Hub.
 - Zusätzlich sperrt das Skript selbst per BlockInput, während es Tasten schickt
   (Windows-eigene Sperre; die Hooks sehen die Tasten trotzdem). Strg+Alt+Entf geht immer.
+
+1.1.34/1.1.35 – Eingabe-Helfer (Lib/maushelfer.py, eigener Mini-Prozess): Normalerweise hängen die Hooks für M3 und
+die Tastenkürzel NICHT im Hub, sondern dort. Der Hub schickt ihm eine Tabelle (welches Kürzel ist gerade frei, welches
+nur mit GTA vorne) und bekommt nur die gedrückten Kürzel gemeldet – kein Tastendruck wartet mehr auf Python im Hub.
+Der eigene Tastatur-Hook des Hubs hängt nur noch während der Sperre (die bleibt ganz im Hub) und als Rückfall, falls
+der Helfer nicht läuft.
 """
 import ctypes
 import os
@@ -63,6 +69,7 @@ XBUTTON1 = 1                        # Maustaste 4 (seitlich, „zurück“); 2 w
 WM_MOUSEWHEEL = 0x020A
 ESC = 0x1B
 ABBRUCH_HALTEN = 1.0          # s – Esc so lange halten = Skript abbrechen
+MODS_BIT = {"shift": 1, "ctrl": 2, "alt": 4, "win": 8}       # wie im Helfer
 VK = {f"F{i}": 0x6F + i for i in range(1, 25)}
 VK.update({c: ord(c) for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"})   # Buchstaben (z. B. T = Crew-Chat)
 
@@ -83,7 +90,7 @@ def _modifikatoren() -> frozenset:
 
 class Kuerzel:
     def __init__(self):
-        self.liste = []            # [(vk, mods, aktion, bedingung, auch_gesperrt)]
+        self.liste = []            # [(vk, mods, aktion, bedingung, auch_gesperrt, gta, melden)]
         self.geschluckt = set()    # vk, deren Loslassen auch geschluckt wird
         self.hook = None
         self.maus_hook = None
@@ -109,11 +116,17 @@ class Kuerzel:
         self._helfer_an = None     # zuletzt an den Helfer gemeldet: Makros an?
         self._helfer_starts = 0
         self._helfer_lock = threading.Lock()
+        self._helfer_schreib = threading.Lock()
+        self._helfer_tabelle = None   # zuletzt an den Helfer geschickte Kürzel-Tabelle
+        self._helfer_sperre = None
 
-    def neu(self, taste: str, aktion, bedingung=None, mods=(), auch_gesperrt=False) -> None:
+    def neu(self, taste: str, aktion, bedingung=None, mods=(), auch_gesperrt=False, gta=False, melden=None) -> None:
         """taste z. B. "F1" oder "T", mods z. B. ("shift",). aktion läuft in einem eigenen Thread.
-        Nur genau diese Modifikatoren: „T“ ohne Umschalt/Strg/Alt (Umschalt+T geht normal durch)."""
-        self.liste.append((VK[taste], frozenset(mods), aktion, bedingung, auch_gesperrt))
+        Nur genau diese Modifikatoren: „T“ ohne Umschalt/Strg/Alt (Umschalt+T geht normal durch).
+        gta=True: nur, solange GTA vorne ist (prüft der Helfer selbst, sofort). bedingung: alles andere – der Hub
+        rechnet sie laufend aus (zustand_pruefen) und prüft beim Auslösen nochmal; sie darf nichts protokollieren.
+        melden: wird aufgerufen, wenn das Kürzel gedrückt wurde, aber gerade nicht frei war (z. B. Protokoll)."""
+        self.liste.append((VK[taste], frozenset(mods), aktion, bedingung, auch_gesperrt, gta, melden))
 
     def maus_m3(self, aktion, gehoert_uns, bedingung=None) -> None:
         """M3 (mittlere Maustaste): gehoert_uns() (z. B. GTA vorne) -> M3 wird
@@ -139,6 +152,10 @@ class Kuerzel:
     def _maus_noetig(self) -> bool:
         return self.gesperrt or (self.gta_vorne and self.m3 is not None and not self._helfer_bereit) \
             or (self.rad_an and self.rad is not None)
+
+    def _tasten_noetig(self) -> bool:
+        """1.1.35: eigener Tastatur-Hook nur während der Sperre oder ohne Helfer."""
+        return self.gesperrt or not self._helfer_bereit
 
     # --- 1.1.34: M3-Helfer (eigener Prozess) -------------------------------------------------------------------
     HELFER_STARTS_MAX = 5
@@ -171,37 +188,109 @@ class Kuerzel:
         try:
             for zeile in proc.stdout:
                 t = zeile.decode("utf-8", "replace").strip()
-                if t == "bereit":
-                    self._helfer_bereit = True
-                    self._helfer_an = None
-                    self.m3_an_setzen(self._m3_an_wunsch)
-                    self._posten(WM_APP_MAUS_AN)               # Hub-eigenen Maus-Hook für M3 aushängen
-                    protokoll(f"Maus-Helfer bereit (PID {proc.pid}) – M3 läuft außerhalb des Hubs")
+                if t.startswith("taste "):
+                    self._taste_gemeldet(t[6:])
                 elif t == "m3":
                     self._m3_gedrueckt()
+                elif t.startswith("vorbei "):
+                    self._vorbei_gemeldet(t[7:])
+                elif t == "bereit":
+                    self._helfer_an = self._helfer_tabelle = self._helfer_sperre = None
+                    self._helfer_bereit = True
+                    self.m3_an_setzen(self._m3_an_wunsch)
+                    self._sperre_melden()
+                    self.zustand_pruefen()                     # erst die Tabelle, dann den eigenen Hook aus
+                    self._posten(WM_APP_MAUS_AN)               # Hub-eigene Hooks für M3/Kürzel aushängen
+                    protokoll(f"Eingabe-Helfer bereit (PID {proc.pid}) – M3 und Tastenkürzel laufen außerhalb "
+                              f"des Hubs")
+                elif t == "hookfehler":
+                    protokoll("Eingabe-Helfer: Windows lässt keinen Hook zu – der Hub übernimmt wieder selbst")
+                    self._helfer_starts = self.HELFER_STARTS_MAX
+                    try:
+                        proc.kill()
+                    except OSError:
+                        pass
         except Exception:
             pass
         if self._helfer is proc:                               # Helfer weg: Hub übernimmt wieder
             self._helfer_bereit = False
             self._posten(WM_APP_MAUS_AN)
             if not getattr(self, "_endet", False):
-                protokoll("Maus-Helfer beendet – M3 läuft wieder im Hub")
+                protokoll("Eingabe-Helfer beendet – M3 und Tastenkürzel laufen wieder im Hub")
                 threading.Timer(3.0, self.helfer_starten).start()
+
+    def _an_helfer(self, text: str) -> bool:
+        p = self._helfer
+        if p is None or not self._helfer_bereit:
+            return False
+        with self._helfer_schreib:
+            try:
+                p.stdin.write((text + "\n").encode("utf-8"))
+                p.stdin.flush()
+                return True
+            except (OSError, ValueError):
+                return False
+
+    def zustand_pruefen(self) -> None:
+        """1.1.35: Welche Kürzel gerade frei sind -> als Tabelle an den Helfer (nur, wenn sich etwas geändert hat).
+        Läuft alle 400 ms und sofort bei Änderungen (Makros an/aus …). Jede Bedingung wird einmal ausgerechnet."""
+        if not self._helfer_bereit:
+            return
+        werte, teile = {}, []
+        for nr, (vk, mods, _a, bedingung, _ag, gta, melden) in enumerate(self.liste):
+            if bedingung is None:
+                frei = True
+            else:
+                frei = werte.get(id(bedingung))
+                if frei is None:
+                    try:
+                        frei = bool(bedingung())
+                    except Exception:
+                        frei = False
+                    werte[id(bedingung)] = frei
+            bits = sum(MODS_BIT[m] for m in mods)
+            teile.append(f"{nr},{vk},{bits},{int(bool(gta))},{int(frei)},{int(melden is not None)}")
+        tab = ";".join(teile)
+        if tab != self._helfer_tabelle and self._an_helfer("tasten " + tab):
+            self._helfer_tabelle = tab
+
+    def _sperre_melden(self) -> None:
+        if self._helfer_sperre != self.gesperrt and self._an_helfer("sperre 1" if self.gesperrt else "sperre 0"):
+            self._helfer_sperre = self.gesperrt
+
+    def _taste_gemeldet(self, nr_text: str) -> None:
+        """Der Helfer hat ein Kürzel geschluckt: Bedingung nochmal prüfen (die Tabelle kann ~0,4 s alt sein)."""
+        try:
+            vk, _m, aktion, bedingung, auch_gesperrt, _g, _me = self.liste[int(nr_text)]
+        except (ValueError, IndexError):
+            return
+        if self.gesperrt and not auch_gesperrt:
+            return
+        try:
+            frei = bedingung is None or bedingung()
+        except Exception:
+            frei = False
+        if frei:
+            threading.Thread(target=self._ausfuehren, args=(aktion,), daemon=True).start()
+        else:
+            protokoll(f"Taste {vk:#x}: übersprungen – Zustand hat sich gerade geändert")
+            self.zustand_pruefen()
+
+    def _vorbei_gemeldet(self, nr_text: str) -> None:
+        try:
+            melden = self.liste[int(nr_text)][6]
+        except (ValueError, IndexError):
+            return
+        if melden is not None:
+            threading.Thread(target=self._ausfuehren, args=(melden,), daemon=True).start()
 
     _m3_an_wunsch = False
 
     def m3_an_setzen(self, an: bool) -> None:
         """Makros an/aus an den Helfer melden (er nimmt M3 nur dann und nur mit GTA vorne)."""
         self._m3_an_wunsch = bool(an) and self.m3 is not None
-        p = self._helfer
-        if p is None or not self._helfer_bereit or self._helfer_an == self._m3_an_wunsch:
-            return
-        try:
-            p.stdin.write(b"an 1\n" if self._m3_an_wunsch else b"an 0\n")
-            p.stdin.flush()
+        if self._helfer_an != self._m3_an_wunsch and self._an_helfer("an 1" if self._m3_an_wunsch else "an 0"):
             self._helfer_an = self._m3_an_wunsch
-        except OSError:
-            pass
 
     def _m3_gedrueckt(self) -> None:
         if not self.m3 or self.gesperrt:
@@ -219,8 +308,7 @@ class Kuerzel:
     def starten(self) -> None:
         threading.Thread(target=self._schleife, name="Tastatur-Hook", daemon=True).start()
         self._bereit.wait(3)
-        if self.m3 is not None:
-            self.helfer_starten()
+        self.helfer_starten()                                  # 1.1.35: auch für die Tastenkürzel
 
     def neu_einhaengen(self) -> None:
         self._posten(WM_APP_NEU)
@@ -253,6 +341,7 @@ class Kuerzel:
                 protokoll(f"Eingaben gesperrt ({grund}) – Esc 1 s halten = Abbruch")
             self._posten(WM_APP_MAUS_AN)
             self._posten(WM_APP_NEU)                               # als Erster in der Kette
+            self._sperre_melden()                                  # Helfer hängt sich ganz aus
 
     def entsperren(self, grund: str, leise: bool = False) -> None:
         with self._sperr_lock:
@@ -265,6 +354,7 @@ class Kuerzel:
         if frei:
             if not leise:
                 protokoll(f"Eingaben wieder frei ({grund})")
+            self._sperre_melden()                                  # erst der Helfer wieder rein, dann Hub raus
             self._posten(WM_APP_MAUS_AUS)
 
     def _abbruch_ausloesen(self) -> None:
@@ -278,10 +368,20 @@ class Kuerzel:
             threading.Thread(target=self._ausfuehren, args=(fn,), name="Abbruch " + grund, daemon=True).start()
 
     # --- Hook-Thread --------------------------------------------------------------------
-    def _einhaengen(self) -> None:
-        if self.hook:
-            user32.UnhookWindowsHookEx(self.hook)
+    def _einhaengen(self, an: bool = True, neu: bool = True) -> None:
+        """Eigener Tastatur-Hook: an/aus; neu = neu einhängen (zuerst der neue, dann der alte weg – keine Lücke)."""
+        alt = self.hook
+        if not an:
+            if alt:
+                user32.UnhookWindowsHookEx(alt)
+            self.hook = None
+            self.geschluckt.clear()
+            return
+        if alt and not neu:
+            return
         self.hook = user32.SetWindowsHookExW(13, self._proc, winapi.kernel32.GetModuleHandleW(None), 0)
+        if alt:
+            user32.UnhookWindowsHookEx(alt)
 
     def _maus(self, an: bool) -> None:
         if self.maus_hook:
@@ -293,16 +393,17 @@ class Kuerzel:
 
     def _schleife(self) -> None:
         self.thread_id = winapi.kernel32.GetCurrentThreadId()
-        self._einhaengen()
+        self._einhaengen()                                      # bis der Helfer bereit ist: wie bisher im Hub
         self._bereit.set()
         msg = wintypes.MSG()
         while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
             if msg.message == WM_APP_NEU:
-                self._einhaengen()
+                self._einhaengen(self._tasten_noetig(), neu=True)
                 if self._maus_noetig():
                     self._maus(True)                            # auch die Maus wieder zuerst dran
             elif msg.message in (WM_APP_MAUS_AN, WM_APP_MAUS_AUS):
                 self._maus(self._maus_noetig())
+                self._einhaengen(self._tasten_noetig(), neu=False)
         self._maus(False)
         if self.hook:
             user32.UnhookWindowsHookEx(self.hook)
@@ -323,14 +424,16 @@ class Kuerzel:
                             return 1
                     else:
                         mods = None
-                        for t_vk, t_mods, aktion, bedingung, _ in self.liste:
+                        for t_vk, t_mods, aktion, bedingung, _ag, gta, melden in self.liste:
                             if t_vk != vk:
                                 continue
                             if mods is None:
                                 mods = _modifikatoren()
-                            if mods != t_mods:
+                            if mods != t_mods or (gta and not winapi.gta_aktiv()):
                                 continue
                             if bedingung is not None and not bedingung():
+                                if melden is not None:
+                                    threading.Thread(target=self._ausfuehren, args=(melden,), daemon=True).start()
                                 continue
                             self.geschluckt.add(vk)
                             threading.Thread(target=self._ausfuehren, args=(aktion,), daemon=True).start()
@@ -354,7 +457,7 @@ class Kuerzel:
                 self._esc_seit = 0.0
             return 1
         if unten:
-            for t_vk, _m, aktion, bedingung, auch_gesperrt in self.liste:
+            for t_vk, _m, aktion, bedingung, auch_gesperrt, _g, _me in self.liste:
                 if auch_gesperrt and t_vk == vk and (bedingung is None or bedingung()):
                     threading.Thread(target=self._ausfuehren, args=(aktion,), daemon=True).start()
                     break

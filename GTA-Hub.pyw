@@ -282,7 +282,7 @@ def main() -> int:
     k = tasten.kuerzel
     k.neu("F2", arenawar.panik, arenawar.laeuft, auch_gesperrt=True)    # Arena War: $F2:: Notaus
     for taste, nr in (("F1", 1), ("F2", 2), ("F3", 3), ("F5", 4), ("F6", 5)):    # F4 bleibt frei (Alt+F4)
-        k.neu(taste, lambda n=nr: makros.makro(n), makros.bereit)
+        k.neu(taste, lambda n=nr: makros.makro(n), makros.bereit_still, melden=makros.bereit)
     k.maus_m3(lambda: makros.makro(6), makros.m3_gehoert_uns, makros.m3_bereit)   # Maustaste 4 = Instant Stop (Wunsch 20.12.: war M3)
     makros.pad_starten()                                   # Controller: Home-Taste = Instant Stop (Wunsch 20.12.)
     k.neu("F11", hub.bote.umschalten.emit, mods=("shift",))
@@ -294,12 +294,13 @@ def main() -> int:
         else:
             antisave.umschalten()
     k.neu("F9", f9, antisave.aktiv)          # 1.1.0: Anti-Save pausiert – F9 nur noch zum Ausschalten, an über „Skripte“
-    k.neu("T", hub.bote.chat_eingabe.emit, lambda: kanal.an() and winapi.gta_aktiv())    # T = in den Crew-Kanal schreiben
+    # 1.1.35: gta=True prüft der Eingabe-Helfer sofort selbst (GTA vorne?), der Rest kommt als Tabelle vom Hub
+    k.neu("T", hub.bote.chat_eingabe.emit, kanal.an, gta=True)                         # T = in den Crew-Kanal schreiben
     # Wunsch 18.12.: nur in GTA – sonst bleiben F7/F10 für andere Programme frei
-    k.neu("F7", hub.bote.overlay_taste.emit, winapi.gta_aktiv)                          # F7 = Chat-Overlay ein/aus
-    k.neu("F10", hub.bote.beitreten_taste.emit, lambda: winapi.gta_aktiv() and bool(crew.link()))  # F10 = beitreten
-    k.neu("F11", hub.bote.commend_taste.emit, winapi.gta_aktiv)                       # F11 = Crew commenden
-    k.neu("F8", hub.bote.cashflow_taste.emit, winapi.gta_aktiv)    # Wunsch 20.12.: F8 = Cashflow einmal einsammeln
+    k.neu("F7", hub.bote.overlay_taste.emit, gta=True)                                 # F7 = Chat-Overlay ein/aus
+    k.neu("F10", hub.bote.beitreten_taste.emit, lambda: bool(crew.link()), gta=True)   # F10 = beitreten
+    k.neu("F11", hub.bote.commend_taste.emit, gta=True)                                # F11 = Crew commenden
+    k.neu("F8", hub.bote.cashflow_taste.emit, gta=True)            # Wunsch 20.12.: F8 = Cashflow einmal einsammeln
     k.maus_rad(hub.bote.chat_rad.emit)                     # Mausrad, solange die T-Eingabe offen ist
     hub.chat_eingabe.rad = k.rad_setzen
     from Module import karte
@@ -340,11 +341,13 @@ def main() -> int:
         k.m3_an_setzen(makros.aktiv)             # 1.1.34: M3-Helfer (eigener Prozess) – Makros an/aus
         if aktiv and not war_aktiv[0]:
             k.neu_einhaengen()
-            protokoll("Tastatur-Hook neu eingehängt (GTA ist aktiv geworden)")
+            if k.hook:                           # 1.1.35: sonst hängt der Eingabe-Helfer sich selbst neu ein
+                protokoll("Tastatur-Hook neu eingehängt (GTA ist aktiv geworden)")
         war_aktiv[0] = aktiv
 
     timer = []
-    for ms, fn in ((5000, alle_5s), (300, gtaton.pruefen), (1000, wache)):
+    # 1.1.35: alle 400 ms die Kürzel-Tabelle für den Eingabe-Helfer (wird nur bei Änderungen geschickt, ~0,2 ms)
+    for ms, fn in ((5000, alle_5s), (300, gtaton.pruefen), (1000, wache), (400, k.zustand_pruefen)):
         t = QTimer(app)
 
         def lauf(f=fn):
