@@ -584,6 +584,15 @@ def an_mich(n: dict) -> bool:
                for z in (n.get("text") or []) for w in z.split())
 
 
+def antwort_an_mich(n: dict) -> bool:
+    """1.1.56 (Wunsch 21.12.): Nachricht ist eine Discord-Antwort auf DEINE Nachricht (nicht nur @Erwähnung)."""
+    namen = ich_namen()
+    if not namen or von_mir(n):
+        return False
+    wer = (n.get("antwort") or "").split(" ", 1)[0]
+    return wer.startswith("@") and any(_namen_gleich(wer[1:], x) for x in namen)
+
+
 def farbe(autor: str) -> str:
     """Discord-Rollenfarbe eines Namens ("RRGGBB") – leer, wenn keine bekannt (Discord-App oder Standardname)."""
     with _lock:

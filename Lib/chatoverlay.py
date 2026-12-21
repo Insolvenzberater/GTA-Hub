@@ -955,7 +955,25 @@ class ChatOverlay(QWidget):
         if folge:
             abstand = 2 * s
         y = abstand
-        if n.get("antwort"):
+        an_dich = kanal.antwort_an_mich(n)
+        if n.get("antwort") and an_dich:
+            # 1.1.56 (Wunsch 21.12.): Antwort auf DEINE Nachricht – vorne ein blauer Chip „AN DICH“ (wie die
+            # @Erwähnungen), dahinter, was von dir zitiert wird; dazu ein leiser blauer Schimmer hinter der Nachricht
+            fk, fm_c = QFontMetricsF(f["klein"]), QFontMetricsF(f["chip"])
+            ct = "↪  " + ue("AN DICH")
+            cb, chh = fm_c.horizontalAdvance(ct) + 14 * s, fm_c.height() + 3 * s
+            zeile_h = max(fk.height(), chh)
+            mitte_z = y + zeile_h / 2
+            cr = QRectF(links, mitte_z - chh / 2, cb, chh)
+            teile.append(("chip", cr, ERWAEHNUNG_GRUND, _T(cr.left() + 7 * s, mitte_z + (fm_c.ascent() - fm_c.descent()) / 2,
+                                                           ct, f["chip"], "FFFFFF")))
+            zitat = (n["antwort"].split(" ", 1) + [""])[1].strip()
+            if zitat:
+                rest_b = breite * self.ZITAT_BREITE - cb - 8 * s
+                t = fk.elidedText(emojis.ersetzen(zitat), Qt.TextElideMode.ElideRight, max(20 * s, rest_b))
+                teile.append(("t", _T(cr.right() + 8 * s, mitte_z + (fk.ascent() - fk.descent()) / 2, t, f["klein"], "C9D6EA")))
+            y += zeile_h + 3 * s
+        elif n.get("antwort"):
             fk = QFontMetricsF(f["klein"])
             # Wunsch 18.12.: Zitat nicht bis zum Rand – rechts bleibt Platz (dort sitzt beim Auswählen „↩ ANTWORTEN“)
             t = fk.elidedText("↪ " + emojis.ersetzen(n["antwort"]), Qt.TextElideMode.ElideRight, breite * self.ZITAT_BREITE)
@@ -1100,8 +1118,9 @@ class ChatOverlay(QWidget):
         oben = 0.0 if folge else abstand + 1 * s
         unten = float(h) if weiter else h - 1 * s
         teile.insert(0, ("schiene", QRectF(links - 11 * s, oben, 3 * s, max(4 * s, unten - oben)), farbe, folge, weiter))
-        if gesuch:                                       # ganz leiser bernsteinfarbener Schimmer hinter der Nachricht
-            teile.insert(0, ("gesuch", QRectF(links - 6 * s, oben - 1 * s, breite + 4 * s, max(6 * s, h - oben))))
+        if gesuch or an_dich:                            # ganz leiser Schimmer hinter der Nachricht (bernstein / blau)
+            teile.insert(0, ("gesuch", QRectF(links - 6 * s, oben - 1 * s, breite + 4 * s, max(6 * s, h - oben)),
+                             ERWAEHNUNG_GRUND if an_dich else GESUCH))
         return {"key": schluessel(n), "n": n, "h": h, "teile": teile, "farbe": farbe,
                 "waehlbar": bool(autor and n.get("id")), "y": 0, "einladung": False, "folge": folge, "inhalt": inhalt}
 
@@ -1539,10 +1558,11 @@ class ChatOverlay(QWidget):
             elif t[0] == "erw":                                    # @Erwähnung: Chip wie „EINLADUNG“
                 erw_pille_malen(q, t[1], t[2], self._s)
             elif t[0] == "gesuch":
+                fs = t[2] if len(t) > 2 else GESUCH
                 gg = QLinearGradient(t[1].left(), 0, t[1].right(), 0)
-                gg.setColorAt(0, farbe_a(GESUCH, 46))
-                gg.setColorAt(0.55, farbe_a(GESUCH, 16))
-                gg.setColorAt(1, farbe_a(GESUCH, 0))
+                gg.setColorAt(0, farbe_a(fs, 52 if fs != GESUCH else 46))
+                gg.setColorAt(0.55, farbe_a(fs, 18 if fs != GESUCH else 16))
+                gg.setColorAt(1, farbe_a(fs, 0))
                 q.setPen(Qt.PenStyle.NoPen)
                 q.setBrush(QBrush(gg))
                 q.drawRoundedRect(t[1], 8 * self._s, 8 * self._s)

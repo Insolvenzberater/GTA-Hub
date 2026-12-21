@@ -1708,6 +1708,7 @@ EN.update({
     'Job bewertet: Like (Enter)': 'Job rated: Like (Enter)',
     'Kanal gespeichert': 'Channel saved',
     'Kanal gespeichert – Spiegeln ist jetzt an': 'Channel saved – mirroring is on now',
+    'AN DICH': 'TO YOU',
     'Schon gefragt': 'Already asked',
     'In der Crew-Lobby angekommen': 'Arrived in the crew lobby',
 })
