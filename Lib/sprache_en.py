@@ -1062,6 +1062,8 @@ EN.update({
     '  (Standard)': '  (default)',
     'Tropfen (leise)': 'Drop (quiet)',
     'Kristall': 'Crystal',
+    'Tropfen': 'Drop',
+    'Ruf': 'Call',
     'Akkord': 'Chord',
     'Ping': 'Ping',
     'Harfe': 'Harp',

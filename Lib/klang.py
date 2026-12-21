@@ -278,14 +278,9 @@ def _datei(name: str, samples) -> str:
 
 # Auswahl (Wunsch 20.12.): Schlüssel -> (Name, Erzeuger). „plopp“ / „glocke“ bleiben die Standards (neu gemacht).
 TOENE = {
-    "plopp": ("Tropfen (leise)", _tropfen_samples),
+    "plopp": ("Tropfen", _tropfen_samples),       # 1.1.21: nur noch die drei Standard-Töne, Rest = eigene Töne
     "glocke": ("Kristall", _kristall_samples),
-    "wasser": ("Wasser (Blubb)", _wasser_samples),
-    "ruf": ("Ruf (Vibraphon)", _ruf_samples),
-    "sonar": ("Ping", _ping_samples),
-    "akkord": ("Akkord", _akkord_samples),
-    "harfe": ("Harfe", _harfe_samples),
-    "muenze": ("Münze", _muenze_samples),
+    "ruf": ("Ruf", _ruf_samples),
 }
 TON_STAND = 4                                     # Dateiname ton-<schlüssel>-<stand>.wav: hochzählen = neu erzeugen
 STANDARD = {"neu": "plopp", "erwaehnt": "glocke", "gesuch": "ruf"}

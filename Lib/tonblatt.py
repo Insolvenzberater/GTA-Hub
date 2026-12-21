@@ -497,7 +497,8 @@ class TonBlatt(_Blatt):
         self._regler_malen(p, QRectF(x, y, w, 22 * s), s, art, farbe, an)
         y += 34 * s
         jetzt = klang.wahl(art)
-        eintraege = [(schl, ue(name)) for schl, (name, _e) in klang.TOENE.items()]
+        eintraege = sorted(((schl, ue(name)) for schl, (name, _e) in klang.TOENE.items()),
+                           key=lambda e: e[0] != klang.STANDARD[art])   # Standard der Spalte ganz oben
         eintraege += klang.eigene_toene()
         eintraege.append((klang.EIGEN, ue("＋  Eigenen Ton hinzufügen …")))
         hv = self._hover
