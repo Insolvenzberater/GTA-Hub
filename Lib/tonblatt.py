@@ -10,7 +10,7 @@ Verlaufsrahmen Türkis → Blau), blenden weich ein und lassen sich mit Klick da
 """
 import os
 
-from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
+from PySide6.QtCore import QAbstractNativeEventFilter, QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QBrush, QColor, QFontMetricsF, QLinearGradient, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QWidget
 
@@ -84,6 +84,8 @@ class _Blatt(QWidget):
         self.setFocus()
         self._uhr.start(16)
         self.update()
+        if hasattr(self, "_admin_ablage"):
+            self._admin_ablage()
 
     def schliessen(self) -> None:
         if self._zu or not self.isVisible():
@@ -180,6 +182,43 @@ class TonBlatt(_Blatt):
         self._scroll_uhr = QTimer(self)
         self._scroll_uhr.timeout.connect(self._scroll_tick)
 
+    # --- 1.1.38: Ziehen geht auch, wenn der Hub als Administrator läuft ------------------------------------------
+    # Der Hub läuft als Admin (Eingabe-Sperre). Windows lässt dann kein Drag & Drop aus normalen Programmen (Explorer,
+    # Browser) zu – Qts Ablage (OLE) bekommt nie etwas. Ausweg wie bei anderen Admin-Programmen: die OLE-Ablage des
+    # Fensters abmelden, den alten Weg (WM_DROPFILES) anmelden und genau diese Nachrichten durch die Sperre lassen.
+    _filter = None
+
+    def _admin_ablage(self) -> None:
+        import ctypes
+        try:
+            if not ctypes.windll.shell32.IsUserAnAdmin():
+                return                                    # ohne Admin klappt das normale Ziehen (mit Hervorhebung)
+            hwnd = int(self.window().winId())
+            ctypes.windll.ole32.RevokeDragDrop(ctypes.c_void_p(hwnd))
+            ctypes.windll.shell32.DragAcceptFiles(ctypes.c_void_p(hwnd), True)
+            f = ctypes.windll.user32.ChangeWindowMessageFilterEx
+            for m in (0x0233, 0x004A, 0x0049):            # WM_DROPFILES, WM_COPYDATA, WM_COPYGLOBALDATA
+                f(ctypes.c_void_p(hwnd), m, 1, None)      # MSGFLT_ALLOW
+            if TonBlatt._filter is None:
+                from PySide6.QtWidgets import QApplication
+                TonBlatt._filter = _DropFilter()
+                QApplication.instance().installNativeEventFilter(TonBlatt._filter)
+            TonBlatt._filter.ziele[hwnd] = self
+        except Exception as ex:
+            from .protokoll import protokoll
+            protokoll(f"Chat-Ton: Ziehen als Admin ging nicht einzurichten ({ex!r})")
+
+    def dateien_abgelegt(self, dateien: list, x: int, y: int) -> None:
+        """WM_DROPFILES: x, y = Bildpunkte im Fenster (physisch)."""
+        if not self.isVisible():
+            return
+        top = self.window()
+        dpr = top.devicePixelRatioF() or 1.0
+        from PySide6.QtCore import QPoint
+        pos = self.mapFrom(top, QPoint(round(x / dpr), round(y / dpr)))
+        dateien = [d for d in dateien if os.path.splitext(d)[1].lower() in klang.EIGEN_ENDUNGEN]
+        self._aufnehmen(self._drop_spalte(QPointF(pos)), dateien)
+
     # --- 1.1.32 (Wunsch 21.12.): WAV/MP3 aus dem Explorer direkt in eine Spalte ziehen ------------------------
     @staticmethod
     def _ton_dateien(e) -> list:
@@ -224,6 +263,13 @@ class TonBlatt(_Blatt):
             self.update()
             return
         e.acceptProposedAction()
+        self._aufnehmen(art, dateien)
+
+    def _aufnehmen(self, art, dateien: list) -> None:
+        self._drop = None
+        if not art or not dateien:
+            self.update()
+            return
         from .protokoll import protokoll
         neu = ""
         for d in dateien:
@@ -1071,3 +1117,40 @@ class QuellenBlatt(_Blatt):
             p.drawText(QRectF(x0, y + 4 * s, innen, 36 * s),
                        int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop | Qt.TextFlag.TextWordWrap), self.fuss)
         p.end()
+
+
+class _DropFilter(QAbstractNativeEventFilter):
+    """1.1.38: WM_DROPFILES (Ziehen in den Admin-Hub) abfangen und an die Töne-Karte geben."""
+
+    def __init__(self):
+        super().__init__()
+        self.ziele = {}
+
+    def nativeEventFilter(self, art, nachricht):
+        import ctypes
+        from ctypes import wintypes
+        try:
+            if art != b"windows_generic_MSG" and art != "windows_generic_MSG":
+                return False, 0
+            msg = wintypes.MSG.from_address(int(nachricht))
+            if msg.message != 0x0233:
+                return False, 0
+            ziel = self.ziele.get(int(msg.hWnd or 0))
+            hdrop = ctypes.c_void_p(msg.wParam)
+            s32 = ctypes.windll.shell32
+            s32.DragQueryFileW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_wchar_p, ctypes.c_uint]
+            s32.DragQueryPoint.argtypes = [ctypes.c_void_p, ctypes.POINTER(wintypes.POINT)]
+            dateien = []
+            for i in range(s32.DragQueryFileW(hdrop, 0xFFFFFFFF, None, 0)):
+                n = s32.DragQueryFileW(hdrop, i, None, 0)
+                puffer = ctypes.create_unicode_buffer(n + 1)
+                s32.DragQueryFileW(hdrop, i, puffer, n + 1)
+                dateien.append(puffer.value)
+            pt = wintypes.POINT()
+            s32.DragQueryPoint(hdrop, ctypes.byref(pt))
+            s32.DragFinish(hdrop)
+            if ziel is not None:
+                ziel.dateien_abgelegt(dateien, pt.x, pt.y)
+            return True, 0
+        except Exception:
+            return False, 0
