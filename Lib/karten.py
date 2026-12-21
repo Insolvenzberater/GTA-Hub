@@ -204,7 +204,7 @@ def glas(p: QPainter, r: QRectF, rund: float, hover: bool = False, aktiv: bool =
 _KORN = None
 
 
-RAHMEN_FARBEN = {"gruen": "6EE7A0", "blau": "38BDF8", "tuerkis": "2DE6C8"}
+RAHMEN_FARBEN = {"gruen": "6EE7A0", "blau": "38BDF8", "tuerkis": "2DE6C8", "gruentuerkis": "4FEBB4"}
 _RAHMEN = None
 
 
@@ -423,6 +423,7 @@ class Knopf(Text):
                 b = heller(c, 0.28)
                 a1, a2 = (150, 70) if self._druck else (125, 62) if hv else (100, 48)
                 gewaehlt = THEMA == "nacht" and c.value() < 70 and c.hsvSaturation() >= 110
+                gewaehlt = gewaehlt or (THEMA == "nacht" and getattr(self, "edel", False))   # 1.1.24: Aktions-Knöpfe edel
                 if getattr(self, "kraeftig", False):          # 1.1.12: satt statt getönt (z. B. GTA schließen)
                     b = c
                     a1, a2 = (200, 160) if self._druck else (255, 215) if hv else (235, 185)

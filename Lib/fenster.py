@@ -1248,7 +1248,11 @@ class HubFenster(QWidget):
         for w in self.cr_karte_teile:
             w.setVisible(kanal.an() or karte.an())      # 19.12.: Karte (gtaweb) erst, wenn der Spiegel an ist
         geht = not crew.laeuft and bool(crew.link())
-        self.cr_beitreten.farbe(F.WEISS if geht or crew.laeuft else F.AUS,
+        nacht = AKZENT_WAHL == "nacht"                    # 1.1.24: edel wie gewählte Felder, Abbrechen scharf rot
+        self.cr_beitreten.edel = nacht and geht
+        self.cr_beitreten.scharf = nacht and crew.laeuft
+        self.cr_beitreten.farbe(("FCA5A5" if crew.laeuft else "B8F5D4") if nacht and (geht or crew.laeuft)
+                                else F.WEISS if geht or crew.laeuft else F.AUS,
                                 F.BTN_STOPP if crew.laeuft else F.BTN_BLAU if geht else F.BG2)
         self.cr_beitreten.setzen(ue("■  Abbrechen") if crew.laeuft else ue("🎮  Beitreten") if GROESSE == "klein"
                                  else ue("🎮  Crew-Lobby beitreten"))
@@ -1271,7 +1275,9 @@ class HubFenster(QWidget):
                               if crew.commend_laeuft else ue("● Bereit"))
         self.cr_status.farbe(F.TUERKIS if crew.laeuft or crew.commend_laeuft else F.GEDIMMT)
         c_geht = not crew.commend_laeuft and not crew.laeuft
-        self.cr_commend.farbe(F.WEISS if c_geht else F.TUERKIS if crew.commend_laeuft else F.AUS,
+        self.cr_commend.edel = AKZENT_WAHL == "nacht" and c_geht
+        self.cr_commend.farbe(("B8F5D4" if AKZENT_WAHL == "nacht" else F.WEISS) if c_geht
+                              else F.TUERKIS if crew.commend_laeuft else F.AUS,
                               F.BTN_BLAU if c_geht else F.BG2)
         self.cr_commend.setzen(ue("●  Liest …") if crew.commend_laeuft else ue("●  Sendet …") if kanal._commend
                                else ue("Commenden") if GROESSE == "klein" else ue("👏  Crew commenden"))
@@ -3769,7 +3775,9 @@ class HubFenster(QWidget):
         laeuft = gta.gta_da()
         self.gta_status.setzen(("●  " + ue("läuft")) if laeuft else ue("aus"))
         self.gta_status.farbe(F.GRUEN if laeuft else F.LEISE)
-        self.gta_an.farbe(F.AUS if laeuft else F.WEISS, F.BG2 if laeuft else F.BTN_START)
+        self.gta_an.edel = AKZENT_WAHL == "nacht" and not laeuft
+        self.gta_an.farbe(F.AUS if laeuft else ("B8F5D4" if AKZENT_WAHL == "nacht" else F.WEISS),
+                          F.BG2 if laeuft else F.BTN_START)
         ist_nacht = AKZENT_WAHL == "nacht"
         self.gta_zu.kraeftig = laeuft and not ist_nacht       # 1.1.18 Nachtgrün: dunkel mit scharfem rotem Rand
         self.gta_zu.scharf = laeuft and ist_nacht
