@@ -25,8 +25,8 @@ THEMEN = {
     "gruen": dict(r1="6EE7A0", r2="22D3EE", f1=(26, 38, 35), f2=(14, 18, 23), knopf1="6EE7A0", knopf2="22D3EE"),
     "blau": dict(r1="22D3EE", r2="3B82F6", f1=(28, 34, 46), f2=(14, 17, 24), knopf1="22D3EE", knopf2="3B82F6"),
     # Nachtgrün v2: tiefere Fläche, kräftigerer Rahmen, feiner Glanz oben – auf fast schwarzem Grund (ui.py)
-    "nacht": dict(r1="6EE7A0", r2="22D3EE", f1=(8, 14, 12), f2=(1, 2, 2), knopf1="6EE7A0", knopf2="22D3EE",
-                  rahmen=(215, 165, 250, 215), rahmen_breite=1.5, glanz=True),
+    "nacht": dict(r1="6EE7A0", r2="22D3EE", f1=(26, 38, 35), f2=(14, 18, 23), knopf1="6EE7A0", knopf2="22D3EE",
+                  rahmen=(240, 190, 255, 225), rahmen_breite=1.6),   # 1.1.17: alle Kacheln wie die Konto-Karte
 }
 
 
@@ -306,7 +306,7 @@ class Knopf(Text):
             c = qf(self._bg)
             aus = self._farbe and self._farbe[0] in (F.AUS, F.LEISE)          # ausgegraut: kein Hover
             hv = self._hover and not aus
-            if c.hsvSaturation() < 70 and THEMA == "nacht":   # OLED: schwarze Fläche, feiner grüner Rand statt grau
+            if c.hsvSaturation() < 80 and THEMA == "nacht":   # OLED: schwarze Fläche, feiner grüner Rand statt grau
                 p.setPen(Qt.PenStyle.NoPen)
                 p.setBrush(QColor(0, 0, 0, 255) if not hv else QColor(8, 20, 15, 255))
                 p.drawRoundedRect(r, rund, rund)
@@ -332,7 +332,7 @@ class Knopf(Text):
             else:                                         # Farbe: getönt wie der gewählte Ton in der Töne-Karte
                 b = heller(c, 0.28)
                 a1, a2 = (150, 70) if self._druck else (125, 62) if hv else (100, 48)
-                if THEMA == "nacht" and c.value() < 70:       # 1.1.15: gewählte Felder deutlich statt kaum sichtbar
+                if THEMA == "nacht" and c.value() < 70 and c.hsvSaturation() >= 110:   # gewählte Felder deutlich
                     b = QColor.fromHsv(c.hsvHue(), max(c.hsvSaturation(), 150), 165)
                     a1, a2 = (175, 115) if self._druck else (165, 110) if hv else (140, 90)
                 if getattr(self, "kraeftig", False):          # 1.1.12: satt statt getönt (z. B. GTA schließen)

@@ -2209,7 +2209,7 @@ class HubFenster(QWidget):
         frei = len(alle) < len(self.ko_karten)
         if frei:
             self.ko_leer.move(self.ko_karten[len(alle)][0].pos())
-        self.ko_leer.setVisible(frei)
+        self.ko_leer.setVisible(False)                    # 1.1.17: keine Platzhalter-Kachel für weitere Konten
         for i, teile in enumerate(self.ko_karten):
             k = alle[i] if i < len(alle) else None
             self.ko_logins[i] = k["login"] if k else ""
