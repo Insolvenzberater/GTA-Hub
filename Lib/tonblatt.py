@@ -21,8 +21,8 @@ from .ui import schrift
 from .ui import AKZENT_WAHL
 NACHT = AKZENT_WAHL == "nacht"
 if NACHT:                                                 # 1.1.15: Töne-Karte in Nachtgrün
-    TUERKIS, BLAU = QColor("#6EE7A0"), QColor("#2FBF8A")
-    ARTEN = (("neu", "NEUE NACHRICHT", "jede neue Nachricht im Kanal", QColor("#6EE7A0")),
+    TUERKIS, BLAU = QColor("#15EBC6"), QColor("#14C5A0")
+    ARTEN = (("neu", "NEUE NACHRICHT", "jede neue Nachricht im Kanal", QColor("#15EBC6")),
              ("erwaehnt", "ERWÄHNUNG / ANTWORT", "@dich oder eine Antwort an dich", QColor("#5EEAD4")),
              ("gesuch", "SUCHT HILFE", "LF3, need help …", QColor("#F5B642")))
 else:
@@ -40,8 +40,8 @@ def _glas(p: QPainter, r: QRectF, rund: float, rahmen: float = 1.6, schein: bool
             p.setBrush(QColor(0, 0, 0, a))
             p.drawRoundedRect(r.adjusted(-i, -i + 4, i, i + 4), rund + i, rund + i)
     g = QLinearGradient(0, r.top(), 0, r.bottom())
-    g.setColorAt(0, QColor(9, 17, 14, 253) if NACHT else QColor(30, 35, 46, 252))
-    g.setColorAt(1, QColor(1, 3, 2, 253) if NACHT else QColor(15, 18, 25, 252))
+    g.setColorAt(0, QColor(5, 30, 29, 253) if NACHT else QColor(30, 35, 46, 252))
+    g.setColorAt(1, QColor(0, 4, 6, 253) if NACHT else QColor(15, 18, 25, 252))
     p.setPen(Qt.PenStyle.NoPen)
     p.setBrush(QBrush(g))
     p.drawRoundedRect(r, rund, rund)

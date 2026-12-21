@@ -17,7 +17,7 @@ from .ui import F, Text, schrift
 TUERKIS, BLAU = QColor("#22D3EE"), QColor("#3B82F6")
 from .ui import AKZENT_WAHL as _AW
 if _AW == "nacht":                                    # 1.1.14: Schalter, Ringe usw. in Nachtgrün statt Blau
-    TUERKIS, BLAU = QColor("#6EE7A0"), QColor("#2FBF8A")
+    TUERKIS, BLAU = QColor("#15EBC6"), QColor("#14C5A0")
 
 # 1.1.8 (Wunsch 21.12.): alle Karten im Look der Konto-Karte – Glas mit Verlauf und Verlaufsrahmen.
 # Zwei Farbwelten: „gruen“ (Nachtgrün, wie die Konto-Karte) und „blau“ (Türkis → Blau, wie die Töne-Karte).
@@ -25,7 +25,7 @@ THEMEN = {
     "gruen": dict(r1="6EE7A0", r2="22D3EE", f1=(26, 38, 35), f2=(14, 18, 23), knopf1="6EE7A0", knopf2="22D3EE"),
     "blau": dict(r1="22D3EE", r2="3B82F6", f1=(28, 34, 46), f2=(14, 17, 24), knopf1="22D3EE", knopf2="3B82F6"),
     # Nachtgrün v2: tiefere Fläche, kräftigerer Rahmen, feiner Glanz oben – auf fast schwarzem Grund (ui.py)
-    "nacht": dict(r1="6EE7A0", r2="22D3EE", f1=(26, 38, 35), f2=(14, 18, 23), knopf1="6EE7A0", knopf2="22D3EE",
+    "nacht": dict(r1="15EBC6", r2="0FB8A0", f1=(8, 44, 41), f2=(2, 12, 15), knopf1="15EBC6", knopf2="14C5A0",
                   rahmen=(240, 190, 255, 225), rahmen_breite=1.6),   # 1.1.17: alle Kacheln wie die Konto-Karte
 }
 
@@ -204,7 +204,7 @@ def glas(p: QPainter, r: QRectF, rund: float, hover: bool = False, aktiv: bool =
 _KORN = None
 
 
-RAHMEN_FARBEN = {"gruen": "6EE7A0", "blau": "38BDF8", "tuerkis": "2DE6C8", "gruentuerkis": "3EE8C0"}
+RAHMEN_FARBEN = {"gruen": "6EE7A0", "blau": "38BDF8", "tuerkis": "2DE6C8", "gruentuerkis": "3EE8C0", "petrol": "15EBC6"}
 _RAHMEN = None
 
 
@@ -220,7 +220,7 @@ def _rahmen_farbe() -> str:
                 w = ini.lesen(pfade.daten("hub.ini"), "Hub", "Rahmen", "")
             except Exception:
                 w = ""
-        _RAHMEN = RAHMEN_FARBEN.get(w.strip().lower(), RAHMEN_FARBEN["gruentuerkis"])   # 1.1.25: Standard grüntürkis
+        _RAHMEN = RAHMEN_FARBEN.get(w.strip().lower(), RAHMEN_FARBEN["petrol"])   # 1.1.26: Farben wie das Wunsch-Bild
     return _RAHMEN
 
 
@@ -301,11 +301,11 @@ def zeile_malen(p: QPainter, r: QRectF, rund: float, hover: bool = False, gewaeh
         p.setBrush(QBrush(g))
         p.setPen(QPen(qf(gewaehlt, 210), 1.3))
     elif hover:
-        p.setBrush(QColor(110, 231, 160, 14) if THEMA == "nacht" else QColor(255, 255, 255, 16))
-        p.setPen(QPen(QColor(110, 231, 160, 60) if THEMA == "nacht" else QColor(255, 255, 255, 30), 1))
+        p.setBrush(QColor(21, 235, 198, 14) if THEMA == "nacht" else QColor(255, 255, 255, 16))
+        p.setPen(QPen(QColor(21, 235, 198, 60) if THEMA == "nacht" else QColor(255, 255, 255, 30), 1))
     else:
         p.setBrush(QColor(0, 0, 0, 160) if THEMA == "nacht" else QColor(255, 255, 255, 5))
-        p.setPen(QPen(QColor(110, 231, 160, 22), 1) if THEMA == "nacht" else Qt.PenStyle.NoPen)
+        p.setPen(QPen(QColor(21, 235, 198, 22), 1) if THEMA == "nacht" else Qt.PenStyle.NoPen)
     p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), rund, rund)
 
 
@@ -326,7 +326,7 @@ def kappe_malen(p: QPainter, r: QRectF, text: str, gr: float = 10.0, aktiv: bool
         p.setBrush(QColor(44, 50, 63) if aktiv else QColor(34, 38, 48))
     p.drawRoundedRect(r, 7, 7)
     p.setBrush(Qt.BrushStyle.NoBrush)
-    p.setPen(QPen(QColor(110, 231, 160, 70 if aktiv else 35) if _AW == "nacht"
+    p.setPen(QPen(QColor(21, 235, 198, 70 if aktiv else 35) if _AW == "nacht"
                   else QColor(255, 255, 255, 46 if aktiv else 24), 1))
     p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), 7, 7)
     f = schrift(gr, 700)
@@ -398,11 +398,11 @@ class Knopf(Text):
             hv = self._hover and not aus
             if (c.hsvSaturation() < 80 or c.value() < 30) and THEMA == "nacht":   # OLED: schwarze Fläche, feiner grüner Rand statt grau
                 p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(QColor(2, 6, 4, 255) if not hv else QColor(8, 20, 15, 255))
+                p.setBrush(QColor(1, 6, 8, 255) if not hv else QColor(4, 24, 24, 255))
                 p.drawRoundedRect(r, rund, rund)
                 p.setBrush(Qt.BrushStyle.NoBrush)
                 ra = 35 if aus else 215 if hv else 75          # 1.1.23: Hover deutlich heller
-                p.setPen(QPen(QColor(110, 231, 160, ra), 1.3 if hv else 1))
+                p.setPen(QPen(QColor(21, 235, 198, ra), 1.3 if hv else 1))
                 p.drawRoundedRect(r, rund, rund)
             elif c.hsvSaturation() < 70:                    # grau: matte helle Fläche, je heller die Farbe, desto mehr
                 a = max(4, min(34, (c.value() - 20) * 0.38))
@@ -434,7 +434,7 @@ class Knopf(Text):
                 if aus:
                     a1, a2 = 40, 20
                 if getattr(self, "scharf", False) or gewaehlt:  # 1.1.18: dunkle Fläche, scharfer Rand (wie Versions-Plakette)
-                    rc = qf("F87171") if getattr(self, "scharf", False) else qf("6EE7A0") if gruen \
+                    rc = qf("F87171") if getattr(self, "scharf", False) else qf("15EBC6") if gruen \
                         else QColor.fromHsv(farbton, 150, 240)
                     fl = QLinearGradient(r.topLeft(), r.bottomLeft())
                     if getattr(self, "scharf", False):
@@ -444,8 +444,8 @@ class Knopf(Text):
                         fl.setColorAt(0, QColor.fromHsv(farbton, 200, 58 if hv else 44))
                         fl.setColorAt(1, QColor.fromHsv(farbton, 200, 30 if hv else 22))
                     else:
-                        fl.setColorAt(0, QColor(14, 52, 38, 255) if hv else QColor(10, 40, 29, 255))
-                        fl.setColorAt(1, QColor(6, 26, 19, 255) if hv else QColor(4, 20, 14, 255))
+                        fl.setColorAt(0, QColor(8, 62, 56, 255) if hv else QColor(5, 49, 44, 255))
+                        fl.setColorAt(1, QColor(3, 30, 30, 255) if hv else QColor(2, 22, 24, 255))
                     p.setPen(Qt.PenStyle.NoPen)
                     p.setBrush(QBrush(fl))
                     p.drawRoundedRect(r, rund, rund)

@@ -348,7 +348,7 @@ class AuswahlRahmen(QStyledItemDelegate):
         maler.setPen(Qt.PenStyle.NoPen)
         maler.setBrush(verlauf)
         maler.drawRoundedRect(r, 6, 6)
-        maler.setBrush(QColor("#C8F5DD" if nacht else "#BFDBFE"))   # Kante links
+        maler.setBrush(QColor("#A8EEE2" if nacht else "#BFDBFE"))   # Kante links
         maler.drawRoundedRect(QRectF(r.left(), r.top(), 4, r.height()), 2, 2)
         basis = QFont(maler.font())
         gross = QFont(basis)
@@ -688,7 +688,7 @@ def _chat_flaeche(ziel, ox, oy, w, h) -> None:
     pfad = QPainterPath()
     pfad.addRoundedRect(QRectF(ox + 1, oy + 1, w - 2, h - 2), 13, 13)
     p.setClipPath(pfad)
-    p.drawImage(int(ox), int(oy), verlauf_bild(w, h, (7, 17, 13), (1, 3, 2), 0.35))   # 1.1.23: dunkler
+    p.drawImage(int(ox), int(oy), verlauf_bild(w, h, (4, 22, 21), (0, 3, 5), 0.35))   # 1.1.23: dunkler
     p.end()
 
 
@@ -745,7 +745,7 @@ class StatusKarte(QWidget):
         self.balken.setFixedHeight(6)
         self.balken.setStyleSheet(f"QProgressBar {{ background: #{F.BG}; border: none; border-radius: 3px; }}"
                                   f"QProgressBar::chunk {{ border-radius: 3px; background: qlineargradient(x1:0, y1:0, x2:1, "
-                                  f"y2:0, {('stop:0 #6EE7A0, stop:0.5 #34D399, stop:1 #5EEAB0' if AKZENT_WAHL == 'nacht' else 'stop:0 #22D3EE, stop:0.5 #A78BFA, stop:1 #F472B6')}); }}")
+                                  f"y2:0, {('stop:0 #14C5A0, stop:0.5 #15EBC6, stop:1 #98E0D6' if AKZENT_WAHL == 'nacht' else 'stop:0 #22D3EE, stop:0.5 #A78BFA, stop:1 #F472B6')}); }}")
         rand = 22
         b = int(w) - 2 * rand
         hh = int(h)
@@ -847,15 +847,15 @@ class HubHinweis(QWidget):
         rund = min(12.0, r.height() / 2)
         g = QLinearGradient(0, r.top(), 0, r.bottom())
         nacht = AKZENT_WAHL == "nacht"                   # 1.1.23: Nachtgrün statt Blau
-        g.setColorAt(0, QColor(20, 32, 28, 248) if nacht else QColor(32, 38, 49, 246))
-        g.setColorAt(1, QColor(6, 10, 9, 250) if nacht else QColor(16, 19, 26, 248))
+        g.setColorAt(0, QColor(6, 34, 32, 248) if nacht else QColor(32, 38, 49, 246))
+        g.setColorAt(1, QColor(1, 8, 10, 250) if nacht else QColor(16, 19, 26, 248))
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QBrush(g))
         p.drawRoundedRect(r, rund, rund)
         rg = QLinearGradient(r.left(), 0, r.right(), 0)
         a1, a2 = (230, 170) if not self.hover else (120, 80)
-        rg.setColorAt(0, QColor(0x6E, 0xE7, 0xA0, a1) if nacht else QColor(0x22, 0xD3, 0xEE, a1))
-        rg.setColorAt(1, QColor(0x2F, 0xBF, 0x8A, a2) if nacht else QColor(0x3B, 0x82, 0xF6, a2))
+        rg.setColorAt(0, QColor(0x15, 0xEB, 0xC6, a1) if nacht else QColor(0x22, 0xD3, 0xEE, a1))
+        rg.setColorAt(1, QColor(0x0D, 0x8D, 0x6E, a2) if nacht else QColor(0x3B, 0x82, 0xF6, a2))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.setPen(QPen(QBrush(rg), 1.6))
         p.drawRoundedRect(r, rund, rund)
@@ -864,8 +864,8 @@ class HubHinweis(QWidget):
             d = 18
             k = QRectF(12, (self.height() - d) / 2, d, d)
             kg = QLinearGradient(k.topLeft(), k.bottomRight())
-            kg.setColorAt(0, QColor("#6EE7A0" if AKZENT_WAHL == "nacht" else "#22D3EE"))
-            kg.setColorAt(1, QColor("#2FBF8A" if AKZENT_WAHL == "nacht" else "#3B82F6"))
+            kg.setColorAt(0, QColor("#15EBC6" if AKZENT_WAHL == "nacht" else "#22D3EE"))
+            kg.setColorAt(1, QColor("#0D8D6E" if AKZENT_WAHL == "nacht" else "#3B82F6"))
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QBrush(kg))
             p.drawEllipse(k)
@@ -1251,7 +1251,7 @@ class HubFenster(QWidget):
         nacht = AKZENT_WAHL == "nacht"                    # 1.1.24: edel wie gewählte Felder, Abbrechen scharf rot
         self.cr_beitreten.edel = nacht and geht
         self.cr_beitreten.scharf = nacht and crew.laeuft
-        self.cr_beitreten.farbe(("FCA5A5" if crew.laeuft else "B8F5D4") if nacht and (geht or crew.laeuft)
+        self.cr_beitreten.farbe(("FCA5A5" if crew.laeuft else "A8EEE2") if nacht and (geht or crew.laeuft)
                                 else F.WEISS if geht or crew.laeuft else F.AUS,
                                 F.BTN_STOPP if crew.laeuft else F.BTN_BLAU if geht else F.BG2)
         self.cr_beitreten.setzen(ue("■  Abbrechen") if crew.laeuft else ue("🎮  Beitreten") if GROESSE == "klein"
@@ -1276,7 +1276,7 @@ class HubFenster(QWidget):
         self.cr_status.farbe(F.TUERKIS if crew.laeuft or crew.commend_laeuft else F.GEDIMMT)
         c_geht = not crew.commend_laeuft and not crew.laeuft
         self.cr_commend.edel = AKZENT_WAHL == "nacht" and c_geht
-        self.cr_commend.farbe(("B8F5D4" if AKZENT_WAHL == "nacht" else F.WEISS) if c_geht
+        self.cr_commend.farbe(("A8EEE2" if AKZENT_WAHL == "nacht" else F.WEISS) if c_geht
                               else F.TUERKIS if crew.commend_laeuft else F.AUS,
                               F.BTN_BLAU if c_geht else F.BG2)
         self.cr_commend.setzen(ue("●  Liest …") if crew.commend_laeuft else ue("●  Sendet …") if kanal._commend
@@ -3776,7 +3776,7 @@ class HubFenster(QWidget):
         self.gta_status.setzen(("●  " + ue("läuft")) if laeuft else ue("aus"))
         self.gta_status.farbe(F.GRUEN if laeuft else F.LEISE)
         self.gta_an.edel = AKZENT_WAHL == "nacht" and not laeuft
-        self.gta_an.farbe(F.AUS if laeuft else ("B8F5D4" if AKZENT_WAHL == "nacht" else F.WEISS),
+        self.gta_an.farbe(F.AUS if laeuft else ("A8EEE2" if AKZENT_WAHL == "nacht" else F.WEISS),
                           F.BG2 if laeuft else F.BTN_START)
         ist_nacht = AKZENT_WAHL == "nacht"
         self.gta_zu.kraeftig = laeuft and not ist_nacht       # 1.1.18 Nachtgrün: dunkel mit scharfem rotem Rand

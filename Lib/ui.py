@@ -57,15 +57,15 @@ def _akzent() -> str:
 
 AKZENT_WAHL = _akzent()
 if AKZENT_WAHL == "nacht":                     # Nachtgrün: neutrales Tiefschwarz mit Grünstich statt Blaustich
-    F.BG, F.BG2, F.LINIE, F.AKTIV = "000000", "070B0A", "111915", "17211D"   # OLED: echtes Schwarz
-    F.BTN_NORM = "1A2421"
+    F.BG, F.BG2, F.LINIE, F.AKTIV = "000306", "02100F", "0A2124", "08302C"   # 1.1.26: Petrol-Schwarz
+    F.BTN_NORM = "1C2726"
     # 1.1.14: Akzente auf Nachtgrün statt Hellblau/Türkis/Braun (Warnfarben Orange/Rot/Gelb bleiben)
-    F.TUERKIS, F.TUERKIS_BG = "5EEAB0", "0E2A20"
-    F.BLAU, F.BLAU_BG, F.BLAU_HELL = "7DD3B0", "123326", "C8F5DD"
-    F.BTN_BLAU = "17694A"
-    F.ORANGE_BG, F.ORANGE_HELL = "123326", "C8F5DD"
-    F.GEDIMMT, F.LEISE, F.AUS = "8E9C96", "6F7D77", "4E5A55"
-    F.TEXT = "E6ECE9"
+    F.TUERKIS, F.TUERKIS_BG = "15EBC6", "05312C"
+    F.BLAU, F.BLAU_BG, F.BLAU_HELL = "4FD8BC", "085248", "A8EEE2"
+    F.BTN_BLAU = "0D8D6E"
+    F.ORANGE_BG, F.ORANGE_HELL = "085248", "A8EEE2"
+    F.GEDIMMT, F.LEISE, F.AUS = "8AA5A0", "6A8580", "47605C"
+    F.TEXT = "E4EFEC"
 
 
 GEWICHT = {400: QFont.Weight.Normal, 600: QFont.Weight.DemiBold, 700: QFont.Weight.Bold, 800: QFont.Weight.ExtraBold}
@@ -131,7 +131,7 @@ GRUND_STIL += ("QLineEdit:disabled { color: #3E4844; background: #050807; border
 def chat_hintergrund() -> str:
     """1.1.12: Fläche des Crew-Chats im Hub – bei Nachtgrün fast schwarz mit sanftem Verlauf und feinem Rand."""
     if AKZENT_WAHL == "nacht":
-        return "background: transparent; border: 1.5px solid rgba(62, 232, 192, 150); border-radius: 14px;"
+        return "background: transparent; border: 1.5px solid rgba(21, 235, 198, 140); border-radius: 14px;"
     return f"background: #{F.BG2}; border: none; border-radius: 6px;"
 
 
