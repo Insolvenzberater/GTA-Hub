@@ -298,7 +298,7 @@ def main() -> int:
     k.neu("T", hub.bote.chat_eingabe.emit, kanal.an, gta=True)                         # T = in den Crew-Kanal schreiben
     # Wunsch 18.12.: nur in GTA – sonst bleiben F7/F10 für andere Programme frei
     k.neu("F7", hub.bote.overlay_taste.emit, gta=True)                                 # F7 = Chat-Overlay ein/aus
-    k.neu("F10", hub.bote.beitreten_taste.emit, lambda: bool(crew.link()), gta=True)   # F10 = beitreten
+    k.neu("F10", hub.bote.beitreten_taste.emit, gta=True)   # F10 = beitreten (1.1.36: ohne Link -> Hinweis über GTA)
     k.neu("F11", hub.bote.commend_taste.emit, gta=True)                                # F11 = Crew commenden
     k.neu("F8", hub.bote.cashflow_taste.emit, gta=True)            # Wunsch 20.12.: F8 = Cashflow einmal einsammeln
     k.maus_rad(hub.bote.chat_rad.emit)                     # Mausrad, solange die T-Eingabe offen ist

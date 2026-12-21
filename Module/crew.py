@@ -274,6 +274,41 @@ def gta_laedt(t: str) -> bool:
 beitreten_rueckmeldung = None   # vom Hub gesetzt: (ok, titel, text) -> Ton + Karte über GTA (Wunsch 21.12.)
 _ergebnis = None                # (ok, titel, text) des letzten Beitreten-Laufs
 
+# 1.1.36 (Wunsch 21.12.): Keine Einladung im Kanal -> anbieten, im Chat höflich nach einer zu fragen – die Mods sind
+# fast immer da und posten dann meist eine. In GTA: F10 nochmal = fragen. Per Knopf im Hub: Ja/Nein-Frage.
+# Englisch, weil der Server international ist. Höchstens alle FRAGE_PAUSE, damit es nie nach Spam aussieht.
+FRAGE_TEXT = "Hi! Could someone please post an invite to the current session? Thank you!"
+FRAGE_ZEIT = 12000              # ms: so lange heißt F10 nach „Keine Einladung“ „im Chat fragen“
+FRAGE_PAUSE = 180000            # ms: frühestens dann wieder fragen
+EINLADUNG_WARTEN = 300000       # ms: nach dem Fragen so lange auf eine neue Einladung im Spiegel achten
+chat_senden = None              # vom Kanal-Spiegel gesetzt: (text) -> bool (im Hintergrund in den Kanal)
+einladung_fragen = None         # vom Hub gesetzt: () -> Ja/Nein-Frage im Hub (Beitreten per Knopf)
+frage_bis = 0.0                 # bis dahin: F10 = im Chat fragen
+gefragt_um = 0.0                # zuletzt im Chat gefragt
+_aus_gta = False                # dieser Lauf kam über F10 (sonst über den Knopf im Hub)
+
+
+def frage_offen() -> bool:
+    return zeit.jetzt() < frage_bis
+
+
+def schon_gefragt() -> bool:
+    return bool(gefragt_um) and zeit.jetzt() - gefragt_um < FRAGE_PAUSE
+
+
+def einladung_erfragen() -> bool:
+    """Im Crew-Kanal höflich um eine Einladung zur aktuellen Sitzung bitten. False = schon gefragt / ging nicht."""
+    global frage_bis, gefragt_um
+    frage_bis = 0.0
+    if schon_gefragt() or chat_senden is None or laeuft:
+        return False
+    if not chat_senden(FRAGE_TEXT):
+        protokoll("Crew: im Chat fragen ging gerade nicht (Spiegel sendet schon oder ist aus)")
+        return False
+    gefragt_um = zeit.jetzt()
+    protokoll("Crew: im Chat höflich nach einer Einladung gefragt")
+    return True
+
 
 def _setzen(text: str, art: str = "info", kurz=None) -> None:
     """kurz = (Titel, Text) für die Karte über GTA, wenn das das Ende des Beitretens ist."""
@@ -289,13 +324,14 @@ def abbrechen() -> None:
     _abbruch = True
 
 
-def beitreten() -> bool:
-    """Im Hintergrund starten. False = läuft schon / geht gerade nicht (Grund in meldung)."""
-    global laeuft, _abbruch
+def beitreten(aus_gta: bool = False) -> bool:
+    """Im Hintergrund starten. False = läuft schon / geht gerade nicht (Grund in meldung).
+    aus_gta: über F10 in GTA (dann heißt „Keine Einladung“: F10 nochmal = im Chat fragen)."""
+    global laeuft, _abbruch, _aus_gta, frage_bis
     with _lock:
         if laeuft:
             return False
-        laeuft, _abbruch = True, False
+        laeuft, _abbruch, _aus_gta, frage_bis = True, False, bool(aus_gta), 0.0
     threading.Thread(target=_beitreten, daemon=True, name="Crew-Beitreten").start()
     return True
 
@@ -323,9 +359,10 @@ def _beitreten() -> None:
     """Wunsch 19.12.: nur noch über den unsichtbaren Browser (Kanal-Spiegel) – nie mehr Discord nach vorne holen,
     blättern und per Texterkennung suchen wie früher. Der Spiegel findet die neueste offene Einladung exakt, dann
     klickt _gezielt sie unsichtbar in der Discord-App (nur die App kann GTA die Einladung schicken)."""
-    global laeuft, _ergebnis, _nachsehen_nr
+    global laeuft, _ergebnis, _nachsehen_nr, frage_bis
     vorher = winapi.vordergrund()
     _ergebnis = None
+    fragen = ""                                  # 1.1.36: "gta" / "hub" = keine Einladung -> fragen anbieten
     _nachsehen_nr += 1                           # ein altes Nachsehen (vorheriger Beitritt) hört auf
     try:
         if not protokoll_link(link()):
@@ -346,13 +383,22 @@ def _beitreten() -> None:
             return
         art, nid, kid, liste = b
         if not art:
-            _setzen(ue("Keine Einladung im Kanal – warte, bis jemand eine postet"), "warn",
-                    (ue("Nicht beigetreten"), ue("Keine Einladung im Kanal")))
+            if schon_gefragt():
+                _setzen(ue("Keine Einladung im Kanal – schon im Chat gefragt, warte auf eine"), "warn",
+                        (ue("Noch keine Einladung"), ue("Schon im Chat gefragt – kommt eine, meldet sich der Hub")))
+            elif _aus_gta:
+                fragen = "gta"
+                _setzen(ue("Keine Einladung im Kanal – warte, bis jemand eine postet"), "warn",
+                        (ue("Keine Einladung im Kanal"), ue("F10 nochmal: im Chat höflich nach einer fragen")))
+            else:
+                fragen = "hub" if chat_senden is not None else ""
+                _setzen(ue("Keine Einladung im Kanal – warte, bis jemand eine postet"), "warn",
+                        (ue("Nicht beigetreten"), ue("Keine Einladung im Kanal")))
         else:
             # 19.12.: Der Browser sagt nur, WELCHE Nachrichten Einladungen sind. Ob „Beitreten“, „Beigetreten“,
             # „Spiel starten“ oder abgelaufen, entscheidet die Discord-App – nur sie kennt den echten Stand.
             # 1.1.28 (Wunsch 21.12.): Ist die neueste kaputt/beendet, die nächstältere probieren – bis eine offen ist.
-            m = LINK_MUSTER.search(link())
+            m, r = LINK_MUSTER.search(link()), ""
             for i, (_a, nid, kid) in enumerate(liste[:VERSUCHE_MAX]):
                 if i:
                     protokoll(f"Crew: probiere die {i + 1}. neueste Einladung")
@@ -360,6 +406,14 @@ def _beitreten() -> None:
                 r = _gezielt(f"discord://-/channels/{m.group(1)}/{kid}/{nid}", vorher)
                 if r not in ("beendet", "abgelaufen") or _abbruch:
                     break
+            # 1.1.36: nur zu/abgelaufene Einladungen = auch keine brauchbare -> ebenso fragen anbieten
+            if r in ("beendet", "abgelaufen") and not _abbruch and not schon_gefragt():
+                if _aus_gta:
+                    fragen = "gta"
+                    _ergebnis = (False, _ergebnis[1] if _ergebnis else ue("Nicht beigetreten"),
+                                 ue("F10 nochmal: im Chat höflich nach einer fragen"))
+                elif chat_senden is not None:
+                    fragen = "hub"
     except Exception as e:                       # nie den Hub mitreißen
         _setzen(ue("Fehler: {1}", repr(e)), "fehler", (ue("Nicht beigetreten"), ue("Unerwarteter Fehler – siehe Protokoll")))
     finally:
@@ -371,6 +425,13 @@ def _beitreten() -> None:
                 beitreten_rueckmeldung(*erg)
             except Exception as e:
                 protokoll(f"Crew: Rückmeldung ging nicht ({e!r})")
+        if fragen == "gta":
+            frage_bis = zeit.jetzt() + FRAGE_ZEIT
+        elif fragen == "hub" and einladung_fragen:
+            try:
+                einladung_fragen()
+            except Exception as e:
+                protokoll(f"Crew: Frage im Hub ging nicht ({e!r})")
 
 
 class _Waechter:

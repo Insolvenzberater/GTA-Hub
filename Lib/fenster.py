@@ -143,6 +143,7 @@ class Bote(QObject):
     cashflow_taste = Signal()        # F8 in GTA: Cashflow einmal einsammeln (Wunsch 20.12.)
     commend_ergebnis = Signal(bool, str, str)   # Commend fertig: (gesendet, Titel, Text) -> Ton + Karte über GTA
     beitreten_ergebnis = Signal(bool, str, str)  # 1.1.5: Beitreten fertig -> Ton + Karte über GTA
+    einladung_fragen = Signal()      # 1.1.36: Beitreten per Knopf fand keine Einladung -> im Chat fragen?
 
 
 # Zahlenfelder der Seite Debug: frei = hell mit Rahmen (lädt zum Eintippen ein), gesperrt = flach und gestrichelt
@@ -1645,18 +1646,25 @@ class HubFenster(QWidget):
             self.cr_eingabe.clear()
         self.aktualisieren()
 
-    def crew_beitreten_klick(self) -> None:
+    def crew_beitreten_klick(self, aus_gta: bool = False) -> None:
+        """aus_gta: F10 in GTA. 1.1.36: Kurz nach „Keine Einladung“ heißt F10 „im Chat höflich fragen“."""
         if crew.laeuft:
             crew.abbrechen()
+            return
+        if aus_gta and crew.frage_offen():
+            self.hub.einladung_erfragen()
             return
         self.crew_link_speichern(leise=True)
         if not crew.link():
             self.hub.info(ue("Erst den Link zum Discord-Kanal eintragen"), 3000)
             return
-        if cashflow.sequenz_aktiv or arenagrind.laeuft() or gtastart.laeuft or gtafenster.laeuft or makros.laeuft:
-            self.hub.info(ue("Geht nicht, solange ein Skript Tasten schickt"), 3000)
+        grund = self.hub.skript_grund()
+        if grund:
+            if aus_gta:
+                protokoll(f"F10: übersprungen – {grund}")
+            self.hub.info(ue("Geht gerade nicht – {1}", grund), 3500)
             return
-        if crew.beitreten():
+        if crew.beitreten(aus_gta):
             self.hub.karte_laden(ue("Trete der Lobby bei …"), ue("Suche die neueste Einladung"),
                                  lambda: crew.meldung, lambda: crew.laeuft)
         self.aktualisieren()
@@ -4326,6 +4334,8 @@ class Hub(QObject):
         crew.commend_rueckmeldung = self.bote.commend_ergebnis.emit
         self.bote.beitreten_ergebnis.connect(self.beitreten_ergebnis)     # gleiche Karte, eigener weicher Ton (1.1.31)
         crew.beitreten_rueckmeldung = self.bote.beitreten_ergebnis.emit
+        self.bote.einladung_fragen.connect(self.einladung_fragen_dialog)
+        crew.einladung_fragen = self.bote.einladung_fragen.emit
         signale.bote.info = self.bote.info.emit
         signale.bote.meldung = self.bote.meldung.emit
         signale.bote.aktualisieren = self.bote.aktualisieren.emit
@@ -4859,7 +4869,7 @@ class Hub(QObject):
     def beitreten_taste(self) -> None:
         """F10 in GTA: wie der Knopf „Crew-Lobby beitreten“ (nochmal F10 = abbrechen) – Meldungen nur auf der Seite
         Crew bzw. im Overlay, nie ein Fenster über GTA."""
-        self.fenster.crew_beitreten_klick()      # 1.1.4: genau derselbe Ablauf wie der Knopf (Wunsch 21.12.)
+        self.fenster.crew_beitreten_klick(aus_gta=True)   # 1.1.4: derselbe Ablauf wie der Knopf (Wunsch 21.12.)
 
     def overlay_taste(self) -> None:
         """F7 in GTA (Wunsch 18.12.): Chat auf/zu – zu heißt nur ein dezenter Punkt, der bei Neuem aufleuchtet.
@@ -4875,10 +4885,15 @@ class Hub(QObject):
 
     def commend_taste(self) -> None:
         """F11 in GTA: Spielerliste lesen und /commend unsichtbar schicken – Meldungen nur auf der Seite Crew."""
-        if crew.commend_laeuft or crew.laeuft or kanal._commend:
-            return
-        if cashflow.sequenz_aktiv or arenagrind.laeuft() or gtastart.laeuft or gtafenster.laeuft or makros.laeuft:
-            crew._c_setzen(ue("Geht nicht, solange ein Skript Tasten schickt"), "warn")
+        if crew.commend_laeuft or kanal._commend:
+            return                                   # läuft schon – die Karte mit der Schnecke steht
+        # 1.1.36: Geht es gerade nicht, sagt eine Karte über GTA warum – vorher stand das nur auf der Seite Crew,
+        # in GTA sah es aus, als täte F11 nichts
+        grund = ue("die Lobby-Suche läuft noch") if crew.laeuft else self.skript_grund()
+        if grund:
+            protokoll(f"F11: übersprungen – {grund}")
+            crew._c_setzen(ue("Geht gerade nicht – {1}", grund), "warn")
+            self.info(ue("Geht gerade nicht – {1}", grund), 3500)
             return
         if crew.commend(True):
             self.commend_laeuft_zeigen()
@@ -4917,6 +4932,79 @@ class Hub(QObject):
             protokoll("F8: Cashflow einmal einsammeln")
             ton("an")
         self.start_modus_klick("einmal")
+
+    def skript_grund(self) -> str:
+        """1.1.36: Was gerade Tasten an GTA schickt (F10/F11 warten dann) – "" = nichts."""
+        if cashflow.sequenz_aktiv:
+            return ue("der Cashflow läuft")
+        if arenagrind.laeuft():
+            return ue("der Arena-Grind läuft")
+        if gtastart.laeuft:
+            return ue("der GTA-Start läuft noch")
+        if gtafenster.laeuft:
+            return ue("das Fenster wird umgeschaltet")
+        if makros.laeuft:
+            return ue("ein Makro läuft")
+        return ""
+
+    def gta_karte(self, ok: bool, titel: str, text: str) -> bool:
+        """Karte über GTA (Stil der Commend-Meldung). False = GTA nicht sichtbar."""
+        g = winapi.gta_fenster()
+        r = winapi.innen_rechteck(g) if g and not winapi.minimiert(g) else None
+        if r and r[2] >= 400 and r[3] >= 300:
+            self.commend_karte.zeigen(r, ok, titel, text)
+            return True
+        return False
+
+    # --- 1.1.36 (Wunsch 21.12.): keine Einladung -> im Chat höflich fragen, dann auf eine neue achten -------------
+    def einladung_fragen_dialog(self) -> None:
+        """Beitreten per Knopf fand keine Einladung: Ja/Nein im Hub."""
+        if crew.schon_gefragt() or crew.laeuft:
+            return
+        if not frage(self.fenster, ue("Keine Einladung"),
+                     ue("Im Crew-Chat höflich fragen, ob jemand eine Einladung zur aktuellen Sitzung postet?\n\n"
+                        "„{1}“", crew.FRAGE_TEXT)):
+            return
+        self.einladung_erfragen()
+
+    def einladung_erfragen(self) -> None:
+        if crew.schon_gefragt():                       # höchstens alle 3 Minuten – nie nach Spam aussehen
+            if not self.gta_karte(False, ue("Schon gefragt"), ue("Kommt eine Einladung, meldet sich der Hub")):
+                self.info(ue("Schon im Chat gefragt – kommt eine, meldet sich der Hub"), 3000)
+            return
+        if not crew.einladung_erfragen():
+            if not self.gta_karte(False, ue("Nicht gefragt"), ue("Der Chat kann gerade nicht senden")):
+                self.info(ue("Im Chat fragen ging gerade nicht"), 3000)
+            return
+        self.chat_overlay.ausstehend(crew.FRAGE_TEXT)     # gleich im Overlay zeigen, bis sie im Kanal steht
+        crew._setzen(ue("Im Chat nach einer Einladung gefragt – kommt eine, meldet sich der Hub"))
+        if not self.gta_karte(True, ue("Im Chat gefragt"), ue("Kommt eine Einladung, meldet sich der Hub")):
+            self.info(ue("Im Chat gefragt – kommt eine Einladung, meldet sich der Hub"), 3500)
+        self._einladung_ab = kanal.letzte_nr()
+        self._einladung_bis = zeit.jetzt() + crew.EINLADUNG_WARTEN
+        if not hasattr(self, "_einladung_uhr"):
+            self._einladung_uhr = QTimer(self)
+            self._einladung_uhr.timeout.connect(self._einladung_tick)
+        self._einladung_uhr.start(1000)               # nur Speicher lesen, kein Browser – kostet nichts
+        self.fenster.aktualisieren()
+
+    def _einladung_tick(self) -> None:
+        if crew.laeuft:                                # inzwischen selbst beigetreten (F10 / Knopf)
+            self._einladung_uhr.stop()
+            return
+        if zeit.jetzt() > self._einladung_bis:
+            self._einladung_uhr.stop()
+            protokoll("Crew: nach dem Fragen kam keine Einladung (5 Min.)")
+            return
+        if not kanal.einladung_neuer_als(self._einladung_ab):
+            return
+        self._einladung_uhr.stop()
+        protokoll("Crew: Einladung ist da (nach dem Fragen im Chat)")
+        crew._setzen(ue("Einladung ist da – F10 in GTA oder „Crew-Lobby beitreten“"), "ok")
+        klang.beitreten(True)
+        if not self.gta_karte(True, ue("Einladung ist da"), ue("F10: beitreten")):
+            self.info(ue("Einladung ist da – „Crew-Lobby beitreten“"), 4000)
+        self.fenster.aktualisieren()
 
     def beitreten_ergebnis(self, ok: bool, titel: str, text: str) -> None:
         """1.1.31: wie commend_ergebnis, aber mit dem weichen Beitritts-Ton."""

@@ -76,6 +76,7 @@ WM_APP_ZUSTAND = 0x8000 + 11
 EVENT_SYSTEM_FOREGROUND = 0x0003
 NEU_EINHAENGEN_MS = 10000          # solange GTA vorne ist: so oft neu einhängen (Windows hängt langsame Hooks still aus,
                                    # GTA/BattlEye hängt eigene ein – der zuletzt eingehängte kommt zuerst dran)
+VORNE_MS = 2000                    # 1.1.36: so oft selbst nachsehen, ob GTA vorne ist (Windows meldet nicht jeden Wechsel)
 
 
 def tabelle_lesen(text: str) -> dict:
@@ -102,6 +103,8 @@ class Helfer:
         self.unten = False         # M3 wurde geschluckt -> Loslassen auch schlucken
         self.geschluckt = set()    # vk, deren Loslassen auch geschluckt wird
         self.thread_id = 0
+        self._fg, self._fg_gta = None, False         # 1.1.36: zuletzt geprüftes Vordergrundfenster -> GTA?
+        self._takte = 0
         self._proc = HOOKPROC(self._maus)            # Referenzen halten!
         self._kb_proc = HOOKPROC(self._tasten)
         self._vorne_proc = WINEVENTPROC(self._vorne_geaendert)
@@ -155,7 +158,7 @@ class Helfer:
                 else:
                     mods = self._mods()
                     for nr, m, gta, frei, melden in eintraege or ():
-                        if m != mods or (gta and not self.gta_vorne):
+                        if m != mods or (gta and not self._gta_jetzt()):
                             continue
                         if not frei:
                             if melden:
@@ -209,9 +212,16 @@ class Helfer:
         finally:
             kernel32.CloseHandle(h)
 
-    def _vorne_pruefen(self) -> None:
+    def _gta_jetzt(self) -> bool:
+        """1.1.36: Beim Kürzel selbst nachsehen, ob GTA vorne ist – die Windows-Meldung zum Fensterwechsel kommt nicht
+        in jedem Fall (z. B. Wiederherstellen aus der Taskleiste). Je Fenster gemerkt: meist nur ein Vergleich."""
         fg = user32.GetForegroundWindow()
-        vorne = bool(fg) and self._exe(fg) in GTA_EXE
+        if fg != self._fg:
+            self._fg, self._fg_gta = fg, bool(fg) and self._exe(fg) in GTA_EXE
+        return self._fg_gta
+
+    def _vorne_pruefen(self) -> None:
+        vorne = self._gta_jetzt()
         neu = vorne and not self.gta_vorne
         self.gta_vorne = vorne
         self._einhaengen(neu=neu)                  # GTA gerade nach vorne: neu einhängen, damit wir zuerst drankommen
@@ -246,7 +256,7 @@ class Helfer:
         except Exception:
             pass
         user32.SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, self._vorne_proc, 0, 0, 0)
-        user32.SetTimer(None, 0, NEU_EINHAENGEN_MS, None)
+        user32.SetTimer(None, 0, VORNE_MS, None)
         threading.Thread(target=self._schreiben, daemon=True, name="An den Hub").start()
         threading.Thread(target=self._lesen, daemon=True, name="Hub-Befehle").start()
         self._vorne_pruefen()
@@ -257,7 +267,9 @@ class Helfer:
                 self._einhaengen()
             elif msg.message == WM_TIMER:
                 self._vorne_pruefen()
-                if self.gta_vorne:
+                self._takte += 1
+                if self.gta_vorne and self._takte * VORNE_MS >= NEU_EINHAENGEN_MS:
+                    self._takte = 0
                     self._einhaengen(neu=True)
             else:
                 user32.TranslateMessage(ctypes.byref(msg))

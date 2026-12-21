@@ -1291,6 +1291,24 @@ def senden(text: str, zurueck: int = 0, antwort: dict | None = None) -> bool:
     return True
 
 
+crew.chat_senden = senden                         # 1.1.36: „Keine Einladung“ -> im Chat höflich fragen
+
+
+def letzte_nr() -> int:
+    """1.1.36: Kennung der neuesten Nachricht im Spiegel (0 = keine)."""
+    with _lock:
+        return max((_nr(n) for n in daten["nachrichten"]), default=0)
+
+
+def einladung_neuer_als(nr_ab: int) -> bool:
+    """1.1.36: Steht im Spiegel eine GTA-Einladung, die neuer ist als Nachricht nr_ab? Nur die schon gelesenen
+    Nachrichten im Speicher – kostet nichts, kein Blättern im Browser."""
+    t = _texte()
+    with _lock:
+        liste = list(daten["nachrichten"])
+    return any(_nr(n) > nr_ab and any(einladung_art(z, t) for z in n.get("text") or ()) for n in liste)
+
+
 _gesperrt = False
 
 

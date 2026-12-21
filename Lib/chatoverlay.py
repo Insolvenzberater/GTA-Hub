@@ -34,13 +34,19 @@ NEIN1, NEIN2 = "F87171", "B91C1C"               # nicht geklappt: rot
 # 1.1.29: Karten über GTA (Beitreten, Commend, Hinweise) in den Farben des Hub-Themas.
 # Nachtgrün: Petrol, Erfolg/Fehlschlag an Abzeichen und Titel. Blau: genau wie früher (Türkis -> Blau).
 # 1.1.31 (Wunsch 21.12.): in beiden Themen das Blau von früher – das Petrol über GTA gefiel nicht
-KARTE_NACHT = False
+# 1.1.36 (Wunsch 21.12.): Nachtgrün wieder mit eigenen Karten – jetzt im Konto-Look des Hubs (Mint -> Türkis auf
+# graphitgrünem Glas), Schritt für Schritt aufgebaut wie die blauen. Blau bleibt genau wie früher.
+from .ui import AKZENT_WAHL as _THEMA
+KARTE_NACHT = _THEMA == "nacht"
 if KARTE_NACHT:
-    PETROL, PETROL2 = "15EBC6", "0D8D6E"
-    KARTE_GLAS = ((6, 34, 32, 236), (1, 8, 10, 240))
+    PETROL, PETROL2 = "6EE7A0", "22D3EE"
+    KARTE_GLAS = ((28, 40, 37, 234), (11, 16, 19, 238))
+    KARTE_TEXT = "D3E6E0"
 else:
     PETROL, PETROL2 = TUERKIS, BLAU
     KARTE_GLAS = ((30, 36, 46, 232), (12, 15, 21, 236))
+    KARTE_TEXT = "D5DBE3"
+KARTE_GRAU = ("8A94A3", "5B6472")                # nicht geklappt: ruhiger grauer Rahmen (beide Themen)
 WEISS = "F5F7FA"
 GESUCH = "F5B642"                                # Wunsch 20.12.: Helfer-Gesuche (LF3 coke …) bernsteinfarben
 ERWAEHNUNG = "7FB2FF"                            # @Erwähnungen hellblau (Wunsch 13.12.) – Rand der Pille
@@ -2532,12 +2538,13 @@ class CommendMeldung(QWidget):
                     self.text = neu
             except Exception:
                 pass
-        # 1.1.27: Karte immer Petrol-Türkis wie der Hub; Erfolg/Fehlschlag zeigen Abzeichen und Titel (grün/rot)
+        # Blau: laden Türkis -> Blau, Erfolg Grün -> Türkis, sonst grau. 1.1.36 Nachtgrün genauso aufgebaut:
+        # Rahmen immer der Hub-Verlauf Mint -> Türkis, Erfolg zeigt ein grünes Abzeichen und einen Schein.
         if KARTE_NACHT:
-            f1, f2 = PETROL, PETROL2
-            e1, e2 = (PETROL, PETROL2) if laedt else (OK1, OK2) if self.ok else (NEIN1, NEIN2)
-        else:                                             # Blau: wie früher – Erfolg grün -> türkis, sonst grau
-            f1, f2 = (TUERKIS, BLAU) if laedt else (GRUEN, TUERKIS) if self.ok else ("8A94A3", "5B6472")
+            f1, f2 = (PETROL, PETROL2) if laedt or self.ok else KARTE_GRAU
+            e1, e2 = (PETROL, PETROL2) if laedt else (OK1, OK2) if self.ok else (f1, f2)
+        else:
+            f1, f2 = (TUERKIS, BLAU) if laedt else (GRUEN, TUERKIS) if self.ok else KARTE_GRAU
             e1, e2 = f1, f2
 
         # Glas-Karte: dunkles Petrol, leicht durchscheinend, oben ein Hauch heller
@@ -2548,7 +2555,7 @@ class CommendMeldung(QWidget):
         p.setBrush(QBrush(g))
         p.drawRoundedRect(r, rund, rund)
         # sanfter Farbschein von links (nur bei Erfolg)
-        if (not laedt) if KARTE_NACHT else self.ok:
+        if self.ok:
             schein = QLinearGradient(r.left(), 0, r.left() + r.width() * 0.6, 0)
             schein.setColorAt(0, farbe_a(e1, 46 if self.ok else 34))
             schein.setColorAt(1, farbe_a(e1, 0))
@@ -2557,7 +2564,7 @@ class CommendMeldung(QWidget):
         # Rahmen mit Farbverlauf
         rg = QLinearGradient(r.left(), 0, r.right(), 0)
         rg.setColorAt(0, farbe_a(f1, 235))
-        rg.setColorAt(1, farbe_a(f2, 200 if KARTE_NACHT or self.ok else 150))
+        rg.setColorAt(1, farbe_a(f2, 200 if self.ok else 150))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.setPen(QPen(QBrush(rg), max(1.5, 2.0 * s)))
         p.drawRoundedRect(r, rund, rund)
@@ -2607,8 +2614,8 @@ class CommendMeldung(QWidget):
         titel = QFontMetricsF(fk).elidedText(self.titel.upper(), Qt.TextElideMode.ElideRight, platz)
         text = QFontMetricsF(ft).elidedText(self.text, Qt.TextElideMode.ElideRight, platz)
         tk = _T(x, r.center().y() - 3 * s, titel, fk, WEISS,
-                verlauf=e1 if KARTE_NACHT or self.ok or laedt else None)
+                verlauf=e1 if self.ok or laedt else None)
         text_malen(p, tk, s, 0.8)
         schrift(p, x, r.center().y() + 21 * s, text, ft,
-                "D5E8E4" if KARTE_NACHT else "D5DBE3" if self.ok or laedt else GRAU)
+                KARTE_TEXT if self.ok or laedt else GRAU)
         p.end()
