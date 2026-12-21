@@ -1640,58 +1640,68 @@ class Griff(QWidget):
 # --- 1.1.6: Logo, Cloud-Kachel, Profil-Karte ----------------------------------------------------------------------------
 def logo_bild(n: int, schein: bool = True):
     """Das Hub-Logo (grünes V auf dunklem Glas mit Verlaufsrahmen) als quadratisches Bild n×n – für Titelleiste,
-    Fenster-/Tray-Symbol und die .ico-Datei."""
-    import os
-    from PySide6.QtGui import QImage, QPixmap
+    Fenster-/Tray-Symbol, Setup und die .ico-Datei.
+    1.1.41 (Wunsch 21.12.: „zu klobig, filigraner“): ganz als Vektor gezeichnet – feiner Haarlinien-Rahmen Mint ->
+    Türkis, etwas weniger rund, schlankes V aus zwei Facetten (Mint / Türkis), nur ein Hauch Schein. Winzige Größen
+    (Taskleiste, Tray) bekommen etwas kräftigere Linien, damit sie lesbar bleiben."""
+    from PySide6.QtGui import QImage
     img = QImage(n, n, QImage.Format.Format_ARGB32_Premultiplied)
     img.fill(Qt.GlobalColor.transparent)
     p = QPainter(img)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
-    p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-    klein = n < 72                                    # Taskleiste/Tray: kräftiger und randlos, so groß wie andere Symbole
-    rand = n * (0.09 if schein and not klein else 0.012)
+    klein = n < 72
+    rand = n * (0.075 if schein and not klein else 0.02)
     k = QRectF(rand, rand, n - 2 * rand, n - 2 * rand)
-    rund = k.width() * (0.28 if klein else 0.3)
-    if schein and not klein:
-        for i, a in ((rand * 0.95, 16), (rand * 0.6, 26), (rand * 0.3, 36)):
+    w = k.width()
+    rund = w * 0.24
+    if schein and not klein:                          # nur ein Hauch Schein
+        for i, a in ((rand * 0.9, 7), (rand * 0.55, 12), (rand * 0.25, 18)):
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(74, 222, 128, a))
+            p.setBrush(QColor(110, 231, 160, a))
             p.drawRoundedRect(k.adjusted(-i, -i, i, i), rund + i, rund + i)
     g = QLinearGradient(k.topLeft(), k.bottomRight())
-    g.setColorAt(0, QColor("#1F5C43" if klein else "#18402F"))
-    g.setColorAt(1, QColor("#0A1712"))
+    g.setColorAt(0, QColor("#17342A" if klein else "#132A22"))
+    g.setColorAt(1, QColor("#060B0A"))
     rg = QLinearGradient(k.topLeft(), k.bottomRight())
-    rg.setColorAt(0, QColor(110, 231, 160, 255 if klein else 230))
-    if klein:
-        rg.setColorAt(0.55, QColor(80, 225, 170, 255))
-    rg.setColorAt(1, QColor(34, 211, 238, 255 if klein else 170))
-    rb = max(1.4, n / 10) if klein else max(1.0, n / 24)
+    rg.setColorAt(0, QColor(110, 231, 160, 255 if klein else 235))
+    rg.setColorAt(1, QColor(34, 211, 238, 255 if klein else 215))
+    rb = max(1.0, n / 22) if klein else max(1.0, n / 90)
     p.setBrush(QBrush(g))
     p.setPen(QPen(QBrush(rg), rb))
     p.drawRoundedRect(k.adjusted(rb / 2, rb / 2, -rb / 2, -rb / 2), rund, rund)
-    if klein:                                         # winzig: V als helle Vektorform statt des dunkleren Bilds
-        c, w = k.center(), k.width()
-        v = QPainterPath(QPointF(c.x() - w * 0.30, c.y() - w * 0.27))
-        for px, py in ((-0.13, -0.27), (0.0, 0.10), (0.13, -0.27), (0.30, -0.27), (0.07, 0.29), (-0.07, 0.29)):
-            v.lineTo(c.x() + w * px, c.y() + w * py)
-        v.closeSubpath()
-        vg = QLinearGradient(c.x(), c.y() - w * 0.3, c.x(), c.y() + w * 0.3)
-        vg.setColorAt(0, QColor("#C8FFDF"))
-        vg.setColorAt(1, QColor("#4ADE80"))
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QBrush(vg))
-        p.drawPath(v)
-        p.end()
-        return img
-    if Marke._bild is None:
-        Marke._bild = QPixmap(os.path.join(os.path.dirname(os.path.abspath(__file__)), "GTA-Hub.png"))
-    b = Marke._bild
-    if b is not None and not b.isNull():
-        e = k.width() * 0.13
-        innen = k.adjusted(e, e, -e, -e)
-        bb = b.scaled(int(innen.width()), int(innen.height()), Qt.AspectRatioMode.KeepAspectRatio,
-                      Qt.TransformationMode.SmoothTransformation)
-        p.drawPixmap(QPointF(innen.center().x() - bb.width() / 2, innen.center().y() - bb.height() / 2), bb)
+    if not klein:                                     # feiner Lichtsaum oben innen – Glas statt Fläche
+        sg = QLinearGradient(0, k.top(), 0, k.top() + w * 0.5)
+        sg.setColorAt(0, QColor(255, 255, 255, 22))
+        sg.setColorAt(1, QColor(255, 255, 255, 0))
+        p.setPen(QPen(QBrush(sg), max(1.0, n / 160)))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        e = rb * 1.6
+        p.drawRoundedRect(k.adjusted(e, e, -e, -e), rund - e, rund - e)
+    # V aus zwei Facetten: linker Arm Mint (hell), rechter Arm Türkis-Grün – schlank, unten spitz
+    c = k.center()
+    s = 0.125 if n <= 24 else 0.105 if klein else 0.075   # Strichstärke (Anteil der Breite)
+    oben, unten, b = -0.235, 0.255, 0.255                # Höhe und halbe Spannweite
+    def pt(x, y):
+        return QPointF(c.x() + w * x, c.y() + w * y)
+    links = QPainterPath(pt(-b, oben))
+    for x, y in ((-b + s, oben), (0.0, unten - s * 1.75), (0.0, unten), (-s * 0.42, unten - s * 0.12)):
+        links.lineTo(pt(x, y))
+    links.closeSubpath()
+    rechts = QPainterPath(pt(b, oben))
+    for x, y in ((b - s, oben), (0.0, unten - s * 1.75), (0.0, unten), (s * 0.42, unten - s * 0.12)):
+        rechts.lineTo(pt(x, y))
+    rechts.closeSubpath()
+    p.setPen(Qt.PenStyle.NoPen)
+    lg = QLinearGradient(pt(0, oben), pt(0, unten))
+    lg.setColorAt(0, QColor("#E3FFF0"))
+    lg.setColorAt(1, QColor("#6EE7A0"))
+    p.setBrush(QBrush(lg))
+    p.drawPath(links)
+    rg2 = QLinearGradient(pt(0, oben), pt(0, unten))
+    rg2.setColorAt(0, QColor("#7DF0C8"))
+    rg2.setColorAt(1, QColor("#22B8A6"))
+    p.setBrush(QBrush(rg2))
+    p.drawPath(rechts)
     p.end()
     return img
 
