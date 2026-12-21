@@ -1422,7 +1422,7 @@ EN.update({
     'Was bei T bleibt – Kanten ziehen (Titelleiste, Kopf, Fuß weg)': 'What stays on T – drag edges (title bar, header, footer off)',
     'Rahmen auf die Karte ziehen – der Rest ist bei T weg': 'Drag the frame onto the map – the rest is gone on T',
     '✓ Ränder gespeichert': '✓ Edges saved',
-    'Sehe nach Updates …': 'Checking for updates …',
+    'Suche nach Updates …': 'Checking for updates …',
     ' – automatisch, sobald nichts mehr läuft': ' – automatically once nothing is running',
     'Neue Versionen selbst installieren, sobald nichts läuft (auch mit offenem GTA)': 'Install new versions by itself once nothing is running (also with GTA open)',
     '📌  Angeheftet': '📌  Pinned',

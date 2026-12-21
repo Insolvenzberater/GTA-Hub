@@ -6028,7 +6028,7 @@ class Hub(QObject):
             return
         if not nachgesehen and not update.git_ordner() and update.stand not in ("laedt", "fertig"):
             # Wunsch 18.12.: Umschalt+F12 holt die neueste Version – erst kurz bei GitHub nachsehen
-            self.info(ue("Sehe nach Updates …"), 2500)
+            self.info(ue("Suche nach Updates …"), 2500)
             def nachsehen():
                 if update.pruefen() == "neu":
                     protokoll(f"Umschalt+F12: Update auf {update.neueste} gefunden – installiere")
