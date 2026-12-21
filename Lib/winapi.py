@@ -616,6 +616,13 @@ def text_unicode(text: str, je: int = 16) -> None:
         time.sleep(0.01)
 
 
+def maus_ruck(dx: int, dy: int) -> None:
+    """Maus relativ bewegen (wie eine echte Mausbewegung – GTA dreht damit die Kamera)."""
+    i = _INPUT(type=0)
+    i.u.mi = _MOUSEINPUT(dx, dy, 0, 0x0001, 0, MARKE)                     # MOVE (relativ)
+    _senden([i])
+
+
 def maus_bewegen(x: int, y: int) -> None:
     """Maus sofort an (x, y) – Bildschirm-Koordinaten (wie MouseMove mit SendInput)."""
     vx, vy, vb, vh = bildschirm()

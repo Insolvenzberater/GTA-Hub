@@ -1,0 +1,316 @@
+"""Bot-Modus (Wunsch 21.12.): für Zweit-Accounts auf ihren eigenen PCs – solange er an ist:
+
+  - Einladungen annehmen: Rockstar-Meldung „… has invited you to play … – HOME to view“ -> Pos1 (Rockstar-Overlay),
+    „Confirm“ klicken, „Join Game“ klicken. Fragt danach GTA „Are you sure you want to join a different GTA Online
+    session?“ -> Enter.
+  - Tot („Wasted“, „Respawning“): Linksklick spammen, bis die Figur wieder steht – spawnt schneller.
+  - Lobby: Steht „UNREADY“ / „NICHT BEREIT“ da, mit ↓ auf „Ready to Play“ / „Bereit zum Spielen“ und Enter.
+  - Anti-AFK: spätestens alle 45 s eine Eingabe. Im freien Spiel kurz vor und zurück (W/S wie beim Cashflow),
+    in Menüs/Lobbys nur die Maus ein Stück hin und her (W/S würde dort Einstellungen verstellen).
+
+Erkannt wird alles per Texterkennung auf dem GTA-Bild. Für Eingaben kommt GTA nach vorne – auf einem Zweit-PC
+sitzt ja niemand. Was der Bot sieht und tut, steht im Protokoll; klappt die Einladung nicht, legt er ein Bild
+des Overlays in Daten\\bot-overlay.png ab (zum Nachbessern).
+"""
+import re
+import threading
+import time
+
+import cv2
+
+from Lib import bild, eingabe, ini, ocr, pfade, winapi, zeit
+from Lib.protokoll import protokoll
+from Lib.sprache import ue
+from Module import crew
+
+INI = pfade.daten("hub.ini")
+TAKT = 700                    # ms zwischen zwei Blicken auf GTA
+AFK_ABSTAND = 45000           # ms: spätestens so oft eine Eingabe (Wunsch 21.12.)
+TOT_KLICK = 140               # ms zwischen zwei Klicks beim Wiederbeleben
+TOT_MAX = 15000               # ms: so lange höchstens am Stück klicken
+OVERLAY_WARTEN = 9000         # ms: so lange auf „Confirm“ / „Join Game“ im Rockstar-Overlay warten
+BEREIT_PAUSE = 4000           # ms: nach „Bereit“ so lange warten, bevor er es nochmal versucht
+OCR_HOEHE = 1080              # größere Bilder werden für die Texterkennung verkleinert
+
+EINLADUNG = re.compile(r"invited\s+you\s+to\s+play|hat\s+dich.{0,40}eingeladen|l[äa]dt\s+dich.{0,30}ein", re.I)
+TOT = re.compile(r"\bwasted\b|\brespawn(ing)?\b|wiedereinstieg|\bverstorben\b|wiederbeleb", re.I)
+# Knopf-Beschriftungen im Rockstar-Overlay (ganze Zeile)
+# Texterkennung liest die kleine Schrift manchmal falsch („Conflrm“) – darum etwas großzügig
+BESTAETIGEN = re.compile(r"^\s*(con[fl1i|]{1,3}r[mn]|confirm|best[äa]tig\w*|accept|annehmen|akzeptieren)\s*$", re.I)
+SPIEL_BEITRETEN = re.compile(r"^\s*(join\s+game|spiel\s+beitreten|beitreten|join)\s*$", re.I)
+OVERLAY = re.compile(r"game\s+invites|spieleinladungen|pending\s+invites|ausstehende", re.I)
+# Rückfrage des Overlays: „Join …'s Game? Joining another session will end your current session.“
+RUECKFRAGE = re.compile(r"will\s+end\s+your\s+current\s+session|join\s+\S+\s*'?s\s+game|"
+                        r"beendet\s+deine\s+aktuelle\s+sitzung", re.I)
+# Lobby (Bilder vom 21.12.): Menüpunkt „Ready to Play“ / „Bereit zum Spielen“, dazu rot „UNREADY“ / „NICHT BEREIT“
+BEREIT = re.compile(r"^\s*(ready\s+to\s+play|bereit\s+zum\s+spielen)\s*$", re.I)
+UNBEREIT = re.compile(r"^\s*(un\s*read\w*|not\s+ready|nicht\s+bereit)\s*$", re.I)   # „UNREAD“: Rand abgeschnitten
+MENUE = re.compile(r"\b(ready|bereit|lobby|players|spieler|launch|starten|settings|einstellungen|job|"
+                   r"vote|abstimm|replay|wiederholen|continue|weiter|team)\b", re.I)
+
+_lock = threading.Lock()
+an = False
+zustand = ""                  # was gerade los ist (für die Seite)
+zaehler = {"einladungen": 0, "respawns": 0, "bereit": 0, "afk": 0}
+letzte = ""                   # letzte Aktion (Text)
+_letzte_eingabe = 0.0
+_bereit_um = 0.0
+
+
+def gemerkt() -> bool:
+    return ini.lesen(INI, "Bot", "An", "0") == "1"
+
+
+def starten(merken: bool = True) -> bool:
+    global an, _letzte_eingabe
+    with _lock:
+        if an:
+            return False
+        an = True
+        _letzte_eingabe = zeit.jetzt()
+        threading.Thread(target=_lauf, name="Bot", daemon=True).start()
+    if merken:
+        ini.schreiben(INI, "Bot", "An", "1")   # Zweit-PC: nach einem Neustart des Hubs geht er von selbst wieder an
+    protokoll("Bot: an")
+    return True
+
+
+def stoppen(merken: bool = True) -> None:
+    global an, zustand
+    an = False
+    zustand = ""
+    if merken:
+        ini.schreiben(INI, "Bot", "An", "0")
+    protokoll("Bot: aus")
+
+
+def _merken(text: str, art: str = "") -> None:
+    global letzte, _letzte_eingabe
+    letzte = f"{time.strftime('%H:%M:%S')}  {text}"
+    _letzte_eingabe = zeit.jetzt()
+    if art:
+        zaehler[art] += 1
+    protokoll("Bot: " + text)
+
+
+# --- Bild + Texterkennung -------------------------------------------------------------------------------------
+def _lesen(g, gross: bool = False):
+    """-> (zeilen, aufnahme) – zeilen = [(text, x, y, b, h)] in Bildschirm-Koordinaten; None ohne Bild.
+    gross: doppelt so groß lesen – die Knöpfe im Rockstar-Overlay („Confirm“, „Join Game“) sind klein."""
+    a = bild.fenster(g)
+    if a is None:
+        return None
+    b = a.bgra[:, :, :3]
+    f = 1.0
+    if gross:
+        f = min(2.0, 2400 / b.shape[0])
+        b = cv2.resize(b, None, fx=f, fy=f, interpolation=cv2.INTER_CUBIC)
+    elif b.shape[0] > OCR_HOEHE:
+        f = OCR_HOEHE / b.shape[0]
+        b = cv2.resize(b, None, fx=f, fy=f, interpolation=cv2.INTER_AREA)
+    z = ocr.zeilen(b.copy())
+    if z is None:
+        return None
+    return [(t, a.x + x / f, a.y + y / f, bb / f, hh / f) for t, x, y, bb, hh in z], a
+
+
+def _finden(zeilen, muster):
+    for t, x, y, b, h in zeilen:
+        if muster.search(t):
+            return int(x + b / 2), int(y + h / 2)
+    return None
+
+
+def entscheiden(zeilen) -> tuple:
+    """Was zeigt GTA? -> (art, wert): einladung / join (Punkt) / gta_frage / tot / bereit (Zeile) / ""."""
+    alles = " | ".join(t for t, *_ in zeilen)
+    if EINLADUNG.search(alles) or OVERLAY.search(alles) or RUECKFRAGE.search(alles):
+        return "einladung", None                    # Meldung, offenes Overlay oder seine Rückfrage
+    p = _finden(zeilen, SPIEL_BEITRETEN)
+    if p and re.search(r"are\s+you\s+sure|bist\s+du\s+sicher|another\s+session|andere\s+sitzung", alles, re.I):
+        return "join", p
+    if crew.beitritt_frage(alles):
+        return "gta_frage", None
+    if TOT.search(alles):
+        return "tot", None
+    z = next((z for z in zeilen if BEREIT.search(z[0])), None)
+    if z and any(UNBEREIT.search(x[0]) for x in zeilen):
+        return "bereit", z
+    return "", None
+
+
+# --- Eingaben (GTA kommt dafür nach vorne) ---------------------------------------------------------------------
+def _vorne(g) -> bool:
+    if winapi.ist_aktiv(g):
+        return True
+    eingabe.win_activate(g)
+    if not eingabe.win_wait_active(g, 4):
+        return False
+    zeit.schlafen(400)
+    return True
+
+
+def _taste(name: str, halten: int = 60) -> None:
+    eingabe.send(name, False)
+    zeit.schlafen(halten)
+    eingabe.send(name, True)
+
+
+def _klick(x: int, y: int) -> None:
+    winapi.maus_bewegen(x, y)
+    zeit.schlafen(120)
+    _taste("lbutton", 70)
+
+
+# --- Abläufe ---------------------------------------------------------------------------------------------------
+def _einladung(g) -> None:
+    """Rockstar-Overlay: Pos1 -> „Confirm“ -> „Join Game“."""
+    global zustand
+    zustand = ue("Nimmt Einladung an …")
+    if not _vorne(g):
+        return
+    r = _lesen(g)
+    if not (r and OVERLAY.search(" | ".join(t for t, *_ in r[0]))):   # Overlay noch zu -> Pos1
+        _taste("home")
+        protokoll("Bot: Einladung gesehen – Pos1 (Rockstar-Overlay)")
+    ende, schritt, letzte_zeilen = zeit.jetzt() + OVERLAY_WARTEN, "confirm", []
+    while an and zeit.jetzt() < ende:
+        zeit.schlafen(600)
+        r = _lesen(g, gross=True)
+        if not r:
+            continue
+        zeilen, _a = r
+        letzte_zeilen = zeilen
+        p = _finden(zeilen, SPIEL_BEITRETEN)
+        if p:                                       # Rückfrage „Join …'s Game?“ -> „Join Game“
+            _klick(*p)
+            _merken(ue("Einladung angenommen („Join Game“)"), "einladungen")
+            zustand = ue("Tritt bei …")
+            return
+        if schritt == "confirm":
+            p = _finden(zeilen, BESTAETIGEN)
+            if p:
+                _klick(*p)
+                protokoll("Bot: „Confirm“ geklickt – warte auf „Join Game“")
+                schritt, ende = "join", zeit.jetzt() + OVERLAY_WARTEN
+    # nicht geklappt: Bild + Text fürs Nachbessern, Overlay wieder zu
+    try:
+        a = bild.fenster(g)
+        if a is not None:
+            a.speichern(pfade.daten("bot-overlay.png"))
+    except Exception:
+        pass
+    text = " | ".join(t for t, *_ in letzte_zeilen)[:300]
+    protokoll(f"Bot: Einladung nicht angenommen (Schritt {schritt}) – Overlay zeigte: {text}")
+    _taste("home")
+    _merken(ue("Einladung: Knopf nicht gefunden – Bild in Daten\\bot-overlay.png"))
+
+
+def _wiederbeleben(g) -> None:
+    global zustand, _letzte_eingabe
+    zustand = ue("Tot – klickt zum Wiedereinstieg …")
+    if not _vorne(g):
+        return
+    _merken(ue("Tot – Linksklick bis zum Wiedereinstieg"), "respawns")
+    ende, naechster_blick = zeit.jetzt() + TOT_MAX, zeit.jetzt() + 1500
+    while an and zeit.jetzt() < ende:
+        _taste("lbutton", 40)
+        zeit.schlafen(TOT_KLICK)
+        if zeit.jetzt() >= naechster_blick:
+            naechster_blick = zeit.jetzt() + 1500
+            r = _lesen(g)
+            if r and not TOT.search(" | ".join(t for t, *_ in r[0])):
+                break
+    _letzte_eingabe = zeit.jetzt()
+
+
+def _markiert(a, zeile) -> bool:
+    """Ist die Menüzeile hell hinterlegt (GTA markiert die gewählte Zeile weiß)?"""
+    _t, x, y, b, h = zeile
+    x0, y0 = int(x - a.x) - 8, int(y - a.y)
+    feld = a.bgra[max(0, y0): max(0, y0) + max(1, int(h)), max(0, x0): max(0, x0) + 6, :3]
+    return feld.size > 0 and float(feld.mean()) > 150
+
+
+def _bereit(g, zeile) -> None:
+    global _bereit_um, zustand
+    if zeit.jetzt() - _bereit_um < BEREIT_PAUSE:
+        return
+    _bereit_um = zeit.jetzt()
+    zustand = ue("Lobby – macht sich bereit")
+    if not _vorne(g):
+        return
+    for _ in range(8):                              # mit ↓ auf „Bereit zum Spielen“, bis die Zeile markiert ist
+        r = _lesen(g)
+        if not r:
+            return
+        zeilen, a = r
+        z = next((z for z in zeilen if BEREIT.search(z[0])), None)
+        if not z or not any(UNBEREIT.search(x[0]) for x in zeilen):
+            return                                  # inzwischen bereit (oder Lobby weg)
+        if _markiert(a, z):
+            _taste("Enter", 80)
+            _merken(ue("Lobby: bereit gemacht"), "bereit")
+            return
+        _taste("Down", 60)
+        zeit.schlafen(250)
+    protokoll("Bot: „Bereit zum Spielen“ ließ sich nicht markieren")
+
+
+def _anti_afk(g, menue: bool) -> None:
+    if not _vorne(g):
+        return
+    if menue:                                       # Menü/Lobby: nur die Maus wackeln – verstellt nichts
+        for dx in (40, -40, 25, -25):
+            winapi.maus_ruck(dx, 0)
+            zeit.schlafen(60)
+        _merken(ue("Anti-AFK (Maus)"), "afk")
+    else:                                           # freies Spiel: kurz vor und zurück
+        for name in ("w", "s"):
+            _taste(name, 450)
+            zeit.schlafen(80)
+        _merken(ue("Anti-AFK (W/S)"), "afk")
+
+
+def _lauf() -> None:
+    global zustand
+    while an:
+        try:
+            g = winapi.gta_fenster()
+            if not g:
+                zustand = ue("Wartet auf GTA")
+                zeit.schlafen(2000)
+                continue
+            if winapi.minimiert(g):
+                eingabe.win_activate(g)
+                zeit.schlafen(1500)
+            r = _lesen(g)
+            if r is None:
+                zeit.schlafen(TAKT)
+                continue
+            zeilen, _a = r
+            alles = " | ".join(t for t, *_ in zeilen)
+            art, w = entscheiden(zeilen)
+            if art == "einladung":
+                _einladung(g)
+            elif art == "join":                       # Rückfrage aus dem Overlay steht noch offen
+                if _vorne(g):
+                    _klick(*w)
+                    _merken(ue("Einladung angenommen („Join Game“)"), "einladungen")
+            elif art == "gta_frage":                  # GTA: „Are you sure you want to join …?“
+                if _vorne(g):
+                    _taste("Enter", 70)
+                    _merken(ue("Beitritt in GTA bestätigt"))
+            elif art == "tot":
+                _wiederbeleben(g)
+            elif art == "bereit":
+                _bereit(g, w)
+            else:
+                zustand = ue("Aktiv – wartet auf Einladungen")
+            if an and zeit.jetzt() - _letzte_eingabe >= AFK_ABSTAND:
+                _anti_afk(g, bool(MENUE.search(alles)))
+        except Exception as e:                      # nie den Hub mitreißen
+            protokoll(f"Bot: Fehler {e!r}")
+            zeit.schlafen(2000)
+        zeit.schlafen(TAKT)
+    zustand = ""

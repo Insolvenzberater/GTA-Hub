@@ -396,6 +396,11 @@ def main() -> int:
                 karte.uebergeben()           # Neustart: Karte aus dem Halter holen, der neue Hub übernimmt sie
             except Exception:
                 pass
+        try:
+            from Module import bot
+            bot.stoppen(merken=False)        # Einstellung bleibt: beim nächsten Start wieder an
+        except Exception:
+            pass
         cashflow.pad_trennen(True)
         if antisave.aktiv():
             antisave.aus("Hub beendet")     # sonst speichert GTA nie mehr
@@ -404,6 +409,12 @@ def main() -> int:
         except Exception as e:
             protokoll(f"Nacht zurück: Fehler {e!r}")
     app.aboutToQuit.connect(aufraeumen)
+    try:
+        from Module import bot
+        if bot.gemerkt():                      # Zweit-PC: war der Bot an, geht er nach dem Neustart wieder an
+            bot.starten(merken=False)
+    except Exception as e:
+        protokoll(f"Bot: Start ging nicht ({e!r})")
 
     protokoll(f"Hub gestartet{' im Hintergrund' if VERSTECKT else ''} (Python, PID {os.getpid()})")
     gta.frisch()

@@ -17,7 +17,7 @@ from PySide6.QtGui import QAction, QBrush, QColor, QFontMetricsF, QIcon, QLinear
 from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QFrame, QInputDialog, QLabel, QLineEdit, QMenu, QProgressBar, QStyledItemDelegate,
                                QStyleOptionViewItem, QSystemTrayIcon, QTextBrowser, QWidget)
 
-from Module import (antisave, arenagrind, arenawar, autos, cashflow, crew, gtaeinstellungen, gtafenster, gtastart, gtaton, kanal, karte,
+from Module import (antisave, arenagrind, arenawar, autos, bot, cashflow, crew, gtaeinstellungen, gtafenster, gtastart, gtaton, kanal, karte,
                     konten, makros, nacht, webkanal)
 from . import gta, ini, klang, pfade, sicherung, signale, sprache, timings, update, winapi, zeit
 from .version import VERSION
@@ -116,7 +116,7 @@ def groesse_laden() -> None:
 
 masse_setzen("mittel")
 AKZENT = {"crew": F.TUERKIS, "cashflow": F.GRUEN, "arena": F.VIOLETT, "makros": F.BLAU, "autos": F.ORANGE_HELL,
-          "antisave": F.ROT, "konten": F.GELB,
+          "antisave": F.ROT, "konten": F.GELB, "bot": F.TUERKIS,
           "debug": F.GRAU, "einstellungen": F.ORANGE}
 
 
@@ -954,6 +954,7 @@ class HubFenster(QWidget):
         self._seite_makros()
         self._seite_autos()
         self._seite_antisave()
+        self._seite_bot()
         self._seite_konten()
         self._seite_einstellungen()
         self._seite_debug()
@@ -968,7 +969,7 @@ class HubFenster(QWidget):
     # --------------------------------------------------------------------------
     NAV = (("crew", "Overlay", "💬"), ("makros", "Hotkeys", "⌨️"), ("autos", "Autos", "🚗"), ("skripte", "Skripte", "⚡"),
            None, ("debug", "Debug", "🛠️"), ("einstellungen", "Einstellungen", "⚙️"))
-    NAV_ZU = {"cashflow": "skripte", "arena": "skripte", "antisave": "skripte"}   # Unterseiten -> Eintrag
+    NAV_ZU = {"cashflow": "skripte", "arena": "skripte", "antisave": "skripte", "bot": "skripte"}   # Unterseiten -> Eintrag
 
     def _rahmen_stil(self) -> None:
         """Ohne Windows-Rahmen: trotzdem Minimieren über die Taskleiste, Win+Pfeiltasten und runde Ecken (Win 11)."""
@@ -1961,6 +1962,9 @@ class HubFenster(QWidget):
         self.sk_anti = s.kachel(X2, y + 22, SP, kh, "Anti-Save", "🛡️", F.ROT,
                                 ue("GTA kann nicht speichern – Heist-Finale nochmal spielen"))
         self.sk_anti.geklickt.connect(lambda: self.seite_zeigen("antisave"))
+        self.sk_bot = s.kachel(X3, y + 22, SP, kh, "Bot", "🤖", F.TUERKIS,
+                               ue("Zweit-Accounts: Einladungen annehmen, Anti-AFK, wiederbeleben"))
+        self.sk_bot.geklickt.connect(lambda: self.seite_zeigen("bot"))
 
     def _akt_skripte(self) -> None:
         text, farbe, _pct, _k = cashflow.status_info()
@@ -1979,6 +1983,8 @@ class HubFenster(QWidget):
         self.sk_arena.setzen(rechts=("●  " + ue("läuft")) if al else "", rechts_farbe=F.VIOLETT)
         self.sk_anti.vorschau([], abzeichen="" if an else "🚧  " + ue("WIP"), gedimmt=not an)
         self.sk_anti.setzen(rechts=("●  " + ue("an")) if an else "", rechts_farbe=F.ROT)
+        self.sk_bot.vorschau([], abzeichen="" if bot.an else "🚧  " + ue("WIP"), gedimmt=not bot.an)
+        self.sk_bot.setzen(rechts=("●  " + ue("an")) if bot.an else "", rechts_farbe=F.TUERKIS)
 
     def _seite_cashflow(self) -> None:
         s = self.seiten["cashflow"] = Seite(self)
@@ -2389,6 +2395,65 @@ class HubFenster(QWidget):
         self.as_aus.geklickt.connect(lambda: self.hub.antisave_klick(False))
         s.fuss(ue("Firewall-Regel „{1}“ blockt {2} (ausgehend)  ·  aus, sobald GTA oder der Hub zu ist",
                   antisave.REGEL, antisave.IP))
+
+    # --------------------------------------------------------------------------
+    # SEITE: Bot (Wunsch 21.12.) – Zweit-Accounts auf ihren PCs
+    # --------------------------------------------------------------------------
+    BOT_SCHRITTE = (
+        "Für Zweit-Accounts auf ihren eigenen PCs – dort sitzt niemand, darum holt der Bot GTA für jede Eingabe "
+        "nach vorne. Solange er an ist:\n"
+        "•  Einladung (Rockstar-Meldung „… has invited you to play“): Pos1 → „Confirm“ → „Join Game“, "
+        "GTAs „Are you sure …?“ mit Enter.\n"
+        "•  Tot („Wasted“): Linksklick, bis die Figur wieder da ist.\n"
+        "•  Lobby mit „UNREADY“ / „NICHT BEREIT“: auf „Ready to Play“ / „Bereit zum Spielen“ und Enter.\n"
+        "•  Anti-AFK: spätestens alle 45 s eine Eingabe (freies Spiel W/S, in Menüs nur die Maus).\n"
+        "War er an, geht er nach einem Neustart des Hubs von selbst wieder an.")
+
+    def _seite_bot(self) -> None:
+        s = self.seiten["bot"] = Seite(self)
+        s.titel("Bot", ue("Zweit-Accounts: Einladungen annehmen, Anti-AFK, schneller wiederbeleben"),
+                AKZENT["bot"], (ue("Skripte"), "skripte"))
+        y = je(86, 122, 130)
+        self.bot_status = s.text(CX, y, CW, None, ue("○ Aus"), groesse=15, gewicht=700, fg=F.GEDIMMT)
+        self.bot_info = s.text(CX, y + self.bot_status.height() + 4, CW, None, "", groesse=9, fg=F.GEDIMMT,
+                               kuerzen=True)
+        y = je(142, 200, 222)
+        self.bot_zahlen = {}
+        for i, (k, name, farbe) in enumerate((("einladungen", "EINLADUNGEN", F.TUERKIS), ("respawns", "WIEDERBELEBT", F.ROT),
+                                              ("bereit", "BEREIT GEMACHT", F.GRUEN), ("afk", "ANTI-AFK", F.VIOLETT))):
+            b = (GW - 3 * GAP) // 4
+            x = CX + i * (b + GAP)
+            s.karte(x, y, b, je(62, 72))
+            s.text(x + 14, y + 12, b - 28, None, ue(name), groesse=8, gewicht=600, fg=F.LEISE)
+            self.bot_zahlen[k] = s.text(x + 14, y + je(30, 36), b - 28, None, "0", groesse=14, gewicht=700, fg=farbe)
+        y += je(62, 72) + je(18, 28)
+        s.label(CX, y, CW, ue("WAS DER BOT MACHT"))
+        y += 18
+        s.text(CX, y, GW, BY - y - 12, ue(self.BOT_SCHRITTE), groesse=9, fg=F.TEXT, umbruch=True)
+        self.bot_an = s.knopf(CX, BY, HALB, ue("▶  Bot an"), F.BG2, F.LEISE)
+        self.bot_aus = s.knopf(XH, BY, HALB, ue("■  Bot aus"), F.BG2, F.LEISE)
+        self.bot_an.geklickt.connect(lambda: self.hub.bot_klick(True))
+        self.bot_aus.geklickt.connect(lambda: self.hub.bot_klick(False))
+        s.fuss(ue("Erkennung per Texterkennung auf dem GTA-Bild  ·  klappt eine Einladung nicht: Bild in "
+                  "Daten\\bot-overlay.png"))
+        self._bot_uhr = QTimer(self)                    # Zähler und Zustand laufend, solange die Seite offen ist
+        self._bot_uhr.setInterval(1000)
+        self._bot_uhr.timeout.connect(lambda: self.seite == "bot" and self._akt_bot())
+        self._bot_uhr.start()
+
+    def _akt_bot(self) -> None:
+        if bot.an:
+            self.bot_status.farbe(F.TUERKIS)
+            self.bot_status.setzen("●  " + (bot.zustand or ue("Aktiv")))
+        else:
+            self.bot_status.farbe(F.GEDIMMT)
+            self.bot_status.setzen(ue("○ Aus"))
+        self.bot_info.setzen(ue("Zuletzt: {1}", bot.letzte) if bot.letzte else
+                             (ue("Wartet auf GTA, sobald er an ist") if not winapi.gta_fenster() else ""))
+        for k, w in self.bot_zahlen.items():
+            w.setzen(str(bot.zaehler[k]))
+        self.bot_an.farbe(F.WEISS if not bot.an else F.LEISE, F.BTN_START if not bot.an else F.BG2)
+        self.bot_aus.farbe(F.WEISS if bot.an else F.LEISE, F.BTN_STOPP if bot.an else F.BG2)
 
     # --------------------------------------------------------------------------
     # SEITE: GTA-Einstellungen
@@ -3788,7 +3853,7 @@ class HubFenster(QWidget):
     def aktualisieren(self) -> None:
         self.hub.platz_zurueck()
         punkte = {}
-        for key in ("crew", "autos", "einstellungen", "debug", "cashflow", "arena", "antisave"):
+        for key in ("crew", "autos", "einstellungen", "debug", "cashflow", "arena", "antisave", "bot"):
             st = self.hub.modul_status(key)
             if st[2]:
                 punkte.setdefault(self.NAV_ZU.get(key, key), st[1])
@@ -3797,7 +3862,7 @@ class HubFenster(QWidget):
         self._akt_konto_feld()
         {"crew": self._akt_crew, "skripte": self._akt_skripte, "cashflow": self._akt_cashflow, "makros": self._akt_makros, "arena": self._akt_arena,
          "autos": self._akt_autos,
-         "antisave": self._akt_antisave, "konten": self._akt_konten,
+         "antisave": self._akt_antisave, "bot": self._akt_bot, "konten": self._akt_konten,
          "einstellungen": self._akt_einstellungen, "debug": self._akt_debug}[self.seite]()
 
         laeuft = gta.gta_da()
@@ -4817,6 +4882,9 @@ class Hub(QObject):
         elif key == "antisave":
             if antisave.aktiv():
                 return "", F.ROT, "●"
+        elif key == "bot":
+            if bot.an:
+                return "", F.TUERKIS, "●"
         elif key == "einstellungen":
             if gtaeinstellungen.geaendert:
                 return "", F.ORANGE, "●"
@@ -5851,6 +5919,14 @@ class Hub(QObject):
         except Exception as e:
             protokoll(f"Anti-Save: GTA schließen ging nicht ({e!r})")
             signale.info(ue("GTA schließen ging nicht: {1}", str(e)), 6000)
+
+    def bot_klick(self, an: bool) -> None:
+        if an:
+            if bot.starten():
+                self.info(ue("Bot an – nimmt Einladungen an, hält wach, belebt wieder"), 3000)
+        else:
+            bot.stoppen()
+        self.fenster.aktualisieren()
 
     def antisave_klick(self, an: bool) -> None:
         if an == antisave.aktiv():
