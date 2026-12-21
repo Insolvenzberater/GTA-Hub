@@ -988,7 +988,8 @@ class HubFenster(QWidget):
         ky = 10 + d
         self.ko_box = ProfilKarte(self, 12, ky, 160, 60)          # 1.1.6: Profil als Hingucker
         self.ko_box.geklickt.connect(lambda: self.seite_zeigen("konten"))
-        self.navi = Navigation(self, 12, ky + 72, 160, self.NAV, je(31, 40))
+        self.navi = Navigation(self, 12, ky + 72, 160, [(e[0], ue(e[1]), e[2]) if e else None for e in self.NAV],
+                               je(31, 40))   # 1.1.31: Namen übersetzt (vorher stand „Autos“/„Skripte“ auch auf Englisch)
         self.navi.gewaehlt.connect(self.seite_zeigen)
         Text(self, 184, 0, 1, HOEHE, "", bg=F.LINIE)                    # Trennlinie
 
@@ -1562,7 +1563,7 @@ class HubFenster(QWidget):
         if not datei:
             return ""
         try:
-            schl = klang.eigen_hinzufuegen(datei)
+            schl = klang.eigen_hinzufuegen(datei, art)
             protokoll(f"Chat-Ton: eigener Ton hinzugefügt ({os.path.basename(datei)})")
             return schl
         except Exception as e:
@@ -4311,7 +4312,7 @@ class Hub(QObject):
         self.bote.cashflow_taste.connect(self.cashflow_taste)
         self.bote.commend_ergebnis.connect(self.commend_ergebnis)
         crew.commend_rueckmeldung = self.bote.commend_ergebnis.emit
-        self.bote.beitreten_ergebnis.connect(self.commend_ergebnis)       # gleiche Karte + Töne wie beim Commenden
+        self.bote.beitreten_ergebnis.connect(self.beitreten_ergebnis)     # gleiche Karte, eigener weicher Ton (1.1.31)
         crew.beitreten_rueckmeldung = self.bote.beitreten_ergebnis.emit
         signale.bote.info = self.bote.info.emit
         signale.bote.meldung = self.bote.meldung.emit
@@ -4904,10 +4905,14 @@ class Hub(QObject):
             ton("an")
         self.start_modus_klick("einmal")
 
-    def commend_ergebnis(self, ok: bool, titel: str, text: str) -> None:
+    def beitreten_ergebnis(self, ok: bool, titel: str, text: str) -> None:
+        """1.1.31: wie commend_ergebnis, aber mit dem weichen Beitritts-Ton."""
+        self.commend_ergebnis(ok, titel, text, ton=klang.beitreten)
+
+    def commend_ergebnis(self, ok: bool, titel: str, text: str, ton=None) -> None:
         """Commend fertig (F11 / Knopf): sanft-freudiger Ton bei Erfolg, sonst neutral – und eine Karte mit Rahmen
         über GTA (Wunsch 20.12.). Ist GTA minimiert oder zu, bleibt es beim Ton und der Meldung auf der Seite Crew."""
-        klang.commend(ok)
+        (ton or klang.commend)(ok)
         g = winapi.gta_fenster()
         r = winapi.innen_rechteck(g) if g and not winapi.minimiert(g) else None
         if r and r[2] >= 400 and r[3] >= 300:

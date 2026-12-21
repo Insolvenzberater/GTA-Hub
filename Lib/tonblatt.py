@@ -155,7 +155,7 @@ class _Blatt(QWidget):
         self.update()
 
 
-EIGEN_SICHTBAR = 3            # so viele eigene Töne sind ohne Scrollen zu sehen
+EIGEN_SICHTBAR = 4            # so viele eigene Töne sind ohne Scrollen zu sehen
 
 
 class TonBlatt(_Blatt):
@@ -173,8 +173,16 @@ class TonBlatt(_Blatt):
         self._zieht = None                                # art, solange ein Regler gezogen wird
         self._laut = {}                                   # art -> Wert während des Ziehens
         self._scroll, self._ziel_scroll, self._flaechen = {}, {}, {}   # Bildlauf der eigenen Töne je Spalte
+        self._offen = None                                # Art, deren Standard-Auswahl gerade aufgeklappt ist
         self._scroll_uhr = QTimer(self)
         self._scroll_uhr.timeout.connect(self._scroll_tick)
+
+    def keyPressEvent(self, e) -> None:
+        if e.key() == Qt.Key.Key_Escape and self._offen:     # Esc: erst die Liste zu, dann die Karte
+            self._offen = None
+            self.update()
+            return
+        super().keyPressEvent(e)
 
     def zu(self) -> None:
         if self.nach_aenderung:
@@ -185,9 +193,9 @@ class TonBlatt(_Blatt):
         w, h = self.width(), self.height()
         klein = h < 760
         s = 1.0 if klein else min(1.5, h / 760)
-        zeilen = len(klang.TOENE) + EIGEN_SICHTBAR + 1      # 1.1.27: feste Höhe, eigene Töne scrollen
+        zeilen = 1 + EIGEN_SICHTBAR + 1                     # 1.1.31: Standard-Auswahlfeld, eigene (scrollen), ＋
         zh = 26 * s
-        kopf = 50 * s + 64 * s + 18 * s + 44 * s + 34 * s + 32 * s  # … Lautstärke, Trenner „Eigene“
+        kopf = 50 * s + 64 * s + 18 * s + 44 * s + 34 * s + 20 * s + 8 * s + 32 * s  # … „Standard“, „Eigene“
         fuss = 34 * s
         pad = 22 * s
         noetig = pad * 2 + kopf + zeilen * (zh + 4 * s) + fuss
@@ -205,7 +213,7 @@ class TonBlatt(_Blatt):
     def treffer(self, pos: QPointF):
         for r, z in reversed(self._ziele):
             if r.contains(pos):
-                if z[0] in ("ton", "laut", "stumm", "weg") and not self.ton_an():
+                if z[0] in ("ton", "laut", "stumm", "weg", "std_auf") and not self.ton_an():
                     return None
                 return z
         return None
@@ -219,6 +227,10 @@ class TonBlatt(_Blatt):
 
     def mousePressEvent(self, e) -> None:
         z = self.treffer(e.position()) if not self._zu else None
+        if self._offen and z is None and self.karte().contains(e.position()):
+            self._offen = None                           # Klick daneben: aufgeklappte Liste zu
+            self.update()
+            return
         if z is not None and z[0] == "laut" and e.button() == Qt.MouseButton.LeftButton:
             self._zieht = z[1]
             self._laut[z[1]] = self._regler_wert(z[1], e.position().x())
@@ -244,8 +256,13 @@ class TonBlatt(_Blatt):
 
     def klick(self, ziel) -> None:
         art = ziel[0]
-        if art == "laut":
+        if art == "laut" or art == "nichts":
             return
+        if art == "std_auf":                                 # Auswahlfeld auf-/zuklappen
+            self._offen = None if self._offen == ziel[1] else ziel[1]
+            return
+        if not (art == "ton" and ziel[3]):                   # jeder andere Klick (außer ▶ anhören) klappt zu
+            self._offen = None
         if art == "zu":
             self.schliessen()
         elif art == "ton_an":
@@ -505,24 +522,17 @@ class TonBlatt(_Blatt):
         self._regler_malen(p, QRectF(x, y, w, 22 * s), s, art, farbe, an)
         y += 34 * s
         jetzt = klang.wahl(art)
-        eintraege = sorted(((schl, ue(name)) for schl, (name, _e) in klang.TOENE.items()),
-                           key=lambda e: e[0] != klang.STANDARD[art])   # Standard der Spalte ganz oben
-        hv = self._hover
         alle = QRectF(x, 0, w, 1e6)
-        for schl, name in eintraege:                         # Standard-Töne: fester Block oben
-            self._ton_zeile(p, QRectF(x, y, w, zh), s, zh, art, schl, name, farbe, an, aus, jetzt, alle)
-            y += zh + 4 * s
-        # 1.1.27 (Wunsch 21.12.): eigene Töne getrennt darunter, in einem Bereich fester Höhe, der scrollt
-        y += 4 * s
-        eigene = klang.eigene_toene()
-        f = schrift(7.5 * s, 800)
-        p.setFont(f)
-        kopf = ue("EIGENE") + (f"  ·  {len(eigene)}" if eigene else "")
-        p.setPen(_mit(farbe, 170))
-        p.drawText(QRectF(x + 2 * s, y, w, 14 * s), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), kopf)
-        lx = x + 2 * s + QFontMetricsF(f).horizontalAdvance(kopf) + 8 * s
-        p.setPen(QPen(_mit(farbe, 45), 1))
-        p.drawLine(QPointF(lx, y + 7 * s), QPointF(x + w, y + 7 * s))
+        # 1.1.31 (Wunsch 21.12.): die drei Standard-Töne nicht mehr in jeder Spalte untereinander, sondern EIN
+        # Auswahlfeld – ▾ klappt die Liste auf. Darunter nur die eigenen Töne DIESER Spalte.
+        self._kopfzeile(p, x, y, w, s, farbe, ue("STANDARD"))
+        y += 20 * s
+        std = klang.standard_wahl(art)
+        feld = QRectF(x, y, w, zh)
+        self._ton_zeile(p, feld, s, zh, art, std, ue(klang.TOENE[std][0]), farbe, an, aus, jetzt, alle, auswahl=True)
+        y += zh + 12 * s
+        eigene = klang.eigene_toene(art)
+        self._kopfzeile(p, x, y, w, s, farbe, ue("EIGENE") + (f"  ·  {len(eigene)}" if eigene else ""))
         y += 20 * s
         sicht = QRectF(x, y, w, EIGEN_SICHTBAR * (zh + 4 * s) - 4 * s)
         inhalt = len(eigene) * (zh + 4 * s) - 4 * s
@@ -560,7 +570,41 @@ class TonBlatt(_Blatt):
         y = sicht.bottom() + 8 * s
         self._ton_zeile(p, QRectF(x, y, w, zh), s, zh, art, klang.EIGEN, ue("＋  Eigenen Ton hinzufügen …"),
                         farbe, an, aus, jetzt, alle)
+        if self._offen == art and an:                        # aufgeklappte Liste der Standard-Töne – liegt obenauf
+            self._liste_malen(p, feld, s, zh, art, farbe, jetzt)
         p.restore()
+
+    def _kopfzeile(self, p, x, y, w, s, farbe, text) -> None:
+        """Kleiner Abschnittstitel („STANDARD“, „EIGENE · 3“) mit feiner Linie bis zum Rand."""
+        f = schrift(7.5 * s, 800)
+        p.setFont(f)
+        p.setPen(_mit(farbe, 170))
+        p.drawText(QRectF(x + 2 * s, y, w, 14 * s), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), text)
+        lx = x + 2 * s + QFontMetricsF(f).horizontalAdvance(text) + 8 * s
+        p.setPen(QPen(_mit(farbe, 45), 1))
+        p.drawLine(QPointF(lx, y + 7 * s), QPointF(x + w, y + 7 * s))
+
+    def _liste_malen(self, p, feld, s, zh, art, farbe, jetzt) -> None:
+        """Aufgeklappte Auswahl unter dem Feld: alle Standard-Töne, der Standard der Spalte zuerst."""
+        eintraege = sorted(((schl, ue(name)) for schl, (name, _e) in klang.TOENE.items()),
+                           key=lambda e: e[0] != klang.STANDARD[art])
+        pad = 5 * s
+        r = QRectF(feld.left(), feld.bottom() + 4 * s, feld.width(), len(eintraege) * (zh + 3 * s) - 3 * s + 2 * pad)
+        g = QLinearGradient(r.topLeft(), r.bottomLeft())
+        g.setColorAt(0, QColor(7, 34, 33, 252) if NACHT else QColor(30, 36, 48, 252))
+        g.setColorAt(1, QColor(2, 12, 13, 252) if NACHT else QColor(16, 19, 27, 252))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(0, 0, 0, 120))                     # leiser Schatten
+        p.drawRoundedRect(r.adjusted(0, 3 * s, 0, 4 * s), 10 * s, 10 * s)
+        p.setBrush(QBrush(g))
+        p.setPen(QPen(_mit(farbe, 150), 1.2))
+        p.drawRoundedRect(r, 10 * s, 10 * s)
+        self._ziele.append((r, ("nichts",)))                 # Klicks in der Liste fallen nicht durch
+        y = r.top() + pad
+        for schl, name in eintraege:
+            zr = QRectF(r.left() + pad, y, r.width() - 2 * pad, zh)
+            self._ton_zeile(p, zr, s, zh, art, schl, name, farbe, True, False, jetzt, r, liste=True)
+            y += zh + 3 * s
 
     def _ziel(self, sicht, r, ziel) -> None:
         """Klickfläche nur, soweit sie im sichtbaren (gescrollten) Bereich liegt."""
@@ -569,6 +613,9 @@ class TonBlatt(_Blatt):
             self._ziele.append((r2, ziel))
 
     def wheelEvent(self, e) -> None:
+        if self._offen:                                  # beim Scrollen die aufgeklappte Liste schließen
+            self._offen = None
+            self.update()
         pos = e.position()
         for art, (sicht, schritt) in self._flaechen.items():
             if sicht.contains(pos):
@@ -591,7 +638,9 @@ class TonBlatt(_Blatt):
             self._scroll_uhr.stop()
         self.update()
 
-    def _ton_zeile(self, p, zr, s, zh, art, schl, name, farbe, an, aus, jetzt, sicht) -> None:
+    def _ton_zeile(self, p, zr, s, zh, art, schl, name, farbe, an, aus, jetzt, sicht, auswahl: bool = False,
+                   liste: bool = False) -> None:
+        """auswahl: das Standard-Auswahlfeld (mit ▾). liste: Zeile in der aufgeklappten Auswahl."""
         x, w = zr.left(), zr.width()
         hv = self._hover
         gew = schl == jetzt and not aus
@@ -643,6 +692,22 @@ class TonBlatt(_Blatt):
             p.setBrush(QColor(248, 113, 113, 70) if wh else QColor(255, 255, 255, 16 if (hover or gew) else 7))
             p.drawEllipse(wr)
             self._eimer(p, wr, QColor("#FCA5A5") if wh else QColor(255, 255, 255, 150 if (hover or gew) else 80))
+        auf = None
+        if auswahl:                                          # ▾ klappt die Standard-Töne auf
+            pd = min(20 * s, zh - 6)
+            auf = QRectF(zr.right() - 6 * s - 2 * pd - 4 * s, zr.center().y() - pd / 2, pd, pd)
+            offen = self._offen == art
+            ah = an and (hv == ("std_auf", art) or offen)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(_mit(farbe, 90) if ah else QColor(255, 255, 255, 22 if (hover or gew) else 10))
+            p.drawEllipse(auf)
+            c, q = auf.center(), pd * 0.2
+            st = QPen(QColor("#FFFFFF") if ah else QColor(255, 255, 255, 170 if (hover or gew) else 110), 1.6 * s,
+                      Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+            p.setPen(st)
+            r_ = -1 if offen else 1
+            p.drawPolyline([QPointF(c.x() - q * 1.2, c.y() - q * 0.6 * r_), QPointF(c.x(), c.y() + q * 0.6 * r_),
+                            QPointF(c.x() + q * 1.2, c.y() - q * 0.6 * r_)])
         if not plus:
             pd = min(20 * s, zh - 6)
             pr = QRectF(zr.right() - 6 * s - pd, zr.center().y() - pd / 2, pd, pd)
@@ -659,7 +724,7 @@ class TonBlatt(_Blatt):
             p.setBrush(QColor("#FFFFFF") if ph else QColor(255, 255, 255, 170 if (hover or gew) else 90))
             p.drawPath(tri)
         tl = (x + 12 * s) if plus else kr.right() + 9 * s
-        tb = ((wr or pr).left() if (wr or pr) else zr.right()) - tl - 6 * s
+        tb = ((wr or auf or pr).left() if (wr or auf or pr) else zr.right()) - tl - 6 * s
         f = schrift(9 * s, 700 if gew else 400)
         fm = QFontMetricsF(f)
         p.setFont(f)
@@ -667,7 +732,7 @@ class TonBlatt(_Blatt):
                  else QColor("#AEB6C0"))
         text = fm.elidedText(name, Qt.TextElideMode.ElideRight, tb)
         p.drawText(QRectF(tl, zr.top(), tb, zh), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), text)
-        if schl == klang.STANDARD[art]:                   # kleines „Standard“ dahinter, wenn Platz ist
+        if schl == klang.STANDARD[art] and not auswahl:   # kleines „Standard“ dahinter, wenn Platz ist
             fs = schrift(7 * s, 700)
             ws = QFontMetricsF(fs).horizontalAdvance(ue("STANDARD")) + 10 * s
             xs = tl + fm.horizontalAdvance(text) + 8 * s
@@ -680,6 +745,8 @@ class TonBlatt(_Blatt):
                 p.setPen(QColor("#8C96A3"))
                 p.drawText(cr, int(Qt.AlignmentFlag.AlignCenter), ue("STANDARD"))
         self._ziel(sicht, zr, ("ton", art, schl, False))
+        if auf is not None:
+            self._ziel(sicht, auf.adjusted(-3, -3, 3, 3), ("std_auf", art))
         if pr is not None:
             self._ziel(sicht, pr.adjusted(-3, -3, 3, 3), ("ton", art, schl, True))
         if wr is not None:

@@ -1075,7 +1075,7 @@ EN.update({
     '🔕  Chat-Töne': '🔕  Chat sounds',
     'Über GTA: ein sehr leiser Ton bei neuen Nachrichten, zwei helle Glockentöne, wenn dich jemand erwähnt oder dir antwortet. Deine eigenen Nachrichten klingen nicht. Klick: an/aus': 'Over GTA: a very quiet sound for new messages, two bright chimes when someone mentions you or replies to you. Your own messages make no sound. Click: on/off',
     'aktuell': 'up to date',
-    'prüft …': 'checking …',
+    'prüft …': 'checks…',
     'offline': 'offline',
     'Neustart …': 'Restarting …',
     'GTA Hub {1} ist aktuell · zuletzt geprüft {2} · prüft jede Stunde': 'GTA Hub {1} is up to date · last checked {2} · checks every hour',
@@ -1127,6 +1127,12 @@ EN.update({
     'GTA hat nicht reagiert – bitte selbst in Discord „Beitreten“ klicken': 'GTA did not react – please click “Join” in Discord yourself',
     'GTA hat nicht reagiert': 'GTA did not react',
     'EIGENE': 'YOUR OWN',
+    'Liest in GTA die Spielerliste (Z), nimmt alle mit deiner Farbe und schickt /commend unsichtbar im gespiegelten Crew-Kanal':
+        'Reads the player list in GTA (Z), takes everyone in your colour and sends /commend invisibly in the mirrored crew channel',
+    'Schaltet das ganze Karten-Overlay an oder aus: die Webseite bei T, die angeheftete Minimap und den Karten-Browser im Hintergrund':
+        'Turns the whole map overlay on or off: the web page on T, the pinned minimap and the map browser in the background',
+    '＋\n\nWeitere Steam-Konten erscheinen hier, sobald du dich in Steam damit angemeldet hast':
+        '＋\n\nMore Steam accounts show up here once you have signed in to Steam with them',
     'FARBE  ·  HUB STARTET NEU': 'COLOUR  ·  HUB RESTARTS',
     'Nachtgrün': 'Night green',
     'Blau': 'Blue',
@@ -1478,8 +1484,8 @@ EN.update({
     'Rockstar: {1}': 'Rockstar: {1}',
     'Rockstar: noch unbekannt (GTA starten)': 'Rockstar: not known yet (start GTA)',
     # Wunsch 20.12.: Töne & Bilder als Karte im Hub
-    '🔔  Töne & Bilder': '🔔  Sounds & pictures',
-    '🔕  Töne & Bilder': '🔕  Sounds & pictures',
+    '🔔  Töne & Bilder': '🔔  Sounds & pics',
+    '🔕  Töne & Bilder': '🔕  Sounds & pics',
     'Töne über GTA bei neuen Nachrichten und wenn dich jemand erwähnt oder dir antwortet – Klick: an/aus, Töne auswählen und anhören, Server-Smileys und Bilder im Chat': 'Sounds over GTA for new messages and when someone mentions or replies to you – click: on/off, choose and preview sounds, server emojis and pictures in chat',
     'Chat-Töne & Bilder': 'Chat sounds & pictures',
     'Was du über GTA hörst und siehst, wenn im Crew-Kanal etwas passiert': 'What you hear and see over GTA when something happens in the crew channel',

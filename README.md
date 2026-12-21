@@ -39,11 +39,11 @@ text that stays readable on any background.
   and the hub then confirms the join question in GTA. Nothing comes to the front, and your mouse stays where it is.
   If GTA is closed, the click wakes the mirror from its pause (the invite starts GTA). Needs the channel mirror.
 - **Chat sounds:** over GTA, a very quiet drop for new messages and two clear crystal bells when someone mentions you or
-  replies to you – in stereo with a little room reverb. Your own messages make no sound. On the Overlay page, “🔔 Sounds & pictures” opens a card right in the hub: switch sounds and server emojis/pictures on or off, and pick a sound for new messages, mentions and help requests side by side – a click picks and plays it, ▶ just plays it. Choices: drop, crystal, water, call, ping, chord, harp, coin, none or your own WAV/MP3 file (stays on your PC only). A slider above each column sets the volume (on release the sound plays as a sample).
+  replies to you – in stereo with a little room reverb. Your own messages make no sound. On the Overlay page, “🔔 Sounds & pictures” opens a card right in the hub: switch sounds and server emojis/pictures on or off, and pick a sound for new messages, mentions and help requests side by side – a click picks and plays it, ▶ just plays it. Each column has a dropdown for the built-in sounds (Drop, Crystal, Call) and its own list of your WAV/MP3 sounds – files added to one column stay in that column (on your PC only). A slider above each column sets the volume (on release the sound plays as a sample).
 - **Sent = visible at once:** what you send via T shows right away at the bottom of the chat – faded with a small loading spinner – until it has really arrived in the channel. Then it becomes a normal message, in the right place in the history. If sending fails, it disappears again.
 - **Help requests in the chat:** messages like “LF3 coke”, “lf 1-2 weed” or “can we sell acid lab?” get a small amber
   “LF HELP” chip and a faint amber glow, plus their own sound (“Call”, choosable under 🔔 Sounds & pictures). Built-in sounds:
-  Drop, Crystal and Call – add as many of your own WAV/MP3 sounds as you like.
+  Drop, Crystal and Call (one dropdown per column) – add as many of your own WAV/MP3 sounds as you like, each column keeps its own.
 - **Hints never at the mouse pointer:** with GTA in front a hint comes as a card over GTA (same style as the commend
   card), otherwise at the bottom of the hub window. Button explanations (hover) also show there instead of at the mouse.
 - **Pictures in the chat:** pictures someone posts show as a preview right in the chat – several in one message side by side, like Discord's grid (about 5 lines high, larger

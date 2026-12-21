@@ -33,8 +33,8 @@ OK1, OK2 = "6EE7A0", "15B886"                   # Erfolg: grün
 NEIN1, NEIN2 = "F87171", "B91C1C"               # nicht geklappt: rot
 # 1.1.29: Karten über GTA (Beitreten, Commend, Hinweise) in den Farben des Hub-Themas.
 # Nachtgrün: Petrol, Erfolg/Fehlschlag an Abzeichen und Titel. Blau: genau wie früher (Türkis -> Blau).
-from .ui import AKZENT_WAHL as _AW
-KARTE_NACHT = _AW == "nacht"
+# 1.1.31 (Wunsch 21.12.): in beiden Themen das Blau von früher – das Petrol über GTA gefiel nicht
+KARTE_NACHT = False
 if KARTE_NACHT:
     PETROL, PETROL2 = "15EBC6", "0D8D6E"
     KARTE_GLAS = ((6, 34, 32, 236), (1, 8, 10, 240))

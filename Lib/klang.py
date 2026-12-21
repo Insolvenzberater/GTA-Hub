@@ -249,6 +249,31 @@ def _commend_ok_samples() -> tuple:
     return _fertig(buf, 0.40, nass=0.32, hoehen=6500, ausklang=0.4)
 
 
+def _beitritt_ok_samples() -> tuple:
+    """1.1.31 (Wunsch 21.12.): Lobby beigetreten – weich und sanft statt Harfen-Lauf. Zwei warme, gedämpfte Töne
+    (wie ein Filz-Klavier) eine Quinte aufwärts, langsamer Einsatz, kaum Obertöne, viel Raum, leise."""
+    buf = _leer(2.4)
+    filz = [(1.0, 1.0, 2.2), (2.0, 0.12, 4.5), (3.0, 0.03, 7.0)]
+    _ton(buf, 0.0, 523.25, filz, 0.75, einsatz=0.035)                    # C5
+    _ton(buf, 0.0, 261.63, [(1.0, 0.25, 2.0)], 0.75, einsatz=0.04)       # warmer Grund eine Oktave tiefer
+    _ton(buf, 0.22, 783.99, filz, 0.62, einsatz=0.045)                   # G5 – „angekommen“
+    _ton(buf, 0.22, 783.99 * 1.003, [(1.0, 0.25, 2.2)], 0.62, einsatz=0.045)   # leises Schweben
+    return _fertig(buf, 0.26, nass=0.34, hoehen=3800, ausklang=0.5)
+
+
+def beitreten(ok: bool) -> None:
+    """1.1.31: Rückmeldung nach „Crew-Lobby beitreten“: ok = weicher Zwei-Ton, sonst neutral wie beim Commenden."""
+    def los():
+        try:
+            import winsound
+            pfad = (_datei("ton-beitritt-ok-1.wav", _beitritt_ok_samples) if ok
+                    else _datei("ton-commend-neutral-1.wav", _commend_neutral_samples))
+            winsound.PlaySound(pfad, winsound.SND_FILENAME | winsound.SND_NODEFAULT)
+        except Exception:
+            pass
+    threading.Thread(target=los, name="Sound Beitreten", daemon=True).start()
+
+
 def _commend_neutral_samples() -> tuple:
     """Commend nicht gesendet: neutral, nicht traurig – zwei gleich hohe, weiche Holz-Töne (wie ein „hm-hm“)."""
     buf = _leer(0.9)
@@ -298,35 +323,76 @@ def _eigen_ordner() -> str:
     return os.path.join(pfade.DATEN, EIGEN_ORDNER)
 
 
-def eigene_toene() -> list:
-    """Alle eigenen Töne aus Daten\\Töne: [(schlüssel, anzeigename)], nach Name sortiert."""
+# 1.1.31 (Wunsch 21.12.): Jede Art (neu / erwähnt / gesuch) hat ihre EIGENEN Töne – Daten\\Töne\\<art>\\…,
+# Schlüssel „eigen:<art>/<Datei>“. Vorher lag alles gemeinsam in Daten\\Töne und stand in allen drei Spalten.
+_umgezogen = False
+
+
+def _umziehen() -> None:
+    """Einmalig: gemeinsame Töne in die Ordner der Spalten verschieben, die sie gewählt haben (keine gewählt: „neu“)."""
+    global _umgezogen
+    if _umgezogen:
+        return
+    _umgezogen = True
+    import shutil
     try:
-        namen = [n for n in os.listdir(_eigen_ordner()) if os.path.splitext(n)[1].lower() in EIGEN_ENDUNGEN]
+        namen = [n for n in os.listdir(_eigen_ordner()) if os.path.isfile(os.path.join(_eigen_ordner(), n))
+                 and os.path.splitext(n)[1].lower() in EIGEN_ENDUNGEN]
+    except OSError:
+        return
+    for n in namen:
+        quelle = os.path.join(_eigen_ordner(), n)
+        arten = [a for a in STANDARD if _roh(a) == EIGEN_VOR + n
+                 or (_roh(a) == EIGEN and os.path.splitext(n)[0].lower() == a)]
+        try:
+            for a in arten or ["neu"]:
+                os.makedirs(os.path.join(_eigen_ordner(), a), exist_ok=True)
+                shutil.copyfile(quelle, os.path.join(_eigen_ordner(), a, n))
+                if a in arten:
+                    wahl_setzen(a, f"{EIGEN_VOR}{a}/{n}")
+            os.remove(quelle)
+        except OSError:
+            pass
+
+
+def eigene_toene(art: str = "neu") -> list:
+    """Eigene Töne dieser Art aus Daten\\Töne\\<art>: [(schlüssel, anzeigename)], nach Name sortiert."""
+    _umziehen()
+    try:
+        ordner = os.path.join(_eigen_ordner(), art)
+        namen = [n for n in os.listdir(ordner) if os.path.splitext(n)[1].lower() in EIGEN_ENDUNGEN]
     except OSError:
         return []
-    return [(EIGEN_VOR + n, os.path.splitext(n)[0]) for n in sorted(namen, key=str.lower)]
+    return [(f"{EIGEN_VOR}{art}/{n}", os.path.splitext(n)[0]) for n in sorted(namen, key=str.lower)]
 
 
 def eigen_pfad(schluessel: str) -> str:
     if not schluessel.startswith(EIGEN_VOR):
         return ""
-    p = os.path.join(_eigen_ordner(), os.path.basename(schluessel[len(EIGEN_VOR):]))
+    art, _s, name = schluessel[len(EIGEN_VOR):].partition("/")
+    if not name or art not in STANDARD:
+        return ""
+    p = os.path.join(_eigen_ordner(), art, os.path.basename(name))
     return p if os.path.exists(p) else ""
 
 
-def eigen_hinzufuegen(quelle: str) -> str:
-    """Datei in die Bibliothek kopieren (Name bleibt, bei Gleichstand „(2)“ …) – liefert den Schlüssel."""
+def eigen_hinzufuegen(quelle: str, art: str) -> str:
+    """Datei zu den eigenen Tönen dieser Art kopieren (Name bleibt, bei Gleichstand „(2)“ …) – liefert den Schlüssel."""
     import shutil
+    _umziehen()
+    if art not in STANDARD:
+        raise ValueError(art)
     stamm, endung = os.path.splitext(os.path.basename(quelle))
     endung = endung.lower()
     if endung not in EIGEN_ENDUNGEN:
         raise ValueError(endung)
-    os.makedirs(_eigen_ordner(), exist_ok=True)
+    ordner = os.path.join(_eigen_ordner(), art)
+    os.makedirs(ordner, exist_ok=True)
     name, i = stamm + endung, 2
-    while os.path.exists(os.path.join(_eigen_ordner(), name)):
+    while os.path.exists(os.path.join(ordner, name)):
         name, i = f"{stamm} ({i}){endung}", i + 1
-    shutil.copyfile(quelle, os.path.join(_eigen_ordner(), name))
-    return EIGEN_VOR + name
+    shutil.copyfile(quelle, os.path.join(ordner, name))
+    return f"{EIGEN_VOR}{art}/{name}"
 
 
 def eigen_loeschen(schluessel: str) -> None:
@@ -345,6 +411,7 @@ def _roh(art: str) -> str:
 
 
 def wahl(art: str) -> str:
+    _umziehen()
     w = _roh(art)
     if w == EIGEN:                                # alte Einzeldatei (bis 1.1.14): Daten\\Töne\\<art>.wav/.mp3
         for e in EIGEN_ENDUNGEN:
@@ -361,6 +428,18 @@ def wahl_setzen(art: str, wert: str) -> None:
     from Lib import ini
     pfade.daten_anlegen()
     ini.schreiben(pfade.daten("hub.ini"), "Crew", "Ton_" + art, wert)
+    if wert in TOENE:                             # 1.1.31: zuletzt gewählter Standard-Ton steht im Auswahlfeld
+        ini.schreiben(pfade.daten("hub.ini"), "Crew", "TonStandard_" + art, wert)
+
+
+def standard_wahl(art: str) -> str:
+    """1.1.31: welcher der Standard-Töne im Auswahlfeld der Spalte steht (der gewählte bzw. zuletzt gewählte)."""
+    from Lib import ini
+    w = wahl(art)
+    if w in TOENE:
+        return w
+    w = ini.lesen(pfade.daten("hub.ini"), "Crew", "TonStandard_" + art, STANDARD[art])
+    return w if w in TOENE else STANDARD[art]
 
 
 def stumm(art: str) -> bool:
