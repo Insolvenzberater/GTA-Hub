@@ -24,6 +24,7 @@ LINK_MUSTER = re.compile(r"discord(?:app)?\.com/channels/(\d+|@me)/(\d+)(?:/(\d+
 ZURUECK_NACH = 1200       # nach dem Klick: so lange warten, dann Alt+← (zurück zum vorigen Kanal)
 GTA_WARTEN = 180000       # so lange wartet der Hub auf die Beitrittsfrage in GTA (Ladeschnecke)
 GTA_TAKT = 1000           # so oft liest er GTA
+UNVERAENDERT_MS = 12000   # 1.1.27: zeigt GTA so lange nach dem Klick dasselbe, kam der Klick nicht an
 GTA_VOR_ENTER = 400       # GTA nach vorne bis Enter
 
 laeuft = False
@@ -340,7 +341,7 @@ class _Waechter:
             winapi.unsichtbar(self.h, False)
 
 
-def _gezielt(ziel: str, vorher) -> None:
+def _gezielt(ziel: str, vorher, versuch: int = 1) -> None:
     """Wunsch 14.12./18.12.: Einladung ist schon bekannt (Spiegel) – Discord springt direkt an die Nachricht,
     unsichtbar und ohne dir den Fokus zu nehmen; gelesen und geklickt wird im Hintergrund, dann zurück zum vorigen
     Kanal, Discord zurück in seine Ebene (bzw. wieder minimiert) und dein Fenster bleibt vorne."""
@@ -398,8 +399,10 @@ def _gezielt(ziel: str, vorher) -> None:
                     _setzen(ue("„Beitreten“ in Discord nicht gefunden – bitte selbst klicken"), "warn",
                             (ue("Nicht beigetreten"), ue("„Beitreten“ in Discord nicht gefunden")))
                 return
-            winapi.klick_senden(render, *punkt)  # Klick als Nachricht ans Fenster – deine Maus bleibt, wo sie ist
-            protokoll("Crew: „Beitreten“ geklickt (gezielt über den Spiegel, unsichtbar)")
+            # 1.1.27: erst drüberfahren, kurz warten, dann drücken/loslassen – Discord nimmt den Klick sonst
+            # manchmal nicht an (21.12.: „geklickt“, aber GTA blieb im Hauptmenü)
+            winapi.klick_senden(render, *punkt, langsam=True)
+            protokoll(f"Crew: „Beitreten“ geklickt (gezielt über den Spiegel, unsichtbar, Versuch {versuch})")
             _setzen(ue("„Beitreten“ geklickt – warte auf GTA …"), "ok")
             if _warte(ZURUECK_NACH) and zurueck_nach_beitritt():
                 winapi.taste_senden(render, 0x25, alt=True, erweitert=True)   # Alt+← : zurück zum vorigen Kanal
@@ -412,7 +415,7 @@ def _gezielt(ziel: str, vorher) -> None:
             zeit.schlafen(WAECHTER_NACH)         # Discord holt sich gern noch einmal nach vorne – solange aufpassen
     if not war_vorne and vorher and vorher != h and winapi.existiert(vorher) and winapi.vordergrund() != vorher:
         winapi.aktivieren(vorher)
-    _gta_bestaetigen(vorher, h)
+    _gta_bestaetigen(vorher, h, (lambda: _gezielt(ziel, vorher, 2)) if versuch == 1 else None)
 
 
 def _gta_text(g) -> str:
@@ -430,10 +433,17 @@ def _gta_text(g) -> str:
     return ocr.text(mitte.copy()) or ""
 
 
-def _gta_bestaetigen(vorher, discord) -> None:
+def _aehnlich(a: str, b: str) -> float:
+    import difflib
+    return difflib.SequenceMatcher(None, re.sub(r"\s+", " ", a)[:300], re.sub(r"\s+", " ", b)[:300]).ratio()
+
+
+def _gta_bestaetigen(vorher, discord, wiederholen=None) -> None:
     """Nach dem Klick: Ladeschnecke abwarten, dann die Beitrittsfrage in GTA mit Enter bestätigen.
-    Enter nur, wenn die Frage zweimal hintereinander erkannt wurde."""
+    Enter nur, wenn die Frage zweimal hintereinander erkannt wurde. 1.1.27: Bleibt GTA unverändert (Klick kam
+    nicht an), wird einmal neu geklickt; aus dem Hauptmenü lädt GTA ohne Frage – das zählt als Erfolg."""
     ende, treffer, gesehen = zeit.jetzt() + GTA_WARTEN, 0, set()
+    start, erst, veraendert = zeit.jetzt(), None, False
     while zeit.jetzt() < ende:
         if not _warte(GTA_TAKT):
             _setzen(ue("Abgebrochen"), "warn", (ue("Abgebrochen"), ue("Beitreten abgebrochen")))
@@ -442,6 +452,15 @@ def _gta_bestaetigen(vorher, discord) -> None:
         if not g:
             continue
         t = _gta_text(g)
+        if erst is None and t.strip():
+            erst = t
+        elif erst is not None and t.strip() != "" and _aehnlich(erst, t) < 0.45:
+            veraendert = True                    # GTA zeigt etwas anderes: Ladebildschirm / Frage / Lobby
+        if not veraendert and wiederholen and zeit.jetzt() - start > UNVERAENDERT_MS:
+            protokoll("Crew: GTA zeigt nach dem Klick nach wie vor dasselbe – Klick kam nicht an, versuche es noch einmal")
+            _setzen(ue("Klick kam nicht an – versuche es noch einmal …"))
+            wiederholen()
+            return
         kurz = re.sub(r"\s+", " ", t)[:160]
         if kurz and kurz not in gesehen and len(gesehen) < 12:     # fürs Protokoll: was GTA gerade zeigt
             gesehen.add(kurz)
@@ -464,8 +483,12 @@ def _gta_bestaetigen(vorher, discord) -> None:
             winapi.eingaben_sperren(False)
         _setzen(ue("Beitritt in GTA bestätigt"), "ok", (ue("Lobby beigetreten"), ue("Beitritt in GTA bestätigt")))
         return                                   # Wunsch 17.12.: danach in GTA bleiben (nicht zurück zum Hub)
-    _setzen(ue("Keine Beitrittsfrage in GTA erkannt – bitte selbst mit Enter bestätigen"), "warn",
-            (ue("Fast geschafft"), ue("In GTA selbst mit Enter bestätigen")))
+    if veraendert:
+        _setzen(ue("GTA lädt die Lobby (ohne Beitrittsfrage)"), "ok",
+                (ue("Lobby wird geladen"), ue("GTA lädt die Crew-Lobby")))
+        return
+    _setzen(ue("GTA hat nicht reagiert – bitte selbst in Discord „Beitreten“ klicken"), "warn",
+            (ue("Nicht beigetreten"), ue("GTA hat nicht reagiert")))
 
 
 # --- Commend (12.12.): Spielerliste in GTA (Z) lesen, eigene CEO/MC-Gruppe an der Farbe erkennen ----------------

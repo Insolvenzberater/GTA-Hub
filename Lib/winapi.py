@@ -652,12 +652,21 @@ def bildschirm_zu_fenster(hwnd, x: int, y: int) -> tuple:
     return p.x, p.y
 
 
-def klick_senden(hwnd, x: int, y: int) -> None:
-    """Linksklick an Bildschirmpunkt (x, y) als Nachricht an das Fenster – echte Maus bleibt, wo sie ist."""
+def klick_senden(hwnd, x: int, y: int, langsam: bool = False) -> None:
+    """Linksklick an Bildschirmpunkt (x, y) als Nachricht an das Fenster – echte Maus bleibt, wo sie ist.
+    langsam=True: erst drüberfahren und kurz warten (Hover), dann drücken und gedrückt halten wie ein Mensch."""
+    import time
     cx, cy = bildschirm_zu_fenster(hwnd, x, y)
     lp = _lparam_xy(cx, cy)
+    if langsam:
+        user32.PostMessageW(hwnd, 0x0200, 0, _lparam_xy(cx - 3, cy - 2))
+        time.sleep(0.06)
     user32.PostMessageW(hwnd, 0x0200, 0, lp)             # WM_MOUSEMOVE
+    if langsam:
+        time.sleep(0.12)
     user32.PostMessageW(hwnd, 0x0201, 0x0001, lp)        # WM_LBUTTONDOWN (MK_LBUTTON)
+    if langsam:
+        time.sleep(0.07)
     user32.PostMessageW(hwnd, 0x0202, 0, lp)             # WM_LBUTTONUP
 
 

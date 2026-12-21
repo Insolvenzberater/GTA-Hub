@@ -29,6 +29,9 @@ from .sprache import ue
 # GTA-HUD-Farben (blau, grün, gelb, orange, lila, pink, türkis, rot) – je Name fest eine davon
 GTA_FARBEN = ("5DB6E5", "72CC72", "F0C850", "EA8E50", "9D86F0", "E0559F", "4DD0C4", "F06A6A")
 TUERKIS, BLAU, GELB, ORANGE, GRUEN, GRAU = "22D3EE", "3B82F6", "FBBF24", "F97316", "72CC72", "A3ADBA"
+PETROL, PETROL2 = "15EBC6", "0D8D6E"            # 1.1.27: Hub-Farben für die Karten über GTA
+OK1, OK2 = "6EE7A0", "15B886"                   # Erfolg: grün
+NEIN1, NEIN2 = "F87171", "B91C1C"               # nicht geklappt: rot
 WEISS = "F5F7FA"
 GESUCH = "F5B642"                                # Wunsch 20.12.: Helfer-Gesuche (LF3 coke …) bernsteinfarben
 ERWAEHNUNG = "7FB2FF"                            # @Erwähnungen hellblau (Wunsch 13.12.) – Rand der Pille
@@ -2347,19 +2350,19 @@ class InfoMeldung(QWidget):
         r = QRectF(3 * s, 3 * s - heben, self.width() - 6 * s, self.height() - 6 * s)
         rund = 14 * s
         g = QLinearGradient(0, r.top(), 0, r.bottom())
-        g.setColorAt(0, QColor(30, 36, 46, 232))
-        g.setColorAt(1, QColor(12, 15, 21, 236))
+        g.setColorAt(0, QColor(6, 34, 32, 236))        # 1.1.27: Petrol-Glas wie der Hub
+        g.setColorAt(1, QColor(1, 8, 10, 240))
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QBrush(g))
         p.drawRoundedRect(r, rund, rund)
         schein = QLinearGradient(r.left(), 0, r.left() + r.width() * 0.5, 0)
-        schein.setColorAt(0, farbe_a(TUERKIS, 34))
-        schein.setColorAt(1, farbe_a(TUERKIS, 0))
+        schein.setColorAt(0, farbe_a(PETROL, 34))
+        schein.setColorAt(1, farbe_a(PETROL, 0))
         p.setBrush(QBrush(schein))
         p.drawRoundedRect(r, rund, rund)
         rg = QLinearGradient(r.left(), 0, r.right(), 0)
-        rg.setColorAt(0, farbe_a(TUERKIS, 230))
-        rg.setColorAt(1, farbe_a(BLAU, 170))
+        rg.setColorAt(0, farbe_a(PETROL, 230))
+        rg.setColorAt(1, farbe_a(PETROL2, 170))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.setPen(QPen(QBrush(rg), max(1.5, 2.0 * s)))
         p.drawRoundedRect(r, rund, rund)
@@ -2367,8 +2370,8 @@ class InfoMeldung(QWidget):
         d = 30 * s
         kreis = QRectF(r.left() + 16 * s, r.top() + 14 * s, d, d)
         kg = QLinearGradient(kreis.topLeft(), kreis.bottomRight())
-        kg.setColorAt(0, farbe_a(TUERKIS, 255))
-        kg.setColorAt(1, farbe_a(BLAU, 255))
+        kg.setColorAt(0, farbe_a(PETROL, 255))
+        kg.setColorAt(1, farbe_a(PETROL2, 255))
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QBrush(kg))
         p.drawEllipse(kreis)
@@ -2380,7 +2383,7 @@ class InfoMeldung(QWidget):
         p.drawPoint(QPointF(cx, cy - 7 * s))
         fk, ft = self._fonts()
         x = kreis.right() + 14 * s
-        tk = _T(x, r.top() + 16 * s + QFontMetricsF(fk).ascent(), "GTA HUB", fk, WEISS, verlauf=TUERKIS)
+        tk = _T(x, r.top() + 16 * s + QFontMetricsF(fk).ascent(), "GTA HUB", fk, WEISS, verlauf=PETROL)
         text_malen(p, tk, s, 0.7)
         fm = QFontMetricsF(ft)
         y = r.top() + 26 * s + QFontMetricsF(fk).height() + fm.ascent()
@@ -2510,26 +2513,28 @@ class CommendMeldung(QWidget):
                     self.text = neu
             except Exception:
                 pass
-        f1, f2 = (TUERKIS, BLAU) if laedt else (GRUEN, TUERKIS) if self.ok else ("8A94A3", "5B6472")
+        # 1.1.27: Karte immer Petrol-Türkis wie der Hub; Erfolg/Fehlschlag zeigen Abzeichen und Titel (grün/rot)
+        f1, f2 = PETROL, PETROL2
+        e1, e2 = (PETROL, PETROL2) if laedt else (OK1, OK2) if self.ok else (NEIN1, NEIN2)
 
-        # Glas-Karte: dunkel, leicht durchscheinend, oben ein Hauch heller
+        # Glas-Karte: dunkles Petrol, leicht durchscheinend, oben ein Hauch heller
         g = QLinearGradient(0, r.top(), 0, r.bottom())
-        g.setColorAt(0, QColor(30, 36, 46, 232))
-        g.setColorAt(1, QColor(12, 15, 21, 236))
+        g.setColorAt(0, QColor(6, 34, 32, 236))
+        g.setColorAt(1, QColor(1, 8, 10, 240))
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QBrush(g))
         p.drawRoundedRect(r, rund, rund)
         # sanfter Farbschein von links (nur bei Erfolg)
-        if self.ok:
+        if not laedt:
             schein = QLinearGradient(r.left(), 0, r.left() + r.width() * 0.6, 0)
-            schein.setColorAt(0, farbe_a(GRUEN, 46))
-            schein.setColorAt(1, farbe_a(GRUEN, 0))
+            schein.setColorAt(0, farbe_a(e1, 46 if self.ok else 34))
+            schein.setColorAt(1, farbe_a(e1, 0))
             p.setBrush(QBrush(schein))
             p.drawRoundedRect(r, rund, rund)
         # Rahmen mit Farbverlauf
         rg = QLinearGradient(r.left(), 0, r.right(), 0)
         rg.setColorAt(0, farbe_a(f1, 235))
-        rg.setColorAt(1, farbe_a(f2, 200 if self.ok else 150))
+        rg.setColorAt(1, farbe_a(f2, 200))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.setPen(QPen(QBrush(rg), max(1.5, 2.0 * s)))
         p.drawRoundedRect(r, rund, rund)
@@ -2538,17 +2543,17 @@ class CommendMeldung(QWidget):
         d = 46 * s
         kreis = QRectF(r.left() + 20 * s, r.center().y() - d / 2, d, d)
         kg = QLinearGradient(kreis.topLeft(), kreis.bottomRight())
-        kg.setColorAt(0, farbe_a(f1, 255))
-        kg.setColorAt(1, farbe_a(f2, 255))
+        kg.setColorAt(0, farbe_a(e1, 255))
+        kg.setColorAt(1, farbe_a(e2, 255))
         p.setPen(Qt.PenStyle.NoPen)
         if laedt:                                         # Schnecke: dunkler Kreis, Bogen im Verlauf dreht sich
             p.setBrush(QColor(255, 255, 255, 18))
             p.drawEllipse(kreis)
             w = -(zeit.jetzt() * 0.36) % 360
             g2 = QConicalGradient(kreis.center(), w)
-            g2.setColorAt(0, farbe_a(TUERKIS, 255))
-            g2.setColorAt(0.65, farbe_a(BLAU, 140))
-            g2.setColorAt(1, farbe_a(BLAU, 0))
+            g2.setColorAt(0, farbe_a(PETROL, 255))
+            g2.setColorAt(0.65, farbe_a(PETROL2, 140))
+            g2.setColorAt(1, farbe_a(PETROL2, 0))
             st = QPen(QBrush(g2), max(2.5, 4.4 * s))
             st.setCapStyle(Qt.PenCapStyle.RoundCap)
             p.setPen(st)
@@ -2578,7 +2583,7 @@ class CommendMeldung(QWidget):
         fk, ft = gta_schrift(25 * s, "kopf"), gta_schrift(17 * s, "fett")
         titel = QFontMetricsF(fk).elidedText(self.titel.upper(), Qt.TextElideMode.ElideRight, platz)
         text = QFontMetricsF(ft).elidedText(self.text, Qt.TextElideMode.ElideRight, platz)
-        tk = _T(x, r.center().y() - 3 * s, titel, fk, WEISS, verlauf=(f1 if self.ok or laedt else None))
+        tk = _T(x, r.center().y() - 3 * s, titel, fk, WEISS, verlauf=e1)
         text_malen(p, tk, s, 0.8)
-        schrift(p, x, r.center().y() + 21 * s, text, ft, "D5DBE3" if self.ok or laedt else GRAU)
+        schrift(p, x, r.center().y() + 21 * s, text, ft, "D5E8E4")
         p.end()

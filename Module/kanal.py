@@ -482,7 +482,7 @@ def _ziel_daten(d: dict) -> None:
 
 
 def _namen_gleich(a: str, b: str) -> bool:
-    """„_wido1234_“ (Name im Chat) = „wido1234“ (Benutzerbereich): ohne Zeichen außer Buchstaben/Ziffern."""
+    """„_spieler123_“ (Name im Chat) = „spieler123“ (Benutzerbereich): ohne Zeichen außer Buchstaben/Ziffern."""
     na = re.sub(r"[\W_]+", "", (a or "").lower())
     return bool(na) and na == re.sub(r"[\W_]+", "", (b or "").lower())
 

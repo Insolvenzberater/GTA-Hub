@@ -155,6 +155,9 @@ class _Blatt(QWidget):
         self.update()
 
 
+EIGEN_SICHTBAR = 3            # so viele eigene Töne sind ohne Scrollen zu sehen
+
+
 class TonBlatt(_Blatt):
     """Chat-Töne & Bilder: zwei Schalter oben, darunter je Art eine Spalte mit allen Tönen."""
 
@@ -169,6 +172,9 @@ class TonBlatt(_Blatt):
         self._regler = {}                                 # art -> Schiene (QRectF) der Lautstärke
         self._zieht = None                                # art, solange ein Regler gezogen wird
         self._laut = {}                                   # art -> Wert während des Ziehens
+        self._scroll, self._ziel_scroll, self._flaechen = {}, {}, {}   # Bildlauf der eigenen Töne je Spalte
+        self._scroll_uhr = QTimer(self)
+        self._scroll_uhr.timeout.connect(self._scroll_tick)
 
     def zu(self) -> None:
         if self.nach_aenderung:
@@ -179,9 +185,9 @@ class TonBlatt(_Blatt):
         w, h = self.width(), self.height()
         klein = h < 760
         s = 1.0 if klein else min(1.5, h / 760)
-        zeilen = len(klang.TOENE) + len(klang.eigene_toene()) + 1
+        zeilen = len(klang.TOENE) + EIGEN_SICHTBAR + 1      # 1.1.27: feste Höhe, eigene Töne scrollen
         zh = 26 * s
-        kopf = 50 * s + 64 * s + 18 * s + 44 * s + 34 * s  # Titel, Schalter, Linie, Spaltenkopf, Lautstärke
+        kopf = 50 * s + 64 * s + 18 * s + 44 * s + 34 * s + 32 * s  # … Lautstärke, Trenner „Eigene“
         fuss = 34 * s
         pad = 22 * s
         noetig = pad * 2 + kopf + zeilen * (zh + 4 * s) + fuss
@@ -258,6 +264,8 @@ class TonBlatt(_Blatt):
                 neu = self.eigene_datei(wer)              # Datei-Dialog (Windows) – danach neu zeichnen
                 self.setFocus()
                 if neu:
+                    self._ziel_scroll[wer] = 1e9          # zum neuen Ton ganz nach unten gleiten
+                    self._scroll_uhr.start(16)
                     klang.wahl_setzen(wer, neu)
                     klang.stumm_setzen(wer, False)
                     klang.spielen(neu, wer)
@@ -499,103 +507,183 @@ class TonBlatt(_Blatt):
         jetzt = klang.wahl(art)
         eintraege = sorted(((schl, ue(name)) for schl, (name, _e) in klang.TOENE.items()),
                            key=lambda e: e[0] != klang.STANDARD[art])   # Standard der Spalte ganz oben
-        eintraege += klang.eigene_toene()
-        eintraege.append((klang.EIGEN, ue("＋  Eigenen Ton hinzufügen …")))
         hv = self._hover
-        for schl, name in eintraege:
-            zr = QRectF(x, y, w, zh)
-            gew = schl == jetzt and not aus
-            plus = schl == klang.EIGEN
-            hover = an and hv is not None and hv[0] in ("ton", "weg") and hv[1] in (art, schl) and \
-                (hv[2] == schl if hv[0] == "ton" else hv[2] == art)
-            rund = min(9 * s, zh / 2)
-            if gew:
-                g = QLinearGradient(zr.topLeft(), zr.topRight())
-                g.setColorAt(0, _mit(farbe, 70))
-                g.setColorAt(1, _mit(farbe, 22))
-                p.setBrush(QBrush(g))
-                p.setPen(QPen(_mit(farbe, 210), 1.3))
-            elif plus:
-                p.setBrush(QColor(255, 255, 255, 14 if hover else 4))
-                p.setPen(QPen(_mit(farbe, 120 if hover else 70), 1, Qt.PenStyle.DashLine))
-            elif hover:
-                p.setBrush(QColor(255, 255, 255, 16))
-                p.setPen(QPen(QColor(255, 255, 255, 30), 1))
-            else:
-                p.setBrush(QColor(255, 255, 255, 5))
-                p.setPen(Qt.PenStyle.NoPen)
-            p.drawRoundedRect(zr.adjusted(0.5, 0.5, -0.5, -0.5), rund, rund)
-            # Auswahl-Punkt links
-            d = min(14 * s, zh - 8)
-            kr = QRectF(x + 9 * s, zr.center().y() - d / 2, d, d)
-            if plus:
-                pass
-            elif gew:
-                p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(farbe)
-                p.drawEllipse(kr)
-                p.setPen(QPen(QColor("#0B0E13"), 1.7 * s, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
-                              Qt.PenJoinStyle.RoundJoin))
-                c = kr.center()
-                p.drawPolyline([QPointF(c.x() - d * 0.24, c.y() + d * 0.02), QPointF(c.x() - d * 0.06, c.y() + d * 0.20),
-                                QPointF(c.x() + d * 0.26, c.y() - d * 0.18)])
-            else:
-                p.setBrush(Qt.BrushStyle.NoBrush)
-                p.setPen(QPen(QColor(255, 255, 255, 70 if hover else 45), 1.3))
-                p.drawEllipse(kr.adjusted(1, 1, -1, -1))
-            # ▶ anhören rechts, bei eigenen Tönen davor 🗑 zum Löschen
-            pr = wr = None
-            if schl.startswith(klang.EIGEN_VOR):
-                pd = min(20 * s, zh - 6)
-                wr = QRectF(zr.right() - 6 * s - 2 * pd - 4 * s, zr.center().y() - pd / 2, pd, pd)
-                wh = an and hv == ("weg", schl, art)
-                p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(QColor(248, 113, 113, 70) if wh else QColor(255, 255, 255, 16 if (hover or gew) else 7))
-                p.drawEllipse(wr)
-                self._eimer(p, wr, QColor("#FCA5A5") if wh else QColor(255, 255, 255, 150 if (hover or gew) else 80))
-            if not plus:
-                pd = min(20 * s, zh - 6)
-                pr = QRectF(zr.right() - 6 * s - pd, zr.center().y() - pd / 2, pd, pd)
-                ph = an and hv == ("ton", art, schl, True)
-                p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(_mit(farbe, 90) if ph else QColor(255, 255, 255, 22 if (hover or gew) else 10))
-                p.drawEllipse(pr)
-                c, q = pr.center(), pd * 0.22
-                tri = QPainterPath()
-                tri.moveTo(c.x() - q * 0.7, c.y() - q)
-                tri.lineTo(c.x() + q, c.y())
-                tri.lineTo(c.x() - q * 0.7, c.y() + q)
-                tri.closeSubpath()
-                p.setBrush(QColor("#FFFFFF") if ph else QColor(255, 255, 255, 170 if (hover or gew) else 90))
-                p.drawPath(tri)
-            tl = (x + 12 * s) if plus else kr.right() + 9 * s
-            tb = ((wr or pr).left() if (wr or pr) else zr.right()) - tl - 6 * s
-            f = schrift(9 * s, 700 if gew else 400)
-            fm = QFontMetricsF(f)
-            p.setFont(f)
-            p.setPen(_mit(farbe, 230) if plus else QColor("#FFFFFF") if gew else QColor("#D5DCE3") if hover
-                     else QColor("#AEB6C0"))
-            text = fm.elidedText(name, Qt.TextElideMode.ElideRight, tb)
-            p.drawText(QRectF(tl, zr.top(), tb, zh), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), text)
-            if schl == klang.STANDARD[art]:                   # kleines „Standard“ dahinter, wenn Platz ist
-                fs = schrift(7 * s, 700)
-                ws = QFontMetricsF(fs).horizontalAdvance(ue("STANDARD")) + 10 * s
-                xs = tl + fm.horizontalAdvance(text) + 8 * s
-                if xs + ws <= tl + tb:
-                    cr = QRectF(xs, zr.center().y() - 7 * s, ws, 14 * s)
-                    p.setPen(Qt.PenStyle.NoPen)
-                    p.setBrush(QColor(255, 255, 255, 18))
-                    p.drawRoundedRect(cr, 7 * s, 7 * s)
-                    p.setFont(fs)
-                    p.setPen(QColor("#8C96A3"))
-                    p.drawText(cr, int(Qt.AlignmentFlag.AlignCenter), ue("STANDARD"))
-            self._ziele.append((zr, ("ton", art, schl, False)))
-            if pr is not None:
-                self._ziele.append((pr.adjusted(-3, -3, 3, 3), ("ton", art, schl, True)))
-            if wr is not None:
-                self._ziele.append((wr.adjusted(-3, -3, 3, 3), ("weg", schl, art)))
+        alle = QRectF(x, 0, w, 1e6)
+        for schl, name in eintraege:                         # Standard-Töne: fester Block oben
+            self._ton_zeile(p, QRectF(x, y, w, zh), s, zh, art, schl, name, farbe, an, aus, jetzt, alle)
             y += zh + 4 * s
+        # 1.1.27 (Wunsch 21.12.): eigene Töne getrennt darunter, in einem Bereich fester Höhe, der scrollt
+        y += 4 * s
+        eigene = klang.eigene_toene()
+        f = schrift(7.5 * s, 800)
+        p.setFont(f)
+        kopf = ue("EIGENE") + (f"  ·  {len(eigene)}" if eigene else "")
+        p.setPen(_mit(farbe, 170))
+        p.drawText(QRectF(x + 2 * s, y, w, 14 * s), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), kopf)
+        lx = x + 2 * s + QFontMetricsF(f).horizontalAdvance(kopf) + 8 * s
+        p.setPen(QPen(_mit(farbe, 45), 1))
+        p.drawLine(QPointF(lx, y + 7 * s), QPointF(x + w, y + 7 * s))
+        y += 20 * s
+        sicht = QRectF(x, y, w, EIGEN_SICHTBAR * (zh + 4 * s) - 4 * s)
+        inhalt = len(eigene) * (zh + 4 * s) - 4 * s
+        hoechst = max(0.0, inhalt - sicht.height())
+        self._ziel_scroll[art] = max(0.0, min(hoechst, self._ziel_scroll.get(art, 0.0)))
+        sc = self._scroll[art] = max(0.0, min(hoechst, self._scroll.get(art, 0.0)))
+        self._flaechen[art] = (sicht, zh + 4 * s)
+        if not eigene:                                       # leer: dezente Einladung statt leerer Fläche
+            p.setPen(QPen(_mit(farbe, 40), 1, Qt.PenStyle.DashLine))
+            p.setBrush(QColor(255, 255, 255, 3))
+            p.drawRoundedRect(sicht.adjusted(0.5, 0.5, -0.5, -0.5), 10 * s, 10 * s)
+            p.setFont(schrift(8.5 * s))
+            p.setPen(QColor("#6F8580"))
+            p.drawText(sicht, int(Qt.AlignmentFlag.AlignCenter),
+                       ue("Noch keine eigenen Töne") + "\n" + ue("WAV oder MP3 unten hinzufügen"))
+        else:
+            p.save()
+            p.setClipRect(sicht.adjusted(-1, -1, 1, 1))
+            yy = sicht.top() - sc
+            rw = w - 8 * s if hoechst > 0 else w            # Platz für die Bildlaufleiste
+            for schl, name in eigene:
+                zr = QRectF(x, yy, rw, zh)
+                if zr.bottom() >= sicht.top() and zr.top() <= sicht.bottom():
+                    self._ton_zeile(p, zr, s, zh, art, schl, name, farbe, an, aus, jetzt, sicht)
+                yy += zh + 4 * s
+            p.restore()
+            if hoechst > 0:                                  # schmale Bildlaufleiste rechts
+                lh = max(18 * s, sicht.height() * sicht.height() / inhalt)
+                ly = sicht.top() + (sicht.height() - lh) * (sc / hoechst)
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(QColor(255, 255, 255, 10))
+                p.drawRoundedRect(QRectF(x + w - 2.5 * s, sicht.top(), 2.5 * s, sicht.height()), 1.2 * s, 1.2 * s)
+                p.setBrush(_mit(farbe, 150))
+                p.drawRoundedRect(QRectF(x + w - 2.5 * s, ly, 2.5 * s, lh), 1.2 * s, 1.2 * s)
+        y = sicht.bottom() + 8 * s
+        self._ton_zeile(p, QRectF(x, y, w, zh), s, zh, art, klang.EIGEN, ue("＋  Eigenen Ton hinzufügen …"),
+                        farbe, an, aus, jetzt, alle)
         p.restore()
+
+    def _ziel(self, sicht, r, ziel) -> None:
+        """Klickfläche nur, soweit sie im sichtbaren (gescrollten) Bereich liegt."""
+        r2 = r.intersected(sicht)
+        if r2.height() > 4:
+            self._ziele.append((r2, ziel))
+
+    def wheelEvent(self, e) -> None:
+        pos = e.position()
+        for art, (sicht, schritt) in self._flaechen.items():
+            if sicht.contains(pos):
+                z = self._ziel_scroll.get(art, 0.0) - e.angleDelta().y() / 120 * schritt
+                self._ziel_scroll[art] = max(0.0, z)
+                self._scroll_uhr.start(16)
+                return
+        super().wheelEvent(e)
+
+    def _scroll_tick(self) -> None:
+        fertig = True
+        for art, ziel in self._ziel_scroll.items():
+            ist = self._scroll.get(art, 0.0)
+            if abs(ziel - ist) > 0.5:
+                self._scroll[art] = ist + (ziel - ist) * 0.28        # weich nachgleiten
+                fertig = False
+            else:
+                self._scroll[art] = ziel
+        if fertig:
+            self._scroll_uhr.stop()
+        self.update()
+
+    def _ton_zeile(self, p, zr, s, zh, art, schl, name, farbe, an, aus, jetzt, sicht) -> None:
+        x, w = zr.left(), zr.width()
+        hv = self._hover
+        gew = schl == jetzt and not aus
+        plus = schl == klang.EIGEN
+        hover = an and hv is not None and hv[0] in ("ton", "weg") and hv[1] in (art, schl) and \
+            (hv[2] == schl if hv[0] == "ton" else hv[2] == art)
+        rund = min(9 * s, zh / 2)
+        if gew:
+            g = QLinearGradient(zr.topLeft(), zr.topRight())
+            g.setColorAt(0, _mit(farbe, 70))
+            g.setColorAt(1, _mit(farbe, 22))
+            p.setBrush(QBrush(g))
+            p.setPen(QPen(_mit(farbe, 210), 1.3))
+        elif plus:
+            p.setBrush(QColor(255, 255, 255, 14 if hover else 4))
+            p.setPen(QPen(_mit(farbe, 120 if hover else 70), 1, Qt.PenStyle.DashLine))
+        elif hover:
+            p.setBrush(QColor(255, 255, 255, 16))
+            p.setPen(QPen(QColor(255, 255, 255, 30), 1))
+        else:
+            p.setBrush(QColor(255, 255, 255, 5))
+            p.setPen(Qt.PenStyle.NoPen)
+        p.drawRoundedRect(zr.adjusted(0.5, 0.5, -0.5, -0.5), rund, rund)
+        # Auswahl-Punkt links
+        d = min(14 * s, zh - 8)
+        kr = QRectF(x + 9 * s, zr.center().y() - d / 2, d, d)
+        if plus:
+            pass
+        elif gew:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(farbe)
+            p.drawEllipse(kr)
+            p.setPen(QPen(QColor("#0B0E13"), 1.7 * s, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
+                          Qt.PenJoinStyle.RoundJoin))
+            c = kr.center()
+            p.drawPolyline([QPointF(c.x() - d * 0.24, c.y() + d * 0.02), QPointF(c.x() - d * 0.06, c.y() + d * 0.20),
+                            QPointF(c.x() + d * 0.26, c.y() - d * 0.18)])
+        else:
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.setPen(QPen(QColor(255, 255, 255, 70 if hover else 45), 1.3))
+            p.drawEllipse(kr.adjusted(1, 1, -1, -1))
+        # ▶ anhören rechts, bei eigenen Tönen davor 🗑 zum Löschen
+        pr = wr = None
+        if schl.startswith(klang.EIGEN_VOR):
+            pd = min(20 * s, zh - 6)
+            wr = QRectF(zr.right() - 6 * s - 2 * pd - 4 * s, zr.center().y() - pd / 2, pd, pd)
+            wh = an and hv == ("weg", schl, art)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(248, 113, 113, 70) if wh else QColor(255, 255, 255, 16 if (hover or gew) else 7))
+            p.drawEllipse(wr)
+            self._eimer(p, wr, QColor("#FCA5A5") if wh else QColor(255, 255, 255, 150 if (hover or gew) else 80))
+        if not plus:
+            pd = min(20 * s, zh - 6)
+            pr = QRectF(zr.right() - 6 * s - pd, zr.center().y() - pd / 2, pd, pd)
+            ph = an and hv == ("ton", art, schl, True)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(_mit(farbe, 90) if ph else QColor(255, 255, 255, 22 if (hover or gew) else 10))
+            p.drawEllipse(pr)
+            c, q = pr.center(), pd * 0.22
+            tri = QPainterPath()
+            tri.moveTo(c.x() - q * 0.7, c.y() - q)
+            tri.lineTo(c.x() + q, c.y())
+            tri.lineTo(c.x() - q * 0.7, c.y() + q)
+            tri.closeSubpath()
+            p.setBrush(QColor("#FFFFFF") if ph else QColor(255, 255, 255, 170 if (hover or gew) else 90))
+            p.drawPath(tri)
+        tl = (x + 12 * s) if plus else kr.right() + 9 * s
+        tb = ((wr or pr).left() if (wr or pr) else zr.right()) - tl - 6 * s
+        f = schrift(9 * s, 700 if gew else 400)
+        fm = QFontMetricsF(f)
+        p.setFont(f)
+        p.setPen(_mit(farbe, 230) if plus else QColor("#FFFFFF") if gew else QColor("#D5DCE3") if hover
+                 else QColor("#AEB6C0"))
+        text = fm.elidedText(name, Qt.TextElideMode.ElideRight, tb)
+        p.drawText(QRectF(tl, zr.top(), tb, zh), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), text)
+        if schl == klang.STANDARD[art]:                   # kleines „Standard“ dahinter, wenn Platz ist
+            fs = schrift(7 * s, 700)
+            ws = QFontMetricsF(fs).horizontalAdvance(ue("STANDARD")) + 10 * s
+            xs = tl + fm.horizontalAdvance(text) + 8 * s
+            if xs + ws <= tl + tb:
+                cr = QRectF(xs, zr.center().y() - 7 * s, ws, 14 * s)
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(QColor(255, 255, 255, 18))
+                p.drawRoundedRect(cr, 7 * s, 7 * s)
+                p.setFont(fs)
+                p.setPen(QColor("#8C96A3"))
+                p.drawText(cr, int(Qt.AlignmentFlag.AlignCenter), ue("STANDARD"))
+        self._ziel(sicht, zr, ("ton", art, schl, False))
+        if pr is not None:
+            self._ziel(sicht, pr.adjusted(-3, -3, 3, 3), ("ton", art, schl, True))
+        if wr is not None:
+            self._ziel(sicht, wr.adjusted(-3, -3, 3, 3), ("weg", schl, art))
 
     def _eimer(self, p, r, farbe) -> None:
         """Kleiner Papierkorb (gezeichnet)."""
