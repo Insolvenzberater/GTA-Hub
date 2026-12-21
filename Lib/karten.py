@@ -204,7 +204,7 @@ def glas(p: QPainter, r: QRectF, rund: float, hover: bool = False, aktiv: bool =
 _KORN = None
 
 
-RAHMEN_FARBEN = {"gruen": "6EE7A0", "blau": "38BDF8", "tuerkis": "2DE6C8", "gruentuerkis": "4FEBB4"}
+RAHMEN_FARBEN = {"gruen": "6EE7A0", "blau": "38BDF8", "tuerkis": "2DE6C8", "gruentuerkis": "3EE8C0"}
 _RAHMEN = None
 
 
@@ -220,7 +220,7 @@ def _rahmen_farbe() -> str:
                 w = ini.lesen(pfade.daten("hub.ini"), "Hub", "Rahmen", "")
             except Exception:
                 w = ""
-        _RAHMEN = RAHMEN_FARBEN.get(w.strip().lower(), RAHMEN_FARBEN["gruen"])
+        _RAHMEN = RAHMEN_FARBEN.get(w.strip().lower(), RAHMEN_FARBEN["gruentuerkis"])   # 1.1.25: Standard grüntürkis
     return _RAHMEN
 
 
@@ -424,17 +424,25 @@ class Knopf(Text):
                 a1, a2 = (150, 70) if self._druck else (125, 62) if hv else (100, 48)
                 gewaehlt = THEMA == "nacht" and c.value() < 70 and c.hsvSaturation() >= 110
                 gewaehlt = gewaehlt or (THEMA == "nacht" and getattr(self, "edel", False))   # 1.1.24: Aktions-Knöpfe edel
+                if THEMA == "nacht" and not getattr(self, "kraeftig", False):   # 1.1.25: alle farbigen Knöpfe clean
+                    gewaehlt = True
+                farbton = c.hsvHue()
+                gruen = getattr(self, "edel", False) or 85 <= farbton <= 175
                 if getattr(self, "kraeftig", False):          # 1.1.12: satt statt getönt (z. B. GTA schließen)
                     b = c
                     a1, a2 = (200, 160) if self._druck else (255, 215) if hv else (235, 185)
                 if aus:
                     a1, a2 = 40, 20
                 if getattr(self, "scharf", False) or gewaehlt:  # 1.1.18: dunkle Fläche, scharfer Rand (wie Versions-Plakette)
-                    rc = qf("F87171") if getattr(self, "scharf", False) else qf("6EE7A0")
+                    rc = qf("F87171") if getattr(self, "scharf", False) else qf("6EE7A0") if gruen \
+                        else QColor.fromHsv(farbton, 150, 240)
                     fl = QLinearGradient(r.topLeft(), r.bottomLeft())
                     if getattr(self, "scharf", False):
                         fl.setColorAt(0, QColor(46, 12, 16, 255) if hv else QColor(30, 8, 11, 255))
                         fl.setColorAt(1, QColor(22, 5, 8, 255) if hv else QColor(14, 4, 6, 255))
+                    elif not gruen:                            # andere Farbtöne: dieselbe Machart in ihrer Farbe
+                        fl.setColorAt(0, QColor.fromHsv(farbton, 200, 58 if hv else 44))
+                        fl.setColorAt(1, QColor.fromHsv(farbton, 200, 30 if hv else 22))
                     else:
                         fl.setColorAt(0, QColor(14, 52, 38, 255) if hv else QColor(10, 40, 29, 255))
                         fl.setColorAt(1, QColor(6, 26, 19, 255) if hv else QColor(4, 20, 14, 255))
