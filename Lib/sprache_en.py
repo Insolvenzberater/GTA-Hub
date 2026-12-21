@@ -1677,6 +1677,9 @@ EN.update({
     'Einladung ist da': 'Invite is here',
     'F10: beitreten': 'F10: join',
     'Einladung ist da – „Crew-Lobby beitreten“': 'Invite is here – “Join crew lobby”',
+    'Lobby-Beitritt abgebrochen – keine Einladung im Kanal': 'Lobby join cancelled – no invite in the channel',
+    'F10 nochmal: im Chat nach einer Einladung fragen': 'F10 again: ask for an invite in the chat',
+    'Einladung gefunden – „Beitreten“ im versteckten Browser …': 'Invite found – “Join” in the hidden browser …',
     'Schon gefragt': 'Already asked',
     'In der Crew-Lobby angekommen': 'Arrived in the crew lobby',
 })

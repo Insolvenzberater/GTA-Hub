@@ -1290,6 +1290,21 @@ def senden(text: str, zurueck: int = 0, antwort: dict | None = None) -> bool:
 
 
 crew.chat_senden = senden                         # 1.1.36: „Keine Einladung“ -> im Chat höflich fragen
+crew.chat_frei = lambda: not sendet and an() and bool(webkanal.fenster() if quelle() == "browser" else crew.discord_fenster())
+
+
+def browser_beitreten(nid: str, versuch: int = 1) -> str:
+    """1.1.44: „Beitreten“ im versteckten Browser drücken (Discord-App bleibt in Ruhe). "" = dort nicht möglich."""
+    if quelle() != "browser":
+        return ""
+    h = webkanal.fenster()
+    if not h:
+        return ""
+    with _leser_lock:
+        return _leser.einladung_druecken(h, nid, crew.KNOPF_ARTEN, klick=versuch > 1)
+
+
+crew.browser_beitreten = browser_beitreten
 
 
 def letzte_nr() -> int:

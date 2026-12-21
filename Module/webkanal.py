@@ -1206,6 +1206,60 @@ class Leser:
         erg.sort()
         return [n for _i, n in erg]
 
+    def einladung_druecken(self, h, nid: str, knopf_arten: dict, klick: bool = False) -> str:
+        """1.1.44 (Wunsch 21.12.): „Beitreten“ an der Einladung mit der Nachrichten-Nummer nid direkt im versteckten
+        Browser drücken – Bedienungshilfe (Invoke) bzw. klick=True als Mausnachricht an den Knopf, nie Fokus/Maus.
+        -> "geklickt", die Art des Knopfs ("drin", "beendet" …), "weg" (Nachricht nicht geladen) oder "" (kein Knopf)."""
+        from comtypes.gen import UIAutomationClient as U
+        uia = _automation()
+        for versuch in range(2):
+            try:
+                if versuch or h != self.h or self.liste is None:
+                    self.h = h
+                    self._suchen(uia, uia.ElementFromHandle(h))
+                if self.liste is None:
+                    return "weg"
+                kids = self.liste.FindAllBuildCache(2, uia.CreateTrueCondition(), _anfrage(uia, False))
+                ziel = None
+                for i in range((kids.Length if kids else 0) - 1, -1, -1):
+                    e = kids.GetElement(i)
+                    m = NACHRICHT_ID.match(e.CachedAutomationId or "")
+                    if m and m.group(2) == nid:
+                        ziel = e
+                        break
+                if ziel is None:
+                    return "weg"
+                try:                                     # in Sicht holen: Chromium klickt nur, was gezeichnet ist
+                    ziel.GetCurrentPattern(M_SCROLLITEM).QueryInterface(U.IUIAutomationScrollItemPattern).ScrollIntoView()
+                    zeit.schlafen(120)
+                except (OSError, COMError, AttributeError):
+                    pass
+                knoepfe = ziel.FindAllBuildCache(4, uia.CreatePropertyCondition(TYP, T_KNOPF), _anfrage(uia, False))
+                for i in range(knoepfe.Length if knoepfe else 0):
+                    k = knoepfe.GetElement(i)
+                    art = knopf_arten.get(re.sub(r"[^a-zäöü]", "", (k.CachedName or "").lower()), "")
+                    if not art:
+                        continue
+                    if art != "beitreten":
+                        return art
+                    if klick:
+                        r = k.CurrentBoundingRectangle
+                        if r.right <= r.left:
+                            return ""
+                        render = winapi.kind_fenster(h, "Chrome_RenderWidgetHostHWND") or h
+                        winapi.klick_senden(render, (r.left + r.right) // 2, (r.top + r.bottom) // 2, langsam=True)
+                    else:
+                        try:
+                            k.GetCurrentPattern(M_INVOKE).QueryInterface(U.IUIAutomationInvokePattern).Invoke()
+                        except (OSError, COMError, AttributeError):
+                            k.GetCurrentPattern(10018).QueryInterface(U.IUIAutomationLegacyIAccessiblePattern).DoDefaultAction()
+                    return "geklickt"
+                return ""
+            except (OSError, COMError, AttributeError, ValueError):
+                self.doc = None
+                self.liste = None
+        return ""
+
     def feld_mitte(self):
         """Bildschirmpunkt in der Mitte des Eingabefelds (für den Klick im Hintergrund) oder None."""
         if not self._feld_lebt() and not self._feld_neu():

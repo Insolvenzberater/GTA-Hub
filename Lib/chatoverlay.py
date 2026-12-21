@@ -419,6 +419,20 @@ class ChatOverlay(QWidget):
     # --- Lage ---------------------------------------------------------------------------------------------------
     groesse = None                               # Vorschau: eigene Werte statt der gespeicherten
 
+    def fliegen(self, text: str) -> None:
+        """1.1.44 (Wunsch 21.12.): Nachricht, die der Hub selbst schickt (Einladung erfragen), sichtbar „durch den
+        Chat“ schicken: sie tippt sich ins Eingabefeld unter dem Overlay und fliegt nach oben in den Verlauf.
+        Overlay nicht zu sehen (GTA nicht vorne, F7 eingeklappt) -> wie bisher nur blass unten einreihen."""
+        g = winapi.gta_fenster()
+        r = winapi.innen_rechteck(g) if g and not winapi.minimiert(g) else None
+        if not r or not self.isVisible() or (self.eingeklappt and not self.offen) or self.offen:
+            self.ausstehend(text)
+            return
+        if not hasattr(self, "_flug"):
+            self._flug = ChatFlug()
+        self.ausstehend(text, ab=ChatFlug.ANKUNFT)
+        self._flug.starten(r, self.geometry(), text)
+
     def flaeche(self, r) -> tuple:
         """GTA-Innenbereich (x, y, b, h) -> Lage des Overlays: rechts, unter der Geld-Anzeige. Breite, Höhe und
         Abstand oben stellt man auf der Seite Crew ein („Chat-Größe“, % des GTA-Bilds)."""
@@ -531,11 +545,13 @@ class ChatOverlay(QWidget):
         """Alle Nachrichten fürs Overlay (alt -> neu); von den reinen Einladungen nur die neueste."""
         n = self._n
         letzte = next((i for i in range(len(n) - 1, -1, -1) if nur_einladung(n[i])), -1)
-        return [x for i, x in enumerate(n) if not nur_einladung(x) or i == letzte] + list(self._warte)
+        jetzt = zeit.jetzt()                     # 1.1.44: wartende erst, wenn die Flug-Animation angekommen ist
+        return [x for i, x in enumerate(n) if not nur_einladung(x) or i == letzte] \
+            + [w for w in self._warte if w.get("ab", 0) <= jetzt]
 
     WARTE_MAX = 25000                            # ms: spätestens dann weg (Senden hat nicht geklappt)
 
-    def ausstehend(self, text: str) -> None:
+    def ausstehend(self, text: str, ab: float = 0.0) -> None:
         """Wunsch 21.12.: abgeschickte Nachricht sofort unten zeigen – blass, mit kleiner Ladeschnecke –, bis sie
         wirklich im Kanal steht. Dann tritt die echte an ihre Stelle (gleiche Einblendzeit, kein zweites Aufblitzen)."""
         text = " ".join((text or "").split())
@@ -548,6 +564,8 @@ class ChatOverlay(QWidget):
         autor = zuletzt or kanal.rockstar_name() or kanal.ich or ue("Du")
         w = {"id": f"warte:{self._warte_nr}", "autor": autor, "text": [text], "zeit": "", "seit": zeit.jetzt(),
              "farbe_autor": zuletzt}
+        if ab:                                   # 1.1.44: erst zeigen, wenn die fliegende Nachricht ankommt
+            w["ab"] = zeit.jetzt() + ab
         self._warte.append(w)
         self._erst[w["id"]] = zeit.jetzt()
         self.ende = None
@@ -1242,6 +1260,12 @@ class ChatOverlay(QWidget):
         dunkel = self._dunkel(jetzt)
         if self._warte and self._warte_pruefen(self._n, jetzt):
             self._bauen()
+        elif any(w.get("ab") and w["ab"] <= jetzt for w in self._warte):
+            for w in self._warte:                # fliegende Nachricht ist angekommen: jetzt einblenden
+                if w.get("ab") and w["ab"] <= jetzt:
+                    w.pop("ab")
+                    self._erst[w["id"]] = jetzt
+            self._bauen()
         animiert = bewegt or kanal.sendet or bool(self._warte) or bool(self._lade_bis) or 0 < meld < 255 \
             or 0 < info < 255 or 0 < dunkel < 1
         soll = 16 if animiert else 250
@@ -1677,6 +1701,119 @@ def _py_index(t: str, q: int) -> int:
 def _qt_index(t: str, i: int) -> int:
     """Python-Index -> Qt-Position (UTF-16-Einheiten)."""
     return sum(2 if ord(ch) > 0xFFFF else 1 for ch in t[:i])
+
+
+class ChatFlug(QWidget):
+    """1.1.44: kurze Animation unter dem Overlay – Eingabefeld blendet ein, der Text tippt sich hinein, „Enter“
+    lässt den Rand kurz aufleuchten und die Nachricht steigt als Pille in den Chat. Klickt durch, nimmt nie den Fokus."""
+    EIN, TIPPEN, ENTER, FLUG = 180, 520, 120, 420        # ms je Abschnitt
+    ANKUNFT = EIN + TIPPEN + ENTER + FLUG - 120          # ab hier steht die (blasse) Nachricht im Overlay
+
+    def __init__(self):
+        super().__init__(None, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
+                         | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.WindowDoesNotAcceptFocus
+                         | Qt.WindowType.WindowTransparentForInput)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.setWindowTitle("GTA Hub Kanal – Nachricht")
+        self.text, self._s, self._seit, self._oben = "", 1.0, 0.0, 0.0
+        self._uhr = QTimer(self)
+        self._uhr.setTimerType(Qt.TimerType.PreciseTimer)
+        self._uhr.timeout.connect(self._tick)
+
+    def starten(self, r, ov, text: str) -> None:
+        """r = GTA-Innenbereich, ov = Lage des Overlays (QRect)."""
+        g = kanal.overlay_groesse()
+        self._s = s = max(0.6, r[3] / 1080 * g["schrift"] / 100)
+        self._kz, self._fh = round(26 * s), round(36 * s)
+        unten = min(ov.y() + ov.height() + round(4 * s) + self._kz + self._fh + round(4 * s), r[1] + r[3] - 4)
+        self.setGeometry(ov.x(), ov.y(), ov.width(), unten - ov.y())
+        self._feld_y = self.height() - self._fh - round(4 * s)     # Oberkante Feld (wie bei T)
+        self._ziel_y = ov.height() - round(40 * s)                 # unterste Zeile im Overlay
+        self.text = text
+        self._seit = zeit.jetzt()
+        self.setWindowOpacity(1.0)
+        self.show()
+        self.raise_()
+        self._uhr.start(16)
+        self.update()
+
+    def _tick(self) -> None:
+        if zeit.jetzt() - self._seit > self.EIN + self.TIPPEN + self.ENTER + self.FLUG + 60:
+            self._uhr.stop()
+            self.hide()
+            return
+        self.update()
+
+    def paintEvent(self, e) -> None:
+        s, w = self._s, self.width()
+        t = zeit.jetzt() - self._seit
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+        t_tipp, t_enter = self.EIN, self.EIN + self.TIPPEN
+        t_flug = t_enter + self.ENTER
+        # Feld: ein- und nach dem Abschicken wieder ausblenden
+        if t < self.EIN:
+            fa = 1 - (1 - t / self.EIN) ** 3
+        elif t < t_flug:
+            fa = 1.0
+        else:
+            fa = max(0.0, 1 - (t - t_flug) / (self.FLUG * 0.6))
+        r = QRectF(1.5 * s, self._feld_y + 1.5 * s, w - 3 * s, self._fh - 3 * s)
+        if fa > 0:
+            p.setOpacity(fa)
+            g = QLinearGradient(r.left(), 0, r.right(), 0)
+            g.setColorAt(0, QColor(17, 19, 28, 232))
+            g.setColorAt(0.6, QColor(24, 20, 36, 226))
+            g.setColorAt(1, QColor(34, 20, 40, 220))
+            rand = QLinearGradient(r.left(), 0, r.right(), 0)
+            rand.setColorAt(0, QColor("#" + TUERKIS))
+            rand.setColorAt(0.5, QColor("#9D86F0"))
+            rand.setColorAt(1, QColor("#E0559F"))
+            blitz = max(0.0, 1 - abs(t - t_enter - self.ENTER / 2) / (self.ENTER / 2)) if t_enter <= t < t_flug else 0.0
+            p.setPen(QPen(QBrush(rand), (1.6 + 1.4 * blitz) * s))
+            p.setBrush(QBrush(g))
+            p.drawRoundedRect(r, r.height() / 2, r.height() / 2)
+            if blitz:                                     # „Enter“: Rand leuchtet kurz auf
+                p.setPen(QPen(QColor(255, 255, 255, int(70 * blitz)), 4.0 * s))
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.drawRoundedRect(r.adjusted(-1.5 * s, -1.5 * s, 1.5 * s, 1.5 * s), r.height() / 2, r.height() / 2)
+        f = gta_schrift(16 * s)
+        fm = QFontMetricsF(f)
+        platz = r.width() - 32 * s
+        voll = fm.elidedText(self.text, Qt.TextElideMode.ElideRight, platz)
+        base = r.center().y() + (fm.ascent() - fm.descent()) / 2
+        if t < t_flug:                                    # tippen: Zeichen für Zeichen, mit Strich dahinter
+            n = len(voll) if t >= t_enter else int(len(voll) * max(0.0, (t - t_tipp) / self.TIPPEN))
+            sicht = voll[:n]
+            p.setOpacity(fa)
+            schrift(p, r.left() + 16 * s, base, sicht, f, "FFFFFF")
+            if t < t_enter and int(t / 260) % 2 == 0 or t < t_tipp + self.TIPPEN:
+                cx = r.left() + 16 * s + fm.horizontalAdvance(sicht) + 1.5 * s
+                p.setPen(QPen(QColor(255, 255, 255, 200), max(1.0, 1.6 * s)))
+                p.drawLine(QPointF(cx, r.center().y() - fm.ascent() * 0.62), QPointF(cx, r.center().y() + fm.ascent() * 0.62))
+        else:                                             # abgeschickt: als Pille nach oben in den Verlauf
+            a = min(1.0, (t - t_flug) / self.FLUG)
+            k = 1 - (1 - a) ** 3                          # weich ankommen
+            bw = fm.horizontalAdvance(voll) + 28 * s
+            ph = fm.height() + 12 * s
+            x0, y0 = r.left() + 4 * s, r.center().y() - ph / 2
+            x1, y1 = 8 * s, self._ziel_y - ph / 2
+            pr = QRectF(x0 + (x1 - x0) * k, y0 + (y1 - y0) * k, bw, ph)
+            p.setOpacity(1.0 if a < 0.7 else max(0.0, 1 - (a - 0.7) / 0.3))
+            gp = QLinearGradient(pr.left(), 0, pr.right(), 0)
+            gp.setColorAt(0, QColor(22, 30, 34, 236))
+            gp.setColorAt(1, QColor(28, 22, 40, 230))
+            rp = QLinearGradient(pr.left(), 0, pr.right(), 0)
+            rp.setColorAt(0, QColor("#" + TUERKIS))
+            rp.setColorAt(1, QColor("#9D86F0"))
+            p.setPen(QPen(QBrush(rp), 1.4 * s))
+            p.setBrush(QBrush(gp))
+            p.drawRoundedRect(pr, ph / 2, ph / 2)
+            schrift(p, pr.left() + 14 * s, pr.center().y() + (fm.ascent() - fm.descent()) / 2, voll, f, "FFFFFF")
+        p.end()
 
 
 class ChatEingabe(QWidget):
@@ -2452,6 +2589,7 @@ class CommendMeldung(QWidget):
         self.setWindowTitle("GTA Hub Commend")
         self.ok, self.titel, self.text = True, "", ""
         self._quelle = None
+        self._frist = 0.0
         self._s, self._seit, self._stehen = 1.0, 0.0, self.STEHEN_OK
         self._uhr = QTimer(self)
         self._uhr.setTimerType(Qt.TimerType.PreciseTimer)
@@ -2462,13 +2600,14 @@ class CommendMeldung(QWidget):
     def laden(self, r, titel: str, text: str, quelle=None, laeuft=None) -> None:
         """Wunsch 21.12.: während des Commendens dieselbe Karte mit drehender Schnecke – man sieht, dass etwas passiert.
         quelle() liefert laufend die zweite Zeile (was gerade passiert). Das Ergebnis (zeigen) ersetzt sie nahtlos."""
-        self._quelle, self._laeuft, self._aus_seit = quelle, laeuft, 0.0
+        self._quelle, self._laeuft, self._aus_seit, self._frist = quelle, laeuft, 0.0, 0.0
         self._karte(r, None, titel, text, self.LADEN_MAX)
 
-    def zeigen(self, r, ok: bool, titel: str, text: str) -> None:
-        """r = GTA-Innenbereich (x, y, b, h)."""
-        self._quelle = None
-        self._karte(r, ok, titel, text, self.STEHEN_OK if ok else self.STEHEN_NEIN)
+    def zeigen(self, r, ok: bool, titel: str, text: str, frist: float = 0.0) -> None:
+        """r = GTA-Innenbereich (x, y, b, h). frist (ms, 1.1.44): so lange gilt ein Angebot („F10 nochmal …“) – die
+        Karte steht genau so lange, im Abzeichen läuft ein Ring mit den restlichen Sekunden herunter."""
+        self._quelle, self._frist = None, max(0.0, frist)
+        self._karte(r, ok, titel, text, self._frist or (self.STEHEN_OK if ok else self.STEHEN_NEIN))
 
     def _karte(self, r, ok, titel: str, text: str, stehen: float) -> None:
         x, y, b, h = r
@@ -2590,6 +2729,27 @@ class CommendMeldung(QWidget):
             p.setPen(st)
             ib = kreis.adjusted(5 * s, 5 * s, -5 * s, -5 * s)
             p.drawArc(ib, int(w * 16), 270 * 16)
+        elif self._frist:                                 # 1.1.44: Angebot mit Frist – Ring läuft herunter
+            rest = max(0.0, self._frist - max(0.0, t - self.EIN))
+            anteil = rest / self._frist
+            p.setBrush(QColor(255, 255, 255, 16))
+            p.drawEllipse(kreis)
+            ib = kreis.adjusted(4 * s, 4 * s, -4 * s, -4 * s)
+            p.setPen(QPen(QColor(255, 255, 255, 30), max(2.0, 3.6 * s)))
+            p.drawEllipse(ib)
+            rg2 = QLinearGradient(ib.topLeft(), ib.bottomRight())
+            rg2.setColorAt(0, farbe_a(PETROL, 255))
+            rg2.setColorAt(1, farbe_a(PETROL2, 255))
+            st = QPen(QBrush(rg2), max(2.5, 4.0 * s))
+            st.setCapStyle(Qt.PenCapStyle.RoundCap)
+            p.setPen(st)
+            if anteil > 0.004:
+                p.drawArc(ib, 90 * 16, int(anteil * 360 * 16))   # von 12 Uhr aus, schrumpft im Uhrzeigersinn
+            fz = gta_schrift(17 * s, "kopf")
+            zahl = str(int(rest / 1000) + (1 if rest % 1000 else 0)) if rest > 0 else "0"
+            fm = QFontMetricsF(fz)
+            schrift(p, kreis.center().x() - fm.horizontalAdvance(zahl) / 2,
+                    kreis.center().y() + (fm.ascent() - fm.descent()) / 2, zahl, fz, "FFFFFF")
         else:
             p.setBrush(QBrush(kg))
             p.drawEllipse(kreis)
@@ -2598,7 +2758,7 @@ class CommendMeldung(QWidget):
         stift.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
         p.setPen(stift)
         cx, cy = kreis.center().x(), kreis.center().y()
-        if laedt:
+        if laedt or self._frist:
             pass
         elif self.ok:
             haken = QPainterPath(QPointF(cx - 10 * s, cy + 1 * s))

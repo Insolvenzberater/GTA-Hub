@@ -278,11 +278,13 @@ _ergebnis = None                # (ok, titel, text) des letzten Beitreten-Laufs
 # 1.1.36 (Wunsch 21.12.): Keine Einladung im Kanal -> anbieten, im Chat höflich nach einer zu fragen – die Mods sind
 # fast immer da und posten dann meist eine. In GTA: F10 nochmal = fragen. Per Knopf im Hub: Ja/Nein-Frage.
 # Englisch, weil der Server international ist. Höchstens alle FRAGE_PAUSE, damit es nie nach Spam aussieht.
-FRAGE_TEXT = "Hi! Could someone please post an invite to the current session? Thank you!"
-FRAGE_ZEIT = 12000              # ms: so lange heißt F10 nach „Keine Einladung“ „im Chat fragen“
+FRAGE_TEXT = "Can someone post an invite to the current session please?"   # 1.1.44: ohne „Hi“, klar gefragt
+FRAGE_ZEIT = 10000              # ms: so lange heißt F10 nach „Keine Einladung“ „im Chat fragen“ (Ring auf der Karte)
 FRAGE_PAUSE = 180000            # ms: frühestens dann wieder fragen
 EINLADUNG_WARTEN = 300000       # ms: nach dem Fragen so lange auf eine neue Einladung im Spiegel achten
 chat_senden = None              # vom Kanal-Spiegel gesetzt: (text) -> bool (im Hintergrund in den Kanal)
+chat_frei = None                # vom Kanal-Spiegel gesetzt: () -> bool (sendet gerade nichts)
+browser_beitreten = None        # vom Kanal-Spiegel gesetzt: (nachricht_id) -> "geklickt"/"drin"/… (1.1.44)
 einladung_fragen = None         # vom Hub gesetzt: () -> Ja/Nein-Frage im Hub (Beitreten per Knopf)
 frage_bis = 0.0                 # bis dahin: F10 = im Chat fragen
 gefragt_um = 0.0                # zuletzt im Chat gefragt
@@ -295,6 +297,21 @@ def frage_offen() -> bool:
 
 def schon_gefragt() -> bool:
     return bool(gefragt_um) and zeit.jetzt() - gefragt_um < FRAGE_PAUSE
+
+
+def frage_ablaufen(marke: float) -> None:
+    """1.1.44 (Wunsch 21.12.): Ring auf der Karte ist abgelaufen, F10 kam nicht -> Lobby-Beitritt abbrechen."""
+    global frage_bis
+    if not marke or frage_bis != marke or laeuft:
+        return                                   # inzwischen gefragt oder neu gestartet
+    frage_bis = 0.0
+    protokoll("Crew: F10 kam nicht nochmal – Lobby-Beitritt abgebrochen")
+    _setzen(ue("Lobby-Beitritt abgebrochen – keine Einladung im Kanal"), "warn")
+
+
+def fragen_moeglich() -> bool:
+    """1.1.44: Jetzt im Chat fragen ginge (vor der Animation prüfen, damit sie nie umsonst läuft)."""
+    return not schon_gefragt() and chat_senden is not None and not laeuft and (chat_frei is None or chat_frei())
 
 
 def einladung_erfragen() -> bool:
@@ -383,6 +400,13 @@ def _beitreten() -> None:
                        "und nochmal versuchen"), "warn", (ue("Nicht beigetreten"), ue("Kanal-Spiegel ist nicht bereit")))
             return
         art, nid, kid, liste = b
+        if not art and not _abbruch:
+            # 1.1.44 (Wunsch 21.12.: „zuverlässig finden“): vor „keine Einladung“ einmal nachlesen – frisch geladene
+            # Karten sind manchmal erst beim zweiten Blick fertig
+            protokoll("Crew: keine Einladung gefunden – lese zur Sicherheit noch einmal")
+            b2 = browser_einladung()
+            if b2 and b2[0]:
+                art, nid, kid, liste = b2
         if not art:
             if schon_gefragt():
                 _setzen(ue("Keine Einladung im Kanal – schon im Chat gefragt, warte auf eine"), "warn",
@@ -390,7 +414,7 @@ def _beitreten() -> None:
             elif _aus_gta:
                 fragen = "gta"
                 _setzen(ue("Keine Einladung im Kanal – warte, bis jemand eine postet"), "warn",
-                        (ue("Keine Einladung im Kanal"), ue("F10 nochmal: im Chat höflich nach einer fragen")))
+                        (ue("Keine Einladung im Kanal"), ue("F10 nochmal: im Chat nach einer Einladung fragen")))
             else:
                 fragen = "hub" if chat_senden is not None else ""
                 _setzen(ue("Keine Einladung im Kanal – warte, bis jemand eine postet"), "warn",
@@ -404,7 +428,10 @@ def _beitreten() -> None:
                 if i:
                     protokoll(f"Crew: probiere die {i + 1}. neueste Einladung")
                     _setzen(ue("Neueste Einladung ist zu – probiere eine ältere …"))
-                r = _gezielt(f"discord://-/channels/{m.group(1)}/{kid}/{nid}", vorher)
+                ziel = f"discord://-/channels/{m.group(1)}/{kid}/{nid}"
+                r = _im_browser(nid, vorher)     # 1.1.44: erst im versteckten Browser – Discord poppt nicht auf
+                if not r:
+                    r = _gezielt(ziel, vorher)
                 if r not in ("beendet", "abgelaufen") or _abbruch:
                     break
             # 1.1.36: nur zu/abgelaufene Einladungen = auch keine brauchbare -> ebenso fragen anbieten
@@ -412,7 +439,7 @@ def _beitreten() -> None:
                 if _aus_gta:
                     fragen = "gta"
                     _ergebnis = (False, _ergebnis[1] if _ergebnis else ue("Nicht beigetreten"),
-                                 ue("F10 nochmal: im Chat höflich nach einer fragen"))
+                                 ue("F10 nochmal: im Chat nach einer Einladung fragen"))
                 elif chat_senden is not None:
                     fragen = "hub"
     except Exception as e:                       # nie den Hub mitreißen
@@ -421,14 +448,14 @@ def _beitreten() -> None:
         laeuft = False
         erg = _ergebnis or (meldung_art == "ok", ue("Lobby beigetreten") if meldung_art == "ok"
                             else ue("Nicht beigetreten"), meldung)
+        if fragen == "gta":                      # vor der Karte: sie zeigt den ablaufenden Ring
+            frage_bis = zeit.jetzt() + FRAGE_ZEIT
         if beitreten_rueckmeldung:               # Wunsch 21.12.: Ergebnis wie beim Commenden als Karte über GTA
             try:
                 beitreten_rueckmeldung(*erg)
             except Exception as e:
                 protokoll(f"Crew: Rückmeldung ging nicht ({e!r})")
-        if fragen == "gta":
-            frage_bis = zeit.jetzt() + FRAGE_ZEIT
-        elif fragen == "hub" and einladung_fragen:
+        if fragen == "hub" and einladung_fragen:
             try:
                 einladung_fragen()
             except Exception as e:
@@ -469,6 +496,32 @@ class _Waechter:
         self._t.join(1)
         if self.h and not self.lassen:
             winapi.unsichtbar(self.h, False)
+
+
+def _im_browser(nid: str, vorher, versuch: int = 1) -> str:
+    """1.1.44 (Wunsch 21.12.: „warum nicht im versteckten Browser annehmen? Discord aufploppen ist doof, gerade wenn
+    man auf einem anderen Server Voice hat“): „Beitreten“ direkt im unsichtbaren Browser drücken – über die
+    Bedienungshilfe, ohne Fokus, ohne Maus, die Discord-App bleibt in Ruhe.
+    -> "geklickt" / "drin" / "" (Knopf dort nicht offen -> wie bisher über die App; die kennt den echten Stand)."""
+    if browser_beitreten is None:
+        return ""
+    _setzen(ue("Einladung gefunden – „Beitreten“ im versteckten Browser …"))
+    try:
+        r = browser_beitreten(nid, versuch)   # Versuch 2: als Mausklick an den Knopf statt Bedienungshilfe
+    except Exception as e:
+        protokoll(f"Crew: Beitreten im Browser ging nicht ({e!r}) – nehme die Discord-App")
+        return ""
+    if r == "drin":
+        _setzen(ue("Du bist schon in dieser Lobby („Beigetreten“)"), "ok",
+                (ue("Schon in der Lobby"), ue("„Beigetreten“ – du bist schon drin")))
+        return "drin"
+    if r != "geklickt":
+        protokoll(f"Crew: im Browser kein offenes „Beitreten“ ({r or 'nicht gefunden'}) – nehme die Discord-App")
+        return ""
+    protokoll(f"Crew: „Beitreten“ im versteckten Browser gedrückt (Versuch {versuch})")
+    _setzen(ue("„Beitreten“ geklickt – warte auf GTA …"), "ok")
+    _gta_bestaetigen(vorher, None, (lambda: _im_browser(nid, vorher, 2)) if versuch == 1 else None)
+    return "geklickt"
 
 
 def _gezielt(ziel: str, vorher, versuch: int = 1) -> str:

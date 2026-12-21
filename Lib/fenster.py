@@ -4976,7 +4976,7 @@ class Hub(QObject):
             if not self.gta_karte(False, ue("Nicht gefragt"), ue("Der Chat kann gerade nicht senden")):
                 self.info(ue("Im Chat fragen ging gerade nicht"), 3000)
             return
-        self.chat_overlay.ausstehend(crew.FRAGE_TEXT)     # gleich im Overlay zeigen, bis sie im Kanal steht
+        self.chat_overlay.fliegen(crew.FRAGE_TEXT)       # 1.1.44: tippt sich ins Feld und fliegt in den Chat
         crew._setzen(ue("Im Chat nach einer Einladung gefragt – kommt eine, meldet sich der Hub"))
         if not self.gta_karte(True, ue("Im Chat gefragt"), ue("Kommt eine Einladung, meldet sich der Hub")):
             self.info(ue("Im Chat gefragt – kommt eine Einladung, meldet sich der Hub"), 3500)
@@ -5007,17 +5007,23 @@ class Hub(QObject):
         self.fenster.aktualisieren()
 
     def beitreten_ergebnis(self, ok: bool, titel: str, text: str) -> None:
-        """1.1.31: wie commend_ergebnis, aber mit dem weichen Beitritts-Ton."""
-        self.commend_ergebnis(ok, titel, text, ton=klang.beitreten)
+        """1.1.31: wie commend_ergebnis, aber mit dem weichen Beitritts-Ton. 1.1.44: Bietet die Karte „F10 nochmal:
+        im Chat fragen“ an, läuft im Abzeichen ein Ring herunter; danach ist der Lobby-Beitritt abgebrochen."""
+        frist = 0.0
+        if crew.frage_offen():
+            marke = crew.frage_bis
+            frist = marke - zeit.jetzt()
+            QTimer.singleShot(int(frist) + 60, lambda: (crew.frage_ablaufen(marke), self.fenster.aktualisieren()))
+        self.commend_ergebnis(ok, titel, text, ton=klang.beitreten, frist=frist)
 
-    def commend_ergebnis(self, ok: bool, titel: str, text: str, ton=None) -> None:
+    def commend_ergebnis(self, ok: bool, titel: str, text: str, ton=None, frist: float = 0.0) -> None:
         """Commend fertig (F11 / Knopf): sanft-freudiger Ton bei Erfolg, sonst neutral – und eine Karte mit Rahmen
         über GTA (Wunsch 20.12.). Ist GTA minimiert oder zu, bleibt es beim Ton und der Meldung auf der Seite Crew."""
         (ton or klang.commend)(ok)
         g = winapi.gta_fenster()
         r = winapi.innen_rechteck(g) if g and not winapi.minimiert(g) else None
         if r and r[2] >= 400 and r[3] >= 300:
-            self.commend_karte.zeigen(r, ok, titel, text)
+            self.commend_karte.zeigen(r, ok, titel, text, frist)
         self.fenster.aktualisieren()
 
     def overlay_umschalten(self) -> None:
