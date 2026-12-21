@@ -1127,6 +1127,8 @@ EN.update({
     'GTA hat nicht reagiert – bitte selbst in Discord „Beitreten“ klicken': 'GTA did not react – please click “Join” in Discord yourself',
     'GTA hat nicht reagiert': 'GTA did not react',
     'EIGENE': 'YOUR OWN',
+    'WAV oder MP3 hierher ziehen': 'Drag a WAV or MP3 here',
+    'Hier loslassen': 'Drop here',
     'Liest in GTA die Spielerliste (Z), nimmt alle mit deiner Farbe und schickt /commend unsichtbar im gespiegelten Crew-Kanal':
         'Reads the player list in GTA (Z), takes everyone in your colour and sends /commend invisibly in the mirrored crew channel',
     'Schaltet das ganze Karten-Overlay an oder aus: die Webseite bei T, die angeheftete Minimap und den Karten-Browser im Hintergrund':

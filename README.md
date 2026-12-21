@@ -43,7 +43,7 @@ text that stays readable on any background.
 - **Sent = visible at once:** what you send via T shows right away at the bottom of the chat – faded with a small loading spinner – until it has really arrived in the channel. Then it becomes a normal message, in the right place in the history. If sending fails, it disappears again.
 - **Help requests in the chat:** messages like “LF3 coke”, “lf 1-2 weed” or “can we sell acid lab?” get a small amber
   “LF HELP” chip and a faint amber glow, plus their own sound (“Call”, choosable under 🔔 Sounds & pictures). Built-in sounds:
-  Drop, Crystal and Call (one dropdown per column) – add as many of your own WAV/MP3 sounds as you like, each column keeps its own.
+  Drop, Crystal and Call (one dropdown per column) – add as many of your own WAV/MP3 sounds as you like, each column keeps its own; you can also drag files from Explorer onto a column.
 - **Hints never at the mouse pointer:** with GTA in front a hint comes as a card over GTA (same style as the commend
   card), otherwise at the bottom of the hub window. Button explanations (hover) also show there instead of at the mouse.
 - **Pictures in the chat:** pictures someone posts show as a preview right in the chat – several in one message side by side, like Discord's grid (about 5 lines high, larger

@@ -174,8 +174,75 @@ class TonBlatt(_Blatt):
         self._laut = {}                                   # art -> Wert während des Ziehens
         self._scroll, self._ziel_scroll, self._flaechen = {}, {}, {}   # Bildlauf der eigenen Töne je Spalte
         self._offen = None                                # Art, deren Standard-Auswahl gerade aufgeklappt ist
+        self._spalten, self._ablage = {}, {}              # 1.1.32: art -> Spalte / Fläche „Eigene“ (Drag & Drop)
+        self._drop = None                                 # art, über der gerade Dateien gezogen werden
+        self.setAcceptDrops(True)
         self._scroll_uhr = QTimer(self)
         self._scroll_uhr.timeout.connect(self._scroll_tick)
+
+    # --- 1.1.32 (Wunsch 21.12.): WAV/MP3 aus dem Explorer direkt in eine Spalte ziehen ------------------------
+    @staticmethod
+    def _ton_dateien(e) -> list:
+        md = e.mimeData()
+        if not md.hasUrls():
+            return []
+        return [u.toLocalFile() for u in md.urls() if u.isLocalFile()
+                and os.path.splitext(u.toLocalFile())[1].lower() in klang.EIGEN_ENDUNGEN]
+
+    def _drop_spalte(self, pos):
+        if not self.ton_an():
+            return None
+        return next((art for art, r in self._spalten.items() if r.contains(pos)), None)
+
+    def dragEnterEvent(self, e) -> None:
+        if self._ton_dateien(e):
+            e.acceptProposedAction()
+            self._drop = self._drop_spalte(e.position())
+            self.update()
+        else:
+            e.ignore()
+
+    def dragMoveEvent(self, e) -> None:
+        art = self._drop_spalte(e.position()) if self._ton_dateien(e) else None
+        if art != self._drop:
+            self._drop = art
+            self.update()
+        if art:
+            e.acceptProposedAction()
+        else:
+            e.ignore()
+
+    def dragLeaveEvent(self, e) -> None:
+        self._drop = None
+        self.update()
+
+    def dropEvent(self, e) -> None:
+        art, self._drop = self._drop_spalte(e.position()), None
+        dateien = self._ton_dateien(e)
+        if not art or not dateien:
+            e.ignore()
+            self.update()
+            return
+        e.acceptProposedAction()
+        from .protokoll import protokoll
+        neu = ""
+        for d in dateien:
+            try:
+                neu = klang.eigen_hinzufuegen(d, art)
+                protokoll(f"Chat-Ton: eigener Ton hinzugefügt per Ziehen ({art}: {os.path.basename(d)})")
+            except Exception as ex:
+                protokoll(f"Chat-Ton: Datei ging nicht ({os.path.basename(d)}: {ex!r})")
+        if neu:                                           # den letzten gleich wählen und anspielen
+            self._ziel_scroll[art] = 1e9
+            self._scroll_uhr.start(16)
+            klang.wahl_setzen(art, neu)
+            klang.stumm_setzen(art, False)
+            klang.spielen(neu, art)
+            if self.nach_aenderung:
+                self.nach_aenderung()
+        self.activateWindow()
+        self.setFocus()
+        self.update()
 
     def keyPressEvent(self, e) -> None:
         if e.key() == Qt.Key.Key_Escape and self._offen:     # Esc: erst die Liste zu, dann die Karte
@@ -547,7 +614,7 @@ class TonBlatt(_Blatt):
             p.setFont(schrift(8.5 * s))
             p.setPen(QColor("#6F8580"))
             p.drawText(sicht, int(Qt.AlignmentFlag.AlignCenter),
-                       ue("Noch keine eigenen Töne") + "\n" + ue("WAV oder MP3 unten hinzufügen"))
+                       ue("Noch keine eigenen Töne") + "\n" + ue("WAV oder MP3 hierher ziehen"))
         else:
             p.save()
             p.setClipRect(sicht.adjusted(-1, -1, 1, 1))
@@ -570,6 +637,17 @@ class TonBlatt(_Blatt):
         y = sicht.bottom() + 8 * s
         self._ton_zeile(p, QRectF(x, y, w, zh), s, zh, art, klang.EIGEN, ue("＋  Eigenen Ton hinzufügen …"),
                         farbe, an, aus, jetzt, alle)
+        self._spalten[art] = QRectF(x - 6 * s, r.top(), w + 12 * s, y + zh + 8 * s - r.top())   # ganze Spalte
+        ablage = QRectF(x - 3 * s, sicht.top() - 3 * s, w + 6 * s, y + zh - sicht.top() + 6 * s)
+        if self._drop == art:                                # 1.1.32: Dateien werden über diese Spalte gezogen
+            p.setPen(QPen(_mit(farbe, 230), 1.6 * s, Qt.PenStyle.DashLine))
+            p.setBrush(QColor(4, 10, 12, 250) if NACHT else QColor(10, 13, 20, 250))
+            p.drawRoundedRect(ablage, 12 * s, 12 * s)
+            p.setBrush(_mit(farbe, 28))
+            p.drawRoundedRect(ablage, 12 * s, 12 * s)
+            p.setFont(schrift(9.5 * s, 700))
+            p.setPen(_mit(farbe, 255))
+            p.drawText(ablage, int(Qt.AlignmentFlag.AlignCenter), "＋\n" + ue("Hier loslassen"))
         if self._offen == art and an:                        # aufgeklappte Liste der Standard-Töne – liegt obenauf
             self._liste_malen(p, feld, s, zh, art, farbe, jetzt)
         p.restore()

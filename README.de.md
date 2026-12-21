@@ -44,7 +44,7 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 - **Abgeschickt = sofort zu sehen:** was du über T schickst, steht gleich unten im Chat – blass mit kleiner Ladeschnecke –, bis es wirklich im Kanal angekommen ist. Dann wird es zur normalen Nachricht, an der richtigen Stelle im Verlauf. Klappt das Senden nicht, verschwindet sie wieder.
 - **Helfer-Gesuche im Chat:** Nachrichten wie „LF3 coke“, „lf 1-2 weed“ oder „can we sell acid lab?“ bekommen einen
   kleinen bernsteinfarbenen Chip „SUCHT HILFE“ und einen leisen Schimmer, dazu einen eigenen Ton („Ruf“, unter 🔔 Töne & Bilder
-  wählbar). Eingebaut sind Tropfen, Kristall und Ruf (je Spalte ein Auswahlfeld) – eigene WAV/MP3-Töne lassen sich beliebig hinzufügen, jede Spalte hat ihre eigenen.
+  wählbar). Eingebaut sind Tropfen, Kristall und Ruf (je Spalte ein Auswahlfeld) – eigene WAV/MP3-Töne lassen sich beliebig hinzufügen, jede Spalte hat ihre eigenen; Dateien lassen sich auch aus dem Explorer auf eine Spalte ziehen.
 - **Hinweise nie am Mauszeiger:** mit GTA vorne kommt ein Hinweis als Karte über GTA (Stil der Commend-Karte), sonst
   unten im Hub-Fenster. Auch die Erklärungen der Knöpfe (Maus darüber) stehen dort statt an der Maus.
 - **Bilder im Chat:** gepostete Bilder erscheinen als Vorschau direkt im Chat – mehrere in einer Nachricht nebeneinander wie in Discords Raster (etwa 5 Zeilen hoch, mit T größer).

@@ -12,6 +12,7 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.parse
 import urllib.request
 import zipfile
 
@@ -65,6 +66,20 @@ def _holen(url: str, ziel=None):
         shutil.copyfileobj(r, ziel)
 
 
+def _ueber_seite() -> tuple:
+    """1.1.32: Ausweg ohne API (die erlaubt ohne Anmeldung nur 60 Anfragen/Stunde je Internetanschluss, dann
+    „HTTP Error 403: rate limit exceeded“). github.com/…/releases/latest leitet auf …/releases/tag/vX um – daraus
+    Tag und die ZIP-Adresse (Name wie bei jedem Release: GTA-Hub-X.zip). -> (tag, zip_url)"""
+    req = urllib.request.Request(SEITE, headers={"User-Agent": "GTA-Hub-Updater"}, method="HEAD")
+    with urllib.request.urlopen(req, timeout=ZEITLIMIT) as r:
+        ziel = r.geturl()
+    if "/releases/tag/" not in ziel:
+        raise ValueError("keine Release-Seite gefunden")
+    tag = urllib.parse.unquote(ziel.rsplit("/releases/tag/", 1)[1]).strip("/")
+    nr = tag.lstrip("vV")
+    return tag, f"https://github.com/{REPO}/releases/download/{tag}/GTA-Hub-{nr}.zip"
+
+
 def pruefen() -> str:
     """Neuesten Release nachsehen -> neuer Stand („aktuell“, „neu“, „fehler“, „git“)."""
     global stand, neueste, fehler, _zip_url, geprueft_um
@@ -73,10 +88,14 @@ def pruefen() -> str:
             return stand
         stand = "sucht"
     try:
-        d = json.loads(_holen(API).decode("utf-8"))
-        tag = d.get("tag_name", "")
-        url = next((a.get("browser_download_url", "") for a in d.get("assets", [])
-                    if a.get("name", "").lower().endswith(".zip")), "")
+        try:
+            d = json.loads(_holen(API).decode("utf-8"))
+            tag = d.get("tag_name", "")
+            url = next((a.get("browser_download_url", "") for a in d.get("assets", [])
+                        if a.get("name", "").lower().endswith(".zip")), "")
+        except Exception as ex_api:
+            tag, url = _ueber_seite()                        # API gesperrt/gestört: über die normale Seite
+            protokoll(f"Update: API ging nicht ({type(ex_api).__name__}: {str(ex_api)[:80]}) – über die Release-Seite")
         neueste, _zip_url, fehler = tag.lstrip("vV"), url, ""
         geprueft_um = time.time()
         if zahl(tag) <= zahl(VERSION):
