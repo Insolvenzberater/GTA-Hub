@@ -8,8 +8,11 @@ dunkles Glas, feine Ränder, Verlaufsrahmen Türkis → Blau bei Hover/Aktiv, we
 - Taste:     Tastenkappe (Hotkeys)
 - Navigation: Seitenleiste mit Symbol, aktivem Eintrag und leisen Aktivitätspunkten
 """
+import math
+
 from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import (QBrush, QColor, QFont, QFontMetricsF, QGradient, QLinearGradient, QPainter, QPainterPath,
+                           QRadialGradient,
                            QPen)
 from PySide6.QtWidgets import QWidget
 
@@ -1643,8 +1646,104 @@ class Griff(QWidget):
 KLEIN_RAND, KLEIN_RB, KLEIN_S = 0.06, 40, 0.085
 
 
+def _pol(o, r: float, a: float):
+    return QPointF(o.x() + r * math.cos(a), o.y() + r * math.sin(a))
+
+
+def _wirbel(p, c, w: float, n: int) -> None:
+    """Das Zeichen im Logo (Mitte c, Kachelbreite w, Bildgröße n)."""
+    klein, winzig = n < 72, n < 32
+    d, r1, bogen, enger = 0.2, 0.15, 280, 0.48
+    dick = 0.072 if winzig else 0.062 if klein else 0.048
+    tri, tri_dick, kern = 0.125, (0.05 if klein else 0.022), (0.045 if klein else 0.026)
+    # Haken nur als kurzer, scharfer Akzent (Wunsch: edel, „nicht zu fantasy“)
+    haken, haken_t, haken_b, haken_zurueck = (0.0 if winzig else 0.1 if klein else 0.1), 0.42, 0.2, 0.18
+
+    def kante(t):                                     # Radius der Locke und Klingenbreite bei t (0..1)
+        rho = w * r1 * (1 - enger * t ** 1.4)
+        tau = w * dick * (math.sin(math.pi * min(1.0, t ** 0.55)) ** 0.8) + w * 0.006 * (1 - t)
+        return rho, tau
+
+    arme = QPainterPath()
+    arme.setFillRule(Qt.FillRule.WindingFill)
+    kerne = []
+    for i in range(3):
+        th = math.radians(-90 + 120 * i)
+        o = _pol(c, w * d, th)
+        kerne.append(o)
+        e = _pol(c, w * tri, th - math.radians(60))     # aus dieser Dreiecksecke wächst die Locke
+        phi0 = math.atan2(e.y() - o.y(), e.x() - o.x())
+        aus, inn = [], []
+        for j in range(81):
+            t = j / 80
+            phi = phi0 + math.radians(bogen) * t
+            rho, tau = kante(t)
+            aus.append(_pol(o, rho + tau * 0.65, phi))
+            inn.append(_pol(o, rho - tau * 0.35, phi))
+        pf = QPainterPath(aus[0])
+        for q in aus[1:]:
+            pf.lineTo(q)
+        for q in reversed(inn):
+            pf.lineTo(q)
+        pf.closeSubpath()
+        arme.addPath(pf)
+        if haken:                                     # Widerhaken: massiv, breite Basis, Spitze nach hinten
+            pa = phi0 + math.radians(bogen) * haken_t
+            pb = phi0 + math.radians(bogen) * (haken_t + haken_b)
+            ra, _ta = kante(haken_t)
+            rb, _tb = kante(haken_t + haken_b)
+            ps = pa - (pb - pa) * haken_zurueck
+            spitze = _pol(o, ra + w * haken, ps)
+            hk = QPainterPath(_pol(o, ra, pa))                 # Basis auf der Mittellinie -> verwächst mit der Klinge
+            hk.quadTo(_pol(o, ra + w * haken * 0.55, pa - (pa - ps) * 0.15), spitze)        # Vorderkante, leicht gewölbt
+            hk.quadTo(_pol(o, (ra + rb) / 2 + w * haken * 0.28, (pa + pb) / 2 - (pb - pa) * 0.05),
+                      _pol(o, rb, pb))                                                      # Rücken hohl geschwungen
+            hk.closeSubpath()
+            arme.addPath(hk)
+    arme = arme.simplified()
+    ecken = [_pol(c, w * tri, math.radians(-150 + 120 * i)) for i in range(3)]
+    dreieck = QPainterPath(ecken[0])
+    for i in range(3):
+        a, b = ecken[i], ecken[(i + 1) % 3]
+        m = QPointF((a.x() + b.x()) / 2, (a.y() + b.y()) / 2)
+        dreieck.quadTo(QPointF(m.x() + (c.x() - m.x()) * 0.25, m.y() + (c.y() - m.y()) * 0.25), b)
+    g = QLinearGradient(QPointF(c.x() - w * 0.3, c.y() - w * 0.3), QPointF(c.x() + w * 0.3, c.y() + w * 0.3))
+    g.setColorAt(0, QColor("#E8FFF3"))
+    g.setColorAt(0.45, QColor("#6EE7A0"))
+    g.setColorAt(1, QColor("#1FB5A3"))
+    st = QPen(QBrush(g), w * tri_dick)
+    st.setJoinStyle(Qt.PenJoinStyle.MiterJoin)
+    p.setPen(st)
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawPath(dreieck)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QBrush(g))
+    p.drawPath(arme)
+    if not klein:                                     # feine Lichtkante auf den Klingen
+        p.setPen(QPen(QColor(255, 255, 255, 60), max(1.0, w / 260)))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawPath(arme)
+    for o in kerne:
+        rk = w * kern
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(6, 14, 12, 235))           # dunkle Fassung
+        p.drawEllipse(o, rk * (1.6 if klein else 2.1), rk * (1.6 if klein else 2.1))
+        if not winzig:
+            glow = QRadialGradient(o, rk * 3.2)
+            glow.setColorAt(0, QColor(110, 231, 160, 120))
+            glow.setColorAt(1, QColor(34, 211, 238, 0))
+            p.setBrush(QBrush(glow))
+            p.drawEllipse(o, rk * 3.2, rk * 3.2)
+        kg = QRadialGradient(QPointF(o.x() - rk * 0.3, o.y() - rk * 0.3), rk * 1.2)
+        kg.setColorAt(0, QColor("#FFFFFF"))
+        kg.setColorAt(0.45, QColor("#B9FFDD"))
+        kg.setColorAt(1, QColor("#2BD4B0"))
+        p.setBrush(QBrush(kg))
+        p.drawEllipse(o, rk, rk)
+
+
 def logo_bild(n: int, schein: bool = True):
-    """Das Hub-Logo (grünes V auf dunklem Glas mit Verlaufsrahmen) als quadratisches Bild n×n – für Titelleiste,
+    """Das Hub-Logo (grünes Dreier-Zeichen auf dunklem Glas mit Verlaufsrahmen) als quadratisches Bild n×n – für Titelleiste,
     Fenster-/Tray-Symbol, Setup und die .ico-Datei.
     1.1.41 (Wunsch 21.12.: „zu klobig, filigraner“): ganz als Vektor gezeichnet – feiner Haarlinien-Rahmen Mint ->
     Türkis, etwas weniger rund, schlankes V aus zwei Facetten (Mint / Türkis), nur ein Hauch Schein. Winzige Größen
@@ -1682,31 +1781,10 @@ def logo_bild(n: int, schein: bool = True):
         p.setBrush(Qt.BrushStyle.NoBrush)
         e = rb * 1.6
         p.drawRoundedRect(k.adjusted(e, e, -e, -e), rund - e, rund - e)
-    # V aus zwei Facetten: linker Arm Mint (hell), rechter Arm Türkis-Grün – schlank, unten spitz
-    c = k.center()
-    s = max(KLEIN_S, 1.6 / w) if klein else 0.075        # Strichstärke (Anteil der Breite), mind. 1,6 Bildpunkte
-    oben, unten, b = -0.235, 0.255, 0.255                # Höhe und halbe Spannweite
-    def pt(x, y):
-        return QPointF(c.x() + w * x, c.y() + w * y)
-    links = QPainterPath(pt(-b, oben))
-    for x, y in ((-b + s, oben), (0.0, unten - s * 1.75), (0.0, unten), (-s * 0.42, unten - s * 0.12)):
-        links.lineTo(pt(x, y))
-    links.closeSubpath()
-    rechts = QPainterPath(pt(b, oben))
-    for x, y in ((b - s, oben), (0.0, unten - s * 1.75), (0.0, unten), (s * 0.42, unten - s * 0.12)):
-        rechts.lineTo(pt(x, y))
-    rechts.closeSubpath()
-    p.setPen(Qt.PenStyle.NoPen)
-    lg = QLinearGradient(pt(0, oben), pt(0, unten))
-    lg.setColorAt(0, QColor("#E3FFF0"))
-    lg.setColorAt(1, QColor("#6EE7A0"))
-    p.setBrush(QBrush(lg))
-    p.drawPath(links)
-    rg2 = QLinearGradient(pt(0, oben), pt(0, unten))
-    rg2.setColorAt(0, QColor("#7DF0C8"))
-    rg2.setColorAt(1, QColor("#22B8A6"))
-    p.setBrush(QBrush(rg2))
-    p.drawPath(rechts)
+    # 1.1.45 (Wunsch 21.12.: „V ist lame – Kai'Sa-Dreieck, Pyke-Haken als Akzent, edel“): eigenes Zeichen – drei
+    # klingenartige Locken wachsen aus den Ecken eines feinen Dreiecks, je ein leuchtender Kern in einer dunklen
+    # Fassung, außen ein scharfer Widerhaken. Winzig (Taskleiste/Tray): kräftiger, ohne Haken und Schein.
+    _wirbel(p, QPointF(k.center().x(), k.center().y() + w * 0.045), w, n)
     p.end()
     return img
 
