@@ -868,12 +868,18 @@ class Leser:
                     kr2 = uia.CreateCacheRequest()
                     kr2.AddProperty(30005)
                     kr2.AddProperty(30001)
+                    kr2.AddProperty(30003)
                     kr2.TreeFilter = uia.RawViewCondition
                     alle = el.FindAllBuildCache(4, uia.CreateTrueCondition(), kr2)
                     for i in range(alle.Length if alle else 0):
                         x = alle.GetElement(i)
-                        nm, oy = str(x.CachedName or ""), x.CachedBoundingRectangle.top
+                        nm, xr = str(x.CachedName or ""), x.CachedBoundingRectangle
+                        oy = xr.top
                         if len(nm) < 60 and oy > r.top + 24 and NUR_DU.search(nm):   # nicht die Beschriftung des Ganzen
+                            unten = min(unten, oy - 4)
+                        # 1.1.59 (Wunsch 21.12.): Knopfzeile unter der Karte („Undo Commend“) nicht mit – die Karte reicht
+                        elif x.CachedControlType == T_KNOPF and oy > r.top + 24 and xr.bottom <= r.bottom + 2 \
+                                and xr.bottom - oy >= 28 and xr.right - xr.left >= 40:   # @Namen sind ~20 px
                             unten = min(unten, oy - 4)
                 karte_felder = [(r.left, r.top, r.right - r.left, unten - r.top)] if r and r.right - r.left >= 48 \
                     and unten - r.top >= 32 else []
