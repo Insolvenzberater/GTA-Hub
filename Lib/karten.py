@@ -104,12 +104,42 @@ def glas_flaeche(r: QRectF, name=None, hell: float = 0.0) -> QBrush:
         br = QBrush(_nacht_bild(int(r.width() + 1.999), int(r.height() + 1.999), hell, name))
         br.setTransform(QTransform.fromTranslate(r.left(), r.top()))
         return br
-    g = QLinearGradient(r.topLeft(), r.bottomRight())
-    c1, c2 = th["f1"], th["f2"]
-    g.setColorAt(0, QColor(min(255, int(c1[0] + 10 * hell)), min(255, int(c1[1] + 10 * hell)),
-                           min(255, int(c1[2] + 10 * hell)), 250))
-    g.setColorAt(1, QColor(c2[0], c2[1], c2[2], 250))
-    return QBrush(g)
+    from PySide6.QtGui import QTransform              # 1.1.18: als gedithertes Bild – keine Schlieren mehr
+    c1 = tuple(min(255, c + 10 * hell) for c in th["f1"])
+    br = QBrush(verlauf_bild(int(r.width() + 1.999), int(r.height() + 1.999), c1, th["f2"]))
+    br.setTransform(QTransform.fromTranslate(r.left(), r.top()))
+    return br
+
+
+_VERLAUF_CACHE = {}
+
+
+def verlauf_bild(w: int, h: int, c1, c2, senkrecht: float = 0.0):
+    """Schräger Verlauf (oben links -> unten rechts; senkrecht=1 -> oben -> unten) in Gleitkomma gerechnet und mit
+    unsichtbarem Rauschen auf 8 Bit gerundet: dunkle Verläufe ohne Stufen/Schlieren. Je Größe einmal gerechnet."""
+    w, h = max(1, int(w)), max(1, int(h))
+    key = (w, h, tuple(round(c, 1) for c in c1), tuple(c2), senkrecht)
+    img = _VERLAUF_CACHE.get(key)
+    if img is not None:
+        return img
+    import numpy as np
+    from PySide6.QtGui import QImage
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    dx, dy = (1.0 - senkrecht) * w, float(h)
+    s = np.clip((xx * dx + yy * dy) / (dx * dx + dy * dy) if dx or dy else xx * 0, 0, 1)
+    s = s * s * (3 - 2 * s)                                       # weich an beiden Enden
+    a, b = np.array(c1, np.float32), np.array(c2, np.float32)
+    farbe = a + (b - a) * s[..., None]
+    rng = np.random.default_rng(w * 7919 + h * 31)
+    farbe += rng.random((h, w, 1), dtype=np.float32) + rng.random((h, w, 1), dtype=np.float32) - 1.0
+    roh = np.empty((h, w, 4), np.uint8)
+    roh[..., :3] = np.clip(np.rint(farbe), 0, 255).astype(np.uint8)
+    roh[..., 3] = 252
+    img = QImage(roh.data, w, h, w * 4, QImage.Format.Format_RGBA8888).copy()
+    if len(_VERLAUF_CACHE) > 120:
+        _VERLAUF_CACHE.clear()
+    _VERLAUF_CACHE[key] = img
+    return img
 
 
 def glas(p: QPainter, r: QRectF, rund: float, hover: bool = False, aktiv: bool = False, akzent=None,
@@ -306,9 +336,9 @@ class Knopf(Text):
             c = qf(self._bg)
             aus = self._farbe and self._farbe[0] in (F.AUS, F.LEISE)          # ausgegraut: kein Hover
             hv = self._hover and not aus
-            if c.hsvSaturation() < 80 and THEMA == "nacht":   # OLED: schwarze Fläche, feiner grüner Rand statt grau
+            if (c.hsvSaturation() < 80 or c.value() < 30) and THEMA == "nacht":   # OLED: schwarze Fläche, feiner grüner Rand statt grau
                 p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(QColor(0, 0, 0, 255) if not hv else QColor(8, 20, 15, 255))
+                p.setBrush(QColor(2, 6, 4, 255) if not hv else QColor(8, 20, 15, 255))
                 p.drawRoundedRect(r, rund, rund)
                 p.setBrush(Qt.BrushStyle.NoBrush)
                 ra = 35 if aus else 120 if hv else 75
@@ -332,14 +362,38 @@ class Knopf(Text):
             else:                                         # Farbe: getönt wie der gewählte Ton in der Töne-Karte
                 b = heller(c, 0.28)
                 a1, a2 = (150, 70) if self._druck else (125, 62) if hv else (100, 48)
-                if THEMA == "nacht" and c.value() < 70 and c.hsvSaturation() >= 110:   # gewählte Felder deutlich
-                    b = QColor.fromHsv(c.hsvHue(), max(c.hsvSaturation(), 150), 165)
-                    a1, a2 = (175, 115) if self._druck else (165, 110) if hv else (140, 90)
+                gewaehlt = THEMA == "nacht" and c.value() < 70 and c.hsvSaturation() >= 110
                 if getattr(self, "kraeftig", False):          # 1.1.12: satt statt getönt (z. B. GTA schließen)
                     b = c
                     a1, a2 = (200, 160) if self._druck else (255, 215) if hv else (235, 185)
                 if aus:
                     a1, a2 = 40, 20
+                if getattr(self, "scharf", False) or gewaehlt:  # 1.1.18: dunkle Fläche, scharfer Rand (wie Versions-Plakette)
+                    rc = qf("F87171") if getattr(self, "scharf", False) else qf("6EE7A0")
+                    fl = QLinearGradient(r.topLeft(), r.bottomLeft())
+                    if getattr(self, "scharf", False):
+                        fl.setColorAt(0, QColor(46, 12, 16, 255) if hv else QColor(30, 8, 11, 255))
+                        fl.setColorAt(1, QColor(22, 5, 8, 255) if hv else QColor(14, 4, 6, 255))
+                    else:
+                        fl.setColorAt(0, QColor(14, 52, 38, 255) if hv else QColor(10, 40, 29, 255))
+                        fl.setColorAt(1, QColor(6, 26, 19, 255) if hv else QColor(4, 20, 14, 255))
+                    p.setPen(Qt.PenStyle.NoPen)
+                    p.setBrush(QBrush(fl))
+                    p.drawRoundedRect(r, rund, rund)
+                    if not aus:                               # feiner Schein innen an der Oberkante
+                        gl = QLinearGradient(r.topLeft(), r.bottomLeft())
+                        gl.setColorAt(0, qf(rc, 40 if hv else 26))
+                        gl.setColorAt(0.5, qf(rc, 0))
+                        p.setBrush(QBrush(gl))
+                        p.drawRoundedRect(r, rund, rund)
+                    p.setBrush(Qt.BrushStyle.NoBrush)
+                    p.setPen(QPen(qf(rc, 90 if aus else 255 if hv else 215), 1.2))
+                    p.drawRoundedRect(r, rund, rund)
+                    if getattr(self, "pfeil", False):
+                        chevron_unten(p, QPointF(self.width() - 18, self.height() / 2), 5, QColor(220, 228, 236, 200))
+                    p.end()
+                    super().paintEvent(e)
+                    return
                 g = QLinearGradient(r.topLeft(), r.topRight())
                 g.setColorAt(0, qf(b, a1))
                 g.setColorAt(1, qf(b, a2))

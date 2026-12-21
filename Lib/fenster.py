@@ -13,7 +13,7 @@ import threading
 import time
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QAction, QBrush, QColor, QFontMetricsF, QIcon, QLinearGradient, QPainter, QPen, QRadialGradient
+from PySide6.QtGui import QAction, QBrush, QColor, QFontMetricsF, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QRadialGradient
 from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QFrame, QInputDialog, QLabel, QLineEdit, QMenu, QProgressBar, QStyledItemDelegate,
                                QStyleOptionViewItem, QSystemTrayIcon, QTextBrowser, QWidget)
 
@@ -680,6 +680,18 @@ class VersionsPlakette(QWidget):
 CHAT_FARBEN = {"autor": F.TUERKIS, "zeit": F.LEISE, "text": F.TEXT, "antwort": F.GEDIMMT, "einladung": F.GELB}
 
 
+def _chat_flaeche(ziel, ox, oy, w, h) -> None:
+    """Fläche des Crew-Chats: fast schwarz mit sanftem Nachtgrün oben links, stufenlos (verlauf_bild)."""
+    from .karten import verlauf_bild
+    p = QPainter(ziel)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    pfad = QPainterPath()
+    pfad.addRoundedRect(QRectF(ox + 1, oy + 1, w - 2, h - 2), 13, 13)
+    p.setClipPath(pfad)
+    p.drawImage(int(ox), int(oy), verlauf_bild(w, h, (12, 28, 21), (3, 7, 5), 0.35))
+    p.end()
+
+
 class ChatAnsicht(QTextBrowser):
     """Gespiegelter Crew-Kanal auf der Seite Crew (nur lesen). Bleibt unten, solange du nicht hochgescrollt hast."""
 
@@ -691,6 +703,11 @@ class ChatAnsicht(QTextBrowser):
         self.setReadOnly(True)
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setStyleSheet(f"QTextBrowser {{ {chat_hintergrund()} color: #{F.TEXT}; padding: 8px; }}")
+
+    def paintEvent(self, e) -> None:
+        if AKZENT_WAHL == "nacht":                        # 1.1.18: Verlauf als gedithertes Bild – keine Schlieren
+            _chat_flaeche(self.viewport(), -self.viewport().x(), -self.viewport().y(), self.width(), self.height())
+        super().paintEvent(e)
 
     def setzen(self, inhalt: str) -> None:
         sb = self.verticalScrollBar()
@@ -709,6 +726,7 @@ class StatusKarte(QWidget):
         self.setGeometry(int(x), int(y), int(w), int(h))
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setStyleSheet(f"StatusKarte {{ {chat_hintergrund()} }}")
+        self._nacht = AKZENT_WAHL == "nacht"
         self.symbol = QLabel(self)
         self.symbol.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.symbol.setFont(schrift(22))
@@ -736,6 +754,11 @@ class StatusKarte(QWidget):
         self.balken.setGeometry(rand + b // 6, hh // 2 + 16, b - b // 3, 6)
         self.unter.setGeometry(rand, hh // 2 + 32, b, 60)
         self._stand = None
+
+    def paintEvent(self, e) -> None:
+        if self._nacht:
+            _chat_flaeche(self, 0, 0, self.width(), self.height())
+        super().paintEvent(e)
 
     def setzen(self, symbol: str, text: str, unter: str, farbe: str, laeuft: bool) -> None:
         st = (symbol, text, unter, farbe, laeuft)
@@ -3745,8 +3768,10 @@ class HubFenster(QWidget):
         self.gta_status.setzen(("●  " + ue("läuft")) if laeuft else ue("aus"))
         self.gta_status.farbe(F.GRUEN if laeuft else F.LEISE)
         self.gta_an.farbe(F.AUS if laeuft else F.WEISS, F.BG2 if laeuft else F.BTN_START)
-        self.gta_zu.kraeftig = laeuft                     # 1.1.12: richtig rot, solange GTA läuft
-        self.gta_zu.farbe(F.WEISS if laeuft else F.AUS, ("9F2B33" if AKZENT_WAHL == "nacht" else "DC2626") if laeuft
+        ist_nacht = AKZENT_WAHL == "nacht"
+        self.gta_zu.kraeftig = laeuft and not ist_nacht       # 1.1.18 Nachtgrün: dunkel mit scharfem rotem Rand
+        self.gta_zu.scharf = laeuft and ist_nacht
+        self.gta_zu.farbe(("FCA5A5" if ist_nacht else F.WEISS) if laeuft else F.AUS, ("9F2B33" if ist_nacht else "DC2626") if laeuft
                           else F.BG2)                     # 1.1.15: tiefes Weinrot statt grellem Rot
         mini = self.hub.gta_minimieren_geht() == ""
         self.gta_min.farbe(F.TEXT if mini else F.AUS, F.BTN_NORM if mini else F.BG2)

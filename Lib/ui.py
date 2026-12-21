@@ -57,7 +57,7 @@ def _akzent() -> str:
 
 AKZENT_WAHL = _akzent()
 if AKZENT_WAHL == "nacht":                     # Nachtgrün: neutrales Tiefschwarz mit Grünstich statt Blaustich
-    F.BG, F.BG2, F.LINIE, F.AKTIV = "000000", "070B0A", "111915", "17211D"   # OLED: echtes Schwarz
+    F.BG, F.BG2, F.LINIE, F.AKTIV = "030806", "07100C", "121C17", "17231E"   # 1.1.18: Schwarz mit Hauch Grün
     F.BTN_NORM = "1A2421"
     # 1.1.14: Akzente auf Nachtgrün statt Hellblau/Türkis/Braun (Warnfarben Orange/Rot/Gelb bleiben)
     F.TUERKIS, F.TUERKIS_BG = "5EEAB0", "0E2A20"
@@ -131,8 +131,7 @@ GRUND_STIL += ("QLineEdit:disabled { color: #3E4844; background: #050807; border
 def chat_hintergrund() -> str:
     """1.1.12: Fläche des Crew-Chats im Hub – bei Nachtgrün fast schwarz mit sanftem Verlauf und feinem Rand."""
     if AKZENT_WAHL == "nacht":
-        return ("background: qlineargradient(x1:0, y1:0, x2:0.35, y2:1, stop:0 #06110D, stop:0.35 #030806, "
-                "stop:1 #000000); border: 1px solid rgba(110, 231, 160, 45); border-radius: 14px;")
+        return "background: transparent; border: 1px solid rgba(110, 231, 160, 60); border-radius: 14px;"
     return f"background: #{F.BG2}; border: none; border-radius: 6px;"
 
 
