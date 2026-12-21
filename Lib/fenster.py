@@ -957,15 +957,6 @@ class HubFenster(QWidget):
            None, ("debug", "Debug", "🛠️"), ("einstellungen", "Einstellungen", "⚙️"))
     NAV_ZU = {"cashflow": "skripte", "arena": "skripte", "antisave": "skripte"}   # Unterseiten -> Eintrag
 
-    def paintEvent(self, e) -> None:
-        if AKZENT_WAHL != "nacht":
-            return super().paintEvent(e)
-        from .karten import hintergrund_bild          # 1.1.19: glatter Nachtgrün-Verlauf hinter allem
-        p = QPainter(self)
-        p.drawImage(0, 0, hintergrund_bild(self.width(), self.height()))
-        p.fillRect(0, 0, 184, self.height(), QColor(0, 0, 0, 70))      # Seitenleiste eine Spur dunkler
-        p.end()
-
     def _rahmen_stil(self) -> None:
         """Ohne Windows-Rahmen: trotzdem Minimieren über die Taskleiste, Win+Pfeiltasten und runde Ecken (Win 11)."""
         try:

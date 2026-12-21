@@ -57,7 +57,7 @@ def _akzent() -> str:
 
 AKZENT_WAHL = _akzent()
 if AKZENT_WAHL == "nacht":                     # Nachtgrün: neutrales Tiefschwarz mit Grünstich statt Blaustich
-    F.BG, F.BG2, F.LINIE, F.AKTIV = "030806", "07100C", "121C17", "17231E"   # 1.1.18: Schwarz mit Hauch Grün
+    F.BG, F.BG2, F.LINIE, F.AKTIV = "000000", "070B0A", "111915", "17211D"   # OLED: echtes Schwarz
     F.BTN_NORM = "1A2421"
     # 1.1.14: Akzente auf Nachtgrün statt Hellblau/Türkis/Braun (Warnfarben Orange/Rot/Gelb bleiben)
     F.TUERKIS, F.TUERKIS_BG = "5EEAB0", "0E2A20"
