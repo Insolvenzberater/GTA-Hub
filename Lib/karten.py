@@ -52,8 +52,10 @@ def heller(c: QColor, f: float) -> QColor:
     return QColor(int(c.red() * (1 - f)), int(c.green() * (1 - f)), int(c.blue() * (1 - f)), c.alpha())
 
 
-def verlauf_rahmen(r: QRectF, a1: int = 220, a2: int = 160, name=None) -> QBrush:
+def verlauf_rahmen(r: QRectF, a1: int = 220, a2: int = 160, name=None, einfarbig: bool = False) -> QBrush:
     th = thema(name)
+    if einfarbig and (name or THEMA) == "nacht":       # 1.1.22: Kacheln nebeneinander – ein ruhiges Grün, kein Verlauf
+        return QBrush(qf(th["r1"], int((a1 + a2) / 2 * 0.78)))
     if (name or THEMA) == "nacht":                    # 1.1.19: senkrecht – Nachbar-Kanten haben auf gleicher Höhe
         g = QLinearGradient(r.left(), r.top(), r.left(), r.bottom())   # dieselbe Farbe, nichts beißt sich
         g.setColorAt(0, qf(th["r1"], a1))
@@ -180,7 +182,7 @@ def verlauf_bild(w: int, h: int, c1, c2, senkrecht: float = 0.0):
 
 
 def glas(p: QPainter, r: QRectF, rund: float, hover: bool = False, aktiv: bool = False, akzent=None,
-         name=None) -> None:
+         name=None, verlauf: bool = False) -> None:
     """1.1.8: Glas wie die Konto-Karte – Verlaufsfläche, Verlaufsrahmen (Hover/Aktiv kräftiger)."""
     p.setPen(Qt.PenStyle.NoPen)
     p.setBrush(glas_flaeche(r, name, 1.0 if hover else 0.0))
@@ -189,10 +191,11 @@ def glas(p: QPainter, r: QRectF, rund: float, hover: bool = False, aktiv: bool =
     if aktiv and akzent is not None:
         p.setPen(QPen(qf(akzent, 220), 1.5))
     elif aktiv:
-        p.setPen(QPen(verlauf_rahmen(r, 240, 190, name), 1.6))
+        p.setPen(QPen(verlauf_rahmen(r, 240, 190, name, not verlauf and name is None), 1.6))
     else:
         ra = thema(name).get("rahmen", (115, 55, 165, 100))
-        p.setPen(QPen(verlauf_rahmen(r, ra[2] if hover else ra[0], ra[3] if hover else ra[1], name),
+        p.setPen(QPen(verlauf_rahmen(r, ra[2] if hover else ra[0], ra[3] if hover else ra[1], name,
+                                     not verlauf and name is None),
                       thema(name).get("rahmen_breite", 1.2)))      # 1.1.16: Nachtgrün mit dem Rand der Konto-Karte
     p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), rund, rund)
     glanz_malen(p, r, rund, name)
@@ -264,7 +267,7 @@ def tafel_glas(p: QPainter, r: QRectF, rund: float = 16, rahmen: float = 1.6) ->
     p.setBrush(glas_flaeche(r))
     p.drawRoundedRect(r, rund, rund)
     p.setBrush(Qt.BrushStyle.NoBrush)
-    p.setPen(QPen(verlauf_rahmen(r, 200, 140), rahmen))
+    p.setPen(QPen(verlauf_rahmen(r, 200, 140, einfarbig=True), rahmen))
     p.drawRoundedRect(r, rund, rund)
     glanz_malen(p, r, rund)
 
@@ -453,6 +456,7 @@ class Karte(QWidget):
         self.setGeometry(int(x), int(y), int(w), int(h))
         self.titel, self.symbol, self.akzent, self.klickbar, self.rund = titel, symbol, akzent, klickbar, rund
         self.thema = None                                  # None = Hub-Thema, sonst „gruen“/„blau“ fest
+        self.verlauf = False                               # 1.1.22: Verlaufsrand nur für Einzelstücke (GTA-Box)
         self.rechts = ""                                   # kleiner Text rechts im Kopf (z. B. „läuft“)
         self.rechts_farbe = F.GEDIMMT
         self.aktiv = False
@@ -533,7 +537,7 @@ class Karte(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
         glas(p, QRectF(self.rect()).adjusted(1, 1, -1, -1), self.rund, self._hover, self.aktiv,
-             self.akzent if self.aktiv and self.thema is None else None, self.thema)
+             self.akzent if self.aktiv and self.thema is None else None, self.thema, self.verlauf)
         self.malen_kopf(p)
         self.malen_inhalt(p)
         p.end()

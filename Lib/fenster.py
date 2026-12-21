@@ -990,6 +990,7 @@ class HubFenster(QWidget):
         # GTA: starten / schließen / Fenster-Modus – als eine Karte
         gy = HOEHE - 258
         self.gta_karte = Karte(self, 12, gy, 160, 142, rund=12)
+        self.gta_karte.verlauf = True
         beschriften(self.gta_karte, 12, 9, 60, None, "GTA", groesse=7, gewicht=700, fg=F.LEISE)
         self.gta_status = beschriften(self.gta_karte, 60, 8, 88, None, "", groesse=8, gewicht=700, fg=F.LEISE,
                                       ausrichtung="rechts")
