@@ -128,11 +128,11 @@ $f.Add_Paint({ param($s, $e)
 })
 
 # Titelleiste zum Ziehen, mit – und ✕
-$leiste = New-Object GlattesPanel; $leiste.SetBounds(1, 1, 558, 38); $leiste.BackColor = [System.Drawing.Color]::Transparent
+$leiste = New-Object GlattesPanel; $leiste.SetBounds(1, 1, 558, 28); $leiste.BackColor = [System.Drawing.Color]::Transparent
 $leiste.Add_MouseDown({ if ($_.Button -eq "Left") { [HubFenster]::Ziehen($f.Handle) } })
 $f.Controls.Add($leiste)
 function Titelknopf($text, $x, $hoverFarbe, $aktion) {
-    $k = New-Object System.Windows.Forms.Label; $k.Text = $text; $k.SetBounds($x, 0, 44, 38)
+    $k = New-Object System.Windows.Forms.Label; $k.Text = $text; $k.SetBounds($x, 0, 44, 28)
     $k.TextAlign = "MiddleCenter"; $k.ForeColor = $DIM; $k.Font = New-Object System.Drawing.Font("Segoe UI", 11)
     $k.Cursor = "Hand"; $k.BackColor = [System.Drawing.Color]::Transparent
     $k.Add_MouseEnter({ $this.BackColor = $hoverFarbe; $this.ForeColor = $TXT }.GetNewClosure())
@@ -150,10 +150,13 @@ $logo.Add_MouseDown({ [HubFenster]::Ziehen($f.Handle) }); $f.Controls.Add($logo)
 $titel = New-Object System.Windows.Forms.Label
 $titel.Text = "GTA HUB"; $titel.Font = New-Object System.Drawing.Font("Segoe UI", 19, [System.Drawing.FontStyle]::Bold)
 $titel.ForeColor = $TXT; $titel.BackColor = [System.Drawing.Color]::Transparent
-$titel.SetBounds(94, 28, 400, 38); $titel.Add_MouseDown({ [HubFenster]::Ziehen($f.Handle) }); $f.Controls.Add($titel)
+$titel.SetBounds(94, 28, 360, 38); $titel.Add_MouseDown({ [HubFenster]::Ziehen($f.Handle) }); $f.Controls.Add($titel)
 $unter = New-Object System.Windows.Forms.Label
 $unter.ForeColor = $DIM; $unter.BackColor = [System.Drawing.Color]::Transparent
 $unter.SetBounds(96, 64, 420, 22); $f.Controls.Add($unter)
+# Die Ziehleiste oben ist durchsichtig, malt aber Schwarz – sie darf nie über Logo und Titel liegen (sonst fehlt
+# deren Oberkante). In WinForms liegt das zuerst Hinzugefügte oben, darum Logo und Titel ausdrücklich nach vorne.
+$logo.BringToFront(); $titel.BringToFront(); $unter.BringToFront()
 
 # Auswahl-Knöpfe im Hub-Stil: gewählt = tiefes Smaragd mit grünem Rand
 function Stil($k) {
