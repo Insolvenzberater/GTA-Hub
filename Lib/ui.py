@@ -457,9 +457,7 @@ class MonitorAnsicht(QWidget):
         if fr:
             p.setPen(QPen(QColor("#" + F.BLAU), 2))
             p.setBrush(QColor("#" + F.BLAU_BG))
-            p.drawRoundedRect(fr, 3, 3)
-            leiste = QRectF(fr.x(), fr.y(), fr.width(), min(fr.height(), max(8.0, 31 * f)))
-            p.fillRect(leiste.adjusted(1, 1, -1, 0), QColor("#" + F.BTN_BLAU))
+            p.drawRoundedRect(fr.adjusted(1, 1, -1, -1), 6, 6)     # 1.1.72: ohne Titelleiste, rund wie die Monitore
             p.setPen(QColor("#" + F.BLAU_HELL))
             p.setFont(schrift(8, 700))
             p.drawText(fr, Qt.AlignmentFlag.AlignCenter, "GTA\n1024 × 768")
