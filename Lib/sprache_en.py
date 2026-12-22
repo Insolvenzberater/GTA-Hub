@@ -1704,7 +1704,7 @@ EN.update({
     'Job bewertet: Like (Enter)': 'Job rated: Like (Enter)',
     'Kanal gespeichert': 'Channel saved',
     'Kanal gespeichert – Spiegeln ist jetzt an': 'Channel saved – mirroring is on now',
-    'AN DICH': 'TO YOU',
+    'ANTWORT AN DICH': 'REPLY TO YOU',
     'Keine offene Einladung im Kanal – warte, bis jemand eine postet': 'No open invite in the channel – wait until someone posts one',
     'Keine offene Einladung': 'No open invite',
     'Warte, bis jemand eine postet': 'Wait until someone posts one',

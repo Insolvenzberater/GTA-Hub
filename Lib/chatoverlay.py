@@ -14,6 +14,7 @@ Das Overlay klickt sonst durch; die Eingabe nimmt den Fokus nur zum Tippen und g
 """
 from ctypes import wintypes
 import math
+import re
 import time
 import threading
 import unicodedata
@@ -87,7 +88,7 @@ def autor_farbe(name: str) -> str:
 def folgt(a: dict, b: dict) -> bool:
     """b hängt an a: gleicher Name direkt hintereinander, b ist keine Antwort, keine Einladungszeile dabei."""
     an = (a.get("autor") or "").strip()
-    return bool(an) and an == (b.get("autor") or "").strip() and not b.get("antwort") \
+    return bool(an) and an == (b.get("autor") or "").strip() and not b.get("antwort") and not kanal.antwort_an_mich(a) \
         and not nur_einladung(a) and not nur_einladung(b)
 
 
@@ -241,6 +242,43 @@ def pille_malen(p: QPainter, r: QRectF, f1: str, f2: str, alpha: int = 235, rand
     p.drawRoundedRect(r, r.height() / 2, r.height() / 2)
 
 
+KARTE_DICH = (TUERKIS, "9D86F0", "E0559F")        # 1.1.77: Verlauf der Karte „Antwort an dich“ = Rahmen des Eingabefelds
+
+
+def dich_karte_malen(p: QPainter, r: QRectF, s: float) -> None:
+    """Glaskarte hinter einer Antwort an dich: dunkles Glas, feiner Verlaufsrahmen, leiser Schein außen und von links."""
+    rund = 10 * s
+    rr = r.adjusted(1.5 * s, 1.5 * s, -1.5 * s, -1.5 * s)
+
+    def verlauf(alpha: tuple) -> QLinearGradient:
+        g = QLinearGradient(rr.left(), rr.top(), rr.right(), rr.bottom())
+        for ort, farbe, a in zip((0, 0.5, 1), KARTE_DICH, alpha):
+            g.setColorAt(ort, farbe_a(farbe, a))
+        return g
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    for dick, a in ((5.5, 20), (3.2, 38)):                       # Schein nach außen
+        p.setPen(QPen(QBrush(verlauf((a, a, a))), dick * s))
+        p.drawRoundedRect(rr, rund, rund)
+    glas = QLinearGradient(0, rr.top(), 0, rr.bottom())
+    glas.setColorAt(0, QColor(30, 30, 46, 236))
+    glas.setColorAt(1, QColor(13, 14, 23, 242))
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QBrush(glas))
+    p.drawRoundedRect(rr, rund, rund)
+    p.setBrush(QBrush(verlauf((44, 20, 26))))                    # Hauch Farbe im Glas
+    p.drawRoundedRect(rr, rund, rund)
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.setPen(QPen(QBrush(verlauf((250, 235, 225))), max(1.2, 1.4 * s)))
+    p.drawRoundedRect(rr, rund, rund)
+    innen = rr.adjusted(1.8 * s, 1.8 * s, -1.8 * s, -1.8 * s)    # feine Lichtkante, oben am hellsten
+    licht = QLinearGradient(0, innen.top(), 0, innen.bottom())
+    licht.setColorAt(0, QColor(255, 255, 255, 46))
+    licht.setColorAt(0.45, QColor(255, 255, 255, 6))
+    licht.setColorAt(1, QColor(255, 255, 255, 12))
+    p.setPen(QPen(QBrush(licht), 1.0))
+    p.drawRoundedRect(innen, rund - 1.8 * s, rund - 1.8 * s)
+
+
 def erw_pille_malen(p: QPainter, r: QRectF, tt, s: float) -> None:
     """@Erwähnung (Wunsch 20.12.: „wie die Commend-Karte“ – die mag er): deckendes dunkles Glas, oben ein Hauch heller,
     Rahmen mit Farbverlauf Blau -> Türkis, leiser Farbschein von links; Schrift klar ohne Kontur.
@@ -389,6 +427,7 @@ class ChatOverlay(_Zeiger, QWidget):
     TASTE_TAKT = 75              # ms: gehaltene Taste wandert höchstens so oft, solange nichts gleitet
     KANTE_WEICH = 34             # px (× Skalierung): oben/unten blenden Nachrichten so weich aus statt abzureißen
     OBEN_OFFEN = 13              # % der GTA-Höhe: mit T ragt der Chat bis hier hinauf (sonst „oben“ = 26 %)
+    KARTE_LUFT = 7               # Karte „Antwort an dich“: Luft oben/unten (× Maßstab)
     ZITAT_BREITE = 0.92          # Antwort-Zitat / Name höchstens so breit (Anteil)
     KANTE_ZEIT = 200             # ms: breitere Nachricht kommt -> linke Kante schnellt in dieser Zeit hin und steht
     PUNKT_PULS = 4000            # eingeklappt (F7): so lange pulsiert der Punkt nach einer neuen Nachricht
@@ -1057,23 +1096,25 @@ class ChatOverlay(_Zeiger, QWidget):
             abstand = 2 * s
         y = abstand
         an_dich = kanal.antwort_an_mich(n)
-        if n.get("antwort") and an_dich:
-            # 1.1.56 (Wunsch 21.12.): Antwort auf DEINE Nachricht – vorne ein blauer Chip „AN DICH“ (wie die
-            # @Erwähnungen), dahinter, was von dir zitiert wird; dazu ein leiser blauer Schimmer hinter der Nachricht
-            fk, fm_c = QFontMetricsF(f["klein"]), QFontMetricsF(f["chip"])
-            ct = "↪  " + ue("AN DICH")
-            cb, chh = fm_c.horizontalAdvance(ct) + 14 * s, fm_c.height() + 3 * s
-            zeile_h = max(fk.height(), chh)
+        karte = bool(n.get("antwort") and an_dich)
+        if karte:
+            # 1.1.77 (Wunsch 22.12.: „noch edler, nicht so ähnlich wie das Gelbe“): eigene Glaskarte mit Verlaufsrahmen
+            # wie das Eingabefeld – Titel im Verlauf, dahinter leise, was von dir zitiert wird
+            y += self.KARTE_LUFT * s
+            fk, fm_c = QFontMetricsF(f["klein"]), QFontMetricsF(f["kopf"])
+            zeile_h = max(fk.height(), fm_c.height())
             mitte_z = y + zeile_h / 2
-            cr = QRectF(links, mitte_z - chh / 2, cb, chh)
-            teile.append(("chip", cr, ERWAEHNUNG_GRUND, _T(cr.left() + 7 * s, mitte_z + (fm_c.ascent() - fm_c.descent()) / 2,
-                                                           ct, f["chip"], "FFFFFF")))
+            kopf = _T(links, mitte_z + (fm_c.ascent() - fm_c.descent()) / 2, "↩ " + ue("ANTWORT AN DICH"), f["kopf"],
+                      KARTE_DICH[0], verlauf=KARTE_DICH[1])
+            teile.append(("t", kopf))
             zitat = (n["antwort"].split(" ", 1) + [""])[1].strip()
             if zitat:
-                rest_b = breite * self.ZITAT_BREITE - cb - 8 * s
-                t = fk.elidedText(emojis.ersetzen(zitat), Qt.TextElideMode.ElideRight, max(20 * s, rest_b))
-                teile.append(("t", _T(cr.right() + 8 * s, mitte_z + (fk.ascent() - fk.descent()) / 2, t, f["klein"], "C9D6EA")))
-            y += zeile_h + 3 * s
+                xs = links + kopf.breite + 9 * s
+                teile.append(("strich", QRectF(xs, mitte_z - fk.height() * 0.32, max(1.0, 1.2 * s), fk.height() * 0.64)))
+                t = fk.elidedText(emojis.ersetzen(zitat), Qt.TextElideMode.ElideRight,
+                                  max(20 * s, breite * self.ZITAT_BREITE - (xs - links) - 9 * s))
+                teile.append(("t", _T(xs + 9 * s, mitte_z + (fk.ascent() - fk.descent()) / 2, t, f["klein"], "AFBACB")))
+            y += zeile_h + 4 * s
         elif n.get("antwort"):
             fk = QFontMetricsF(f["klein"])
             # Wunsch 18.12.: Zitat nicht bis zum Rand – rechts bleibt Platz (dort sitzt beim Auswählen „↩ ANTWORTEN“)
@@ -1213,15 +1254,21 @@ class ChatOverlay(_Zeiger, QWidget):
                 y += fme.ascent()
                 teile.append(("t", _T(links, y, tb, fe, "9AA3AF")))
                 y += fme.descent() + 1 * s
+        if karte:
+            y += self.KARTE_LUFT * s
         h = math.ceil(y + 2 * s)
         inhalt = max([t[1].x + t[1].breite for t in teile if t[0] == "t"]
                      + [t[1].right() for t in teile if t[0] in ("bild", "erw", "foto")], default=links) + 4 * s
         oben = 0.0 if folge else abstand + 1 * s
         unten = float(h) if weiter else h - 1 * s
-        teile.insert(0, ("schiene", QRectF(links - 11 * s, oben, 3 * s, max(4 * s, unten - oben)), farbe, folge, weiter))
-        if gesuch or an_dich:                            # ganz leiser Schimmer hinter der Nachricht (bernstein / blau)
-            teile.insert(0, ("gesuch", QRectF(links - 6 * s, oben - 1 * s, breite + 4 * s, max(6 * s, h - oben)),
-                             ERWAEHNUNG_GRUND if an_dich else GESUCH))
+        if karte:                                        # Karte so breit wie ihr Inhalt, nie über den Chat hinaus
+            rechts = min(self.width() - 2 * s, max(inhalt + 8 * s, links + 0.45 * breite))
+            teile.insert(0, ("karte", QRectF(links - 12 * s, oben - 1 * s, rechts - links + 12 * s, h - oben)))
+            inhalt = rechts
+        else:
+            teile.insert(0, ("schiene", QRectF(links - 11 * s, oben, 3 * s, max(4 * s, unten - oben)), farbe, folge, weiter))
+        if gesuch and not karte:                         # ganz leiser Schimmer hinter der Nachricht (bernstein)
+            teile.insert(0, ("gesuch", QRectF(links - 6 * s, oben - 1 * s, breite + 4 * s, max(6 * s, h - oben)), GESUCH))
         return {"key": schluessel(n), "n": n, "h": h, "teile": teile, "farbe": farbe,
                 "waehlbar": bool(autor and n.get("id")), "y": 0, "einladung": False, "folge": folge, "inhalt": inhalt}
 
@@ -1662,14 +1709,17 @@ class ChatOverlay(_Zeiger, QWidget):
             elif t[0] == "erw":                                    # @Erwähnung: Chip wie „EINLADUNG“
                 erw_pille_malen(q, t[1], t[2], self._s)
             elif t[0] == "gesuch":
-                fs = t[2] if len(t) > 2 else GESUCH
                 gg = QLinearGradient(t[1].left(), 0, t[1].right(), 0)
-                gg.setColorAt(0, farbe_a(fs, 52 if fs != GESUCH else 46))
-                gg.setColorAt(0.55, farbe_a(fs, 18 if fs != GESUCH else 16))
-                gg.setColorAt(1, farbe_a(fs, 0))
+                gg.setColorAt(0, farbe_a(t[2], 46))
+                gg.setColorAt(0.55, farbe_a(t[2], 16))
+                gg.setColorAt(1, farbe_a(t[2], 0))
                 q.setPen(Qt.PenStyle.NoPen)
                 q.setBrush(QBrush(gg))
                 q.drawRoundedRect(t[1], 8 * self._s, 8 * self._s)
+            elif t[0] == "karte":
+                dich_karte_malen(q, t[1], self._s)
+            elif t[0] == "strich":
+                q.fillRect(t[1], farbe_a(KARTE_DICH[1], 150))
             elif t[0] == "chip":
                 pille_malen(q, t[1], t[2], hell(t[2], 0.35).name()[1:], 230)
                 tt = t[3]
@@ -1814,6 +1864,120 @@ class _EingabeFeld(QLineEdit):
     def __init__(self, eltern, tasten):
         super().__init__(eltern)
         self._tasten = tasten
+        self._s, self._ab, self._pre, self._an, self._anker = 1.0, 0.0, "", True, 0
+        self._takt = QTimer(self)                        # Schreibmarke blinkt; beim Tippen bleibt sie an
+        self._takt.setInterval(530)
+        self._takt.timeout.connect(self._blinken)
+        self.cursorPositionChanged.connect(lambda *_a: self._wach())
+        self.textChanged.connect(lambda _t: self._wach())
+
+    # --- 1.1.77 (Wunsch 22.12.): Schrift genau wie im Chat – gleiche Größe, Kontur und Schatten, @Namen hellblau -----
+    def _blinken(self) -> None:
+        self._an = not self._an
+        self.update()
+
+    def _wach(self) -> None:
+        self._an = True
+        if self.isVisible():
+            self._takt.start()
+        self.update()
+
+    def showEvent(self, e) -> None:
+        super().showEvent(e)
+        self._wach()
+
+    def hideEvent(self, e) -> None:
+        super().hideEvent(e)
+        self._takt.stop()
+
+    def inputMethodEvent(self, e) -> None:               # Akzente/IME: noch nicht fertiges Zeichen mitzeichnen
+        super().inputMethodEvent(e)
+        self._pre = e.preeditString()
+        self.update()
+
+    def _stuecke(self, text: str, y: float = 0.0) -> list:
+        """[(Anfang, _T)] nebeneinander ab x = 0: Text weiß, @Namen hellblau, Emojis farbig."""
+        erg, i, x = [], 0, 0.0
+        for teil in re.split(r"(@[^\s@]+)", text):
+            for w, emo in _teile(teil):
+                t = _T(0, y, w, self.font(), ERWAEHNUNG if teil.startswith("@") else WEISS, emoji=emo)
+                erg.append((i, x, t))
+                i, x = i + len(w), x + t.breite
+        return erg
+
+    def _x_bei(self, stuecke: list, i: int) -> float:
+        """Abstand vom Textanfang bis vor das i-te Zeichen."""
+        for a, x, t in reversed(stuecke):
+            if i >= a:
+                n = i - a
+                return x + (t.breite if n >= len(t.text) else 0.0 if n <= 0 else
+                            t.breite * n / len(t.text) if t.emoji else QFontMetricsF(t.font).horizontalAdvance(t.text[:n]))
+        return 0.0
+
+    def _zeichen_bei(self, px: float) -> int:
+        """Mausstelle -> Python-Index."""
+        text, st = self.text(), self._stuecke(self.text())
+        ziel = px + self._ab - 3 * self._s               # 3 × Maßstab = Rand links (wie beim Zeichnen)
+        return min(range(len(text) + 1), key=lambda i: abs(self._x_bei(st, i) - ziel))
+
+    def mousePressEvent(self, e) -> None:
+        if e.button() != Qt.MouseButton.LeftButton:
+            super().mousePressEvent(e)
+            return
+        self._anker = _qt_index(self.text(), self._zeichen_bei(e.position().x()))
+        self.setCursorPosition(self._anker)
+
+    def mouseMoveEvent(self, e) -> None:
+        if e.buttons() & Qt.MouseButton.LeftButton:
+            ziel = _qt_index(self.text(), self._zeichen_bei(e.position().x()))
+            self.setSelection(self._anker, ziel - self._anker)
+
+    def paintEvent(self, e) -> None:
+        s = self._s
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+        fm = QFontMetricsF(self.font())
+        b, mitte = self.width(), self.height() / 2
+        base = mitte + (fm.ascent() - fm.descent()) / 2
+        text, c = self.text(), _py_index(self.text(), self.cursorPosition())
+        voll = text[:c] + self._pre + text[c:]
+        c += len(self._pre)
+        st = self._stuecke(voll, base)
+        ende = (st[-1][1] + st[-1][2].breite) if st else 0.0
+        cx = self._x_bei(st, c)
+        # langer Text: so verschieben, dass die Schreibmarke zu sehen ist
+        rand = 3 * s
+        self._ab = min(self._ab, max(0.0, ende - b + 2 * rand), cx)
+        self._ab = max(self._ab, cx - b + 2 * rand, 0.0)
+        p.translate(rand - self._ab, 0)
+        if self.hasSelectedText():
+            von = _py_index(text, self.selectionStart())
+            x0, x1 = self._x_bei(st, von), self._x_bei(st, von + len(self.selectedText()))
+            r = QRectF(x0 - 1 * s, mitte - fm.height() / 2, x1 - x0 + 2 * s, fm.height())
+            g = QLinearGradient(r.left(), 0, r.right(), 0)
+            g.setColorAt(0, farbe_a(TUERKIS, 110))
+            g.setColorAt(1, farbe_a("9D86F0", 130))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QBrush(g))
+            p.drawRoundedRect(r, 4 * s, 4 * s)
+        if not voll:
+            text_malen(p, _T(0, base, fm.elidedText(self.placeholderText(), Qt.TextElideMode.ElideRight, b - 2 * rand),
+                             self.font(), "98A2B3"), s, 0.8)
+        for _a, x, t in st:
+            if x + t.breite >= self._ab - rand and x <= self._ab + b:     # nur, was zu sehen ist
+                p.save()
+                p.translate(round(x), 0)
+                text_malen(p, t, s)
+                p.restore()
+        if self._an and self.hasFocus() and not self.hasSelectedText():
+            g = QLinearGradient(0, mitte - fm.height() * 0.42, 0, mitte + fm.height() * 0.42)
+            g.setColorAt(0, QColor("#" + TUERKIS))
+            g.setColorAt(1, QColor("#9D86F0"))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QBrush(g))
+            p.drawRoundedRect(QRectF(round(cx) - 0.2 * s, mitte - fm.height() * 0.42, max(1.6, 1.8 * s), fm.height() * 0.84), s, s)
+        p.end()
 
     def event(self, e) -> bool:
         from PySide6.QtCore import QEvent
@@ -1924,7 +2088,7 @@ class ChatFlug(QWidget):
                 p.setPen(QPen(QColor(255, 255, 255, int(70 * blitz)), 4.0 * s))
                 p.setBrush(Qt.BrushStyle.NoBrush)
                 p.drawRoundedRect(r.adjusted(-1.5 * s, -1.5 * s, 1.5 * s, 1.5 * s), r.height() / 2, r.height() / 2)
-        f = gta_schrift(16 * s)
+        f = gta_schrift(17 * s)                           # 1.1.77: Schrift wie im Chat und im Eingabefeld
         fm = QFontMetricsF(f)
         platz = r.width() - 32 * s
         voll = fm.elidedText(self.text, Qt.TextElideMode.ElideRight, platz)
@@ -1933,9 +2097,10 @@ class ChatFlug(QWidget):
             n = len(voll) if t >= t_enter else int(len(voll) * max(0.0, (t - t_tipp) / self.TIPPEN))
             sicht = voll[:n]
             p.setOpacity(fa)
-            schrift(p, r.left() + 16 * s, base, sicht, f, "FFFFFF")
+            if sicht:
+                text_malen(p, _T(r.left() + 15.5 * s, base, sicht, f, WEISS), s)
             if t < t_enter and int(t / 260) % 2 == 0 or t < t_tipp + self.TIPPEN:
-                cx = r.left() + 16 * s + fm.horizontalAdvance(sicht) + 1.5 * s
+                cx = r.left() + 15.5 * s + fm.horizontalAdvance(sicht) + 1.5 * s
                 p.setPen(QPen(QColor(255, 255, 255, 200), max(1.0, 1.6 * s)))
                 p.drawLine(QPointF(cx, r.center().y() - fm.ascent() * 0.62), QPointF(cx, r.center().y() + fm.ascent() * 0.62))
         else:                                             # abgeschickt: als Pille nach oben in den Verlauf
@@ -1956,7 +2121,7 @@ class ChatFlug(QWidget):
             p.setPen(QPen(QBrush(rp), 1.4 * s))
             p.setBrush(QBrush(gp))
             p.drawRoundedRect(pr, ph / 2, ph / 2)
-            schrift(p, pr.left() + 14 * s, pr.center().y() + (fm.ascent() - fm.descent()) / 2, voll, f, "FFFFFF")
+            text_malen(p, _T(pr.left() + 14 * s, pr.center().y() + (fm.ascent() - fm.descent()) / 2, voll, f, WEISS), s)
         p.end()
 
 
@@ -2004,14 +2169,7 @@ class ChatEingabe(_Zeiger, QWidget):
         self._fh = round(36 * s)                 # Wunsch 18.12.: Feld schlanker, passt zur Chat-Schrift
         hoch = self._kz + self._fh + round(4 * s)
         self.setGeometry(x, min(y + h + round(4 * s), r[1] + r[3] - hoch - 4), w, hoch)
-        self.feld.setGeometry(round(16 * s), self._kz + round(3 * s), w - round(32 * s), self._fh - round(6 * s))
-        self.feld.setFont(gta_schrift(16 * s))
-        self.feld.setStyleSheet("QLineEdit { background: transparent; border: none; color: #FFFFFF; "
-                                "selection-background-color: #6D28D9; }")
-        pal = self.feld.palette()
-        pal.setColor(pal.ColorRole.PlaceholderText, QColor(205, 210, 222, 120))
-        self.feld.setPalette(pal)
-        self.feld.setPlaceholderText(ue("Nachricht an # {1}", kanal.daten["kanal"] or "…"))
+        self.stil()
         self.feld.clear()
         self.antwort, self._vorschlaege, self._zyklus = None, [], None
         if self.overlay:
@@ -2025,6 +2183,15 @@ class ChatEingabe(_Zeiger, QWidget):
         self._wache.start()
         if self.rad:
             self.rad(True)
+
+    def stil(self) -> None:
+        """Lage und Schrift des Felds – dieselbe Schrift und Größe wie der Text im Chat (1.1.77)."""
+        s = self._s
+        self.feld.setGeometry(round(14 * s), self._kz + round(3 * s), self.width() - round(28 * s), self._fh - round(6 * s))
+        self.feld._s = s
+        self.feld.setFont(gta_schrift(17 * s))
+        self.feld.setStyleSheet("QLineEdit { background: transparent; border: none; padding: 0; }")
+        self.feld.setPlaceholderText(ue("Nachricht an # {1}", kanal.daten["kanal"] or "…"))
 
     def _zu(self) -> None:
         self.ist_offen = False
