@@ -445,7 +445,13 @@ def _ziel_daten(d: dict) -> None:
     if d["kanal"] and not gleicher_kanal(d["kanal"], kanalname()):
         kanalname_setzen(d["kanal"])
     neu = False
+    weg = {n["id"] for n in d["nachrichten"] if n.get("weg")}    # 1.1.81: überflüssige Bot-Nachrichten (botfilter)
+    if weg:
+        d = dict(d, nachrichten=[n for n in d["nachrichten"] if n["id"] not in weg])
     with _lock:
+        for k in weg:
+            if _archiv.pop(k, None):
+                neu = True
         if d.get("kanal_id", "") != _archiv_kanal:
             _archiv.clear()
             _archiv_kanal = d.get("kanal_id", "")

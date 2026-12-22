@@ -1151,7 +1151,7 @@ class ChatOverlay(_Zeiger, QWidget):
         ft = QFontMetricsF(f["text"])
         zeilen_n = 0
         letzte = None                                    # (x hinter dem letzten Wort, Grundlinie) – für „(bearbeitet)“
-        fotos = emojis.anhang_pfade(n.get("id", "")) if n.get("bilder") and emojis.an() else []
+        fotos = emojis.anhang_pfade(n.get("id", ""), bool(n.get("karte")), True) if n.get("bilder") and emojis.an() else []
         foto = fotos[0] if fotos else ""
         texte_n = list(n.get("text") or [])
         if foto:                                         # Bild da: der Platzhalter „📎 Anhang“ entfällt

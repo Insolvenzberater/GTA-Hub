@@ -26,6 +26,7 @@ from _ctypes import COMError
 
 from Lib import emojis, smileys, winapi, zeit
 from Lib.protokoll import protokoll
+from Module import botfilter
 
 CHROMIUM = {"brave.exe": "Brave", "chrome.exe": "Chrome", "msedge.exe": "Edge", "vivaldi.exe": "Vivaldi",
             "opera.exe": "Opera", "launcher.exe": "Opera", "chromium.exe": "Chromium", "thorium.exe": "Thorium",
@@ -683,9 +684,19 @@ def nachricht(li: Knoten, knopf_arten: dict, texte: dict, vorher: str = "") -> d
         # GTA-Einladung (die hat oben schon ihre Zeile bekommen) – so wird keine halb geladene Karte zum Bild.
         elif text == [texte["anhang"]] and sum(1 for k in zubehoer.alle() if k.typ == T_TEXT and k.name) >= 2:
             erg["bilder"], erg["karte"] = 1, True
+    # 1.1.81: Bot-Aushänge erkennen (botfilter entscheidet, was der Chat davon nicht zeigt)
+    if zubehoer or inhalt:
+        texte_n = [k.name for k in zubehoer.alle() if k.typ == T_TEXT and k.name] if zubehoer else []
+        if botfilter.ist_sitzung(texte_n):
+            erg["sitzung"] = True
+        elif autor_k and any(k.typ == T_BILD and "," not in k.name and botfilter.APP.search(k.name) for k in autor_k.alle()):
+            abdruck = botfilter.abdruck(texte_n + text)
+            if abdruck and not any(t.startswith("🎮") for t in text):
+                erg["aushang"] = abdruck
     return erg
 
 
+KARTE_WARTEN = 2500                          # ms: so lange darf ein Bild in einer Bot-Karte noch nachkommen
 BILD_NAMEN = {"Bild", "Image", "Afbeelding", "Imagen", "Immagine"}
 def _rand_weg(bgra, rand: int = 6):
     """1.1.55: leeren Hintergrund rechts und unten abschneiden (Farbe wie in der Ecke unten rechts)."""
@@ -767,7 +778,8 @@ class Leser:
         self.ich = ""                            # eigener Discord-Name (Benutzerbereich unten links)
         self.emoji_zuletzt = -10 ** 9            # wann zuletzt Server-Smileys abfotografiert wurden
         self.anhang_zuletzt = -10 ** 9           # wann zuletzt Bilder in Nachrichten abfotografiert wurden
-        self.foto_fertig = {}                    # Nachricht -> Zahl ihrer Bilder beim Foto (kleine Symbole zählen mit)
+        self.foto_fertig = {}                    # Nachricht -> (Zahl ihrer Bilder beim Foto, ganze Karte?)
+        self.karte_seit = {}                     # Nachricht -> wann zuerst als Karte ohne Bild gelesen
         self.rollen_erlaubt = lambda: not gezeigt   # darf fürs Foto gerade gerollt werden? (kanal.py setzt mehr)
 
     def _suchen(self, uia, root) -> None:
@@ -844,6 +856,7 @@ class Leser:
                                     and all(a != m["autor"] for _e, a in ohne_farbe):
                                 ohne_farbe.append((el, m["autor"]))
                     erg["nachrichten"] = erg["nachrichten"][-max_n:]
+                    botfilter.markieren(erg["nachrichten"])
                     if ohne_farbe:
                         self._farben_lesen(h, ohne_farbe)
                     self._smileys_pruefen(uia, h, erg["nachrichten"])
@@ -888,9 +901,15 @@ class Leser:
         """Nachrichten mit Bild ohne Foto? Höchstens alle 1,5 s die sichtbaren abfotografieren (jedes nur einmal)."""
         if not emojis.an() or zeit.jetzt() - self.anhang_zuletzt < 1500:
             return
-        offen = [n for n in nachrichten[-25:] if n.get("bilder") and n.get("id", "").isdigit()
-                 and len(emojis.anhang_pfade(n["id"])) < min(n["bilder"], emojis.ANHANG_PRO_NACHRICHT)
-                 and self.foto_fertig.get(n["id"]) != n["bilder"] and emojis.anhang_versuchen(n["id"])]
+        offen = [n for n in nachrichten[-25:] if n.get("bilder") and n.get("id", "").isdigit() and not n.get("weg")
+                 and len(emojis.anhang_pfade(n["id"], bool(n.get("karte")))) < min(n["bilder"], emojis.ANHANG_PRO_NACHRICHT)
+                 and self.foto_fertig.get(n["id"]) != (n["bilder"], bool(n.get("karte"))) and emojis.anhang_versuchen(n["id"])]
+        # 1.1.81: Karte mit Bild darin – solange das Bild lädt, sieht sie wie eine reine Karte aus. Darum kurz warten,
+        # sonst hängt es vom Moment des Lesens ab, ob die Karte oder das Bild im Chat landet.
+        for n in offen:
+            if n.get("karte"):
+                self.karte_seit.setdefault(n["id"], zeit.jetzt())
+        offen = [n for n in offen if not n.get("karte") or zeit.jetzt() - self.karte_seit[n["id"]] >= KARTE_WARTEN]
         if not offen:
             return
         self.anhang_zuletzt = zeit.jetzt()
@@ -1084,9 +1103,9 @@ class Leser:
                               f"sichtbar {lr.right - lr.left}×{lr.bottom - lr.top}, {'gerollt' if gerollt else 'im Fenster'})")
                 continue
             for nr, st in enumerate(stuecke, 1):         # erst alle geladen, dann alle ablegen (nie halb)
-                if emojis.anhang_speichern(n["id"], st, nr):
+                if emojis.anhang_speichern(n["id"], st, nr, bool(n.get("karte"))):
                     neu += 1
-            self.foto_fertig[n["id"]] = n["bilder"]
+            self.foto_fertig[n["id"]] = (n["bilder"], bool(n.get("karte")))
         if neu:
             protokoll(f"Bilder: {neu} Bild(er) aus dem Chat abfotografiert")
 

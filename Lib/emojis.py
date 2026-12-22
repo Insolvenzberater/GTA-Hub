@@ -457,7 +457,9 @@ ANHANG_PAUSE = 12000                     # ms: … ab dem 7. Mal mit so viel Abs
 ANHANG_PRO_NACHRICHT = 4                 # Wunsch 20.12.: mehrere Bilder einer Nachricht (wie Discords Raster)
 
 
-def _anhang_datei(nid: str, nr: int = 1) -> str:
+def _anhang_datei(nid: str, nr: int = 1, karte: bool = False) -> str:
+    if karte:                            # 1.1.81: eigener Name – kommt das Bild der Karte noch, ersetzt es das Kartenfoto
+        return os.path.join(ANHAENGE, f"{nid}-karte.png")
     return os.path.join(ANHAENGE, f"{nid}.png" if nr <= 1 else f"{nid}-{nr}.png")
 
 
@@ -466,16 +468,22 @@ def anhang_pfad(nid: str) -> str:
     return p if p and os.path.isfile(p) else ""
 
 
-def anhang_pfade(nid: str) -> list:
-    """Alle abgelegten Bilder einer Nachricht, in Discords Reihenfolge."""
+def anhang_pfade(nid: str, karte: bool = False, ersatz: bool = False) -> list:
+    """Alle abgelegten Bilder einer Nachricht, in Discords Reihenfolge. karte = das Foto der ganzen Bot-Karte;
+    ersatz = fehlt das Gewünschte (noch), das andere nehmen (fürs Zeigen)."""
     if not nid or not str(nid).isdigit():
         return []
+    if karte:
+        p = _anhang_datei(nid, karte=True)
+        return [p] if os.path.isfile(p) else anhang_pfade(nid) if ersatz else []
     erg = []
     for nr in range(1, ANHANG_PRO_NACHRICHT + 1):
         p = _anhang_datei(nid, nr)
         if not os.path.isfile(p):
             break
         erg.append(p)
+    if not erg and ersatz:
+        return anhang_pfade(nid, True)
     return erg
 
 
@@ -499,7 +507,7 @@ def anhang_geladen(bgra) -> bool:
     return klein.size > 0 and float(klein.std()) > 9.0
 
 
-def anhang_speichern(nid: str, bgra, nr: int = 1) -> bool:
+def anhang_speichern(nid: str, bgra, nr: int = 1, karte: bool = False) -> bool:
     global stand
     import numpy as np
     import cv2
@@ -515,7 +523,7 @@ def anhang_speichern(nid: str, bgra, nr: int = 1) -> bool:
         return False
     with _lock:
         os.makedirs(ANHAENGE, exist_ok=True)
-        with open(_anhang_datei(nid, nr), "wb") as fh:
+        with open(_anhang_datei(nid, nr, karte), "wb") as fh:
             fh.write(daten.tobytes())
         stand += 1
     _aufraeumen()
