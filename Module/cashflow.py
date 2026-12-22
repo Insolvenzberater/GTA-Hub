@@ -174,8 +174,8 @@ def _sperren(leise: bool = False) -> None:
 
 def _nach_eingaben() -> None:
     """Run/Anti-AFK fertig (Tastatur): Sperre weg, GTA minimiert (wie Raustabben) – der Fokus geht zurück
-    ans Fenster von vorher, sonst an den Desktop. GTA läuft weiter, im Hintergrund stumm. Liegt GTA im
-    Fenster auf dem 2. Monitor (gtafenster), bleibt es dort sichtbar – nur der Fokus geht zurück.
+    ans Fenster von vorher, sonst an den Desktop. GTA läuft weiter, im Hintergrund stumm. 1.1.62
+    (Wunsch 22.12.): auch im Fenstermodus (gtafenster) – GTA ist nur zu sehen, solange Tasten kommen.
     Pausiert oder gestoppt: GTA bleibt, wie es ist (dann gehört es dir)."""
     global _vorher
     zurueck, _vorher = _vorher, 0
@@ -183,11 +183,7 @@ def _nach_eingaben() -> None:
     if gestartet and not pausiert and not hochfahren and not einmal and vorne_bleiben():
         return                           # Anti-AFK über 90 s: GTA bleibt vorne und behält den Fokus
     if gestartet and not pausiert and not hochfahren and not einmal:   # Einmal: GTA bleibt vorne (deins)
-        from Module import gtafenster
-        if gtafenster.verschoben():
-            winapi.gta_passiv(zurueck)       # liegt auf dem 2. Monitor -> nur den Fokus zurückgeben
-        else:
-            winapi.gta_wegpacken(zurueck)
+        winapi.gta_wegpacken(zurueck)
 
 
 def esc_abbruch() -> None:

@@ -123,8 +123,8 @@ Der Controller-Modus (Cashflow über einen virtuellen Xbox-Controller statt der 
 
 - **Cashflow** (braucht GTA+): schickt alle 50 Minuten Personal los, leert Safes und verhindert den AFK-Kick.
   Leere Safes und beschäftigtes Personal erkennt der Hub per Texterkennung und überspringt sie. GTA kommt nur
-  für einen Durchgang nach vorne und ist dazwischen minimiert und stumm – oder läuft mit „Fenster beim AFK“
-  klein auf dem zweiten Monitor. „Einmal einsammeln“ macht einen Durchgang und erinnert, wenn es wieder fällig
+  für einen Durchgang nach vorne und ist dazwischen minimiert und stumm – mit „Fenster beim AFK“ erscheint es
+  dabei nur klein auf dem zweiten Monitor. „Einmal einsammeln“ macht einen Durchgang und erinnert, wenn es wieder fällig
   ist. Startet GTA bei Bedarf selbst und nach einem Absturz neu.
 - **Arena-Grind:** Arena War mit 2–3 Konten, läuft im Hub mit, gespeicherte Spielerliste.
 - **Anti-Save:** eine Firewall-Regel hält GTA vom Speicher-Server fern, damit du ein Heist-Finale wiederholen

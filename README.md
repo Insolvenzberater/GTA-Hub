@@ -121,8 +121,8 @@ and Anti-Save are filed there as work in progress (“WIP”), but you can still
 
 - **Cashflow** (needs GTA+): every 50 minutes it sends out your staff, empties the safes and prevents the AFK
   kick. Empty safes and busy staff are spotted with text recognition and skipped. GTA only comes to the front
-  for a run and is minimized and muted in between – or, with *Window while AFK*, runs small on your second
-  monitor. *Collect once* does one run and reminds you when it's due again. Starts GTA when needed and restarts
+  for a run and is minimized and muted in between – with *Window while AFK* it only shows up small on your
+  second monitor. *Collect once* does one run and reminds you when it's due again. Starts GTA when needed and restarts
   it after a crash.
 - **Arena Grind:** Arena War with 2–3 accounts, runs inside the hub, saved player list.
 - **Anti-Save:** a firewall rule keeps GTA away from the save server so you can replay a heist finale. Steps and
