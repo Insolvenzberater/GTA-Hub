@@ -23,22 +23,21 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 - **Schreiben mit T:** ↑/↓ wählt eine Nachricht zum Antworten (echte Discord-Antwort), @ + Tab ergänzt Namen,
   Erwähnungen leuchten blau, Enter schickt ab. Hinter dem Chat liegt dabei eine leichte dunkle Fläche.
 - **Zurückblättern:** ↑, Bild↑ oder das Mausrad holen ältere Nachrichten, ganz oben lädt Discord nach.
-- **Unabhängig von deiner Discord-App:** gelesen wird aus deinem Standardbrowser (Brave, Chrome, Edge, Opera,
-  Vivaldi), unsichtbar und mit eigenem Discord-Profil. Dein normales Browser-Profil bleibt unberührt, und in
-  der Discord-App kannst du machen, was du willst. Läuft GTA nicht, pausiert der Spiegel und spart Strom.
-  Ein Klick auf „Quelle“ öffnet eine Auswahl: Automatisch (Standardbrowser), jeder installierte Chromium-Browser
-  oder die Discord-App. Firefox geht nicht; ein anderer Browser heißt einmal neu bei Discord anmelden.
+- **In zwei Klicks eingerichtet:** „Jetzt einrichten“ öffnet ein Discord-Fenster, dort meldest du dich an (am einfachsten
+  per QR-Code) und klickst deinen Crew-Kanal an, dann „Diesen Kanal nehmen“ – fertig. Weitere Kanäle kommen per Link dazu.
+- **Läuft unsichtbar im Hintergrund:** in der Discord-App kannst du dabei machen, was du willst. Den passenden Browser
+  dafür sucht sich der Hub selbst (Windows bringt Edge mit) und nutzt ein eigenes Profil – dein normales bleibt
+  unberührt. Läuft GTA nicht, ruht der Chat und spart Strom.
 - **Kein Bot, kein Discord-Token:** der Hub liest wie ein Screenreader (Windows-Bedienungshilfen) und tippt wie du.
 
 ### 🤝 Crew-Lobby beitreten und Commends
 
 <p align="center"><img src="docs/de-crew.png" width="760" alt="Seite Overlay"></p>
 
-- **Crew-Lobby beitreten:** ein Klick – der Kanal-Spiegel findet die neueste GTA-Einladung unsichtbar im Browser,
-  drückt dort „Beitreten“ und bestätigt danach die Beitrittsfrage in GTA. Ist keine offen, bietet er an, im Chat nach
-  einer zu fragen. Mit Quelle „Discord-App“ läuft der Beitritt stattdessen über die App. Nichts kommt nach vorne, deine Maus
-  bleibt, wo sie ist. Ist GTA zu, holt der Klick den Spiegel aus der Pause (die Einladung startet GTA). Braucht den
-  Kanal-Spiegel.
+- **Crew-Lobby beitreten:** ein Klick oder F10 – der Hub drückt „Beitreten“ an der neuesten offenen GTA-Einladung in
+  deiner Discord-App und bestätigt danach die Beitrittsfrage in GTA. Discord kommt dabei nicht nach vorne, deine Maus
+  bleibt, wo sie ist, und danach steht die App wieder im vorigen Kanal. Ist keine Einladung offen, bietet er an, im Chat
+  nach einer zu fragen. Ist GTA zu, startet es über die Einladung. Braucht die Discord-App.
 - **Chat-Töne:** über GTA ein sehr leiser Tropfen bei neuen Nachrichten und zwei klare Kristall-Glocken, wenn dich
   jemand erwähnt oder dir antwortet – in Stereo mit kleinem Raumhall. Eigene Nachrichten klingen nicht. Auf der Seite Overlay öffnet „🔔 Töne & Bilder“ eine Karte direkt im Hub: Töne und Server-Smileys/Bilder an- und ausschalten, und für neue Nachrichten, Erwähnungen und Helfer-Gesuche nebeneinander den Ton wählen – Klick wählt und spielt vor, ▶ spielt nur vor. Zur Wahl: Tropfen, Kristall und Ruf im Auswahlfeld sowie eigene WAV/MP3-Töne je Spalte (bleiben nur bei dir); stumm schaltet der Schalter oben in jeder Spalte. Über jeder Spalte stellt ein Regler die Lautstärke ein (beim Loslassen spielt der Ton zur Probe).
 - **Abgeschickt = sofort zu sehen:** was du über T schickst, steht gleich unten im Chat – blass mit kleiner Ladeschnecke –, bis es wirklich im Kanal angekommen ist. Dann wird es zur normalen Nachricht, an der richtigen Stelle im Verlauf. Klappt das Senden nicht, verschwindet sie wieder.
@@ -142,7 +141,8 @@ Der Controller-Modus (Cashflow über einen virtuellen Xbox-Controller statt der 
 - Für den Controller-Modus: der Treiber **ViGEmBus** – der Installer liegt in `Lib/`, der Hub bietet ihn an
 - Texterkennung (Safes, Personal, Crew, Autos): die in Windows eingebaute OCR mit der Sprache Deutsch – bei
   deutschem Windows schon da. Gemacht für GTA auf Deutsch.
-- Für den Crew-Chat: ein Browser auf Chromium-Basis (Brave, Chrome, Edge, Opera oder Vivaldi)
+- Für den Crew-Chat nichts weiter (fehlt ein passender Browser ganz, bietet der Hub Google Chrome an), fürs Beitreten
+  mit F10 die Discord-App
 
 ## Einrichten und starten
 
@@ -210,7 +210,6 @@ py -3.12 -m venv .venv
 - „• • • N neuere ↓“ unten zeigt, dass du hochgeblättert bist.
 - Gesendet wird, indem der Hub das unsichtbare Browserfenster kurz nach vorne holt, ins leere Discord-Eingabefeld
   tippt und Enter drückt. Ist das Feld nicht leer oder der Kanal ein anderer, sendet er nichts und sagt warum.
-- Ohne Browser liest der Spiegel aus der Discord-App (Texterkennung, zeigt dann nur, was die App gerade anzeigt).
 
 </details>
 

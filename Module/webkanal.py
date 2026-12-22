@@ -86,16 +86,6 @@ def _name(exe: str) -> str:
     return n
 
 
-def standard_browser() -> tuple:
-    """(Name, Pfad) des Windows-Standardbrowsers – Name auch, wenn er kein Chromium ist (Pfad dann "")."""
-    exe = _standard_exe()
-    n = _name(exe)
-    if n and os.path.isfile(exe):
-        return n, exe
-    roh = os.path.splitext(os.path.basename(exe))[0]
-    return ({"firefox": "Firefox", "librewolf": "LibreWolf", "waterfox": "Waterfox"}.get(roh.lower(), roh.title()), "")
-
-
 def browser_liste() -> list:
     """1.1.3: alle installierten Browser, die der Spiegel nutzen kann (Chromium): [(Name, Pfad)], Standard zuerst."""
     gesehen, erg = set(), []
@@ -125,13 +115,14 @@ def chrome_installieren(fertig) -> bool:
     chrome_laedt = True
 
     def lauf():
-        global chrome_laedt
+        global chrome_laedt, _browser
         exe = ""
         try:
             r = subprocess.run(["winget", "install", "--id", "Google.Chrome", "--exact", "--source", "winget", "--silent",
                                 "--accept-source-agreements", "--accept-package-agreements", "--disable-interactivity"],
                                creationflags=subprocess.CREATE_NO_WINDOW, capture_output=True, timeout=600)
             exe = chrome_exe()
+            _browser = None                              # neu suchen lassen
             protokoll(f"Kanal-Browser: Chrome-Installation {'fertig' if exe else 'ging nicht'} (Code {r.returncode})")
         except (OSError, subprocess.SubprocessError) as e:
             protokoll(f"Kanal-Browser: Chrome-Installation ging nicht ({e!r})")
@@ -150,21 +141,19 @@ def _wahl() -> str:
         return ""
 
 
-def browser_setzen(exe: str) -> None:
-    """1.1.3: Browser für den Spiegel festlegen ("" = automatisch: Standardbrowser, sonst ein installierter)."""
-    global _browser
-    from Lib import ini, pfade
-    pfade.daten_anlegen()
-    alt = browser()[1]
-    ini.schreiben(pfade.daten("hub.ini"), "Crew", "Browser", exe or "")
-    _browser = None
-    if os.path.normcase(browser()[1] or "") != os.path.normcase(alt or ""):
-        threading.Thread(target=beenden, daemon=True, name="Browser wechseln").start()   # neu mit dem neuen
+def _zuletzt_benutzt(exe: str) -> float:
+    """Wann lief dieser Browser zuletzt mit dem Hub-Profil? 0 = noch nie."""
+    try:
+        return os.path.getmtime(os.path.join(profil(exe), "Local State"))
+    except OSError:
+        return 0.0
 
 
 def browser() -> tuple:
-    """(Name, Pfad) des Browsers für den Spiegel oder ("", "") – deine Wahl, sonst der Standardbrowser, wenn
-    Chromium, sonst ein installierter."""
+    """(Name, Pfad) des Browsers für den Chat oder ("", "") – 1.1.67 (Wunsch 22.12.): entscheidet der Hub allein, der
+    Nutzer sieht davon nichts. Reihenfolge: der bisher benutzte (dort ist man bei Discord angemeldet) -> der mit dem
+    zuletzt benutzten Hub-Profil -> der Standardbrowser, wenn Chromium -> irgendein installierter (Windows bringt
+    Edge mit). Gemessen unterscheiden sie sich kaum (Chrome 612 MB, Brave 634 MB) – ein schon vorhandener spart mehr."""
     global _browser
     if _browser is not None:
         return _browser
@@ -173,13 +162,14 @@ def browser() -> tuple:
         _browser = (_name(w), w)
         return _browser
     liste = browser_liste()
-    _browser = liste[0] if liste else ("", "")
+    benutzt = [e for e in liste if _zuletzt_benutzt(e[1])]
+    if benutzt:
+        _browser = max(benutzt, key=lambda e: _zuletzt_benutzt(e[1]))
+    elif liste:
+        _browser = liste[0]
+    else:
+        return "", ""                                    # nicht merken: vielleicht wird gleich einer installiert
     return _browser
-
-
-def automatisch() -> bool:
-    w = _wahl()
-    return not (w and _name(w) and os.path.isfile(w))
 
 
 def profil(exe: str = "") -> str:
@@ -227,6 +217,21 @@ def prozesse_mit_profil(ordner: str) -> set:
                 erg.add(p.info["pid"])
                 break
     return erg
+
+
+def fremde_beenden() -> int:
+    """1.1.67: Hub-Browser einer anderen Marke schließen (übrig vom früheren Umstellen der Quelle) – nur Fenster mit
+    genau dem Hub-Profil, nie dein normaler Browser. -> Anzahl."""
+    eigen = os.path.normcase(profil())
+    n = 0
+    for ordner in {os.path.normcase(profil(exe)) for _n, exe in browser_liste()} - {eigen}:
+        pids = prozesse_mit_profil(ordner)
+        for h in _hauptfenster(pids) if pids else ():
+            winapi.schliessen(h)
+            n += 1
+    if n:
+        protokoll(f"Kanal-Browser: {n} übrig gebliebene(s) Fenster eines anderen Browsers geschlossen")
+    return n
 
 
 def _prozesse() -> set:
@@ -277,14 +282,17 @@ def _arg(a: str) -> str:
     return f'"{a}"' if " " in a else a
 
 
-def starten(link: str) -> int:
+START_SEITE = "https://discord.com/channels/@me"    # 1.1.67: Einrichten ohne Link – anmelden, dann Kanal anklicken
+
+
+def starten(link: str, einrichten: bool = False) -> int:
     """Browser unsichtbar mit dem Crew-Kanal starten (läuft er schon, nur sein Fenster holen). -> Fenster oder 0."""
     global gezeigt
     h = fenster()
     if h:
         return h
     name, exe = browser()
-    ziel = url(link)
+    ziel = url(link) or (START_SEITE if einrichten else "")
     if not exe or not ziel:
         return 0
     vorher = winapi.vordergrund()
@@ -379,6 +387,25 @@ def aufraeumen(h=0) -> int:
         if winapi.hat_besitzer(w) or winapi.fenster_klasse(w) == "Chrome_WidgetWin_1":
             winapi.schliessen(w)
             n += 1
+    return n
+
+
+FRAGE_TITEL = re.compile(r"^(?:https?://)?discord\.com\s+(?:möchte|wants to)\b", re.IGNORECASE)
+
+
+def rueckfragen_schliessen(h=0) -> int:
+    """1.1.67: Beim allerersten Start fragt Chrome „discord.com möchte: … auf diesem Gerät zugreifen“ – das verwirrt beim
+    Anmelden. Zumachen heißt: nicht erlaubt (der Chat braucht es nicht). Nur diese Rückfrage, nichts anderes. -> Anzahl."""
+    h = h or fenster()
+    if not h:
+        return 0
+    pids, n = _prozesse(), 0
+    for w in winapi.fenster_liste():
+        if w != h and winapi.hat_besitzer(w) and winapi.fenster_pid(w) in pids and FRAGE_TITEL.match(winapi.fenster_titel(w) or ""):
+            winapi.schliessen(w)
+            n += 1
+    if n:
+        protokoll("Kanal-Browser: Rückfrage des Browsers geschlossen (nichts erlaubt)")
     return n
 
 
@@ -1383,8 +1410,9 @@ class Leser:
         except (OSError, COMError):
             return None
 
-    def kanal_oeffnen(self, kid: str) -> bool:
-        """Kanal in der Seitenleiste per Bedienungshilfe anklicken (ohne Fokus). False = nicht in der Seitenleiste."""
+    def kanal_oeffnen(self, kid: str, name: str = "") -> bool:
+        """Kanal in der Seitenleiste per Bedienungshilfe anklicken (ohne Fokus). False = nicht in der Seitenleiste.
+        1.1.67: Threads stehen dort nur als Knopf „ungelesen, <Name> (Thread)“ ohne Link – die gehen über den Namen."""
         from comtypes.gen import UIAutomationClient as U
         uia = _automation()
         try:
@@ -1403,7 +1431,26 @@ class Leser:
                     return True
             except (OSError, COMError):
                 pass
+        if not name:
+            return False
+        muster = re.compile(rf"(?:^|,\s*){re.escape(name)}\s+\(thread\)\s*$", re.IGNORECASE)
+        try:
+            knoepfe = self.doc.FindAll(4, uia.CreatePropertyCondition(TYP, T_KNOPF))
+            for i in range(knoepfe.Length if knoepfe else 0):
+                e = knoepfe.GetElement(i)
+                if muster.search(e.CurrentName or ""):
+                    e.GetCurrentPattern(M_INVOKE).QueryInterface(U.IUIAutomationInvokePattern).Invoke()
+                    return True
+        except (OSError, COMError, AttributeError):
+            pass
         return False
+
+    def oberflaeche_da(self) -> bool:
+        """Ist Discord fertig geladen (Server-/Kanalleiste mit Links)? Im Ladebildschirm gibt es noch keine."""
+        try:
+            return bool(self.doc.FindFirst(4, _automation().CreatePropertyCondition(TYP, T_LINK)))
+        except (OSError, COMError, AttributeError, ValueError):
+            return False
 
     def feld_fokus(self) -> bool:
         for versuch in range(2):

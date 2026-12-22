@@ -23,21 +23,21 @@ text that stays readable on any background.
 - **Type with T:** ↑/↓ picks a message to reply to (a real Discord reply), @ + Tab completes names, mentions
   light up blue, Enter sends. A light dark backdrop sits behind the chat while you type.
 - **Scroll back:** ↑, Page↑ or the mouse wheel bring up older messages; at the top Discord loads more.
-- **Independent of your Discord app:** the hub reads from your default browser (Brave, Chrome, Edge, Opera,
-  Vivaldi), invisibly and with its own Discord profile. Your normal browser profile stays untouched, and you can
-  do whatever you like in the Discord app. While GTA isn't running, the mirror pauses and saves power.
-  A click on “Source” opens a choice: automatic (default browser), any installed Chromium browser or the
-  Discord app. Firefox doesn't work; a different browser means signing in to Discord once more.
+- **Set up in two clicks:** “Set up now” opens a Discord window; sign in there (easiest with the QR code) and click your
+  crew channel, then “Use this channel” – done. Add more channels by pasting their link.
+- **Runs invisibly in the background:** you can do whatever you like in the Discord app meanwhile. The hub picks a
+  suitable browser by itself (Windows comes with Edge) and uses its own profile – your normal one stays untouched.
+  While GTA isn't running, the chat rests and saves power.
 - **No bot, no Discord token:** the hub reads like a screen reader (Windows accessibility) and types like you do.
 
 ### 🤝 Join the crew lobby and commends
 
 <p align="center"><img src="docs/en-crew.png" width="760" alt="Overlay page"></p>
 
-- **Join crew lobby:** one click – the channel mirror finds the newest GTA invite invisibly in the browser,
-  presses *Join* there and then confirms the join question in GTA. If none is open, it offers to ask for one in the
-  chat. With the source set to “Discord app”, joining goes through the app instead. Nothing comes to the front, and your mouse stays where it is.
-  If GTA is closed, the click wakes the mirror from its pause (the invite starts GTA). Needs the channel mirror.
+- **Join crew lobby:** one click or F10 – the hub presses *Join* on the newest open GTA invite in your Discord app and
+  then confirms the join question in GTA. Discord doesn't come to the front, your mouse stays where it is, and
+  afterwards the app is back in the channel it was in. If no invite is open, it offers to ask for one in the chat. If
+  GTA is closed, the invite starts it. Needs the Discord app.
 - **Chat sounds:** over GTA, a very quiet drop for new messages and two clear crystal bells when someone mentions you or
   replies to you – in stereo with a little room reverb. Your own messages make no sound. On the Overlay page, “🔔 Sounds & pictures” opens a card right in the hub: switch sounds and server emojis/pictures on or off, and pick a sound for new messages, mentions and help requests side by side – a click picks and plays it, ▶ just plays it. Each column has a dropdown for the built-in sounds (Drop, Crystal, Call) and its own list of your WAV/MP3 sounds – files added to one column stay in that column (on your PC only). A slider above each column sets the volume (on release the sound plays as a sample).
 - **Sent = visible at once:** what you send via T shows right away at the bottom of the chat – faded with a small loading spinner – until it has really arrived in the channel. Then it becomes a normal message, in the right place in the history. If sending fails, it disappears again.
@@ -140,7 +140,8 @@ and Anti-Save are filed there as work in progress (“WIP”), but you can still
 - Text recognition (safes, staff, crew, cars) uses the OCR built into Windows with the German language pack
   (Windows Settings → Time & language → Language: add German). It currently reads the German game menus only –
   English menus aren't supported yet.
-- For the crew chat: a Chromium-based browser (Brave, Chrome, Edge, Opera or Vivaldi)
+- Nothing else for the crew chat (if no suitable browser exists at all, the hub offers Google Chrome); joining with
+  F10 needs the Discord app
 
 ## Setup
 
@@ -206,8 +207,6 @@ py -3.12 -m venv .venv
 - To send, the hub briefly brings the hidden browser window to the front, types into Discord's empty message
   box and presses Enter. If the box isn't empty or the channel is a different one, it sends nothing and tells
   you why.
-- Without a browser, the mirror reads from the Discord app (text recognition – it then only shows what the app
-  is currently showing).
 
 </details>
 

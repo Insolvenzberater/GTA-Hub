@@ -744,7 +744,7 @@ class ChatOverlay(QWidget):
         if kanal.aeltere_laden():
             self._lade_bis = zeit.jetzt() + 4000
         else:
-            self._info = (ue("Ältere Nachrichten nur mit dem Browser als Quelle"), GRAU, zeit.jetzt() + 2500)
+            self._info = (ue("Ältere Nachrichten gehen gerade nicht"), GRAU, zeit.jetzt() + 2500)
         self._tick(erzwingen=True)
 
     # --- Maus (nur bei offener Eingabe) -------------------------------------------------------------------------

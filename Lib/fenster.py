@@ -724,7 +724,84 @@ class ChatAnsicht(QTextBrowser):
         sb.setValue(sb.maximum() if unten else alt)
 
 
+class EinrichtLeiste(QWidget):
+    """1.1.67: schmale Leiste über dem Discord-Fenster beim Einrichten – sagt, was dran ist, und hat den zweiten Knopf
+    („Diesen Kanal nehmen“). Läuft mit dem Fenster mit und nimmt ihm nie den Fokus (man tippt dort sein Passwort)."""
+    B, H = 660, 58
+
+    def __init__(self, hub, fertig):
+        super().__init__(None, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
+                         | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.WindowDoesNotAcceptFocus)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self.setFixedSize(self.B, self.H)
+        self.fertig = fertig
+        self.schritt = Text(self, 20, 9, 380, None, "", groesse=8, gewicht=700, fg=F.TUERKIS)
+        self.text = Text(self, 20, 27, 380, None, "", groesse=10, gewicht=600, fg=F.TEXT, kuerzen=True)
+        self.knopf = Knopf(self, 412, 11, 194, 36, "", groesse=10, gewicht=700, fg=F.WEISS, bg=F.BTN_START,
+                           ausrichtung="mitte", mitte=True, kuerzen=True)
+        self.knopf.geklickt.connect(self._nehmen)
+        self.zu = Text(self, 614, 11, 32, 36, "✕", groesse=10, fg=F.GEDIMMT, ausrichtung="mitte", mitte=True)
+        self.zu.geklickt.connect(lambda: kanal.einrichten_abbrechen())
+        self._ok = False
+        self._uhr = QTimer(self)
+        self._uhr.timeout.connect(self._takt)
+        self._uhr.start(100)
+        self._takt()
+
+    def paintEvent(self, _e) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        g = QLinearGradient(0, 0, self.width(), 0)
+        g.setColorAt(0, QColor("#6EE7A0"))
+        g.setColorAt(1, QColor("#22D3EE"))
+        p.setPen(QPen(g, 1.6))
+        p.setBrush(QColor(f"#{F.BG}"))
+        p.drawRoundedRect(QRectF(1, 1, self.width() - 2, self.height() - 2), 12, 12)
+
+    def zeigen_schritt(self, e: dict) -> None:
+        s = e["schritt"]
+        self.schritt.setzen({1: ue("SCHRITT 1 VON 2"), 2: ue("SCHRITT 2 VON 2"), 3: ue("SCHRITT 2 VON 2")}.get(s, ue("CREW-CHAT EINRICHTEN")))
+        self.text.setzen({1: ue("Bei Discord anmelden, am einfachsten per QR-Code"),
+                          2: ue("Links deinen Server und den Crew-Kanal anklicken"),
+                          3: ue("Kanal gefunden: {1}", "# " + e["kanal"])}.get(s, ue("Discord lädt …")))
+        self.knopf.setVisible(s == 3)
+        if s == 3:
+            self.knopf.setzen(ue("Diesen Kanal nehmen"))
+
+    def _takt(self) -> None:
+        e = dict(kanal.einrichten)
+        if self._ok or not e["an"]:
+            self._uhr.stop()
+            self.hide()
+            self.deleteLater()
+            self.fertig(self._ok)
+            return
+        self.zeigen_schritt(e)
+        h = webkanal.fenster() if webkanal.gezeigt else 0
+        r = winapi.fenster_rechteck(h) if h and not winapi.minimiert(h) else None
+        if not r:
+            self.hide()
+            return
+        if not self.isVisible():
+            self.show()
+        f = self.devicePixelRatioF()
+        b, hh = round(self.B * f), round(self.H * f)
+        x, y = r[0] + (r[2] - b) // 2, max(0, r[1] - hh - 6)
+        if (x, y, b, hh) != winapi.fenster_rechteck(int(self.winId())):
+            winapi.verschieben(int(self.winId()), x, y)
+
+    def _nehmen(self) -> None:
+        self._ok = kanal.einrichten_nehmen()
+
+
 class StatusKarte(QWidget):
+    geklickt = Signal()
+
+    def mousePressEvent(self, e) -> None:
+        if e.button() == Qt.MouseButton.LeftButton:
+            self.geklickt.emit()
+
     """Liegt über dem Crew-Chat, solange noch keine Nachrichten da sind: großer Hinweis + laufender Ladebalken
     (Wunsch 14.12.: auf einem frischen PC wirkten die kleinen Meldungen zu dezent – man wusste nicht, dass man warten muss)."""
 
@@ -1117,7 +1194,7 @@ class HubFenster(QWidget):
         kl_.setzen(rechts="F10")
         self.cr_beitreten = s.knopf(CX + P, y + KO, bw2 - 2 * P, ue("🎮  Crew-Lobby beitreten"), F.BG2, F.AUS, hb,
                                     je(10, 11))
-        self.cr_beitreten.setToolTip(ue("Auch mit F10 in GTA – nochmal F10 bricht ab"))
+        self.cr_beitreten.setToolTip(ue("Auch mit F10 in GTA – nochmal F10 bricht ab. Läuft unsichtbar über deine Discord-App"))
         self.cr_beitreten.geklickt.connect(self.crew_beitreten_klick)
         self.cr_meldung = s.text(CX + P, y + KO + hb + 8, bw2 - 2 * P, None, "", groesse=9, gewicht=600,
                                  fg=F.GEDIMMT, kuerzen=True)
@@ -1168,8 +1245,7 @@ class HubFenster(QWidget):
         halb = (SP - 8) // 2
         self.cr_spiegel = s.knopf(X3, y + 18, halb, "", F.BG2, F.AUS, hk, je(9, 10))   # 20.12.: halb – daneben Töne
         self.cr_spiegel.geklickt.connect(self.crew_spiegel_klick)
-        self.cr_spiegel.setToolTip(ue("Liest den Crew-Kanal alle 2 s – aus deinem Standardbrowser (eigenes Discord-Profil, unsichtbar) "
-                                      "oder aus der Discord-App (Quelle darunter)"))
+        self.cr_spiegel.setToolTip(ue("Holt den Chat deines Crew-Kanals unsichtbar in den Hub und über GTA – deine Discord-App bleibt dabei in Ruhe"))
         # Wunsch 18.12.: kein Overlay-Knopf mehr (F7 klappt ein) – stattdessen Größe des Chats mit Vorschau
         self.cr_overlay = s.knopf(X3 + halb + 8, y + 18, SP - halb - 8, ue("⤢  Chat-Größe"), F.BG2, F.TEXT, hk, je(9, 10))
         self.cr_overlay.geklickt.connect(lambda: ChatGroesseDialog(self.hub).show())
@@ -1187,10 +1263,7 @@ class HubFenster(QWidget):
         self.cr_kanal = s.text(X3, y, SP, hz, "", groesse=8, gewicht=600, fg=F.GEDIMMT, kuerzen=True)
         self.cr_kanal.geklickt.connect(self.crew_randlos_klick)
         y += hz + 2
-        halb2 = (SP - 8) // 2
-        self.cr_quelle = s.knopf(X3, y, halb2, "", F.BG2, F.AUS, hz, 8)
-        self.cr_quelle.geklickt.connect(self.crew_quelle_klick)
-        self.cr_oeffnen = s.knopf(X3 + halb2 + 8, y, SP - halb2 - 8, "", F.BG2, F.AUS, hz, 8)
+        self.cr_oeffnen = s.knopf(X3, y, SP, "", F.BG2, F.AUS, hz, 8)     # 1.1.67: keine Quelle mehr zum Auswählen
         self.cr_oeffnen.geklickt.connect(self.crew_kanal_oeffnen_klick)
         y += hz + 8
         y_tipp = HOEHE - je(56, 74)
@@ -1199,6 +1272,8 @@ class HubFenster(QWidget):
         y_feld = y_meld - 6 - hs
         self.cr_chat = ChatAnsicht(s, X3 - s.OX, y, SP, y_feld - 8 - y, je(8, 9))
         self.cr_karte = StatusKarte(s, X3 - s.OX, y, SP, y_feld - 8 - y)
+        self.cr_karte.geklickt.connect(lambda: kanal.daten.get("anmelden") and not webkanal.gezeigt
+                                       and self.crew_kanal_oeffnen_klick())
         sk = je(70, 90)
         self.cr_eingabe = Feld(s, X3 - s.OX, y_feld, SP - sk - 6, hs, groesse=je(8, 10))
         self.cr_eingabe.setStyleSheet(DB_FELD_STIL)
@@ -1218,15 +1293,13 @@ class HubFenster(QWidget):
         iy = je(86, 122, 130)
         self.cr_intro = [s.text(CX, iy, BREITE - CX, HOEHE - iy, "", bg=F.BG)]
         ty = iy + je(70, 150, 200)
-        self.cr_intro.append(s.text(CX, ty, GW, None, ue("💬  Crew-Kanal in GTA"), groesse=16, gewicht=700, fg=F.TEXT,
-                                    ausrichtung="mitte"))
-        self.cr_intro.append(s.text(CX + GW // 8, ty + 44, GW * 3 // 4, je(60, 70),
-                                    ue("Lies und schreib im Discord-Kanal deiner Crew direkt in GTA, tritt Crew-Lobbys mit "
-                                       "F10 bei und commende mit F11. Nichts davon läuft und kein Fenster geht auf, "
-                                       "bevor du es einrichtest."), groesse=10, fg=F.GEDIMMT, umbruch=True,
-                                    ausrichtung="mitte"))
+        self.cr_intro_titel = s.text(CX, ty, GW, None, ue("Crew-Chat in GTA"), groesse=16, gewicht=700, fg=F.TEXT,
+                                     ausrichtung="mitte")
+        self.cr_intro_text = s.text(CX + GW // 8, ty + 44, GW * 3 // 4, je(60, 70), "", groesse=10, fg=F.GEDIMMT,
+                                    umbruch=True, ausrichtung="mitte")
+        self.cr_intro += [self.cr_intro_titel, self.cr_intro_text]
         bw = je(240, 280)
-        self.cr_intro_knopf = s.text(CX + (GW - bw) // 2, ty + 44 + je(76, 90), bw, je(44, 50), ue("✨  Jetzt einrichten"),
+        self.cr_intro_knopf = s.text(CX + (GW - bw) // 2, ty + 44 + je(76, 90), bw, je(44, 50), ue("Jetzt einrichten"),
                                      groesse=12, gewicht=700, fg=F.WEISS, bg=F.BTN_BLAU, ausrichtung="mitte", mitte=True)
         self.cr_intro_knopf.geklickt.connect(self.crew_einrichten_klick)
         self.cr_intro.append(self.cr_intro_knopf)
@@ -1236,13 +1309,45 @@ class HubFenster(QWidget):
         self._intro_glanz.timeout.connect(self._intro_leuchten)
 
     def crew_eingerichtet(self) -> bool:
-        return bool(crew.link()) or kanal.an() or ini.lesen(crew.INI, "Crew", "Eingerichtet", "0") == "1"
+        return bool(crew.link())                          # 1.1.67: ohne Kanal führt der Einrichten-Knopf hin
 
     def crew_einrichten_klick(self) -> None:
-        pfade.daten_anlegen()
-        ini.schreiben(crew.INI, "Crew", "Eingerichtet", "1")
-        protokoll("Crew: „Jetzt einrichten“ geklickt")
+        """1.1.67 (Wunsch 22.12.: „2 Knöpfe drücken, anmelden und fertig“): öffnet das Discord-Fenster mit einer Leiste
+        darüber, die durch die zwei Schritte führt. Nochmal = abbrechen."""
+        if kanal.einrichten["an"]:
+            kanal.einrichten_abbrechen()
+        elif webkanal.browser()[1]:
+            protokoll("Crew: „Jetzt einrichten“ geklickt")
+            if kanal.einrichten_starten():
+                self._einricht_leiste = EinrichtLeiste(self.hub, self._einrichten_fertig)
+        else:
+            self._browser_holen()
         self.aktualisieren()
+
+    def _einrichten_fertig(self, ok: bool) -> None:
+        self._einricht_leiste = None
+        if ok:
+            self._kanal_stand = -1
+            self.hub.info(ue("Fertig – der Chat erscheint gleich hier und in GTA"), 4000)
+        elif kanal.einrichten["fehler"]:
+            self.hub.info(kanal.einrichten["fehler"], 4000)
+        self.aktualisieren()
+
+    def _intro_texte(self) -> None:
+        if kanal.einrichten["an"]:
+            self.cr_intro_text.setzen(ue("Weiter geht es im Discord-Fenster: anmelden, Crew-Kanal anklicken, übernehmen."))
+            self.cr_intro_knopf.setzen(ue("Abbrechen"))
+        elif webkanal.chrome_laedt:
+            self.cr_intro_text.setzen(ue("Chrome wird installiert – das dauert ein, zwei Minuten. Danach geht es von selbst weiter."))
+            self.cr_intro_knopf.setzen(ue("Installiert …"))
+        elif not webkanal.browser()[1]:
+            self.cr_intro_text.setzen(ue("Der Chat braucht einmal Google Chrome, das fehlt auf diesem PC. Mit dem Klick installiert der "
+                                         "Hub es und du akzeptierst die Bedingungen von Google. Danach meldest du dich nur noch an."))
+            self.cr_intro_knopf.setzen(ue("Chrome installieren"))
+        else:
+            self.cr_intro_text.setzen(ue("Lies und schreib im Discord-Kanal deiner Crew direkt in GTA, tritt Lobbys mit F10 bei und "
+                                         "commende mit F11. Du meldest dich nur einmal bei Discord an und klickst deinen Kanal an."))
+            self.cr_intro_knopf.setzen(ue("Jetzt einrichten"))
 
     def _intro_leuchten(self) -> None:
         """Sanftes Pulsieren (2 s) zwischen Blau und Hellblau – nur solange der Knopf sichtbar ist."""
@@ -1258,6 +1363,8 @@ class HubFenster(QWidget):
         intro = not self.crew_eingerichtet()
         for w in self.cr_intro:
             w.setVisible(intro)
+        if intro:
+            self._intro_texte()
         if intro and not self._intro_glanz.isActive():
             self._intro_glanz.start()
         for w in self.cr_karte_teile:
@@ -1339,28 +1446,18 @@ class HubFenster(QWidget):
         self.cr_kanal.setzen(k_text)
         self.cr_kanal.farbe(k_farbe)
         self.cr_kanal.setToolTip(k_text)
-        br_name, br_exe = webkanal.browser()
         q = kanal.quelle()
-        if q == "browser":
-            self.cr_quelle.setzen(ue("🌐  Quelle: Browser ({1})", br_name))
-            self.cr_quelle.setToolTip(ue("Dein {1} liest den Crew-Kanal unsichtbar mit eigenem Discord-Profil – Klick: Quelle wählen",
-                                         br_name))
-        else:
-            self.cr_quelle.setzen(ue("💬  Quelle: Discord-App"))
-            self.cr_quelle.setToolTip(ue("Liest die Discord-App – sie muss dafür den Crew-Kanal zeigen. Klick: Quelle wählen"))
-        self.cr_quelle.farbe(F.TEXT, F.BG2)
-        self.cr_quelle.pfeil = True                       # 1.1.3: öffnet eine Auswahl
         oeff = bool(crew.link()) and not kanal.sendet and not crew.laeuft
         blau = False
         if q == "browser":
             if webkanal.gezeigt:
-                self.cr_oeffnen.setzen(ue("Browser verstecken"))
+                self.cr_oeffnen.setzen(ue("Discord-Fenster verstecken"))
             elif d.get("anmelden"):
-                self.cr_oeffnen.setzen(ue("Anmelden"))
+                self.cr_oeffnen.setzen(ue("Bei Discord anmelden"))
                 blau = oeff and sp
             else:
-                self.cr_oeffnen.setzen(ue("Browser zeigen"))
-            self.cr_oeffnen.setToolTip(ue("Zeigt das Browser-Fenster (zum Anmelden bei Discord oder Nachsehen) bzw. "
+                self.cr_oeffnen.setzen(ue("Discord-Fenster zeigen"))
+            self.cr_oeffnen.setToolTip(ue("Zeigt das Fenster, aus dem der Chat kommt (zum Anmelden oder Nachsehen), bzw. "
                                           "versteckt es wieder"))
             oeff = oeff and sp
         else:
@@ -1373,11 +1470,10 @@ class HubFenster(QWidget):
                                  F.GEDIMMT, False)
         elif pause:                                      # 19.12.: ruhig, ohne Ladebalken – es lädt ja nichts
             self.cr_karte.setzen("⏸", ue("Spiegel pausiert"),
-                                 ue("GTA läuft nicht – der unsichtbare Browser ist zu und spart Strom. "
-                                    "Sobald GTA startet, liest der Hub den Crew-Kanal wieder von selbst."), F.GEDIMMT, False)
+                                 ue("GTA läuft nicht – der Chat ruht und spart Strom. Sobald GTA startet, ist er von selbst wieder da."), F.GEDIMMT, False)
         elif d.get("anmelden"):
             self.cr_karte.setzen("🔑", ue("Bei Discord anmelden"),
-                                 ue("„Anmelden“ drücken und im Browser-Fenster anmelden (am einfachsten per QR-Code mit dem Handy). "
+                                 ue("Hier klicken und im Fenster anmelden, am einfachsten per QR-Code mit dem Handy. "
                                     "Danach macht der Hub den Rest – einfach kurz warten."), F.GELB, False)
         elif d["art"] in ("warn", "fehler") and d["hinweis"]:
             self.cr_karte.setzen("⚠", d["hinweis"], "", F.GELB if d["art"] == "warn" else F.ROT, False)
@@ -1613,69 +1709,23 @@ class HubFenster(QWidget):
             kanal.kanal_oeffnen()
         self.aktualisieren()
 
-    def crew_quelle_klick(self) -> None:
-        """1.1.3: eigene Karte – Automatisch (Standardbrowser), jeder installierte Browser oder die Discord-App."""
-        from .tonblatt import QuellenBlatt
-        std_name, std_exe = webkanal.standard_browser()
-        liste = webkanal.browser_liste()
-        eintraege = []
-        if liste:
-            if std_exe:
-                unter = ue("Dein Standardbrowser – gerade {1}", std_name)
-            else:
-                unter = ue("{1} geht nicht – nimmt {2}", std_name or ue("Dein Standardbrowser"), liste[0][0])
-            eintraege.append(("auto", "✨", ue("Automatisch"), unter))
-            for name, exe in liste:
-                eintraege.append(("exe:" + exe, "🌐", name, ue("Unsichtbar mit eigenem Discord-Profil")))
-        if not webkanal.chrome_exe():                    # 1.1.66: Chrome gleich von hier aus holen
-            eintraege.append(("chrome", "⬇", ue("Google Chrome installieren"),
-                              ue("Wird gerade installiert …") if webkanal.chrome_laedt
-                              else ue("Lädt Chrome von Google, akzeptiert dessen Bedingungen und nutzt es unsichtbar")))
-        eintraege.append(("app", "💬", ue("Discord-App"), ue("Liest die App – sie muss den Crew-Kanal zeigen")))
-        if kanal.quelle() != "browser":
-            gew = "app"
-        elif webkanal.automatisch():
-            gew = "auto"
-        else:
-            gew = "exe:" + webkanal.browser()[1]
-        fuss = ue("Geht mit jedem Chromium-Browser (Chrome, Edge, Brave, Opera, Vivaldi …), nicht mit Firefox. "
-                  "Ein anderer Browser heißt: einmal neu bei Discord anmelden.")
-
-        def waehlen(wert: str) -> None:
-            if wert == "chrome":
-                self.chrome_holen()
-                return
-            if wert == "app":
-                kanal.quelle_setzen("app")
-            else:
-                webkanal.browser_setzen("" if wert == "auto" else wert[4:])
-                kanal.quelle_setzen("browser")
-            protokoll(f"Kanal-Spiegel: Quelle {wert if wert in ('app', 'auto') else webkanal.browser()[0]}")
-            self._kanal_stand = -1
-            self.aktualisieren()
-        QuellenBlatt(self, eintraege, gew, waehlen, fuss).zeigen()
-
-    def chrome_holen(self) -> None:
-        """1.1.66: Chrome still installieren und danach als Quelle nehmen."""
+    def _browser_holen(self) -> None:
+        """1.1.67: Auf dem PC ist gar kein passender Browser (Windows bringt sonst Edge mit) – einmal Chrome holen, dann
+        geht das Einrichten von selbst weiter. Dass Chrome installiert wird, steht vorher am Knopf."""
         self._chrome_da = None
         if not webkanal.chrome_installieren(lambda exe: setattr(self, "_chrome_da", exe)):
-            self.hub.info(ue("Wird gerade installiert …"), 3000)
             return
-        self.hub.info(ue("Chrome wird im Hintergrund installiert – das dauert ein, zwei Minuten"), 5000)
         self._chrome_uhr = QTimer(self)
 
         def schauen() -> None:                           # Ergebnis im Oberflächen-Thread abholen
             if self._chrome_da is None:
                 return
             self._chrome_uhr.stop()
-            if not self._chrome_da:
+            if self._chrome_da:
+                self.crew_einrichten_klick()
+            else:
                 self.hub.info(ue("Chrome ließ sich nicht installieren – ich öffne die Seite von Google"), 6000)
                 os.startfile(webkanal.CHROME_SEITE)
-                return
-            webkanal.browser_setzen(self._chrome_da)
-            kanal.quelle_setzen("browser")
-            self.hub.info(ue("Chrome ist da – jetzt einmal bei Discord anmelden"), 6000)
-            self._kanal_stand = -1
             self.aktualisieren()
         self._chrome_uhr.timeout.connect(schauen)
         self._chrome_uhr.start(500)

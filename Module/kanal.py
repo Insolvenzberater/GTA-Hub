@@ -114,22 +114,9 @@ def an_setzen(wert: bool) -> None:
 
 
 def quelle() -> str:
-    """„browser“ (Standardbrowser, eigenes Discord-Profil) oder „app“ (Discord-App). Standard: Browser, wenn einer da ist."""
-    q = ini.lesen(crew.INI, "Crew", "Quelle", "")
-    if q in ("browser", "app"):
-        return "browser" if q == "browser" and webkanal.browser()[1] else "app"
+    """„browser“ (unsichtbar, eigenes Discord-Profil) – oder „app“ (Discord-App), nur wenn es keinen passenden Browser
+    gibt. 1.1.67 (Wunsch 22.12.): entscheidet der Hub allein, nichts zum Auswählen."""
     return "browser" if webkanal.browser()[1] else "app"
-
-
-def quelle_setzen(q: str) -> None:
-    global _start_erlaubt
-    pfade.daten_anlegen()
-    ini.schreiben(crew.INI, "Crew", "Quelle", q)
-    _start_erlaubt = q == "browser"
-    _setzen_daten(nachrichten=[], hinweis="", art="info", anmelden=False)
-    if q != "browser":
-        threading.Thread(target=webkanal.beenden, daemon=True).start()
-    _wecken.set()
 
 
 def beenden() -> None:
@@ -395,6 +382,7 @@ def jetzt_lesen() -> None:
 def _schleife() -> None:
     try:
         webkanal.alte_reste()
+        webkanal.fremde_beenden()
     except Exception as e:
         protokoll(f"Kanal-Spiegel: Fehler beim Aufräumen {e!r}")
     while True:
@@ -707,7 +695,7 @@ def _lesen_browser() -> dict:
         return {}
     name, exe = webkanal.browser()
     if not exe:
-        _setzen_daten(hinweis=ue("Kein passender Browser (Brave, Chrome, Edge, Opera, Vivaldi) – Quelle „Discord-App“"),
+        _setzen_daten(hinweis=ue("Chat nicht verfügbar – Hub neu starten"),
                       art="fehler", nachrichten=[])
         return {}
     link = crew.link()
@@ -721,23 +709,25 @@ def _lesen_browser() -> dict:
     if not h:
         if winapi.gta_aktiv() and not _start_erlaubt:
             # Der Browser holt sich beim Start kurz den Fokus – nicht mitten im Spiel
-            _setzen_daten(hinweis=ue("{1} startet, sobald GTA nicht vorne ist", name), art="info")
+            _setzen_daten(hinweis=ue("Der Chat startet, sobald GTA nicht vorne ist"), art="info")
             return {}
-        _setzen_daten(hinweis=ue("Starte {1} unsichtbar …", name), art="info")
+        _setzen_daten(hinweis=ue("Chat startet …"), art="info")
         _start_erlaubt = False
         h = webkanal.starten(link)
         _frisch_bis = zeit.jetzt() + FRISCH_ZEIT
         if not h:
-            _setzen_daten(hinweis=ue("{1} startet nicht", name), art="fehler")
+            _setzen_daten(hinweis=ue("Der Chat startet nicht – Hub neu starten"), art="fehler")
             return {}
     if not webkanal.gezeigt and not webkanal.versteckt(h):
         webkanal.verstecken(h)                       # z. B. nach einem Monitorwechsel wieder rausschieben
+    if webkanal.gezeigt and _anmelde_modus:
+        webkanal.rueckfragen_schliessen(h)
     if webkanal.aufraeumen(h):
         protokoll("Kanal-Browser: Rückfrage des Browsers geschlossen")
     with _leser_lock:
         d = _leser.lesen(h, crew.KNOPF_ARTEN, _texte(), LESEN_MAX)
     if d is None:
-        _setzen_daten(hinweis=ue("{1} lädt noch …", name), art="info")
+        _setzen_daten(hinweis=ue("Chat lädt noch …"), art="info")
         _haengt(link)
         return {}
     u = d["url"].lower()
@@ -751,13 +741,13 @@ def _lesen_browser() -> dict:
         _anmelde_modus = False
         protokoll("Kanal-Browser: angemeldet – starte den Browser neu, damit Discord den Kanal lädt")
         _setzen_daten(hinweis=ue("Angemeldet – öffne den Crew-Kanal …"), art="info", anmelden=False, nachrichten=[], kanal="")
-        _meldung(ue("Angemeldet – der Browser läuft gleich unsichtbar weiter"), "ok")
+        _meldung(ue("Angemeldet – der Chat ist gleich da"), "ok")
         webkanal.beenden()
         zeit.schlafen(1500)
         webkanal.starten(link)
         return {}
     if login or ("discord.com" in u and "/channels/" not in u):
-        _setzen_daten(hinweis=ue("Im Browser bei Discord anmelden – „Anmelden“ drücken"), art="warn", anmelden=True,
+        _setzen_daten(hinweis=ue("Noch nicht bei Discord angemeldet"), art="warn", anmelden=True,
                       nachrichten=[], kanal="")
         return d
     if d["kanal_id"] == soll and d.get("kanal"):
@@ -766,13 +756,13 @@ def _lesen_browser() -> dict:
         server = teile[2] if len(teile) > 2 and teile[0].lower() == "discord" else ""
         crew.kanal_name_lernen(link, d["kanal"] + (f" · {server}" if server else ""))
     if d["kanal_id"] == soll and not d["liste"]:
-        _setzen_daten(hinweis=ue("{1} lädt noch …", name), art="info")
+        _setzen_daten(hinweis=ue("Chat lädt noch …"), art="info")
         _haengt(link)
         return d
     _laedt_seit = 0.0
     if d["kanal_id"] != soll:
         if webkanal.gezeigt:
-            _setzen_daten(hinweis=ue("Der Browser zeigt gerade einen anderen Kanal"), art="warn")
+            _setzen_daten(hinweis=ue("Im Discord-Fenster ist gerade ein anderer Kanal offen"), art="warn")
         elif zeit.jetzt() >= _neustart_bis:
             _neustart_bis = zeit.jetzt() + NEUSTART_PAUSE
             protokoll("Kanal-Browser: falscher Kanal – öffne den Crew-Kanal neu")
@@ -781,13 +771,13 @@ def _lesen_browser() -> dict:
             zeit.schlafen(1500)
             webkanal.starten(link)
         else:
-            _setzen_daten(hinweis=ue("Der Browser landet nicht im Crew-Kanal – Zugriff mit diesem Konto?"), art="warn")
+            _setzen_daten(hinweis=ue("Der Crew-Kanal geht nicht auf – hat dieses Konto dort Zugriff?"), art="warn")
         return d
     if _anmelde_modus and webkanal.gezeigt:
         _anmelde_modus = False
         webkanal.verstecken(h)
         protokoll("Kanal-Browser: angemeldet, wieder unsichtbar")
-        _meldung(ue("Angemeldet – der Browser läuft jetzt unsichtbar"), "ok")
+        _meldung(ue("Angemeldet – der Chat läuft"), "ok")
     if not webkanal.gezeigt and not _verlauf:     # beim Blättern im Verlauf nicht nach unten holen
         d = _unten_halten(h, d)
     _ziel_daten(d)
@@ -1114,11 +1104,11 @@ def _commend_los(namen: list) -> None:
         c(ue("Erst einen Crew-Kanal eintragen (Seite Crew)"), "warn")
         return
     if not (an() and quelle() == "browser"):
-        c(ue("/commend schickt der Hub über den Kanal-Spiegel – „Spiegeln“ mit Quelle Brave einschalten"), "warn")
+        c(ue("/commend schickt der Hub über den Crew-Chat – erst „Spiegeln“ einschalten"), "warn")
         return
     h = webkanal.fenster()
     if not h or webkanal.gezeigt or sendet or _beitritt:
-        c(ue("Der unsichtbare Browser ist gerade nicht bereit – gleich nochmal"), "warn")
+        c(ue("Der Chat ist gerade nicht bereit – gleich nochmal"), "warn")
         return
     r = winapi.kind_fenster(h, "Chrome_RenderWidgetHostHWND") or h
     _commend, sendet = True, True
@@ -1261,15 +1251,119 @@ def _browser_zeigen() -> None:
     try:
         h = webkanal.fenster() or webkanal.starten(crew.link())
         if not h:
-            _meldung(ue("Browser startet nicht"), "fehler")
+            _meldung(ue("Das Discord-Fenster startet nicht"), "fehler")
             return
         _anmelde_modus = bool(daten["anmelden"])
         webkanal.zeigen(h)
         if _anmelde_modus:
-            _meldung(ue("Melde dich im Browser-Fenster bei Discord an – danach verschwindet es wieder"), "info")
+            _meldung(ue("Melde dich im Fenster bei Discord an – danach verschwindet es wieder"), "info")
         _wecken.set()
     except Exception as ex:
         _meldung(ue("Fehler: {1}", repr(ex)), "fehler")
+
+
+# --- Einrichten ohne Link (1.1.67, Wunsch 22.12.: „2 Knöpfe drücken, anmelden und fertig“) ---------------------------
+# Knopf 1 öffnet das Discord-Fenster; man meldet sich an und klickt den Kanal seiner Crew an. Knopf 2 nimmt ihn.
+einrichten = {"an": False, "schritt": 0, "kanal": "", "link": "", "fehler": ""}   # 0 lädt, 1 anmelden, 2 Kanal anklicken, 3 nehmen
+EINRICHTEN_TAKT = 400
+
+
+def einrichten_starten() -> bool:
+    if einrichten["an"]:
+        return False
+    einrichten.update(an=True, schritt=0, kanal="", link="", fehler="")
+    threading.Thread(target=_einrichten_lauf, daemon=True, name="Crew-Einrichten").start()
+    return True
+
+
+def einrichten_abbrechen(fehler: str = "") -> None:
+    if einrichten["an"]:
+        einrichten.update(an=False, schritt=0, kanal="", link="", fehler=fehler)
+        protokoll("Crew-Einrichten: abgebrochen" + (f" ({fehler})" if fehler else ""))
+        threading.Thread(target=webkanal.beenden, daemon=True).start()
+
+
+def einrichten_schritt(d) -> tuple:
+    """Gelesenes Discord-Fenster -> (Schritt, Kanalname, Link). Nur Textkanäle auf einem Server zählen."""
+    u = (d or {}).get("url", "")
+    if "/login" in u.lower() or "/register" in u.lower():
+        return 1, "", ""
+    if "/channels/" not in u:
+        return 0, "", ""
+    m = webkanal.URL_KANAL.search(u)
+    if m and m.group(1) != "@me" and d.get("liste") and d.get("kanal"):
+        return 3, d["kanal"], webkanal.url(u)
+    return 2, "", ""
+
+
+def _einrichten_lauf() -> None:
+    try:
+        h = webkanal.starten("", einrichten=True)
+        if not h:
+            einrichten_abbrechen(ue("Das Discord-Fenster startet nicht"))
+            return
+        if einrichten["an"]:
+            webkanal.zeigen(h)
+        war_login = False
+        while einrichten["an"]:
+            h = webkanal.fenster()
+            if not h:                              # Fenster zugemacht = abgebrochen
+                einrichten_abbrechen()
+                return
+            if webkanal.rueckfragen_schliessen(h):
+                winapi.aktivieren(h)
+            with _leser_lock:
+                d = _leser.lesen(h, crew.KNOPF_ARTEN, _texte(), 5)
+            schritt, name, link = einrichten_schritt(d)
+            if schritt == 2:                       # lädt noch (evtl. kommt gleich die Anmeldung) -> noch nicht „Kanal anklicken“
+                with _leser_lock:
+                    schritt = 2 if _leser.oberflaeche_da() else 0
+            if schritt == 1:
+                war_login = True
+            elif war_login and d and "discord.com" in d["url"]:
+                # wie im Spiegel (14.12.): nach dem Anmelden hängt Discord im Ladebildschirm, bis das Fenster neu startet
+                war_login = False
+                einrichten["schritt"] = 0
+                protokoll("Crew-Einrichten: angemeldet – lade Discord neu")
+                webkanal.beenden()
+                zeit.schlafen(1500)
+                h = webkanal.starten("", einrichten=True)
+                if h and einrichten["an"]:
+                    webkanal.zeigen(h)
+                continue
+            if einrichten["an"]:
+                einrichten.update(schritt=schritt, kanal=name, link=link)
+            zeit.schlafen(EINRICHTEN_TAKT)
+    except Exception as e:
+        protokoll(f"Crew-Einrichten: Fehler {e!r}")
+        einrichten_abbrechen(ue("Fehler: {1}", repr(e)))
+
+
+def einrichten_nehmen() -> bool:
+    """Den gerade angeklickten Kanal nehmen: speichern, Fenster weg, Chat an."""
+    link, name = einrichten["link"], einrichten["kanal"]
+    if not einrichten["an"] or not link or not crew.kanal_hinzufuegen(link):
+        return False
+    einrichten.update(an=False, schritt=0, kanal="", link="")
+    if name:
+        crew.kanal_name_lernen(link, name)
+    ini.schreiben(crew.INI, "Crew", "Eingerichtet", "1")
+    protokoll("Crew-Einrichten: Kanal übernommen, Chat eingeschaltet")
+    webkanal.verstecken()
+    an_setzen(True)
+    return True
+
+
+def chat_wecken() -> None:
+    """1.1.67: Ohne GTA ruht der Chat – fürs Fragen nach einer Einladung (Knopf im Hub) kurz aufwecken."""
+    global _ruht, _start_erlaubt, _wach_bis, _gta_weg_seit
+    if an() and quelle() == "browser":
+        _wach_bis, _ruht, _start_erlaubt, _gta_weg_seit = zeit.jetzt() + BEITRITT_WACH, False, True, 0.0
+        _wecken.set()
+
+
+crew.chat_wecken = chat_wecken
+crew.chat_an = lambda: an()
 
 
 # --- Kanal öffnen (lernt den Namen) --------------------------------------------------------------------------------
@@ -1373,7 +1467,23 @@ def browser_beitreten(nid: str, versuch: int = 1) -> str:
 
 
 crew.browser_beitreten = browser_beitreten
-crew.quelle_app = lambda: quelle() == "app"
+
+
+# 1.1.67: „Crew-Lobby beitreten“ drückt wieder in der Discord-App – eigener Leser, ohne Fotos von Smileys/Bildern/Farben
+class _AppLeser(webkanal.Leser):
+    def _farben_lesen(self, h, eintraege) -> None:
+        pass
+
+    def _smileys_pruefen(self, uia, h, nachrichten) -> None:
+        pass
+
+    def _anhaenge_pruefen(self, uia, h, nachrichten) -> None:
+        pass
+
+
+crew.app_leser = _AppLeser()
+crew.app_texte = lambda: _texte()
+crew.app_art = lambda zeile: einladung_art(zeile, _texte())
 
 
 def beitreten_stand(nid: str) -> str:

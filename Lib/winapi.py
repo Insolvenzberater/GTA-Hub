@@ -333,6 +333,16 @@ def ohne_fokus_zeigen(hwnd) -> None:
     user32.ShowWindow(hwnd, 4)                          # SW_SHOWNOACTIVATE
 
 
+def ohne_aktivierung(hwnd, an: bool) -> None:
+    """1.1.67: Fenster darf sich nicht nach vorne holen (WS_EX_NOACTIVATE). Chromium holt sich sonst beim Drücken über
+    die Bedienungshilfe den Fokus – mit diesem Stil nicht (gemessen). Immer wieder ausschalten."""
+    if existiert(hwnd):
+        st = user32.GetWindowLongW(HWND(int(hwnd)), -20)
+        neu = st | 0x08000000 if an else st & ~0x08000000
+        if neu != st:
+            user32.SetWindowLongW(HWND(int(hwnd)), -20, neu)
+
+
 _unsichtbar = {}                     # hwnd -> ursprünglicher erweiterter Stil
 
 
@@ -366,6 +376,11 @@ def unter_setzen(hwnd, ueber) -> None:
     """hwnd direkt unter ueber einreihen (ohne Fokus, ohne Größe/Lage zu ändern)."""
     if existiert(hwnd) and existiert(ueber):
         user32.SetWindowPos(hwnd, HWND(ueber), 0, 0, 0, 0, 0x13)        # NOSIZE|NOMOVE|NOACTIVATE
+
+
+def verschieben(hwnd, x: int, y: int) -> None:
+    """Nur die Lage ändern – Größe, Ebene und Fokus bleiben."""
+    user32.SetWindowPos(hwnd, None, int(x), int(y), 0, 0, 0x15)         # NOSIZE|NOZORDER|NOACTIVATE
 
 
 def nach_hinten(hwnd) -> None:
