@@ -130,6 +130,17 @@ def fehler_protokollieren() -> None:
         protokoll("Fehler: " + " | ".join(text.splitlines()))
     sys.excepthook = haken
     threading.excepthook = lambda a: haken(a.exc_type, a.exc_value, a.exc_traceback)
+    # 1.1.69: Harte Abstürze (Zugriffsfehler) kommen an keinem except vorbei – Python schreibt dann selbst die Stelle auf
+    try:
+        import faulthandler
+        from Lib import pfade
+        p = pfade.daten("absturz.txt")
+        if os.path.exists(p) and os.path.getsize(p):
+            os.replace(p, pfade.daten("absturz.alt.txt"))
+        faulthandler._hub_datei = open(p, "w", encoding="utf-8")         # muss offen bleiben
+        faulthandler.enable(faulthandler._hub_datei)
+    except Exception as e:
+        protokoll(f"Absturz-Aufzeichnung geht nicht: {e!r}")
 
 
 def pakete_da() -> bool:

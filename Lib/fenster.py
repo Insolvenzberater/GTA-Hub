@@ -5,6 +5,7 @@ Navigation, rechts die Seiten (Cashflow, Arena-Grind, Makros, Anti-Save, Konten,
 Zustand der Module neu gesetzt. Die Module laufen in eigenen Threads und hängen nicht am
 Fenster – Sprachwechsel baut das Fenster einfach neu.
 """
+import collections
 import math
 import html
 import os
@@ -144,7 +145,7 @@ class Bote(QObject):
     cashflow_taste = Signal()        # F8 in GTA: Cashflow einmal einsammeln (Wunsch 20.12.)
     commend_ergebnis = Signal(bool, str, str)   # Commend fertig: (gesendet, Titel, Text) -> Ton + Karte über GTA
     beitreten_ergebnis = Signal(bool, str, str)  # 1.1.5: Beitreten fertig -> Ton + Karte über GTA
-    standbild = Signal(object)       # 1.1.68: (Aufnahme, Fenster darüber, Event) -> Standbild von Discord zeigen, None -> weg
+    standbild = Signal()             # 1.1.68: Standbild von Discord zeigen/wegnehmen – der Auftrag liegt in StandBild.auftraege
     einladung_fragen = Signal()      # 1.1.36: Beitreten per Knopf fand keine Einladung -> im Chat fragen?
 
 
@@ -740,6 +741,18 @@ class StandBild(QWidget):
         self._uhr = QTimer(self)
         self._uhr.setSingleShot(True)
         self._uhr.timeout.connect(self._weg)
+        # 1.1.69: Absturz beim zweiten F10. QTimer.singleShot(…, event.set) hält das Event nicht fest – räumte der wartende
+        # Thread es im selben Moment weg, griff Qt auf freigegebenen Speicher zu. Darum: eigener Timer, eigene Methode,
+        # und zwischen den Threads geht nur ein leeres Signal, nie ein Python-Objekt.
+        self.auftraege = collections.deque()
+        self._fertig = None
+        self._da = QTimer(self)
+        self._da.setSingleShot(True)
+        self._da.timeout.connect(self._ist_da)
+
+    def _ist_da(self) -> None:
+        if self._fertig is not None:
+            self._fertig.set()
 
     def paintEvent(self, _e) -> None:
         if self.bild is not None:
@@ -747,15 +760,20 @@ class StandBild(QWidget):
 
     def _weg(self) -> None:
         self._uhr.stop()
+        self._da.stop()
         self.hide()
         self.bild = None
 
-    def auftrag(self, was) -> None:
+    def auftrag(self) -> None:
+        while self.auftraege:
+            self._ausfuehren(self.auftraege.popleft())
+
+    def _ausfuehren(self, was) -> None:
         if was is None:
             self._weg()
             return
         from PySide6.QtGui import QImage
-        a, ueber, fertig = was
+        a, ueber, self._fertig = was
         self.bild = QImage(a.bgra.tobytes(), a.w, a.h, a.w * 4, QImage.Format.Format_RGB32).copy()
         h = int(self.winId())
         winapi.ecken_eckig(h)
@@ -764,16 +782,24 @@ class StandBild(QWidget):
         winapi.lage_setzen(h, a.x, a.y, a.w, a.h, ueber)     # Bildpunkte, auch bei anderer Skalierung des Monitors
         self.repaint()
         self._uhr.start(self.STAND_MAX)
-        QTimer.singleShot(50, fertig.set)                    # drei Bilder später ist es sicher auf dem Schirm
+        self._da.start(50)                                   # drei Bilder später ist es sicher auf dem Schirm
 
 
-def standbild_haken(senden) -> tuple:
+def standbild_haken(standbild, wecken) -> tuple:
     """(zeigen, weg) für Module/crew.py – laufen im Beitreten-Thread, gezeichnet wird in der Oberfläche."""
     def zeigen(a, ueber) -> bool:
         fertig = threading.Event()
-        senden((a, ueber, fertig))
-        return fertig.wait(0.6)
-    return zeigen, lambda: senden(None)
+        standbild.auftraege.append((a, ueber, fertig))
+        wecken()
+        if fertig.wait(0.6):
+            return True
+        weg()                                    # Oberfläche hing: nicht nachträglich noch auftauchen lassen
+        return False
+
+    def weg() -> None:
+        standbild.auftraege.append(None)
+        wecken()
+    return zeigen, weg
 
 
 class EinrichtLeiste(QWidget):
@@ -4550,7 +4576,7 @@ class Hub(QObject):
         crew.beitreten_rueckmeldung = self.bote.beitreten_ergebnis.emit
         self.standbild = StandBild()
         self.bote.standbild.connect(self.standbild.auftrag)
-        crew.standbild_zeigen, crew.standbild_weg = standbild_haken(self.bote.standbild.emit)
+        crew.standbild_zeigen, crew.standbild_weg = standbild_haken(self.standbild, self.bote.standbild.emit)
         self.bote.einladung_fragen.connect(self.einladung_fragen_dialog)
         crew.einladung_fragen = self.bote.einladung_fragen.emit
         signale.bote.info = self.bote.info.emit

@@ -367,6 +367,25 @@ def unsichtbar(hwnd, an: bool) -> None:
         user32.SetWindowLongW(HWND(h), -20, alt)
 
 
+def wieder_sichtbar(hwnd) -> bool:
+    """1.1.69: Ist der Hub abgestürzt, während er ein Fenster verdeckt hielt, blieb es unsichtbar und durchklickbar.
+    Nur wenn genau das der Fall ist (Alpha 0 + durchklickbar, nicht gerade von uns), zurück auf normal. -> etwas getan"""
+    h = int(hwnd or 0)
+    if not h or h in _unsichtbar or not existiert(h):
+        return False
+    st = user32.GetWindowLongW(HWND(h), -20)
+    neu = st & ~0x08000000
+    if st & 0x80000 and st & 0x20:
+        alpha, art = ctypes.c_ubyte(255), wintypes.DWORD(0)
+        if user32.GetLayeredWindowAttributes(HWND(h), None, ctypes.byref(alpha), ctypes.byref(art)) and art.value & 2 and not alpha.value:
+            user32.SetLayeredWindowAttributes(HWND(h), 0, 255, 2)
+            neu &= ~(0x80000 | 0x20)
+    if neu == st:
+        return False
+    user32.SetWindowLongW(HWND(h), -20, neu)
+    return True
+
+
 def darueber(hwnd) -> int:
     """Das Fenster direkt über hwnd (Z-Reihenfolge), 0 = hwnd ist ganz oben."""
     return int(user32.GetWindow(HWND(hwnd), 3) or 0)                    # GW_HWNDPREV

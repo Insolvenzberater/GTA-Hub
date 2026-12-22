@@ -381,6 +381,8 @@ def jetzt_lesen() -> None:
 
 def _schleife() -> None:
     try:
+        if not crew.laeuft and winapi.wieder_sichtbar(crew.discord_fenster()):
+            protokoll("Discord war nach einem Absturz noch unsichtbar – wieder normal")
         webkanal.alte_reste()
         webkanal.fremde_beenden()
     except Exception as e:

@@ -707,6 +707,8 @@ def _in_der_app(vorher, versuch: int = 1) -> str:
         return _gezielt(protokoll_link(link()), vorher, versuch)
     kid, start = _kid(link()), zeit.jetzt()
     h = discord_fenster()
+    if h and winapi.wieder_sichtbar(h):
+        protokoll("Crew: Discord war von einem früheren Lauf noch unsichtbar – wieder normal")
     lief, war_min = bool(h), bool(h) and winapi.minimiert(h)
     war_vorne = bool(h) and vorher == h
     ueber = winapi.darueber(h) if h and not war_min else 0
