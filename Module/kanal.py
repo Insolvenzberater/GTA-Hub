@@ -695,8 +695,12 @@ def _haengt(link: str) -> bool:
     return True
 
 
+FRISCH_ZEIT = 25000          # ms: 1.1.65: so lange nach dem Browser-Start steht an offenen Einladungen evtl. noch „abgelaufen“
+_frisch_bis = 0.0
+
+
 def _lesen_browser() -> dict:
-    global _anmelde_modus, _neustart_bis, _letzter_link, _uia_aktiv, _start_erlaubt, _war_login, _laedt_seit
+    global _anmelde_modus, _neustart_bis, _letzter_link, _uia_aktiv, _start_erlaubt, _war_login, _laedt_seit, _frisch_bis
     if _beitritt or _commend:                                  # Crew-Lobby beitreten sucht gerade im Browser -> Spiegel steht
         return {}
     if _ruhen():
@@ -722,6 +726,7 @@ def _lesen_browser() -> dict:
         _setzen_daten(hinweis=ue("Starte {1} unsichtbar …", name), art="info")
         _start_erlaubt = False
         h = webkanal.starten(link)
+        _frisch_bis = zeit.jetzt() + FRISCH_ZEIT
         if not h:
             _setzen_daten(hinweis=ue("{1} startet nicht", name), art="fehler")
             return {}
@@ -1369,6 +1374,20 @@ def browser_beitreten(nid: str, versuch: int = 1) -> str:
 
 crew.browser_beitreten = browser_beitreten
 crew.quelle_app = lambda: quelle() == "app"
+
+
+def beitreten_stand(nid: str) -> str:
+    """1.1.65: Steht der Knopf an der Einladung noch da ("beitreten")? "" / "drin" / … = nicht mehr: Klick kam an.
+    "weg" / "fehler" = gerade nicht zu sagen."""
+    h = webkanal.fenster()
+    if not h:
+        return "fehler"
+    with _leser_lock:
+        return _leser.einladung_druecken(h, nid, crew.KNOPF_ARTEN, nur_sehen=True)
+
+
+crew.beitreten_stand = beitreten_stand
+crew.browser_frisch = lambda: max(0.0, _frisch_bis - zeit.jetzt())
 
 
 def letzte_nr() -> int:

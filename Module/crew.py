@@ -14,7 +14,7 @@ import os
 import re
 import threading
 
-from Lib import bild, ini, ocr, pfade, winapi, zeit
+from Lib import bild, gta, ini, ocr, pfade, winapi, zeit
 from Lib.protokoll import protokoll
 from Lib.sprache import ue
 
@@ -24,14 +24,17 @@ LINK_MUSTER = re.compile(r"discord(?:app)?\.com/channels/(\d+|@me)/(\d+)(?:/(\d+
 
 ZURUECK_NACH = 800        # nach dem Klick: so lange warten, dann Alt+← (zurück zum vorigen Kanal)
 GTA_WARTEN = 8000         # 1.1.33: so lange nach dem Klick auf Frage / Ladeanzeige / Fehler in GTA warten
-# 1.1.64: Über den Browser kommt die Einladung erst über Discords Server zu GTA – das dauert länger als über die App.
-# Der Beitritt vom 22.12. kam an, aber der Hub hatte nach 6 s schon aufgegeben und die Frage nicht bestätigt.
-GTA_WARTEN_BROWSER = 30000
-UNVERAENDERT_BROWSER = 10000
+# 1.1.65 (Wunsch 22.12.): Kam der Klick im versteckten Browser sicher an, klappt es auch in GTA – Discord und GTA sind
+# verbunden. Höchstens 10 s später kommt in GTA die Frage (in einer Sitzung) oder „GTA Online wird betreten“
+# (Hauptmenü); ist GTA zu, kommt gar nichts. Darum zählt der Knopf im Browser: weg = angenommen.
+GTA_WARTEN_BROWSER = 15000   # so lange auf Frage / Ladeanzeige warten, danach zählt „angenommen“
+KNOPF_TAKT = 700             # so oft nachsehen, ob der Knopf weg ist (zweimal hintereinander = angenommen)
+KNOPF_NEU_AB = 4000          # Knopf so lange nach dem Klick noch da -> einmal neu drücken (Mausklick)
 GTA_TAKT = 350            # so oft liest er GTA (ein Lesen dauert selbst ~0,1–0,3 s)
 GTA_NACHSEHEN = 240000    # 1.1.33: nach „lädt“ so lange im Hintergrund auf eine GTA-Fehlermeldung achten
                           # 1.1.37: und darauf, dass die Ladeanzeige weg ist (dann „angekommen“ statt „betritt …“)
 GTA_NACHSEHEN_TAKT = 1500
+GTA_NACHSEHEN_START = 480000   # 1.1.65: GTA war zu – Start bis in die Lobby dauert Minuten
 VERSUCHE_MAX = 5          # 1.1.28: so viele Einladungen (neueste zuerst) probiert er in der App
 UNVERAENDERT_MS = 5000    # 1.1.33: zeigt GTA so lange nach dem Klick nichts davon, wird einmal neu geklickt
 GTA_VOR_ENTER = 400       # GTA nach vorne bis Enter
@@ -291,6 +294,8 @@ chat_senden = None              # vom Kanal-Spiegel gesetzt: (text) -> bool (im 
 chat_frei = None                # vom Kanal-Spiegel gesetzt: () -> bool (sendet gerade nichts)
 quelle_app = lambda: False      # vom Kanal-Spiegel gesetzt: Quelle „Discord-App“ gewählt -> Beitritt über die App
 browser_beitreten = None        # vom Kanal-Spiegel gesetzt: (nachricht_id) -> "geklickt"/"drin"/… (1.1.44)
+beitreten_stand = None          # vom Kanal-Spiegel gesetzt: (nachricht_id) -> steht der Knopf noch da? (1.1.65)
+browser_frisch = lambda: 0.0    # vom Kanal-Spiegel gesetzt: ms, in denen „abgelaufen“ nach dem Start noch falsch sein kann
 einladung_fragen = None         # vom Hub gesetzt: () -> Ja/Nein-Frage im Hub (Beitreten per Knopf)
 frage_bis = 0.0                 # bis dahin: F10 = im Chat fragen
 gefragt_um = 0.0                # zuletzt im Chat gefragt
@@ -435,7 +440,14 @@ def _beitreten() -> None:
             # 1.1.28 (Wunsch 21.12.): Ist die neueste kaputt/beendet, die nächstältere probieren – bis eine offen ist.
             # 1.1.61: nur noch im Browser. Hat keine einen offenen Knopf, zählt das wie „keine Einladung“ -> fragen.
             r = ""
-            for i, (_a, nid, _kid_) in enumerate(liste[:VERSUCHE_MAX]):
+            # 1.1.65: Frisch gestartet zeigt der Browser offene Einladungen noch als „abgelaufen“ -> kurz warten
+            if browser_frisch() > 0 and liste and liste[0][0] == "abgelaufen":
+                protokoll("Crew: Browser ist gerade erst gestartet – warte, bis Discord den Stand der Einladung kennt")
+                _setzen(ue("Einladung gefunden – warte, bis Discord ihren Stand kennt …"))
+                while browser_frisch() > 0 and beitreten_stand is not None and _warte(1000):
+                    if beitreten_stand(liste[0][1]) == "beitreten":
+                        break
+            for i, (_a, nid, _kid_) in enumerate([] if _abbruch else liste[:VERSUCHE_MAX]):
                 if i:
                     protokoll(f"Crew: probiere die {i + 1}. neueste Einladung")
                     _setzen(ue("Neueste Einladung ist zu – probiere eine ältere …"))
@@ -537,21 +549,44 @@ def _im_browser(nid: str, vorher, versuch: int = 1) -> str:
         return ""
     protokoll(f"Crew: „Beitreten“ im versteckten Browser gedrückt (Versuch {versuch})")
     _setzen(ue("„Beitreten“ geklickt – warte auf GTA …"), "ok")
-    _gta_bestaetigen(vorher, None, lambda: _browser_nochmal(nid), browser=True)
+    _gta_bestaetigen(vorher, None, annahme=_Annahme(nid))
     return "geklickt"
 
 
-def _browser_nochmal(nid: str) -> bool:
-    """1.1.64: zweiter Klick. Ist der Knopf inzwischen weg, kam der erste an (True) – dann nur weiter auf GTA warten."""
-    fehler = False
-    try:
-        r = browser_beitreten(nid, 2)
-    except Exception as e:
-        r, fehler = repr(e), True
-    protokoll("Crew: „Beitreten“ im versteckten Browser noch einmal gedrückt" if r == "geklickt" else
-              f"Crew: kein „Beitreten“ mehr im Browser ({r or 'kein Knopf'}) – warte weiter auf GTA")
-    _setzen(ue("„Beitreten“ geklickt – warte auf GTA …"), "ok")
-    return not fehler and r in ("", "drin")
+class _Annahme:
+    """1.1.65: Hat Discord den Klick im versteckten Browser angenommen? Der Knopf an der Einladung ist dann weg."""
+
+    def __init__(self, nid: str):
+        self.nid, self.ok, self.neu = nid, False, False
+        self.unklar = True                       # Knopf gerade nicht zu sehen (Nachricht nicht geladen)
+        self._start = self._zuletzt = zeit.jetzt()
+        self._weg = 0
+
+    def sehen(self) -> bool:
+        jetzt = zeit.jetzt()
+        if self.ok or jetzt - self._zuletzt < KNOPF_TAKT or beitreten_stand is None:
+            return self.ok
+        self._zuletzt = jetzt
+        try:
+            r = beitreten_stand(self.nid)
+        except Exception:
+            r = "fehler"
+        self.unklar = r in ("weg", "fehler")
+        if self.unklar:
+            return False
+        self._weg = 0 if r == "beitreten" else self._weg + 1
+        if self._weg >= 2:
+            self.ok = True
+            protokoll("Crew: Knopf im Browser ist weg – Discord hat die Einladung angenommen")
+            _setzen(ue("Einladung angenommen – warte auf GTA …"), "ok")
+        elif r == "beitreten" and not self.neu and jetzt - self._start > KNOPF_NEU_AB:
+            self.neu = True
+            protokoll("Crew: Knopf ist noch da – drücke ihn noch einmal")
+            try:
+                browser_beitreten(self.nid, 2)
+            except Exception as e:
+                protokoll(f"Crew: zweiter Klick ging nicht ({e!r})")
+        return self.ok
 
 
 def _gezielt(ziel: str, vorher, versuch: int = 1) -> str:
@@ -661,22 +696,25 @@ def _aehnlich(a: str, b: str) -> float:
     return difflib.SequenceMatcher(None, re.sub(r"\s+", " ", a)[:300], re.sub(r"\s+", " ", b)[:300]).ratio()
 
 
-def _gta_bestaetigen(vorher, discord, wiederholen=None, browser: bool = False) -> None:
+def _gta_bestaetigen(vorher, discord, wiederholen=None, annahme=None) -> None:
     """Nach dem Klick schnell klären, was GTA macht (1.1.33, Wunsch 21.12.: „nicht 30 s orgeln und nix liefern“):
     · Beitrittsfrage (man ist schon in einer Lobby) -> zweimal erkannt -> Enter -> fertig
     · Fehlermeldung (Sitzung weg, voll, Zeitüberschreitung …) -> sofort melden
     · Ladeanzeige unten rechts („GTA Online wird betreten“, aus dem Hauptmenü kommt keine Frage) -> sofort „lädt“
       melden und im Hintergrund noch auf eine Fehlermeldung achten (GTA wirft einen sonst still ins Hauptmenü)
     · nichts davon nach UNVERAENDERT_MS -> einmal neu klicken; danach nach GTA_WARTEN ehrlich melden.
-    browser=True (1.1.64): länger warten, und nach dem zweiten Klick hier weiter auf die Frage achten."""
-    warten = GTA_WARTEN_BROWSER if browser else GTA_WARTEN
-    neu_ab = UNVERAENDERT_BROWSER if browser else UNVERAENDERT_MS
-    angekommen = False
+    annahme (1.1.65) = Beitritt im versteckten Browser: Der Knopf dort sagt, ob der Klick ankam."""
+    warten = GTA_WARTEN_BROWSER if annahme else GTA_WARTEN
     start, treffer, fehler_n, gesehen = zeit.jetzt(), 0, 0, set()
     erst, veraendert = None, False
     while zeit.jetzt() - start < warten:
         if not _warte(GTA_TAKT):
             _setzen(ue("Abgebrochen"), "warn", (ue("Abgebrochen"), ue("Beitreten abgebrochen")))
+            return
+        if annahme and annahme.sehen() and not gta.gta_da():
+            _setzen(ue("Einladung angenommen – GTA ist zu, es startet jetzt über Discord"), "ok",
+                    (ue("Einladung angenommen"), ue("GTA war zu – es startet in die Lobby")))
+            _nachsehen_starten(gta_zu=True)
             return
         g = winapi.gta_fenster()
         if not g:
@@ -705,28 +743,22 @@ def _gta_bestaetigen(vorher, discord, wiederholen=None, browser: bool = False) -
         if treffer >= 2:
             _enter_in_gta(g)
             return
-        if browser:
-            if wiederholen and zeit.jetzt() - start > neu_ab and ocr.geht():   # ohne Texterkennung nicht blind neu klicken
-                protokoll("Crew: GTA zeigt noch nichts – sehe nach, ob der Klick ankam")
-                angekommen = wiederholen()
-                wiederholen = None
-            continue
-        if wiederholen and zeit.jetzt() - start > neu_ab:
+        if wiederholen and zeit.jetzt() - start > UNVERAENDERT_MS:
             protokoll("Crew: GTA zeigt nach dem Klick weder Frage noch Ladeanzeige – Klick kam wohl nicht an, "
                       "versuche es noch einmal")
             _setzen(ue("Klick kam nicht an – versuche es noch einmal …"))
             wiederholen()
             return
-    if not ocr.geht():
+    if annahme and annahme.ok and ocr.geht():    # Klick sicher angekommen -> klappt auch in GTA
+        _setzen(ue("Einladung angenommen – GTA betritt die Lobby"), "ok",
+                (ue("Einladung angenommen"), ue("GTA betritt die Crew-Lobby")))
+        _nachsehen_starten()
+        return
+    if (annahme is None or annahme.ok) and not ocr.geht():
         _setzen(ue("Texterkennung ging nicht – zeigt GTA eine Frage, bitte selbst mit Enter bestätigen"), "warn",
                 (ue("Einladung angenommen"), ue("Fragt GTA nach, selbst mit Enter bestätigen")))
         return
-    if angekommen and not veraendert:            # Discord hat sie angenommen: nicht „Nicht beigetreten“ behaupten
-        _setzen(ue("Einladung angenommen, aber in GTA nichts erkannt – schau kurz in GTA"), "warn",
-                (ue("Einladung angenommen"), ue("In GTA nichts erkannt – schau kurz nach")))
-        _nachsehen_starten()
-        return
-    if veraendert:
+    if veraendert or (annahme and annahme.unklar):
         _setzen(ue("GTA zeigt etwas anderes, aber keine Ladeanzeige – schau kurz in GTA"), "warn",
                 (ue("Unklar"), ue("Keine Ladeanzeige erkannt – schau kurz in GTA")))
         _nachsehen_starten()
@@ -762,7 +794,7 @@ def _enter_in_gta(g) -> None:
 _nachsehen_nr = 0
 
 
-def _nachsehen_starten(laedt: bool = False) -> None:
+def _nachsehen_starten(laedt: bool = False, gta_zu: bool = False) -> None:
     """1.1.33: Nach „lädt“ ist der Beitritt fertig gemeldet. Wirft GTA danach eine Fehlermeldung (Sitzung weg …),
     kommt eine zweite Karte. Endet nach GTA_NACHSEHEN, sobald ein neuer Beitritt startet oder GTA zu ist.
     1.1.37 (Wunsch 21.12.): Ist die Ladeanzeige wieder weg, steht im Hub „In der Crew-Lobby angekommen“ statt
@@ -776,12 +808,16 @@ def _nachsehen_starten(laedt: bool = False) -> None:
             _setzen(text, "ok")
 
     def lauf():
-        ende, n, lud, ohne = zeit.jetzt() + GTA_NACHSEHEN, 0, laedt, 0
+        ende, n, lud, ohne = zeit.jetzt() + (GTA_NACHSEHEN_START if gta_zu else GTA_NACHSEHEN), 0, laedt, 0
+        gesehen = not gta_zu                     # GTA war zu: erst warten, bis sein Fenster kommt
         while zeit.jetzt() < ende and nr == _nachsehen_nr and not laeuft:
             zeit.schlafen(GTA_NACHSEHEN_TAKT)
             g = winapi.gta_fenster()
             if not g:
-                return
+                if gesehen:
+                    return
+                continue
+            gesehen = True
             try:
                 t, ecke = _gta_text(g, ecke=True)
             except Exception:

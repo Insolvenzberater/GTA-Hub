@@ -1280,10 +1280,11 @@ class Leser:
         erg.sort()
         return [n for _i, n in erg]
 
-    def einladung_druecken(self, h, nid: str, knopf_arten: dict, klick: bool = False) -> str:
+    def einladung_druecken(self, h, nid: str, knopf_arten: dict, klick: bool = False, nur_sehen: bool = False) -> str:
         """1.1.44 (Wunsch 21.12.): „Beitreten“ an der Einladung mit der Nachrichten-Nummer nid direkt im versteckten
         Browser drücken – Bedienungshilfe (Invoke) bzw. klick=True als Mausnachricht an den Knopf, nie Fokus/Maus.
-        -> "geklickt", die Art des Knopfs ("drin", "beendet" …), "weg" (Nachricht nicht geladen) oder "" (kein Knopf)."""
+        -> "geklickt", die Art des Knopfs ("drin", "beendet" …), "weg" (Nachricht nicht geladen), "fehler" oder "" (kein Knopf).
+        nur_sehen (1.1.65): nichts drücken – "beitreten", solange der Knopf noch da ist."""
         from comtypes.gen import UIAutomationClient as U
         uia = _automation()
         for versuch in range(2):
@@ -1314,7 +1315,7 @@ class Leser:
                     art = knopf_arten.get(re.sub(r"[^a-zäöü]", "", (k.CachedName or "").lower()), "")
                     if not art:
                         continue
-                    if art != "beitreten":
+                    if art != "beitreten" or nur_sehen:
                         return art
                     if klick:
                         r = k.CurrentBoundingRectangle
@@ -1332,7 +1333,7 @@ class Leser:
             except (OSError, COMError, AttributeError, ValueError):
                 self.doc = None
                 self.liste = None
-        return ""
+        return "fehler"
 
     def feld_mitte(self):
         """Bildschirmpunkt in der Mitte des Eingabefelds (für den Klick im Hintergrund) oder None."""

@@ -1716,9 +1716,12 @@ EN.update({
         'Text recognition failed – if GTA shows a question, please confirm it yourself with Enter',
     'Einladung angenommen': 'Invite accepted',
     'Fragt GTA nach, selbst mit Enter bestätigen': 'If GTA asks, confirm it yourself with Enter',
-    'Einladung angenommen, aber in GTA nichts erkannt – schau kurz in GTA':
-        'Invite accepted, but nothing recognized in GTA – please check GTA',
-    'In GTA nichts erkannt – schau kurz nach': 'Nothing recognized in GTA – please check',
+    'Einladung angenommen – warte auf GTA …': 'Invite accepted – waiting for GTA …',
+    'Einladung angenommen – GTA betritt die Lobby': 'Invite accepted – GTA is joining the lobby',
+    'Einladung angenommen – GTA ist zu, es startet jetzt über Discord':
+        'Invite accepted – GTA is closed, Discord starts it now',
+    'GTA war zu – es startet in die Lobby': 'GTA was closed – it starts into the lobby',
+    'Einladung gefunden – warte, bis Discord ihren Stand kennt …': 'Invite found – waiting for Discord to load its status …',
     'Schon gefragt': 'Already asked',
     'In der Crew-Lobby angekommen': 'Arrived in the crew lobby',
 })
