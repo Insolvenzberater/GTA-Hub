@@ -1796,6 +1796,13 @@ EN.update({
     'Download unvollständig': 'Download incomplete',
     'Prüfsumme stimmt nicht': "Checksum doesn't match",
     'ZIP ist beschädigt': 'ZIP is damaged',
+    'Was ist neu?': "What's new?",
+    'Alle Neuerungen der letzten Versionen': 'Everything new in the latest versions',
+    'Die letzten {1} Versionen des GTA Hub': 'The last {1} versions of GTA Hub',
+    'DEINE VERSION': 'YOUR VERSION',
+    'Heute': 'Today',
+    'Gestern': 'Yesterday',
+    'NEU': 'NEW',
     'Schon gefragt': 'Already asked',
     'In der Crew-Lobby angekommen': 'Arrived in the crew lobby',
 })

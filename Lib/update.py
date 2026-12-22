@@ -47,9 +47,8 @@ _groesse = 0
 _paket = ("", b"")             # (Version, geprüfte ZIP) – fertig geladen, wartet auf den Klick
 _lock = threading.Lock()
 _lade_lock = threading.Lock()
-NEU_DATEI = "update-neu.json"  # nach dem Update: von, auf, Neuerungen (für „Was ist neu?“)
+NEU_DATEI = "update-neu.json"  # nach dem Update: von, auf (für „Was ist neu?“)
 NEU_TAGE = 1                   # so lange bleibt der Hinweis, wenn niemand klickt
-VERSIONEN_MAX = 4              # so viele übersprungene Versionen zeigt „Was ist neu?“
 
 
 def git_ordner() -> bool:
@@ -144,35 +143,17 @@ def vorladen() -> None:
 
 
 # --- Was ist neu? ------------------------------------------------------------------------------------------------------
-def neuerungen(text: str, en: bool) -> str:
-    """Release-Text (EN, „---“, DE) -> nur eine Sprache, ohne Markdown und ohne den „Hubs ab …“-Satz."""
-    teile = (text or "").replace("\r\n", "\n").split("\n---\n")
-    t = teile[0] if en or len(teile) < 2 else teile[1]
-    z = [x.rstrip() for x in t.split("\n") if x.strip() and not x.startswith(("Hubs ab ", "Hubs from ")) and not x.startswith("#")]
-    t = "\n".join("•  " + x[2:] if x.startswith(("- ", "* ")) else x for x in z)
-    return t.replace("**", "").replace("`", "")
-
-
+# Die Texte selbst liegen seit 1.1.78 als Lib/neuerungen.json bei (Lib/changelog.py) – hier nur: von wo nach wo.
 def _merken() -> None:
-    """Vor dem Neustart: Texte aller Versionen zwischen jetzt und der neuen (bestes Bemühen, nie ein Hindernis)."""
-    liste = []
-    try:
-        for d in json.loads(_holen(f"https://api.github.com/repos/{REPO}/releases?per_page=30").decode("utf-8")):
-            v = str(d.get("tag_name", "")).lstrip("vV")
-            if zahl(VERSION) < zahl(v) <= zahl(neueste):
-                liste.append([v, str(d.get("body") or "")])
-    except Exception as ex:
-        protokoll(f"Update: Neuerungen nicht gelesen ({type(ex).__name__})")
-    liste.sort(key=lambda x: zahl(x[0]), reverse=True)
     try:
         with open(pfade.daten(NEU_DATEI), "w", encoding="utf-8") as f:
-            json.dump({"von": VERSION, "auf": neueste, "um": time.time(), "texte": liste[:VERSIONEN_MAX]}, f, ensure_ascii=False)
+            json.dump({"von": VERSION, "auf": neueste, "um": time.time()}, f, ensure_ascii=False)
     except OSError:
         pass
 
 
 def gerade_aktualisiert() -> dict:
-    """Nach einem Update: {"von", "auf", "texte"} – {} wenn nicht, schon gesehen oder zu lange her."""
+    """Nach einem Update: {"von", "auf"} – {} wenn nicht, schon gesehen oder zu lange her."""
     try:
         with open(pfade.daten(NEU_DATEI), encoding="utf-8") as f:
             d = json.load(f)

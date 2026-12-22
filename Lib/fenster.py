@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QFrame, QInpu
 
 from Module import (antisave, arenagrind, arenawar, autos, bot, cashflow, crew, gtaeinstellungen, gtafenster, gtastart, gtaton, kanal, karte,
                     konten, makros, nacht, webkanal)
-from . import gta, ini, klang, pfade, sicherung, signale, sprache, timings, update, winapi, zeit
+from . import changelog, gta, ini, klang, pfade, sicherung, signale, sprache, timings, update, winapi, zeit
 from .version import VERSION
 from .chatoverlay import CommendMeldung, InfoMeldung, KartenGriff, KartenHalter, ChatEingabe, ChatOverlay, KartenLeiste, Minimap, schluessel as chat_schluessel
 from .protokoll import protokoll
@@ -1455,6 +1455,9 @@ class HubFenster(QWidget):
         elif h.neu_hinweis:
             art, text = "gruen", "✓  " + ue("Aktualisiert · Was ist neu?")
             tipp = ue("{1} → {2}", h.neu_hinweis.get("von", ""), h.neu_hinweis.get("auf", ""))
+        else:                                            # 1.1.78 (Wunsch 22.12.): immer da – Changelog der letzten Versionen
+            art, text = "gruen", "✦  " + ue("Was ist neu?")
+            tipp = ue("Alle Neuerungen der letzten Versionen")
         self.update_streifen.setzen(art, text, anteil, tipp)
 
     def _nacht_zeile(self, s, wer: str) -> None:
@@ -4812,7 +4815,12 @@ class Hub(QObject):
         self._treiber = (0.0, False)
         self.update_gewollt = False               # geklickt, während etwas lief -> installiert, sobald es geht
         self.neustart_versuche, self._neustart_naechste = 0, float("inf")
-        self.neu_hinweis = update.gerade_aktualisiert()       # „Aktualisiert · Was ist neu?“
+        # „Aktualisiert · Was ist neu?“: neuer als die Version, bei der der Changelog zuletzt offen war (neu_von)
+        self.neu_von = changelog.gesehen_bis() or update.gerade_aktualisiert().get("von", "")
+        if not self.neu_von:                      # frisch eingerichtet: alles „gesehen“
+            changelog.gesehen_setzen()
+        self.neu_hinweis = {"von": self.neu_von, "auf": VERSION} \
+            if self.neu_von and update.zahl(self.neu_von) < update.zahl(VERSION) else {}
         self.icon = QIcon(pfade.ICON) if os.path.exists(pfade.ICON) else QIcon()
         self.info_karte = InfoMeldung()           # Wunsch 20.12.: Hinweise in GTA als Karte, nie am Mauszeiger
         self.tipp_filter = TippFilter(self)        # Wunsch 20.12.: Hover-Texte unten im Hub statt an der Maus
@@ -5008,20 +5016,19 @@ class Hub(QObject):
         elif update.stand == "fehler" and update.fehler_bei == "laden":
             self.update_gewollt = True                   # nachsehen, dann gleich installieren
             self._update_suchen()
-        elif self.neu_hinweis and self.sender() is self.fenster.update_streifen:
+        elif self.sender() is self.fenster.update_streifen:   # steht nichts an, ist der Streifen „Was ist neu?“
             self._was_ist_neu()
         elif update.stand not in ("sucht", "laedt", "git"):
             self._update_suchen()
         self.fenster.aktualisieren()
 
     def _was_ist_neu(self) -> None:
-        d, self.neu_hinweis = self.neu_hinweis, {}
-        update.gesehen()
+        if self.neu_hinweis:                             # „NEU“ bleibt bis zum nächsten Start an den neuen stehen
+            self.neu_hinweis = {}
+            changelog.gesehen_setzen()
+            update.gesehen()
         self.fenster.aktualisieren()
-        en = sprache.aktiv == "en"
-        texte = [(v, update.neuerungen(x, en)) for v, x in d.get("texte", [])]
-        text = "\n\n".join((f"{v}\n{x}" if len(texte) > 1 else x) for v, x in texte if x)
-        hinweis(self.fenster, ue("Neu in {1}", d.get("auf", "")), text or ue("Der Hub ist jetzt auf {1}.", d.get("auf", "")))
+        changelog.zeigen(self.fenster, self.neu_von)
 
     def _update_starten(self) -> None:
         self.update_gewollt = False
