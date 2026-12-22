@@ -672,8 +672,31 @@ def ruht() -> bool:
     return _ruht and an() and quelle() == "browser"
 
 
+HAENGT_NACH = 30000          # ms: so lange „lädt noch“ ohne eine einzige Nachricht -> Browser hängt, neu starten
+_laedt_seit = 0.0
+
+
+def _haengt(link: str) -> bool:
+    """1.1.61 (22.12.: der versteckte Browser stand minutenlang auf einer leeren weißen Seite): zu lange nichts
+    geladen -> einmal neu starten, höchstens alle NEUSTART_PAUSE. True = neu gestartet."""
+    global _laedt_seit, _neustart_bis
+    jetzt = zeit.jetzt()
+    if webkanal.gezeigt or _anmelde_modus:
+        _laedt_seit = 0.0
+        return False
+    _laedt_seit = _laedt_seit or jetzt
+    if jetzt - _laedt_seit < HAENGT_NACH or jetzt < _neustart_bis:
+        return False
+    _laedt_seit, _neustart_bis = 0.0, jetzt + NEUSTART_PAUSE
+    protokoll("Kanal-Browser: lädt nicht fertig (leere Seite) – starte ihn neu")
+    webkanal.beenden()
+    zeit.schlafen(1500)
+    webkanal.starten(link)
+    return True
+
+
 def _lesen_browser() -> dict:
-    global _anmelde_modus, _neustart_bis, _letzter_link, _uia_aktiv, _start_erlaubt, _war_login
+    global _anmelde_modus, _neustart_bis, _letzter_link, _uia_aktiv, _start_erlaubt, _war_login, _laedt_seit
     if _beitritt or _commend:                                  # Crew-Lobby beitreten sucht gerade im Browser -> Spiegel steht
         return {}
     if _ruhen():
@@ -710,6 +733,7 @@ def _lesen_browser() -> dict:
         d = _leser.lesen(h, crew.KNOPF_ARTEN, _texte(), LESEN_MAX)
     if d is None:
         _setzen_daten(hinweis=ue("{1} lädt noch …", name), art="info")
+        _haengt(link)
         return {}
     u = d["url"].lower()
     login = "/login" in u or "/register" in u
@@ -738,7 +762,9 @@ def _lesen_browser() -> dict:
         crew.kanal_name_lernen(link, d["kanal"] + (f" · {server}" if server else ""))
     if d["kanal_id"] == soll and not d["liste"]:
         _setzen_daten(hinweis=ue("{1} lädt noch …", name), art="info")
+        _haengt(link)
         return d
+    _laedt_seit = 0.0
     if d["kanal_id"] != soll:
         if webkanal.gezeigt:
             _setzen_daten(hinweis=ue("Der Browser zeigt gerade einen anderen Kanal"), art="warn")
@@ -872,6 +898,7 @@ BEITRITT_RUHIG = 3           # so viele Seiten hintereinander nichts Neues -> An
 BEITRITT_GENUG = 5           # 1.1.28: so viele Einladungen gesammelt -> genug Kandidaten, nicht weiter hoch
 BEITRITT_KARTEN = 4000       # ms: unten so lange warten, bis Discord leere Karten („📎 Anhang“/„lädt“) gefüllt hat
 BEITRITT_ZEIT = 7000         # 1.1.33 (Wunsch 21.12.: schneller): so lange höchstens nach oben blättern
+DRUECKEN_SEITEN = 6          # 1.1.61: so weit hochblättern, falls die Einladung zum Drücken nicht mehr geladen ist
 BEITRITT_NACH_FUND = 1       # 1.1.33: nach der ersten gefundenen Einladung nur noch so viele Seiten weiter
 _beitritt = False            # sucht gerade -> Spiegel pausiert (Nachrichten bleiben stehen, Hinweis oben)
 
@@ -947,10 +974,10 @@ def einladung_im_browser():
                 neu += n["id"] not in gesehen
                 gesehen[n["id"]] = n               # immer der frischeste Stand (Karte war evtl. noch leer)
             # 19.12. (Live-Bilder Session 2): Der Browser zeigt frisch gestartet „abgelaufen“, wo die Discord-App
-            # „Beitreten · 4/32 Spieler“ zeigt – er kennt den Spielstand des Einladenden noch nicht. Darum entscheidet
-            # er nichts mehr: Er liefert nur die NEUESTE Einladung (egal welcher Zustand), die App prüft und klickt.
+            # „Beitreten · 4/32 Spieler“ zeigt – er kennt den Spielstand des Einladenden noch nicht. Darum liefert er
+            # alle Einladungen (egal welcher Zustand); gedrückt wird, wo wirklich ein offener Knopf da ist.
             # 1.1.28 (Wunsch 21.12.): nicht bei der ersten aufhören – mehrere sammeln (neueste zuerst). Ist die
-            # neueste kaputt/beendet, probiert die App die nächstältere.
+            # neueste kaputt/beendet, kommt die nächstältere dran.
             e = einladungen()
             ruhig = 0 if neu else ruhig + 1
             if e and fund_seite is None:
@@ -979,7 +1006,7 @@ def einladung_im_browser():
         if not e:
             return "", "", d["kanal_id"], []
         protokoll(f"Crew: {len(e)} Einladung(en) im Spiegel – neueste {e[0][1].get('zeit', '')} (Browser sagt "
-                  f"„{e[0][0]}“), {seite} Seite(n) gelesen – die App entscheidet")
+                  f"„{e[0][0]}“), {seite} Seite(n) gelesen")
         liste = [(a, n["id"], n.get("kanal_id") or d["kanal_id"]) for a, n in e]
         return liste[0][0], liste[0][1], liste[0][2], liste
     finally:
@@ -1320,14 +1347,28 @@ def browser_beitreten(nid: str, versuch: int = 1) -> str:
     """1.1.44: „Beitreten“ im versteckten Browser drücken (Discord-App bleibt in Ruhe). "" = dort nicht möglich."""
     if quelle() != "browser":
         return ""
+    global _beitritt, _runter
     h = webkanal.fenster()
     if not h:
         return ""
-    with _leser_lock:
-        return _leser.einladung_druecken(h, nid, crew.KNOPF_ARTEN, klick=versuch > 1)
+    _beitritt = True                               # Spiegel solange still, sonst holt er die Liste wieder nach unten
+    try:
+        for seite in range(DRUECKEN_SEITEN + 1):   # 1.1.61: ältere Einladung evtl. nicht mehr geladen -> hochblättern
+            with _leser_lock:
+                r = _leser.einladung_druecken(h, nid, crew.KNOPF_ARTEN, klick=versuch > 1)
+            if r != "weg" or seite == DRUECKEN_SEITEN or crew._abbruch:
+                return r
+            with _leser_lock:
+                _leser.nach_oben()
+            zeit.schlafen(BEITRITT_TAKT * 2)
+        return "weg"
+    finally:
+        _runter, _beitritt = UNTEN_VERSUCHE, False
+        _wecken.set()
 
 
 crew.browser_beitreten = browser_beitreten
+crew.quelle_app = lambda: quelle() == "app"
 
 
 def letzte_nr() -> int:

@@ -5,8 +5,9 @@ die Discord-Regeln, die lokale RPC-Schnittstelle gibt Nachrichten nicht heraus).
 Hub Discord wie du – seit 19.12. nur noch unsichtbar:
 1. Der Kanal-Spiegel (unsichtbarer Browser, Module\\kanal.py) findet die neueste offene Einladung exakt über die
    Bedienungshilfen – von ganz unten nach oben; Karten, die Discord noch füllt, wartet er ab.
-2. Die Discord-App springt per discord://-Link direkt an diese Nachricht – durchsichtig, ohne Fokus – und der Hub
-   klickt „Beitreten“ als Nachricht ans Fenster (deine Maus bleibt, wo sie ist). Nur die App schickt GTA die Einladung.
+2. 1.1.61 (Wunsch 22.12.: „komplett auf Browser“): „Beitreten“ drückt er im selben versteckten Browser. Die
+   Discord-App bleibt in Ruhe; nur mit Quelle „Discord-App“ (Seite Crew) läuft der Beitritt über sie (_gezielt).
+   Ist im Browser keine Einladung offen, bietet er an, im Chat nach einer zu fragen.
 3. Danach bestätigt er die Beitrittsfrage in GTA. Findet er keinen Knopf, klickt er nichts.
 """
 import os
@@ -284,6 +285,7 @@ FRAGE_PAUSE = 180000            # ms: frühestens dann wieder fragen
 EINLADUNG_WARTEN = 300000       # ms: nach dem Fragen so lange auf eine neue Einladung im Spiegel achten
 chat_senden = None              # vom Kanal-Spiegel gesetzt: (text) -> bool (im Hintergrund in den Kanal)
 chat_frei = None                # vom Kanal-Spiegel gesetzt: () -> bool (sendet gerade nichts)
+quelle_app = lambda: False      # vom Kanal-Spiegel gesetzt: Quelle „Discord-App“ gewählt -> Beitritt über die App
 browser_beitreten = None        # vom Kanal-Spiegel gesetzt: (nachricht_id) -> "geklickt"/"drin"/… (1.1.44)
 einladung_fragen = None         # vom Hub gesetzt: () -> Ja/Nein-Frage im Hub (Beitreten per Knopf)
 frage_bis = 0.0                 # bis dahin: F10 = im Chat fragen
@@ -374,9 +376,8 @@ def _aufnahme(h):
 
 
 def _beitreten() -> None:
-    """Wunsch 19.12.: nur noch über den unsichtbaren Browser (Kanal-Spiegel) – nie mehr Discord nach vorne holen,
-    blättern und per Texterkennung suchen wie früher. Der Spiegel findet die neueste offene Einladung exakt, dann
-    klickt _gezielt sie unsichtbar in der Discord-App (nur die App kann GTA die Einladung schicken)."""
+    """1.1.61 (Wunsch 22.12.): Quelle Browser -> alles im versteckten Browser, die Discord-App wird nie angefasst.
+    Keine offene Einladung -> fragen anbieten. Quelle Discord-App -> die App springt in den Crew-Kanal (_gezielt)."""
     global laeuft, _ergebnis, _nachsehen_nr, frage_bis
     vorher = winapi.vordergrund()
     _ergebnis = None
@@ -385,6 +386,11 @@ def _beitreten() -> None:
     try:
         if not protokoll_link(link()):
             _setzen(ue("Erst den Link zum Discord-Kanal eintragen"), "warn", (ue("Nicht beigetreten"), ue("Erst den Kanal-Link eintragen")))
+            return
+        if quelle_app():
+            r = _gezielt(protokoll_link(link()), vorher)
+            if r in ("beendet", "abgelaufen", "") and not _abbruch and not schon_gefragt():
+                fragen = _fragen_anbieten(_ergebnis[1] if _ergebnis else ue("Nicht beigetreten"))
             return
         if not browser_einladung:
             _setzen(ue("Kanal-Spiegel fehlt – Crew-Lobby beitreten geht nur über den Spiegel"), "fehler",
@@ -420,28 +426,24 @@ def _beitreten() -> None:
                 _setzen(ue("Keine Einladung im Kanal – warte, bis jemand eine postet"), "warn",
                         (ue("Nicht beigetreten"), ue("Keine Einladung im Kanal")))
         else:
-            # 19.12.: Der Browser sagt nur, WELCHE Nachrichten Einladungen sind. Ob „Beitreten“, „Beigetreten“,
-            # „Spiel starten“ oder abgelaufen, entscheidet die Discord-App – nur sie kennt den echten Stand.
             # 1.1.28 (Wunsch 21.12.): Ist die neueste kaputt/beendet, die nächstältere probieren – bis eine offen ist.
-            m, r = LINK_MUSTER.search(link()), ""
-            for i, (_a, nid, kid) in enumerate(liste[:VERSUCHE_MAX]):
+            # 1.1.61: nur noch im Browser. Hat keine einen offenen Knopf, zählt das wie „keine Einladung“ -> fragen.
+            r = ""
+            for i, (_a, nid, _kid_) in enumerate(liste[:VERSUCHE_MAX]):
                 if i:
                     protokoll(f"Crew: probiere die {i + 1}. neueste Einladung")
                     _setzen(ue("Neueste Einladung ist zu – probiere eine ältere …"))
-                ziel = f"discord://-/channels/{m.group(1)}/{kid}/{nid}"
-                r = _im_browser(nid, vorher)     # 1.1.44: erst im versteckten Browser – Discord poppt nicht auf
-                if not r:
-                    r = _gezielt(ziel, vorher)
-                if r not in ("beendet", "abgelaufen") or _abbruch:
+                r = _im_browser(nid, vorher)
+                if r or _abbruch:
                     break
-            # 1.1.36: nur zu/abgelaufene Einladungen = auch keine brauchbare -> ebenso fragen anbieten
-            if r in ("beendet", "abgelaufen") and not _abbruch and not schon_gefragt():
-                if _aus_gta:
-                    fragen = "gta"
-                    _ergebnis = (False, _ergebnis[1] if _ergebnis else ue("Nicht beigetreten"),
-                                 ue("F10 nochmal: im Chat nach einer Einladung fragen"))
-                elif chat_senden is not None:
-                    fragen = "hub"
+            if _abbruch and not r:
+                _setzen(ue("Abgebrochen"), "warn", (ue("Abgebrochen"), ue("Beitreten abgebrochen")))
+            elif not r:
+                _setzen(ue("Keine offene Einladung im Kanal – warte, bis jemand eine postet"), "warn",
+                        (ue("Keine offene Einladung"), ue("Schon im Chat gefragt – kommt eine, meldet sich der Hub")
+                         if schon_gefragt() else ue("Warte, bis jemand eine postet")))
+                if not schon_gefragt():
+                    fragen = _fragen_anbieten(ue("Keine offene Einladung"))
     except Exception as e:                       # nie den Hub mitreißen
         _setzen(ue("Fehler: {1}", repr(e)), "fehler", (ue("Nicht beigetreten"), ue("Unerwarteter Fehler – siehe Protokoll")))
     finally:
@@ -460,6 +462,15 @@ def _beitreten() -> None:
                 einladung_fragen()
             except Exception as e:
                 protokoll(f"Crew: Frage im Hub ging nicht ({e!r})")
+
+
+def _fragen_anbieten(titel: str) -> str:
+    """Keine brauchbare Einladung -> anbieten, im Chat zu fragen: "gta" (F10 nochmal), "hub" (Ja/Nein) oder ""."""
+    global _ergebnis
+    if _aus_gta:
+        _ergebnis = (False, titel, ue("F10 nochmal: im Chat nach einer Einladung fragen"))
+        return "gta"
+    return "hub" if chat_senden is not None else ""
 
 
 class _Waechter:
@@ -502,21 +513,21 @@ def _im_browser(nid: str, vorher, versuch: int = 1) -> str:
     """1.1.44 (Wunsch 21.12.: „warum nicht im versteckten Browser annehmen? Discord aufploppen ist doof, gerade wenn
     man auf einem anderen Server Voice hat“): „Beitreten“ direkt im unsichtbaren Browser drücken – über die
     Bedienungshilfe, ohne Fokus, ohne Maus, die Discord-App bleibt in Ruhe.
-    -> "geklickt" / "drin" / "" (Knopf dort nicht offen -> wie bisher über die App; die kennt den echten Stand)."""
+    -> "geklickt" / "drin" / "" (kein offener Knopf -> nächste Einladung bzw. im Chat fragen)."""
     if browser_beitreten is None:
         return ""
     _setzen(ue("Einladung gefunden – „Beitreten“ im versteckten Browser …"))
     try:
         r = browser_beitreten(nid, versuch)   # Versuch 2: als Mausklick an den Knopf statt Bedienungshilfe
     except Exception as e:
-        protokoll(f"Crew: Beitreten im Browser ging nicht ({e!r}) – nehme die Discord-App")
+        protokoll(f"Crew: Beitreten im Browser ging nicht ({e!r})")
         return ""
     if r == "drin":
         _setzen(ue("Du bist schon in dieser Lobby („Beigetreten“)"), "ok",
                 (ue("Schon in der Lobby"), ue("„Beigetreten“ – du bist schon drin")))
         return "drin"
     if r != "geklickt":
-        protokoll(f"Crew: im Browser kein offenes „Beitreten“ ({r or 'nicht gefunden'}) – nehme die Discord-App")
+        protokoll(f"Crew: im Browser kein offenes „Beitreten“ ({r or 'kein Knopf'})")
         return ""
     protokoll(f"Crew: „Beitreten“ im versteckten Browser gedrückt (Versuch {versuch})")
     _setzen(ue("„Beitreten“ geklickt – warte auf GTA …"), "ok")

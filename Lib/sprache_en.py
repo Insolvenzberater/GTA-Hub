@@ -1709,6 +1709,9 @@ EN.update({
     'Kanal gespeichert': 'Channel saved',
     'Kanal gespeichert – Spiegeln ist jetzt an': 'Channel saved – mirroring is on now',
     'AN DICH': 'TO YOU',
+    'Keine offene Einladung im Kanal – warte, bis jemand eine postet': 'No open invite in the channel – wait until someone posts one',
+    'Keine offene Einladung': 'No open invite',
+    'Warte, bis jemand eine postet': 'Wait until someone posts one',
     'Schon gefragt': 'Already asked',
     'In der Crew-Lobby angekommen': 'Arrived in the crew lobby',
 })

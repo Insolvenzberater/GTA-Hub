@@ -35,8 +35,8 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 <p align="center"><img src="docs/de-crew.png" width="760" alt="Seite Overlay"></p>
 
 - **Crew-Lobby beitreten:** ein Klick – der Kanal-Spiegel findet die neueste GTA-Einladung unsichtbar im Browser,
-  die Discord-App prüft sie („Beitreten“, „Beigetreten“, „Spiel starten“ oder abgelaufen) und klickt „Beitreten“
-  unsichtbar im Hintergrund, danach bestätigt der Hub die Beitrittsfrage in GTA. Nichts kommt nach vorne, deine Maus
+  drückt dort „Beitreten“ und bestätigt danach die Beitrittsfrage in GTA. Ist keine offen, bietet er an, im Chat nach
+  einer zu fragen. Mit Quelle „Discord-App“ läuft der Beitritt stattdessen über die App. Nichts kommt nach vorne, deine Maus
   bleibt, wo sie ist. Ist GTA zu, holt der Klick den Spiegel aus der Pause (die Einladung startet GTA). Braucht den
   Kanal-Spiegel.
 - **Chat-Töne:** über GTA ein sehr leiser Tropfen bei neuen Nachrichten und zwei klare Kristall-Glocken, wenn dich

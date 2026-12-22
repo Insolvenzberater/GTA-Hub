@@ -34,9 +34,9 @@ text that stays readable on any background.
 
 <p align="center"><img src="docs/en-crew.png" width="760" alt="Overlay page"></p>
 
-- **Join crew lobby:** one click – the channel mirror finds the newest GTA invite invisibly in the browser, the
-  Discord app checks it (*Join*, *Joined*, *Start game* or expired) and clicks *Join* invisibly in the background,
-  and the hub then confirms the join question in GTA. Nothing comes to the front, and your mouse stays where it is.
+- **Join crew lobby:** one click – the channel mirror finds the newest GTA invite invisibly in the browser,
+  presses *Join* there and then confirms the join question in GTA. If none is open, it offers to ask for one in the
+  chat. With the source set to “Discord app”, joining goes through the app instead. Nothing comes to the front, and your mouse stays where it is.
   If GTA is closed, the click wakes the mirror from its pause (the invite starts GTA). Needs the channel mirror.
 - **Chat sounds:** over GTA, a very quiet drop for new messages and two clear crystal bells when someone mentions you or
   replies to you – in stereo with a little room reverb. Your own messages make no sound. On the Overlay page, “🔔 Sounds & pictures” opens a card right in the hub: switch sounds and server emojis/pictures on or off, and pick a sound for new messages, mentions and help requests side by side – a click picks and plays it, ▶ just plays it. Each column has a dropdown for the built-in sounds (Drop, Crystal, Call) and its own list of your WAV/MP3 sounds – files added to one column stay in that column (on your PC only). A slider above each column sets the volume (on release the sound plays as a sample).
