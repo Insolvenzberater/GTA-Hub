@@ -13,7 +13,7 @@ import subprocess
 import threading
 import time
 
-from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEasingCurve, QEvent, QObject, QPoint, QPointF, QRectF, QSize, Qt, QTimer, QVariantAnimation, Signal
 from PySide6.QtGui import QAction, QBrush, QColor, QFontMetricsF, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QRadialGradient
 from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QFrame, QInputDialog, QLabel, QLineEdit, QMenu, QProgressBar, QStyledItemDelegate,
                                QStyleOptionViewItem, QSystemTrayIcon, QTextBrowser, QWidget)
@@ -121,7 +121,10 @@ AKZENT = {"crew": F.TUERKIS, "cashflow": F.GRUEN, "arena": F.VIOLETT, "makros": 
           "debug": F.GRAU, "einstellungen": F.ORANGE}
 
 
-UPDATE_ERSTE = 30           # s nach dem Start: erste Update-Prüfung
+UPDATE_ERSTE = 4            # s nach dem Start: erste Suche (1.1.70, war 30 – so lange stand „prüft …“ da)
+NEUSTART_NOCHMAL = 20       # s: läuft der alte Hub nach einem Update dann noch, versucht er den Neustart wieder
+NEUSTART_MAX = 3            # danach nur noch per Klick
+BALKEN_AUSLAUF = 1100       # ms: so lange darf der Ladebalken volllaufen, bevor der Hub neu startet
 UPDATE_NOCHMAL = 3600       # s: danach jede Stunde (Wunsch 20.12., war 6 h) – GitHub erlaubt 60 Anfragen/h
 UPDATE_FEHLER = 30 * 60     # s: nach einem Fehler (z. B. kein Internet) in 30 Minuten nochmal
 UPDATE_REIN = 10 * 60       # s: 1.1.0 – beim Reintabben in den Hub höchstens so oft nachsehen
@@ -584,19 +587,27 @@ def _qf(hexfarbe: str, alpha: int = 255) -> QColor:
     return c
 
 
+def _passend(text: str, breite: float, pt: float, gewicht: int = 700):
+    """Schrift, mit der text sicher in breite passt (1.1.70: „1.1.30“ lief unter den Update-Knopf)."""
+    while pt > 6:
+        f = schrift(pt, gewicht)
+        if QFontMetricsF(f).horizontalAdvance(text) <= breite:
+            return f
+        pt -= 0.25
+    return schrift(pt, gewicht)
+
+
 class VersionsPlakette(QWidget):
-    """Wunsch 20.12.: links in der Leiste – Version mit Ampel-Punkt. Grün = aktuell, gelb = Update da (dann rechts
-    ein kleiner Update-Knopf). Dezent: kein Blinken, keine Meldung; die stündliche Prüfung läuft unsichtbar
-    (während sie läuft, bleibt der alte Stand stehen – kein Flackern)."""
-    update_klick = Signal()
+    """Wunsch 20.12.: links in der Leiste – Version mit Ampel-Punkt. Grün = aktuell, gelb = Update da („→ neue Nummer“,
+    darunter schiebt sich der UpdateStreifen auf). Die stündliche Suche läuft unsichtbar: kein „prüft …“ mehr (1.1.70)."""
     klick = Signal()
     PUNKT = {"aktuell": F.GRUEN, "neu": F.GELB, "laedt": F.TUERKIS, "fertig": F.GRUEN}
 
     def __init__(self, eltern, x, y, w, h):
         super().__init__(eltern)
         self.setGeometry(x, y, w, h)
-        self.setMouseTracking(True)
-        self.st, self.neueste, self._hover = "aus", "", False
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.st, self.neueste = "aus", ""
 
     def setzen(self, st: str, neueste: str, tipp: str) -> None:
         if (st, neueste) != (self.st, self.neueste):
@@ -604,11 +615,6 @@ class VersionsPlakette(QWidget):
             self.update()
         if tipp != self.toolTip():
             self.setToolTip(tipp)
-
-    def _knopf(self):
-        if self.st not in ("neu", "laedt", "fertig"):
-            return None
-        return QRectF(self.width() - 80, 4, 76, self.height() - 8)
 
     def paintEvent(self, e) -> None:
         p = QPainter(self)
@@ -630,59 +636,184 @@ class VersionsPlakette(QWidget):
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(_qf(farbe))
         p.drawEllipse(m, 3.6, 3.6)
-        f = schrift(9, 700)
-        p.setFont(f)
-        p.setPen(_qf(F.TEXT))
-        p.drawText(QRectF(26, 0, w - 30, h), int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft), "v" + VERSION)
-        k = self._knopf()
-        if k is None:
-            klein = {"aktuell": ue("aktuell"), "sucht": ue("prüft …"), "aus": ue("prüft …"), "fehler": ue("offline"),
-                     "git": "Git"}.get(self.st, "")
-            p.setFont(schrift(8))
-            p.setPen(_qf(F.GRUEN, 200) if self.st == "aktuell" else _qf(F.LEISE))
-            p.drawText(QRectF(0, 0, w - 10, h), int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight), klein)
+        mitte = int(Qt.AlignmentFlag.AlignVCenter)
+        if self.st in ("neu", "laedt", "fertig") and self.neueste:      # „1.1.30 → 1.1.70“ in einem Zug, passt immer
+            alt, neu = VERSION, "  →  " + self.neueste
+            f = _passend(alt + neu, w - 26 - 9, 9)
+            b = QFontMetricsF(f).horizontalAdvance(alt)
+            p.setFont(f)
+            p.setPen(_qf(F.GEDIMMT))
+            p.drawText(QRectF(26, 0, w - 26, h), mitte, alt)
+            p.setPen(_qf(farbe))
+            p.drawText(QRectF(26 + b, 0, w - 26 - b, h), mitte, neu)
             p.end()
             return
-        if self.st == "neu":
-            g = QLinearGradient(0, k.top(), 0, k.bottom())
-            g.setColorAt(0, _qf("FDE68A" if self._hover else "FCD34D"))
-            g.setColorAt(1, _qf("F59E0B" if self._hover else "E0A10E"))
-            p.setBrush(QBrush(g))
-            text, tf = "↓  " + self.neueste, _qf("1C1408")        # „⬇“ wäre eine bunte Emoji-Kachel
-        elif self.st == "laedt":
-            p.setBrush(_qf(F.TUERKIS, 45))
-            text, tf = ue("Lädt …"), _qf(F.TUERKIS)
-        else:
-            p.setBrush(_qf(F.GRUEN, 45))
-            text, tf = ue("Neustart …"), _qf(F.GRUEN)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.drawRoundedRect(k, 6, 6)
-        p.setFont(schrift(8.5, 700))
-        p.setPen(tf)
-        p.drawText(k, int(Qt.AlignmentFlag.AlignCenter), text)
+        v = "v" + VERSION
+        f = schrift(9, 700)
+        b = QFontMetricsF(f).horizontalAdvance(v)
+        p.setFont(f)
+        p.setPen(_qf(F.TEXT))
+        p.drawText(QRectF(26, 0, w - 30, h), mitte, v)
+        klein = {"aktuell": ue("aktuell"), "fehler": ue("offline"), "git": "Git"}.get(self.st, "")
+        if klein:
+            p.setFont(_passend(klein, w - 10 - 26 - b - 5, 8, 400))
+            p.setPen(_qf(F.GRUEN, 200) if self.st == "aktuell" else _qf(F.LEISE))
+            p.drawText(QRectF(0, 0, w - 10, h), mitte | int(Qt.AlignmentFlag.AlignRight), klein)
         p.end()
 
-    def mouseMoveEvent(self, e) -> None:
-        k = self._knopf()
-        hover = bool(k and self.st == "neu" and k.contains(e.position()))
-        if hover != self._hover:
-            self._hover = hover
+    def mousePressEvent(self, e) -> None:
+        if e.button() == Qt.MouseButton.LeftButton:
+            self.klick.emit()
+
+
+class UpdateStreifen(QWidget):
+    """1.1.70 (Wunsch 22.12.: „Fenster etwas größer, ‚Neue Version verfügbar‘ statt ‚prüft‘“): volle Breite unter der
+    Versions-Plakette, schiebt sich nur auf, wenn es etwas zu tun gibt. Gold = Klick installiert, Türkis = lädt (füllt
+    sich), Grün = Neustart bzw. „Was ist neu?“, Rot = nochmal. auf(0..1) meldet dem Fenster, wie weit er offen ist."""
+    klick = Signal()
+    auf = Signal(float)
+    FARBEN = {"gold": ("FCD34D", "E0A10E", "1C1408"), "gold_an": ("FDE68A", "F59E0B", "1C1408")}
+
+    def __init__(self, eltern, x, y, w, h):
+        super().__init__(eltern)
+        self.setGeometry(x, y, w, h)
+        self.setMouseTracking(True)
+        self.art = self.text = ""
+        self.anteil, self.offen, self._hover, self._glanz = 0.0, 0.0, False, -1.0
+        self._weg = QVariantAnimation(self)
+        self._weg.setDuration(320)
+        self._weg.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._weg.valueChanged.connect(self._schieben)
+        self._weg.finished.connect(self._offen_fertig)
+        self._licht = QVariantAnimation(self)            # einmal Glanz drüber, wenn er aufgeht – kein Dauerblinken
+        self._licht.setDuration(900)
+        self._licht.setStartValue(-0.3)
+        self._licht.setEndValue(1.3)
+        self._licht.valueChanged.connect(self._glanz_setzen)
+        self.gezeigt = 0.0                               # der Balken gleitet dem echten Fortschritt hinterher
+        self._welle = 0.0
+        self._lauf = QTimer(self)
+        self._lauf.setInterval(16)
+        self._lauf.timeout.connect(self._balken_takt)
+        self.hide()
+
+    def _balken_takt(self) -> None:
+        self.gezeigt = min(self.anteil, self.gezeigt + max(0.004, (self.anteil - self.gezeigt) * 0.09))
+        self._welle = (self._welle + 0.014) % 1.0
+        self.update()
+
+    def setzen(self, art: str, text: str = "", anteil: float = 0.0, tipp: str = "", sofort: bool = False) -> None:
+        """art: "" = zu · gold · laedt · gruen · rot"""
+        ziel = 1.0 if art else 0.0
+        if art == "laedt" and self.art != "laedt":
+            self.gezeigt = anteil if sofort else 0.0
+        if (art == "laedt") != self._lauf.isActive():
+            self._lauf.start() if art == "laedt" else self._lauf.stop()
+        if art and (art, text, round(anteil, 2)) != (self.art, self.text, round(self.anteil, 2)):
+            self.art, self.text, self.anteil = art, text, anteil
+            self.setCursor(Qt.CursorShape.ArrowCursor if art == "laedt" else Qt.CursorShape.PointingHandCursor)
             self.update()
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        if tipp != self.toolTip():
+            self.setToolTip(tipp)
+        if sofort or not self.window().isVisible():
+            self._weg.stop()
+            if self.offen != ziel:
+                self._schieben(ziel)
+            self._ziel = ziel
+        elif getattr(self, "_ziel", 0.0) != ziel:
+            self._ziel = ziel
+            self._weg.stop()
+            self._weg.setStartValue(float(self.offen))
+            self._weg.setEndValue(ziel)
+            self._weg.start()
+
+    def _schieben(self, v) -> None:
+        self.offen = float(v)
+        self.setVisible(self.offen > 0.01)
+        self.auf.emit(self.offen)
+        self.update()
+
+    def _offen_fertig(self) -> None:
+        if self.offen >= 0.99 and self.art == "gold":
+            self._licht.start()
+
+    def _glanz_setzen(self, v) -> None:
+        self._glanz = float(v)
+        self.update()
+
+    def paintEvent(self, e) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        w, h = self.width(), self.height()
+        p.setOpacity(self.offen)
+        r = QRectF(0.5, 0.5 - (1 - self.offen) * h * 0.5, w - 1, h - 1)
+        pfad = QPainterPath()
+        pfad.addRoundedRect(r, 8, 8)
+        if self.art == "gold":
+            o, u, tf = self.FARBEN["gold_an" if self._hover else "gold"]
+            g = QLinearGradient(0, r.top(), 0, r.bottom())
+            g.setColorAt(0, _qf(o))
+            g.setColorAt(1, _qf(u))
+            p.fillPath(pfad, QBrush(g))
+            if -0.3 < self._glanz < 1.3:
+                x = self._glanz * w
+                g = QLinearGradient(x - 26, 0, x + 26, 10)
+                g.setColorAt(0, QColor(255, 255, 255, 0))
+                g.setColorAt(0.5, QColor(255, 255, 255, 130))
+                g.setColorAt(1, QColor(255, 255, 255, 0))
+                p.fillPath(pfad, QBrush(g))
+        else:
+            tf = {"laedt": F.TUERKIS, "gruen": F.GRUEN, "rot": F.ROT}.get(self.art, F.TEXT)
+            p.fillPath(pfad, _qf(F.BG2))
+            p.fillPath(pfad, _qf(tf, 60 if self._hover and self.art != "laedt" else 34))
+            if self.art == "laedt" and self.gezeigt > 0:
+                b = w * min(1.0, self.gezeigt)
+                p.save()
+                p.setClipPath(pfad)
+                g = QLinearGradient(0, 0, w, 0)          # Mint -> Türkis wie überall im Hub
+                g.setColorAt(0, _qf(F.GRUEN, 200))
+                g.setColorAt(1, _qf(F.TUERKIS, 230))
+                p.fillRect(QRectF(0, 0, b, h), QBrush(g))
+                x = self._welle * (w + 90) - 45          # Lichtwelle läuft durch den gefüllten Teil
+                g = QLinearGradient(x - 40, 0, x + 40, 0)
+                for s, a in ((0, 0), (0.5, 105), (1, 0)):
+                    g.setColorAt(s, QColor(255, 255, 255, a))
+                p.fillRect(QRectF(0, 0, b, h), QBrush(g))
+                kante = QLinearGradient(b - 14, 0, b, 0)  # heller Rand vorne
+                kante.setColorAt(0, QColor(255, 255, 255, 0))
+                kante.setColorAt(1, QColor(255, 255, 255, 120 if b < w - 1 else 0))
+                p.fillRect(QRectF(max(0, b - 14), 0, min(14, b), h), QBrush(kante))
+                p.restore()
+            p.setPen(QPen(_qf(tf, 130), 1))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawPath(pfad)
+        if self.art == "laedt":                          # dunkel auf dem Balken, hell daneben – immer lesbar
+            text = (ue("Lädt …") if self.gezeigt < update.LADE_TEIL else ue("Installiert …")) + f"  {int(self.gezeigt * 100 + 0.5)} %"
+            p.setFont(_passend(text, w - 14, 9))
+            b = w * min(1.0, self.gezeigt)
+            for bereich, farbe in ((QRectF(0, 0, b, h), "06231C"), (QRectF(b, 0, w - b, h), F.TEXT)):
+                p.setClipRect(bereich)
+                p.setPen(_qf(farbe))
+                p.drawText(r, int(Qt.AlignmentFlag.AlignCenter), text)
+        else:
+            p.setFont(_passend(self.text, w - 14, 9))
+            p.setPen(_qf(tf))
+            p.drawText(r, int(Qt.AlignmentFlag.AlignCenter), self.text)
+        p.end()
+
+    def _hover_setzen(self, an: bool) -> None:
+        if an != self._hover:
+            self._hover = an
+            self.update()
+
+    def enterEvent(self, e) -> None:
+        self._hover_setzen(True)
 
     def leaveEvent(self, e) -> None:
-        if self._hover:
-            self._hover = False
-            self.update()
+        self._hover_setzen(False)
 
     def mousePressEvent(self, e) -> None:
-        if e.button() != Qt.MouseButton.LeftButton:
-            return
-        k = self._knopf()
-        if k and k.contains(e.position()):
-            if self.st == "neu":
-                self.update_klick.emit()
-        else:
+        if e.button() == Qt.MouseButton.LeftButton and self.art != "laedt":
             self.klick.emit()
 
 
@@ -1194,7 +1325,8 @@ class HubFenster(QWidget):
         self.version_plakette = VersionsPlakette(self, 12, HOEHE - 106, 124, 30)
         self.cloud = CloudKachel(self, 142, HOEHE - 106, 30, 30)  # 1.1.6: Cloud-Sicherung als Kachel daneben
         self.cloud.geklickt.connect(self.hub.sicherung_zeigen)
-        self.version_plakette.update_klick.connect(self.hub.update_klick)
+        self.update_streifen = UpdateStreifen(self, 12, HOEHE - 71, 160, 30)
+        self.update_streifen.klick.connect(self.hub.update_klick)
         self.version_plakette.klick.connect(lambda: self.seite_zeigen("einstellungen"))
         self._upd_anzeige = "aus"                         # letzter fertiger Stand (während „sucht“ stehen lassen)
         self.oben = Knopf(self, 12, HOEHE - 68, 88, 26, "", groesse=8, gewicht=600, fg=F.GEDIMMT, bg=F.BG2,
@@ -1204,9 +1336,44 @@ class HubFenster(QWidget):
                                 ausrichtung="mitte", mitte=True)
         self.sprache_en = Knopf(self, 140, HOEHE - 68, 32, 26, "EN", groesse=8, gewicht=700, fg=F.GEDIMMT, bg=F.BG2,
                                 ausrichtung="mitte", mitte=True)
+        self._reihe_y = None
+        self.update_streifen.auf.connect(self._streifen_auf)
         # Sync-Kreis – liegen alle Einstellungen aktuell im Drive? (nur da, wenn die Sicherung an ist)
         self.sprache_de.geklickt.connect(lambda: self.hub.sprache_wechseln("de"))
         self.sprache_en.geklickt.connect(lambda: self.hub.sprache_wechseln("en"))
+
+    def _streifen_auf(self, v: float) -> None:
+        """Der Update-Streifen geht auf: die unterste Reihe rutscht in den freien Platz darunter."""
+        reihe = (self.oben, self.sprache_de, self.sprache_en)
+        if self._reihe_y is None:                        # erst jetzt: beim Bauen lag alles noch ohne Titelleiste
+            self._reihe_y = self.oben.y()
+        for k in reihe:
+            k.move(k.x(), self._reihe_y + round(33 * v))
+
+    def _update_streifen_setzen(self) -> None:
+        st, h = update.stand, self.hub
+        art, text, anteil, tipp = "", "", 0.0, ""
+        if st == "neu" and not update.git_ordner():
+            if h.update_gewollt or (update.automatisch() and not h.update_darf()):
+                art, text = "gold", ue("Update wartet kurz …")
+                tipp = ue("{1} wird installiert, sobald nichts mehr läuft", update.neueste)
+            else:
+                art, text = "gold", "↓  " + ue("Neue Version verfügbar")
+                tipp = ue("{1} installieren – der Hub startet dabei kurz neu, deine Einstellungen bleiben", update.neueste)
+        elif st == "laedt":
+            art, anteil = "laedt", update.fortschritt
+        elif st == "fertig" and not h.neustart_versuche:
+            art, anteil = "laedt", 1.0                   # Balken läuft noch voll, dann startet er neu
+        elif st == "fertig":
+            art, text = "gruen", ue("Startet neu …") if h.neustart_versuche < NEUSTART_MAX else ue("Klick: neu starten")
+            tipp = ue("{1} ist installiert und läuft nach dem Neustart", update.neueste)
+        elif st == "fehler" and update.fehler_bei == "laden":
+            art, text = "rot", ue("Nochmal versuchen")
+            tipp = ue("Update ging nicht: {1}. Deine Version ist unverändert.", update.fehler)
+        elif h.neu_hinweis:
+            art, text = "gruen", "✓  " + ue("Aktualisiert · Was ist neu?")
+            tipp = ue("{1} → {2}", h.neu_hinweis.get("von", ""), h.neu_hinweis.get("auf", ""))
+        self.update_streifen.setzen(art, text, anteil, tipp)
 
     def _nacht_zeile(self, s, wer: str) -> None:
         """Lüfter leise / Licht aus – je Skript eigen, direkt über den Start-Knöpfen (Module\\nacht.py)."""
@@ -3832,7 +3999,8 @@ class HubFenster(QWidget):
         if st == "fertig":
             return ue("{1} installiert – der Hub startet neu …", update.neueste), F.GRUEN
         if st == "fehler":
-            return ue("GTA Hub {1} · Update-Prüfung fehlgeschlagen: {2}", v, update.fehler), F.ROT
+            return (ue("GTA Hub {1} · Update ging nicht: {2}", v, update.fehler) if update.fehler_bei == "laden" else
+                    ue("GTA Hub {1} · Suche nach Updates ging nicht: {2}", v, update.fehler)), F.ROT
         if st == "aktuell":
             return ue("✓ GTA Hub {1} – aktuell", v), F.GRUEN
         return ue("GTA Hub {1}", v), F.GEDIMMT
@@ -4106,14 +4274,16 @@ class HubFenster(QWidget):
             self._upd_anzeige = st
         anz = self._upd_anzeige
         um = time.strftime("%H:%M", time.localtime(update.geprueft_um)) if update.geprueft_um else ""
-        tipp = {"aktuell": ue("GTA Hub {1} ist aktuell · zuletzt geprüft {2} · prüft jede Stunde", VERSION, um),
-                "neu": ue("Version {1} ist da – Klick auf den gelben Knopf installiert sie (der Hub startet kurz neu)",
-                          update.neueste),
+        tipp = {"aktuell": ue("GTA Hub {1} ist aktuell · zuletzt nachgesehen {2}", VERSION, um),
+                "neu": ue("Du hast {1}, neu ist {2}", VERSION, update.neueste),
                 "laedt": ue("Lädt {1} …", update.neueste),
                 "fertig": ue("{1} installiert – der Hub startet neu …", update.neueste),
-                "fehler": ue("Update-Prüfung fehlgeschlagen: {1} · nächster Versuch in 30 Minuten", update.fehler),
-                "git": ue("Entwickler-Ordner (Git) – Updates über git pull")}.get(anz, ue("Prüft auf Updates …"))
-        self.version_plakette.setzen(anz, update.neueste, tipp)
+                "fehler": ue("Konnte nicht nach Updates suchen: {1} · nächster Versuch in 30 Minuten", update.fehler),
+                "git": ue("Entwickler-Ordner (Git) – Updates über git pull")}.get(anz, ue("Sucht nach Updates …"))
+        if anz == "fehler" and update.fehler_bei == "laden":
+            tipp = ue("Update ging nicht: {1}. Deine Version ist unverändert.", update.fehler)
+        self.version_plakette.setzen("neu" if anz == "fehler" and update.fehler_bei == "laden" else anz, update.neueste, tipp)
+        self._update_streifen_setzen()
 
     def _cf_fluessig(self) -> None:
         if self.seite != "cashflow" or not self.isVisible():
@@ -4553,6 +4723,9 @@ class Hub(QObject):
         self.db_test_marken = []          # Anteile, an denen ein neuer Schritt beginnen sollte
         self.db_test_system = []          # (von, bis) Anteile mit fester Systemzeit (GTA nach vorne holen)
         self._treiber = (0.0, False)
+        self.update_gewollt = False               # geklickt, während etwas lief -> installiert, sobald es geht
+        self.neustart_versuche, self._neustart_naechste = 0, float("inf")
+        self.neu_hinweis = update.gerade_aktualisiert()       # „Aktualisiert · Was ist neu?“
         self.icon = QIcon(pfade.ICON) if os.path.exists(pfade.ICON) else QIcon()
         self.info_karte = InfoMeldung()           # Wunsch 20.12.: Hinweise in GTA als Karte, nie am Mauszeiger
         self.tipp_filter = TippFilter(self)        # Wunsch 20.12.: Hover-Texte unten im Hub statt an der Maus
@@ -4626,7 +4799,7 @@ class Hub(QObject):
         self.takt.timeout.connect(self._takt)
         self.takt.start(500)
         self._upd_naechste = time.monotonic() + UPDATE_ERSTE
-        self.bote.update_fertig.connect(self.update_neustart)
+        self.bote.update_fertig.connect(self._update_eingespielt)
         self.bote.neustart_ohne_update.connect(lambda: self.neu_laden(nachgesehen=True))
 
     # --- Anzeige ---------------------------------------------------------------
@@ -4706,35 +4879,84 @@ class Hub(QObject):
     def update_darf(self) -> bool:
         """Automatisch, sobald nichts läuft (Wunsch 18.12.: auch mit offenem GTA – der Hub startet nur kurz neu)."""
         return not (cashflow.aktiv() or gtastart.laeuft or makros.laeuft or arenagrind.laeuft()
-                    or antisave.aktiv() or gtaeinstellungen.geaendert or crew.laeuft or kanal.sendet)
+                    or antisave.aktiv() or gtaeinstellungen.geaendert or crew.laeuft or kanal.sendet
+                    or cashflow.hochfahren or self.chat_eingabe.isVisible())    # 1.1.70: nicht mitten im Tippen (T)
 
     def update_takt(self) -> None:
         jetzt = time.monotonic()
         if jetzt >= self._upd_naechste and update.stand not in ("sucht", "laedt", "fertig"):
-            self._upd_naechste = jetzt + (UPDATE_NOCHMAL if update.stand != "fehler" else UPDATE_FEHLER)
-            threading.Thread(target=update.pruefen, daemon=True, name="Update-Prüfung").start()
-        elif update.stand == "neu" and update.automatisch() and self.update_darf():
+            self._upd_naechste = jetzt + UPDATE_NOCHMAL
+            self._update_suchen()
+        elif update.stand == "neu" and (update.automatisch() or self.update_gewollt) and self.update_darf():
             self._update_starten()
+        elif update.stand == "fertig" and jetzt >= self._neustart_naechste and self.neustart_versuche < NEUSTART_MAX \
+                and self.update_darf():
+            # 1.1.70: Der neue Hub fragt den alten, ob er übernehmen darf. War der gerade beschäftigt, ging der neue wieder
+            # zu und der alte blieb für immer auf „Neustart …“ stehen – jetzt nochmal
+            protokoll("Update: Der neue Hub konnte nicht übernehmen – Neustart nochmal")
+            self.update_neustart()
+
+    def _update_suchen(self) -> None:
+        """Im Hintergrund nachsehen; gibt es etwas Neues, gleich still laden – der Klick braucht dann nur Sekunden."""
+        def los():
+            if update.pruefen() == "neu":
+                update.vorladen()
+            elif update.stand == "fehler":
+                self._upd_naechste = time.monotonic() + UPDATE_FEHLER
+        threading.Thread(target=los, daemon=True, name="Update-Suche").start()
 
     def update_klick(self) -> None:
         if update.stand == "neu":
-            if cashflow.aktiv() or gtastart.laeuft or makros.laeuft or arenagrind.laeuft() or crew.laeuft:
-                self.info(ue("Update geht erst, wenn kein Skript mehr läuft"), 3000)
-                return
-            self._update_starten()
-        elif update.stand not in ("sucht", "laedt", "fertig", "git"):
-            threading.Thread(target=update.pruefen, daemon=True, name="Update-Prüfung").start()
+            if self.update_darf():
+                self._update_starten()
+            else:                                        # 1.1.70: merken statt abweisen
+                self.update_gewollt = not self.update_gewollt
+                self.info(ue("Update kommt, sobald nichts mehr läuft") if self.update_gewollt else ue("Update wartet nicht mehr"), 3000)
+        elif update.stand == "fertig":
+            if self.update_darf():
+                self.neustart_versuche = 0
+                self.update_neustart()
+            else:
+                self.info(ue("Neustart geht erst, wenn nichts mehr läuft"), 3000)
+        elif update.stand == "fehler" and update.fehler_bei == "laden":
+            self.update_gewollt = True                   # nachsehen, dann gleich installieren
+            self._update_suchen()
+        elif self.neu_hinweis and self.sender() is self.fenster.update_streifen:
+            self._was_ist_neu()
+        elif update.stand not in ("sucht", "laedt", "git"):
+            self._update_suchen()
         self.fenster.aktualisieren()
 
+    def _was_ist_neu(self) -> None:
+        d, self.neu_hinweis = self.neu_hinweis, {}
+        update.gesehen()
+        self.fenster.aktualisieren()
+        en = sprache.aktiv == "en"
+        texte = [(v, update.neuerungen(x, en)) for v, x in d.get("texte", [])]
+        text = "\n\n".join((f"{v}\n{x}" if len(texte) > 1 else x) for v, x in texte if x)
+        hinweis(self.fenster, ue("Neu in {1}", d.get("auf", "")), text or ue("Der Hub ist jetzt auf {1}.", d.get("auf", "")))
+
     def _update_starten(self) -> None:
+        self.update_gewollt = False
         def los():
             if update.installieren():
                 self.bote.update_fertig.emit()
         threading.Thread(target=los, daemon=True, name="Update").start()
 
+    def _update_eingespielt(self) -> None:
+        """Den Ladebalken noch sichtbar volllaufen lassen, dann neu starten. Hub zu oder im Tray: sofort."""
+        self.fenster.aktualisieren()
+        if self.fenster.isVisible():
+            QTimer.singleShot(BALKEN_AUSLAUF, self.update_neustart)
+        else:
+            self.update_neustart()
+
     def update_neustart(self) -> None:
+        self._neustart_naechste = time.monotonic() + NEUSTART_NOCHMAL
+        self.neustart_versuche += 1
         fehler = self.neu_starten(not self.fenster.isVisible())
         if fehler:
+            update.fehler_bei = "laden" if update.stand == "fertig" else ""
             update.stand, update.fehler = "fehler", ue("Neustart: Fehler im Code – ") + fehler.replace("\n", " ")
             protokoll("Update: Neustart abgebrochen – " + fehler.replace("\n", " | "))
         else:
@@ -5330,7 +5552,7 @@ class Hub(QObject):
         if time.time() - (update.geprueft_um or 0) < UPDATE_REIN:
             return
         self._upd_naechste = time.monotonic() + UPDATE_NOCHMAL
-        threading.Thread(target=update.pruefen, daemon=True, name="Update-Prüfung").start()
+        self._update_suchen()
 
     def thema_gemerkt(self) -> str:
         """Farbe, die in hub.ini steht (gilt ab dem nächsten Start)."""
