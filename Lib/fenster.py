@@ -125,6 +125,7 @@ UPDATE_ERSTE = 2            # s nach dem Start: erste Suche (bis 1.1.69: 30 – 
 NEUSTART_NOCHMAL = 20       # s: läuft der alte Hub nach einem Update dann noch, versucht er den Neustart wieder
 NEUSTART_MAX = 3            # danach nur noch per Klick
 BALKEN_AUSLAUF = 1100       # ms: so lange darf der Ladebalken volllaufen, bevor der Hub neu startet
+SUCHE_MIN = 0.9             # s: nach einem Klick dreht die Ladeschnecke mindestens so lange (sonst blitzt sie nur)
 UPDATE_NOCHMAL = 3600       # s: danach jede Stunde (Wunsch 20.12., war 6 h) – GitHub erlaubt 60 Anfragen/h
 UPDATE_FEHLER = 30 * 60     # s: nach einem Fehler (z. B. kein Internet) in 30 Minuten nochmal
 UPDATE_REIN = 10 * 60       # s: 1.1.0 – beim Reintabben in den Hub höchstens so oft nachsehen
@@ -1396,7 +1397,8 @@ class HubFenster(QWidget):
         self.cloud.geklickt.connect(self.hub.sicherung_zeigen)
         self.update_streifen = UpdateStreifen(self, 12, HOEHE - 71, 160, 30)
         self.update_streifen.klick.connect(self.hub.update_klick)
-        self.version_plakette.klick.connect(lambda: self.seite_zeigen("einstellungen"))
+        self.version_plakette.klick.connect(self._plakette_klick)   # 1.1.73: sucht nur, wechselt nicht mehr die Seite
+        self._suche_bis = 0.0                             # selbst geklickt: so lange dreht die Schnecke mindestens
         self._upd_anzeige = "aus"                         # letzter fertiger Stand (während „sucht“ stehen lassen)
         self.oben = Knopf(self, 12, HOEHE - 68, 88, 26, "", groesse=8, gewicht=600, fg=F.GEDIMMT, bg=F.BG2,
                           ausrichtung="mitte", mitte=True)
@@ -1419,8 +1421,19 @@ class HubFenster(QWidget):
         for k in reihe:
             k.move(k.x(), self._reihe_y + round(33 * v))
 
+    def _plakette_klick(self) -> None:
+        """1.1.73 (Wunsch 22.12.: „nur suchen, nicht in die Einstellungen wechseln“): nachsehen, Schnecke dreht, fertig."""
+        if update.stand in ("sucht", "laedt", "fertig") or time.monotonic() < self._suche_bis:
+            return
+        self._suche_bis = time.monotonic() + SUCHE_MIN
+        self.hub._update_suchen()
+        self.version_plakette.setzen("sucht", update.neueste, ue("Sucht nach Updates …"))
+        QTimer.singleShot(int(SUCHE_MIN * 1000) + 30, self.aktualisieren)
+
     def _update_streifen_setzen(self) -> None:
         st, h = update.stand, self.hub
+        if st == "sucht":                                # während der Suche stehen lassen – sonst klappt er kurz zu
+            st = self._upd_anzeige
         art, text, anteil, tipp = "", "", 0.0, ""
         if st == "neu" and not update.git_ordner():
             if h.update_gewollt or (update.automatisch() and not h.update_darf()):
@@ -4343,7 +4356,7 @@ class HubFenster(QWidget):
             self._upd_anzeige = st
         anz = self._upd_anzeige
         um = time.strftime("%H:%M", time.localtime(update.geprueft_um)) if update.geprueft_um else ""
-        tipp = {"aktuell": ue("GTA Hub {1} ist aktuell · zuletzt nachgesehen {2}", VERSION, um),
+        tipp = {"aktuell": ue("GTA Hub {1} ist aktuell · zuletzt nachgesehen {2} · Klick sucht neu", VERSION, um),
                 "neu": ue("Du hast {1}, neu ist {2}", VERSION, update.neueste),
                 "laedt": ue("Lädt {1} …", update.neueste),
                 "fertig": ue("{1} installiert – der Hub startet neu …", update.neueste),
@@ -4351,6 +4364,11 @@ class HubFenster(QWidget):
                 "git": ue("Entwickler-Ordner (Git) – Updates über git pull")}.get(anz, ue("Sucht nach Updates …"))
         if anz == "fehler" and update.fehler_bei == "laden":
             tipp = ue("Update ging nicht: {1}. Deine Version ist unverändert.", update.fehler)
+        if time.monotonic() < self._suche_bis or (st == "sucht" and self._suche_bis):
+            self.version_plakette.setzen("sucht", update.neueste, ue("Sucht nach Updates …"))   # selbst geklickt
+            self._update_streifen_setzen()
+            return
+        self._suche_bis = 0.0
         self.version_plakette.setzen("neu" if anz == "fehler" and update.fehler_bei == "laden" else anz, update.neueste, tipp)
         self._update_streifen_setzen()
 

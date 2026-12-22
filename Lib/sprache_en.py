@@ -1782,7 +1782,7 @@ EN.update({
     'Update ging nicht: {1}. Deine Version ist unverändert.': "Update didn't work: {1}. Your version is unchanged.",
     'Aktualisiert · Was ist neu?': "Updated · What's new?",
     '{1} → {2}': '{1} → {2}',
-    'GTA Hub {1} ist aktuell · zuletzt nachgesehen {2}': 'GTA Hub {1} is up to date · last checked {2}',
+    'GTA Hub {1} ist aktuell · zuletzt nachgesehen {2} · Klick sucht neu': 'GTA Hub {1} is up to date · last checked {2} · click to check again',
     'Du hast {1}, neu ist {2}': 'You have {1}, new is {2}',
     'Konnte nicht nach Updates suchen: {1} · nächster Versuch in 30 Minuten': "Couldn't check for updates: {1} · next try in 30 minutes",
     'Sucht nach Updates …': 'Checking for updates …',
