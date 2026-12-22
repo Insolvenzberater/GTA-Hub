@@ -431,8 +431,33 @@ class ChatOverlay(QWidget):
             return
         if not hasattr(self, "_flug"):
             self._flug = ChatFlug()
-        self.ausstehend(text, ab=ChatFlug.ANKUNFT)
-        self._flug.starten(r, self.geometry(), text)
+        # 1.1.66 (Wunsch 22.12.: „fliegt zu schnell/zu hoch, clippt in den Chat, bevor der hochrutscht“): der Chat macht
+        # zuerst weich Platz, die Nachricht landet genau auf ihrer Zeile und wird dort überblendet.
+        jetzt = zeit.jetzt()
+        self._landung = {"key": f"warte:{self._warte_nr + 1}", "von": jetzt + ChatFlug.PLATZ_AB, "an": jetzt + ChatFlug.ANKUNFT}
+        self.ausstehend(text)
+        self._flug.starten(r, self.geometry(), text, self._landeplatz())
+
+    _landung = None                              # fliegende Nachricht: {"key", "von" (Platz machen), "an" (Ankunft)}
+
+    def _landeplatz(self) -> float:
+        """Mitte der Textzeilen der untersten Nachricht (y im Overlay) – dorthin fliegt die Nachricht."""
+        if not self._bloecke:
+            return self.height() - 24 * self._s
+        b = self._bloecke[-1]
+        zeilen = sorted({t[1].y for t in b["teile"] if t[0] == "t"})
+        if len(zeilen) > 1 and not b["folge"]:
+            zeilen = zeilen[1:]                  # erste Zeile = Name
+        y = sum(zeilen) / len(zeilen) if zeilen else b["h"] / 2
+        return self._unten - b["h"] + y - 5.5 * self._s
+
+    def _landung_platz(self, key: str, jetzt: float) -> float:
+        """Anteil der Höhe, den die landende Nachricht schon einnimmt (0 … 1) – der Chat darüber rutscht weich hoch."""
+        l = self._landung
+        if not l or key != l["key"]:
+            return 1.0
+        a = max(0.0, min(1.0, (jetzt - l["von"]) / ChatFlug.PLATZ))
+        return a * a * a * (a * (6 * a - 15) + 10)
 
     def flaeche(self, r, offen=None) -> tuple:
         """GTA-Innenbereich (x, y, b, h) -> Lage des Overlays: rechts, unter der Geld-Anzeige. Breite, Höhe und
@@ -552,13 +577,12 @@ class ChatOverlay(QWidget):
         """Alle Nachrichten fürs Overlay (alt -> neu); von den reinen Einladungen nur die neueste."""
         n = self._n
         letzte = next((i for i in range(len(n) - 1, -1, -1) if nur_einladung(n[i])), -1)
-        jetzt = zeit.jetzt()                     # 1.1.44: wartende erst, wenn die Flug-Animation angekommen ist
         return [x for i, x in enumerate(n) if not nur_einladung(x) or i == letzte] \
-            + [w for w in self._warte if w.get("ab", 0) <= jetzt]
+            + self._warte
 
     WARTE_MAX = 25000                            # ms: spätestens dann weg (Senden hat nicht geklappt)
 
-    def ausstehend(self, text: str, ab: float = 0.0) -> None:
+    def ausstehend(self, text: str) -> None:
         """Wunsch 21.12.: abgeschickte Nachricht sofort unten zeigen – blass, mit kleiner Ladeschnecke –, bis sie
         wirklich im Kanal steht. Dann tritt die echte an ihre Stelle (gleiche Einblendzeit, kein zweites Aufblitzen)."""
         text = " ".join((text or "").split())
@@ -571,10 +595,9 @@ class ChatOverlay(QWidget):
         autor = zuletzt or kanal.rockstar_name() or kanal.ich or ue("Du")
         w = {"id": f"warte:{self._warte_nr}", "autor": autor, "text": [text], "zeit": "", "seit": zeit.jetzt(),
              "farbe_autor": zuletzt}
-        if ab:                                   # 1.1.44: erst zeigen, wenn die fliegende Nachricht ankommt
-            w["ab"] = zeit.jetzt() + ab
         self._warte.append(w)
-        self._erst[w["id"]] = zeit.jetzt()
+        # 1.1.66: fliegt sie noch, erst bei der Ankunft einblenden (ihr Platz entsteht schon vorher)
+        self._erst[w["id"]] = self._landung["an"] if self._landung and self._landung["key"] == w["id"] else zeit.jetzt()
         self.ende = None
         self._bauen()
         self._tick(erzwingen=True)
@@ -598,6 +621,8 @@ class ChatOverlay(QWidget):
             if treffer is not None:
                 neu.remove(treffer)
                 self._erst[schluessel(treffer)] = self._erst.pop(w["id"], jetzt)
+                if self._landung and self._landung["key"] == w["id"]:    # schon im Kanal, fliegt aber noch
+                    self._landung["key"] = schluessel(treffer)
                 geaendert = True
                 # eindeutig und nicht nur „ok“: unter diesem Namen schreibst du -> merken (Name, Ton, Erwähnungen)
                 if not kanal.von_mir(treffer) and len(passend) == 1 and len(norm(w)) >= 4:
@@ -1143,7 +1168,8 @@ class ChatOverlay(QWidget):
         f = max(fg, self._offen_anteil(jetzt))
         if t < self.EINBLENDEN:
             a = 1 - (1 - max(0.0, t / self.EINBLENDEN)) ** 3
-            return a, (1 - a) * 10 * self._s, f
+            landet = self._landung and self._landung["key"] == b["key"]
+            return a, 0.0 if landet else (1 - a) * 10 * self._s, f
         rest = 0.0 if self.ausblenden else self.RUHE
         return rest + (1 - rest) * f, 0.0, f
 
@@ -1286,19 +1312,16 @@ class ChatOverlay(QWidget):
                round(self._dunkel(jetzt) * 255), round(oa * 2000), self.ausblenden, round(self._x0 or 0, 1),
                round(self._scroll_rest(jetzt), 1), self._scroll_alt is not None,
                kanal.daten["kanal"], kanal.daten["hinweis"])
-        if erzwingen or sig != self._sig or self._warte:
+        if erzwingen or sig != self._sig or self._warte or self._landung:
             self._sig = sig
             self.update()
         dunkel = self._dunkel(jetzt)
         if self._warte and self._warte_pruefen(self._n, jetzt):
             self._bauen()
-        elif any(w.get("ab") and w["ab"] <= jetzt for w in self._warte):
-            for w in self._warte:                # fliegende Nachricht ist angekommen: jetzt einblenden
-                if w.get("ab") and w["ab"] <= jetzt:
-                    w.pop("ab")
-                    self._erst[w["id"]] = jetzt
-            self._bauen()
-        animiert = bewegt or kanal.sendet or bool(self._warte) or bool(self._lade_bis) or 0 < meld < 255 \
+        if self._landung and jetzt > self._landung["an"] + self.EINBLENDEN:
+            self._landung = None
+            self._sig = None
+        animiert = bewegt or kanal.sendet or bool(self._warte or self._landung) or bool(self._lade_bis) or 0 < meld < 255 \
             or 0 < info < 255 or 0 < dunkel < 1
         soll = 16 if animiert else 250
         if self._uhr.isActive() and self._uhr.interval() != soll:
@@ -1328,6 +1351,7 @@ class ChatOverlay(QWidget):
             a, dy, f = self._zustand(b, jetzt)
             sk = self.ALT_GROESSE + (1 - self.ALT_GROESSE) * f
             hs = b["h"] * sk if sk < 0.999 else b["h"]   # beim Gleiten nicht auf ganze Pixel runden (sonst ruckelt es)
+            hs *= self._landung_platz(b["key"], jetzt)
             y = unten - hs
             unten = y
             b["y"], b["hs"] = y, hs
@@ -1745,8 +1769,9 @@ def _qt_index(t: str, i: int) -> int:
 class ChatFlug(QWidget):
     """1.1.44: kurze Animation unter dem Overlay – Eingabefeld blendet ein, der Text tippt sich hinein, „Enter“
     lässt den Rand kurz aufleuchten und die Nachricht steigt als Pille in den Chat. Klickt durch, nimmt nie den Fokus."""
-    EIN, TIPPEN, ENTER, FLUG = 180, 520, 120, 420        # ms je Abschnitt
-    ANKUNFT = EIN + TIPPEN + ENTER + FLUG - 120          # ab hier steht die (blasse) Nachricht im Overlay
+    EIN, TIPPEN, ENTER, FLUG, UEBER = 180, 520, 120, 640, 200   # ms je Abschnitt (UEBER = Überblenden am Ziel)
+    ANKUNFT = EIN + TIPPEN + ENTER + FLUG                # ab hier blendet die (blasse) Nachricht im Overlay ein
+    PLATZ_AB, PLATZ = EIN + TIPPEN, 380                  # vom „Enter“ an rutscht der Chat hoch – fertig, bevor sie ankommt
 
     def __init__(self):
         super().__init__(None, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
@@ -1761,15 +1786,15 @@ class ChatFlug(QWidget):
         self._uhr.setTimerType(Qt.TimerType.PreciseTimer)
         self._uhr.timeout.connect(self._tick)
 
-    def starten(self, r, ov, text: str) -> None:
-        """r = GTA-Innenbereich, ov = Lage des Overlays (QRect)."""
+    def starten(self, r, ov, text: str, ziel_y: float) -> None:
+        """r = GTA-Innenbereich, ov = Lage des Overlays (QRect), ziel_y = Mitte ihrer Zeile im Overlay."""
         g = kanal.overlay_groesse()
         self._s = s = max(0.6, r[3] / 1080 * g["schrift"] / 100)
         self._kz, self._fh = round(26 * s), round(36 * s)
         unten = min(ov.y() + ov.height() + round(4 * s) + self._kz + self._fh + round(4 * s), r[1] + r[3] - 4)
         self.setGeometry(ov.x(), ov.y(), ov.width(), unten - ov.y())
         self._feld_y = self.height() - self._fh - round(4 * s)     # Oberkante Feld (wie bei T)
-        self._ziel_y = ov.height() - round(40 * s)                 # unterste Zeile im Overlay
+        self._ziel_y = ziel_y
         self.text = text
         self._seit = zeit.jetzt()
         self.setWindowOpacity(1.0)
@@ -1779,7 +1804,7 @@ class ChatFlug(QWidget):
         self.update()
 
     def _tick(self) -> None:
-        if zeit.jetzt() - self._seit > self.EIN + self.TIPPEN + self.ENTER + self.FLUG + 60:
+        if zeit.jetzt() - self._seit > self.ANKUNFT + self.UEBER + 40:
             self._uhr.stop()
             self.hide()
             return
@@ -1835,13 +1860,13 @@ class ChatFlug(QWidget):
                 p.drawLine(QPointF(cx, r.center().y() - fm.ascent() * 0.62), QPointF(cx, r.center().y() + fm.ascent() * 0.62))
         else:                                             # abgeschickt: als Pille nach oben in den Verlauf
             a = min(1.0, (t - t_flug) / self.FLUG)
-            k = 1 - (1 - a) ** 3                          # weich ankommen
+            k = a * a * a * (a * (6 * a - 15) + 10)       # sanft los, sanft an
             bw = fm.horizontalAdvance(voll) + 28 * s
-            ph = fm.height() + 12 * s
+            ph = fm.height() + (12 - 9 * k) * s           # wird am Ziel flacher: berührt die Zeile darüber nicht
             x0, y0 = r.left() + 4 * s, r.center().y() - ph / 2
-            x1, y1 = 8 * s, self._ziel_y - ph / 2
+            x1, y1 = 2 * s, self._ziel_y - ph / 2         # Text liegt am Ziel genau über der Chatzeile
             pr = QRectF(x0 + (x1 - x0) * k, y0 + (y1 - y0) * k, bw, ph)
-            p.setOpacity(1.0 if a < 0.7 else max(0.0, 1 - (a - 0.7) / 0.3))
+            p.setOpacity(max(0.0, min(1.0, 1 - (t - self.ANKUNFT) / self.UEBER)))
             gp = QLinearGradient(pr.left(), 0, pr.right(), 0)
             gp.setColorAt(0, QColor(22, 30, 34, 236))
             gp.setColorAt(1, QColor(28, 22, 40, 230))

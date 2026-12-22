@@ -1627,6 +1627,10 @@ class HubFenster(QWidget):
             eintraege.append(("auto", "✨", ue("Automatisch"), unter))
             for name, exe in liste:
                 eintraege.append(("exe:" + exe, "🌐", name, ue("Unsichtbar mit eigenem Discord-Profil")))
+        if not webkanal.chrome_exe():                    # 1.1.66: Chrome gleich von hier aus holen
+            eintraege.append(("chrome", "⬇", ue("Google Chrome installieren"),
+                              ue("Wird gerade installiert …") if webkanal.chrome_laedt
+                              else ue("Lädt Chrome von Google, akzeptiert dessen Bedingungen und nutzt es unsichtbar")))
         eintraege.append(("app", "💬", ue("Discord-App"), ue("Liest die App – sie muss den Crew-Kanal zeigen")))
         if kanal.quelle() != "browser":
             gew = "app"
@@ -1638,6 +1642,9 @@ class HubFenster(QWidget):
                   "Ein anderer Browser heißt: einmal neu bei Discord anmelden.")
 
         def waehlen(wert: str) -> None:
+            if wert == "chrome":
+                self.chrome_holen()
+                return
             if wert == "app":
                 kanal.quelle_setzen("app")
             else:
@@ -1647,6 +1654,31 @@ class HubFenster(QWidget):
             self._kanal_stand = -1
             self.aktualisieren()
         QuellenBlatt(self, eintraege, gew, waehlen, fuss).zeigen()
+
+    def chrome_holen(self) -> None:
+        """1.1.66: Chrome still installieren und danach als Quelle nehmen."""
+        self._chrome_da = None
+        if not webkanal.chrome_installieren(lambda exe: setattr(self, "_chrome_da", exe)):
+            self.hub.info(ue("Wird gerade installiert …"), 3000)
+            return
+        self.hub.info(ue("Chrome wird im Hintergrund installiert – das dauert ein, zwei Minuten"), 5000)
+        self._chrome_uhr = QTimer(self)
+
+        def schauen() -> None:                           # Ergebnis im Oberflächen-Thread abholen
+            if self._chrome_da is None:
+                return
+            self._chrome_uhr.stop()
+            if not self._chrome_da:
+                self.hub.info(ue("Chrome ließ sich nicht installieren – ich öffne die Seite von Google"), 6000)
+                os.startfile(webkanal.CHROME_SEITE)
+                return
+            webkanal.browser_setzen(self._chrome_da)
+            kanal.quelle_setzen("browser")
+            self.hub.info(ue("Chrome ist da – jetzt einmal bei Discord anmelden"), 6000)
+            self._kanal_stand = -1
+            self.aktualisieren()
+        self._chrome_uhr.timeout.connect(schauen)
+        self._chrome_uhr.start(500)
 
     def crew_senden_klick(self) -> None:
         t = self.cr_eingabe.text().strip()

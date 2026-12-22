@@ -28,6 +28,8 @@ GTA_WARTEN = 8000         # 1.1.33: so lange nach dem Klick auf Frage / Ladeanze
 # verbunden. Höchstens 10 s später kommt in GTA die Frage (in einer Sitzung) oder „GTA Online wird betreten“
 # (Hauptmenü); ist GTA zu, kommt gar nichts. Darum zählt der Knopf im Browser: weg = angenommen.
 GTA_WARTEN_BROWSER = 15000   # so lange auf Frage / Ladeanzeige warten, danach zählt „angenommen“
+KNOPF_WARTEN = 30000         # 1.1.66: Einladung da, aber noch kein „Beitreten“ -> so lange in Sicht halten (gemessen: 10–35 s)
+KNOPF_WARTEN_ZU = 15000      # … wenn alle „abgelaufen“ zeigen (stimmt meistens, manchmal kennt Discord den Stand nur noch nicht)
 KNOPF_TAKT = 700             # so oft nachsehen, ob der Knopf weg ist (zweimal hintereinander = angenommen)
 KNOPF_NEU_AB = 4000          # Knopf so lange nach dem Klick noch da -> einmal neu drücken (Mausklick)
 GTA_TAKT = 350            # so oft liest er GTA (ein Lesen dauert selbst ~0,1–0,3 s)
@@ -35,6 +37,7 @@ GTA_NACHSEHEN = 240000    # 1.1.33: nach „lädt“ so lange im Hintergrund auf
                           # 1.1.37: und darauf, dass die Ladeanzeige weg ist (dann „angekommen“ statt „betritt …“)
 GTA_NACHSEHEN_TAKT = 1500
 GTA_NACHSEHEN_START = 480000   # 1.1.65: GTA war zu – Start bis in die Lobby dauert Minuten
+WARTEN_MAX = 3            # 1.1.66: bei so vielen Einladungen (neueste zuerst) auf den Knopf warten
 VERSUCHE_MAX = 5          # 1.1.28: so viele Einladungen (neueste zuerst) probiert er in der App
 UNVERAENDERT_MS = 5000    # 1.1.33: zeigt GTA so lange nach dem Klick nichts davon, wird einmal neu geklickt
 GTA_VOR_ENTER = 400       # GTA nach vorne bis Enter
@@ -295,6 +298,7 @@ chat_frei = None                # vom Kanal-Spiegel gesetzt: () -> bool (sendet 
 quelle_app = lambda: False      # vom Kanal-Spiegel gesetzt: Quelle „Discord-App“ gewählt -> Beitritt über die App
 browser_beitreten = None        # vom Kanal-Spiegel gesetzt: (nachricht_id) -> "geklickt"/"drin"/… (1.1.44)
 beitreten_stand = None          # vom Kanal-Spiegel gesetzt: (nachricht_id) -> steht der Knopf noch da? (1.1.65)
+knopf_warten = None             # vom Kanal-Spiegel gesetzt: ([nachricht_id], ms) -> nachricht_id mit Knopf oder "" (1.1.66)
 browser_frisch = lambda: 0.0    # vom Kanal-Spiegel gesetzt: ms, in denen „abgelaufen“ nach dem Start noch falsch sein kann
 einladung_fragen = None         # vom Hub gesetzt: () -> Ja/Nein-Frage im Hub (Beitreten per Knopf)
 frage_bis = 0.0                 # bis dahin: F10 = im Chat fragen
@@ -454,8 +458,25 @@ def _beitreten() -> None:
                 r = _im_browser(nid, vorher)
                 if r or _abbruch:
                     break
+            if not r and not _abbruch and knopf_warten is not None:
+                # 1.1.66: Karte ist da, nur der Knopf noch nicht – Discord braucht dafür ein paar Sekunden
+                protokoll("Crew: noch kein Knopf – halte die Einladung in Sicht und warte")
+                _setzen(ue("Einladung gefunden – warte auf den „Beitreten“-Knopf …"))
+                nid = knopf_warten([x[1] for x in liste[:WARTEN_MAX] if x[0] != "beendet"],
+                                   KNOPF_WARTEN if any(x[0] == "beitreten" for x in liste[:WARTEN_MAX]) else KNOPF_WARTEN_ZU)
+                if nid and not _abbruch:
+                    r = _im_browser(nid, vorher)
             if _abbruch and not r:
                 _setzen(ue("Abgebrochen"), "warn", (ue("Abgebrochen"), ue("Beitreten abgebrochen")))
+            elif not r and any(x[0] == "beitreten" for x in liste[:WARTEN_MAX]):
+                # 1.1.66: Die Lobby läuft, nur gibt Discord im Browser keinen Knopf frei – das ist nicht „keine Einladung“
+                titel = ue("Einladung da, aber ohne „Beitreten“")
+                grund = (ue("Discord gibt den Knopf gerade nicht frei") if gta.gta_da()
+                         else ue("GTA ist zu – der Knopf kommt erst, wenn GTA und die Discord-App laufen"))
+                protokoll(f"Crew: Einladung erkannt, aber kein Knopf (GTA läuft: {'ja' if gta.gta_da() else 'nein'})")
+                _setzen(f"{titel} – {grund}", "warn", (titel, grund))
+                if gta.gta_da() and not schon_gefragt():
+                    fragen = _fragen_anbieten(titel)
             elif not r:
                 _setzen(ue("Keine offene Einladung im Kanal – warte, bis jemand eine postet"), "warn",
                         (ue("Keine offene Einladung"), ue("Schon im Chat gefragt – kommt eine, meldet sich der Hub")

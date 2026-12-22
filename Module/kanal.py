@@ -1387,6 +1387,52 @@ def beitreten_stand(nid: str) -> str:
 
 
 crew.beitreten_stand = beitreten_stand
+
+
+KNOPF_JE_KARTE = 2500        # ms: so lange bleibt eine Einladung in Sicht, bevor die nächste drankommt
+EINLADUNG_ALT = 2 * 3600000  # ms: danach zeigt Discord jede Einladung als abgelaufen
+DISCORD_ANFANG = 1420070400000
+
+
+def knopf_warten(nummern: list, ms: int) -> str:
+    """1.1.66 (22.12.: im Chrome kam „Beitreten“ erst nach ~10 s, der Hub gab nach einem Blick auf): Discord holt den
+    Stand von Lobby und eigenem GTA erst, wenn die Karte zu sehen ist. Also die Einladungen (neueste zuerst) in Sicht
+    halten, bis eine den Knopf hat. -> deren Nummer oder ""."""
+    global _beitritt, _runter
+    from datetime import datetime
+    jetzt_ms = datetime.now().timestamp() * 1000
+    nummern = [n for n in nummern if n.isdigit() and jetzt_ms - ((int(n) >> 22) + DISCORD_ANFANG) < EINLADUNG_ALT]
+    h = webkanal.fenster()
+    if not h or not nummern or quelle() != "browser":
+        return ""
+    _beitritt = True                               # Spiegel solange still – sonst holt er die Liste wieder nach unten
+    try:
+        start = zeit.jetzt()
+        while zeit.jetzt() - start < ms:
+            for nid in nummern:
+                bis = min(start + ms, zeit.jetzt() + KNOPF_JE_KARTE)
+                while not crew._abbruch:
+                    with _leser_lock:
+                        r = _leser.einladung_druecken(h, nid, crew.KNOPF_ARTEN, nur_sehen=True)
+                    if r in ("beitreten", "drin"):
+                        protokoll(f"Crew: Knopf im Browser ist da nach {(zeit.jetzt() - start) / 1000:.1f} s ({r})")
+                        return nid
+                    if r == "weg":                 # Seite evtl. neu geladen (Liste ausgetauscht) -> neu lesen, dann hoch
+                        with _leser_lock:
+                            _leser.lesen(h, crew.KNOPF_ARTEN, _texte(), LESEN_MAX)
+                            _leser.nach_oben()
+                    zeit.schlafen(BEITRITT_TAKT)
+                    if zeit.jetzt() >= bis:
+                        break
+                if crew._abbruch or zeit.jetzt() - start >= ms:
+                    return ""
+        return ""
+    finally:
+        _runter, _beitritt = UNTEN_VERSUCHE, False
+        _wecken.set()
+
+
+crew.knopf_warten = knopf_warten
 crew.browser_frisch = lambda: max(0.0, _frisch_bis - zeit.jetzt())
 
 

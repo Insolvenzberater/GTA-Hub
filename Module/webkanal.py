@@ -47,7 +47,11 @@ BREITE, HOEHE = 1100, 860
 START_MAX = 20000            # so lange darf der Browser bis zu seinem Fenster brauchen
 OPTIONEN = ("--no-first-run", "--no-default-browser-check", "--mute-audio", "--force-renderer-accessibility",
             "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding",
-            "--disable-background-timer-throttling", "--disable-features=CalculateNativeWinOcclusion")
+            "--disable-background-timer-throttling",
+            # 1.1.66 (Wunsch 22.12.: „schön abgespeckt“): keine Erweiterungen, kein Abgleich, kein Übersetzen, keine Gerätesuche
+            "--disable-extensions", "--disable-sync", "--disable-default-apps", "--no-pings",
+            "--disable-features=CalculateNativeWinOcclusion,Translate,MediaRouter,OptimizationHints")
+CHROME_SEITE = "https://www.google.com/chrome/"
 LISTE = re.compile(r"^(?:nachrichten\s+in|messages\s+in)\s+(.+)$", re.IGNORECASE)
 EINGABE = re.compile(r"^\s*(?:nachricht\s+(?:an|in)|message)\s+(.+?)(?:\s+senden)?\s*$", re.IGNORECASE)
 NACHRICHT_ID = re.compile(r"^chat-messages-(\d+)-(\d+)$")
@@ -102,6 +106,40 @@ def browser_liste() -> list:
             gesehen.add(k)
             erg.append((n, exe))
     return erg
+
+
+def chrome_exe() -> str:
+    """Pfad von Google Chrome oder ""."""
+    return next((os.path.expandvars(p) for p in BEKANNTE if "\\Google\\Chrome\\" in p and os.path.isfile(os.path.expandvars(p))), "")
+
+
+chrome_laedt = False
+
+
+def chrome_installieren(fertig) -> bool:
+    """1.1.66: Google Chrome still über Windows' Paketverwaltung holen (im Hintergrund). fertig(exe) – "" = ging nicht.
+    False = läuft schon."""
+    global chrome_laedt
+    if chrome_laedt:
+        return False
+    chrome_laedt = True
+
+    def lauf():
+        global chrome_laedt
+        exe = ""
+        try:
+            r = subprocess.run(["winget", "install", "--id", "Google.Chrome", "--exact", "--source", "winget", "--silent",
+                                "--accept-source-agreements", "--accept-package-agreements", "--disable-interactivity"],
+                               creationflags=subprocess.CREATE_NO_WINDOW, capture_output=True, timeout=600)
+            exe = chrome_exe()
+            protokoll(f"Kanal-Browser: Chrome-Installation {'fertig' if exe else 'ging nicht'} (Code {r.returncode})")
+        except (OSError, subprocess.SubprocessError) as e:
+            protokoll(f"Kanal-Browser: Chrome-Installation ging nicht ({e!r})")
+        finally:
+            chrome_laedt = False
+        fertig(exe)
+    threading.Thread(target=lauf, daemon=True, name="Chrome holen").start()
+    return True
 
 
 def _wahl() -> str:
