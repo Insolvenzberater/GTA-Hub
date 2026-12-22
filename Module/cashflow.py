@@ -477,6 +477,12 @@ def _fenster_zurueck() -> None:
     ende = zeit.jetzt() + 60000
     while (sequenz_aktiv or afk_aktiv or fenster_aktiv) and zeit.jetzt() < ende:
         zeit.schlafen(200)
+    # 1.1.63: Monitore aus -> das Umstellen ins Vollbild ginge schief (falsche Auflösung). Warten, bis sie wieder da sind.
+    if gtafenster.verschoben() and not gtafenster.haupt_da():
+        protokoll("Cashflow: Hauptmonitor ist aus – GTA geht zurück ins Vollbild, sobald er wieder an ist")
+        while not aktiv() and gtafenster.verschoben() and not gtafenster.haupt_da():
+            zeit.schlafen(2000)
+        zeit.schlafen(3000)                  # Windows ordnet die Fenster danach noch neu an
     if aktiv() or not gtafenster.verschoben():
         return                               # schon wieder gestartet / GTA weg
     tasten.kuerzel.sperren("gtafenster", lambda: setattr(gtafenster, "abbruch", True))
@@ -658,6 +664,58 @@ SAFE_ENTER_MIN = 3000            # Enter mit so langer Pause = hier wird ein Saf
 BESTELL_ENTER_MIN = 2000         # Personal: Enter mit so langer Pause = hier wird bestellt (Menü-Enter haben 1500)
 
 
+# 1.1.63 (Wunsch 22.12.: „Cashflow sollte auch gehen, wenn beide Monitore aus sind“): Am DisplayPort meldet Windows
+# ausgeschaltete Monitore oft ganz ab. Dann kann GTAs Bild fehlen, schwarz sein oder stehen bleiben – und ein stehendes
+# Bild sähe aus wie „Runter nicht angekommen“ (der Hub drückte doppelt und landete im falschen Eintrag). Darum prüft er
+# vor jedem Run, ob das Bild lebt. Wenn nicht: nichts lesen, nur die Tasten mit den vollen Wartezeiten.
+BILD_PRUEFEN = 1500              # ms: so lange darf es dauern, bis sich in GTAs Bild etwas ändert
+_blind = False                   # dieser Run läuft ohne Bild
+FOKUS_NOCHMAL = 60000            # ms: Run kam nicht los, weil GTA nicht nach vorne kam -> dann nochmal
+FOKUS_VERSUCHE = 3
+AFK_NOCHMAL = 5000               # ms: dasselbe bei Anti-AFK (sonst wirft GTA nach ~90 s raus)
+_fokus_fehl = 0
+_afk_fehl = 0
+_monitore = None                 # zuletzt gesehene Monitore (fürs Protokoll und den Fensterplatz)
+
+
+def _gta_bild(h):
+    return bild.fenster(h) if h and not _blind else None
+
+
+def _bild_lebt() -> bool:
+    """Ändert sich GTAs Bild? Meist nach zwei Aufnahmen klar. Fehlt es, ist es schwarz oder steht es -> False."""
+    h = _gta()
+    erst, ende = None, zeit.jetzt() + BILD_PRUEFEN
+    while not abbruch:
+        b = bild.fenster(h) if h else None
+        if b is not None:
+            k = b.bgra[::4, ::4, :3]
+            if float(k.std()) >= 2.0:
+                if erst is not None and (k.shape != erst.shape or bool((k != erst).any())):
+                    return True
+                if erst is None:
+                    erst = k.copy()
+        if zeit.jetzt() >= ende:
+            return False
+        zeit.schlafen(60)
+    return True
+
+
+def _monitore_pruefen() -> None:
+    """Monitore aus-/eingeschaltet? Ins Protokoll – und liegt GTA im Cashflow-Fenster, wieder an seinen Platz
+    (Windows schiebt Fenster beim Abmelden eines Monitors woanders hin). GTA darf dabei nicht minimiert sein."""
+    global _monitore
+    from Module import gtafenster
+    jetzt = sorted(gtafenster.monitore())
+    if jetzt == _monitore:
+        return
+    neu, _monitore = _monitore is not None, jetzt
+    protokoll("Cashflow: Monitore" + (" geändert" if neu else "") + ": "
+              + (", ".join(f"{b}x{hh} bei {x},{y}" for x, y, b, hh, _ in jetzt) or "keiner"))
+    if neu:
+        gtafenster.nachruecken()
+
+
 def _personal_pruefen(frisch: bool = False):
     """Vor dem Bestell-Enter (Wunsch 12.12.): steht „… erledigt gerade einen Job.“ unter der Liste?
     frisch = der Text gehört sicher zum neuen Eintrag (Markierung nach Runter sichtbar weiter, oder davor lief die
@@ -667,7 +725,7 @@ def _personal_pruefen(frisch: bool = False):
     ende = zeit.jetzt() + timings.wert("cashflow.sys_lesen")
     vorher = None
     while not abbruch:
-        b = bild.fenster(h) if h else None
+        b = _gta_bild(h)
         if b is None:
             return None
         e = ocr.personal(b.bgra)
@@ -702,7 +760,7 @@ def _safe_pruefen(vorher):
     h = _gta()
     ende = zeit.jetzt() + timings.wert("cashflow.sys_lesen")
     while not abbruch:
-        b = bild.fenster(h) if h else None
+        b = _gta_bild(h)
         if b is None:
             return None
         e = ocr.safe(b.bgra)
@@ -719,7 +777,7 @@ MARKIER_TAKT = 30                # so oft schaut der Hub nach Runter, ob die Mar
 
 
 def _markierung(h):
-    b = bild.fenster(h) if h else None
+    b = _gta_bild(h)
     return ocr.markierung(b.bgra) if b is not None else None
 
 
@@ -761,7 +819,7 @@ def _auf_fertig(fertig, limit: float, halten: int = 30) -> bool:
     nochmal_ab = t0 + timings.wert("cashflow.sys_nochmal")
     nachgedrueckt = False
     while not abbruch and zeit.jetzt() < ende:
-        b = bild.fenster(h) if h else None
+        b = _gta_bild(h)
         try:
             ok = fertig(b.bgra) if b is not None else None
         except Exception:
@@ -792,7 +850,7 @@ def _alles_erledigt(pruef) -> bool:
     Nur ein sicher gelesener Text zählt – sonst wie immer hinein."""
     h = _gta()
     for v in range(2):
-        b = bild.fenster(h) if h else None
+        b = _gta_bild(h)
         if b is None or abbruch:
             return False
         try:
@@ -963,6 +1021,7 @@ def _safes_abspielen(schritte: list) -> None:
 
 
 def durchgang() -> None:
+    global _blind, _fokus_fehl
     global naechster_lauf, warte_dauer, skip_wartet, status, sequenz_aktiv, abbruch
     global schritt_nr, schritt_gesamt, zaehler, letzter_lauf, letzter_mit_safe, gesamt, neustarts
     global lauf_start, lauf_dauer, lauf_gespart, schritt_taste
@@ -1016,8 +1075,18 @@ def durchgang() -> None:
     try:
         if tastatur:
             _sperren(leise=True)             # nur für den Run (12.12.: dazwischen frei)
-            focus_gta()
+            if focus_gta():
+                _fokus_fehl = 0
+                _monitore_pruefen()
+            else:                            # 1.1.63: nicht 50 min warten, sondern gleich nochmal
+                _fokus_fehl += 1
+                abbruch = True
+                protokoll(f"Cashflow: GTA kam nicht nach vorne ({_fokus_fehl}. Mal)")
             winapi.eingaben_sperren(True)    # den ganzen Run (nur dieser Thread darf jetzt senden)
+        _blind = False
+        if not abbruch and not _bild_lebt():
+            _blind = True
+            protokoll("Cashflow: GTA liefert kein lebendes Bild (Monitore aus?) – Run ohne Texterkennung, volle Wartezeiten")
         _abspielen(anfang, ue("Offene Menüs schließen"))   # offene Menüs zu
         _personal_abspielen(schritte)
         # --- SAFES LEEREN (jeder 5. Durchgang) ---
@@ -1064,6 +1133,9 @@ def durchgang() -> None:
             pad_trennen()
         elif einmal and status == "fertig":
             einmal_fertig()
+        elif status == "abgebrochen" and 0 < _fokus_fehl <= FOKUS_VERSUCHE and not einmal and not pausiert:
+            naechster_lauf, warte_dauer = zeit.jetzt() + FOKUS_NOCHMAL, FOKUS_NOCHMAL
+            timer.starten("Cashflow-Run", FOKUS_NOCHMAL, durchgang)
 
 
 def menues_schliessen(tastatur: bool) -> None:
@@ -1129,7 +1201,7 @@ def _afk_takt() -> None:
 
 
 def anti_afk() -> None:
-    global afk_aktiv, pad_fehler
+    global afk_aktiv, pad_fehler, _afk_fehl, naechster_afk
     if pausiert:
         return
     plan_anti_afk()
@@ -1180,7 +1252,15 @@ def anti_afk() -> None:
     try:
         _sperren(leise=True)
         if not focus_gta(schnell=True):
+            _afk_fehl += 1
+            if _afk_fehl in (1, 10, 100):
+                protokoll(f"Cashflow: Anti-AFK – GTA kam nicht nach vorne ({_afk_fehl}. Mal), gleich nochmal")
+            if gestartet and not pausiert and not vorne_bleiben():
+                naechster_afk = zeit.jetzt() + AFK_NOCHMAL
+                timer.starten("Cashflow-AFK", AFK_NOCHMAL, anti_afk)
             return
+        _afk_fehl = 0
+        _monitore_pruefen()
         winapi.eingaben_sperren(True)
         for name, halten, pause in _schritte("cashflow.afk"):
             if not gestartet or pausiert or sequenz_aktiv or not _gta():

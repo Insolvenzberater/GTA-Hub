@@ -54,6 +54,26 @@ laeuft = ""                      # "rein" / "raus" während einer Folge (Anzeige
 abbruch = False
 
 
+_haupt = None                    # (b, h) des Hauptmonitors beim Einrichten
+
+
+def haupt_da() -> bool:
+    """1.1.63: Ist der Hauptmonitor so da wie beim Einrichten? Ausgeschaltet meldet Windows ihn am DisplayPort ab und
+    nimmt einen anderen bzw. einen Ersatz mit kleiner Auflösung."""
+    m = haupt_monitor()
+    return _haupt is None or (m is not None and (m[2], m[3]) == _haupt)
+
+
+def nachruecken() -> None:
+    """1.1.63: Monitore waren aus und sind wieder da -> das Cashflow-Fenster zurück an seinen Platz."""
+    zp = ziel()
+    if not verschoben() or not zp or not haupt_da() or winapi.minimiert(hwnd):
+        return
+    dx, dy = _sichtbarer_rand(hwnd)
+    schieben(hwnd, zp[0] - dx, zp[1] - dy)
+    protokoll(f"GTA-Fenster: wieder an deinen Platz ({zp[0]}, {zp[1]})")
+
+
 def verschoben() -> bool:
     """Liegt GTA gerade (von uns) auf dem 2. Monitor?"""
     return bool(hwnd) and hwnd == winapi.gta_fenster()
@@ -293,7 +313,7 @@ def _ist_vollbild(a: str) -> bool:
 def einrichten(weiter=lambda: True) -> bool:
     """Cashflow-Start (GTA vorne, Eingaben gesperrt): ggf. Fenstermodus, dann auf den 2. Monitor.
     True = GTA liegt jetzt auf dem 2. Monitor."""
-    global hwnd, alt_pos, umgestellt, laeuft, abbruch
+    global hwnd, alt_pos, umgestellt, laeuft, abbruch, _haupt
     from Module import gtastart
     hwnd, alt_pos, umgestellt, abbruch = 0, None, False, False
     zp = ziel()
@@ -332,6 +352,8 @@ def einrichten(weiter=lambda: True) -> bool:
     dx, dy = _sichtbarer_rand(h)
     schieben(h, zp[0] - dx, zp[1] - dy)
     hwnd = h
+    hm = haupt_monitor()
+    _haupt = (hm[2], hm[3]) if hm else None
     protokoll(f"GTA-Fenster: an deinen Platz ({zp[0]}, {zp[1]})")
     return True
 
