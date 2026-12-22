@@ -698,6 +698,14 @@ def _lparam_xy(x: int, y: int) -> int:
     return ((int(y) & 0xFFFF) << 16) | (int(x) & 0xFFFF)
 
 
+def zeiger_setzen(idc: int) -> None:
+    """Mauszeiger auf einen Windows-Zeiger setzen (32512 = Pfeil, 32649 = Hand …)."""
+    laden, setzen = user32.LoadCursorW, user32.SetCursor
+    laden.restype, laden.argtypes = ctypes.c_void_p, [ctypes.c_void_p, ctypes.c_void_p]
+    setzen.restype, setzen.argtypes = ctypes.c_void_p, [ctypes.c_void_p]
+    setzen(laden(None, idc))
+
+
 def bildschirm_zu_fenster(hwnd, x: int, y: int) -> tuple:
     p = wintypes.POINT(int(x), int(y))
     user32.ScreenToClient(hwnd, ctypes.byref(p))

@@ -49,6 +49,9 @@ OPTIONEN = ("--no-first-run", "--no-default-browser-check", "--mute-audio", "--f
             "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding",
             "--disable-background-timer-throttling",
             # 1.1.66 (Wunsch 22.12.: „schön abgespeckt“): keine Erweiterungen, kein Abgleich, kein Übersetzen, keine Gerätesuche
+            # 1.1.76 (22.12.: beim Bruder nur „📎 Anhang“ statt Bildern): immer 100 % – mit 125/150 % Windows-Skalierung
+            # passte weniger Chat ins Fenster und Fotos sahen auf jedem PC anders aus
+            "--force-device-scale-factor=1",
             "--disable-extensions", "--disable-sync", "--disable-default-apps", "--no-pings",
             "--disable-features=CalculateNativeWinOcclusion,Translate,MediaRouter,OptimizationHints")
 CHROME_SEITE = "https://www.google.com/chrome/"
@@ -304,10 +307,12 @@ def starten(link: str, einrichten: bool = False) -> int:
         # läuft er mit deinen normalen Rechten (wie per Doppelklick).
         lnk = os.path.join(tempfile.gettempdir(), "GTA-Hub-Kanal.lnk")
         _verknuepfung(lnk, exe, " ".join(_arg(a) for a in args))
-        subprocess.Popen(["explorer.exe", lnk], creationflags=subprocess.CREATE_NO_WINDOW)
+        si = subprocess.STARTUPINFO()
+        si.dwFlags |= 0x80                               # STARTF_FORCEOFFFEEDBACK: kein Ladekreis am Mauszeiger
+        subprocess.Popen(["explorer.exe", lnk], creationflags=subprocess.CREATE_NO_WINDOW, startupinfo=si)
     else:
         si = subprocess.STARTUPINFO()
-        si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+        si.dwFlags |= subprocess.STARTF_USESHOWWINDOW | 0x80
         si.wShowWindow = 7                               # SW_SHOWMINNOACTIVE
         subprocess.Popen([exe, *args], startupinfo=si, close_fds=True)
     protokoll(f"Kanal-Browser: starte {name} unsichtbar (eigenes Discord-Profil)")
@@ -477,7 +482,10 @@ NAME, AUTO_ID, TYP, WERT, FOKUS = 30005, 30011, 30003, 30045, 30008
 KLASSE = 30012                               # DOM-Klassen (z. B. „replyBar_…“)
 T_KNOPF, T_LINK, T_BILD, T_TEXT, T_EDIT, T_LISTE, T_DOKUMENT = 50000, 50005, 50006, 50020, 50004, 50008, 50030
 T_LISTENEINTRAG = 50007
-SCROLL_PROZENT, SCROLL_V = 30053, 30058      # Bildlauf: senkrecht in %, senkrecht scrollbar
+# Bildlauf senkrecht: Stand in %, sichtbarer Anteil in %, scrollbar? (1.1.76: vorher 30053 = waagerecht, immer -1)
+SCROLL_PROZENT, SCROLL_SICHT, SCROLL_V = 30055, 30056, 30058
+LAGE_NACHLAUF = 400                          # ms: so lange hinkt die gemeldete Lage dem Bild höchstens hinterher
+HINROLLEN_MAX = 2500                         # ms: so lange darf ein Bild brauchen, bis es in Sicht und geladen ist
 M_INVOKE, M_SCROLL, M_SCROLLITEM = 10000, 10004, 10017            # Muster: Klicken, Bildlauf
 UNTEN_AB = 99.5                              # ab hier gilt die Liste als „ganz unten“
 # Discord unten: „Du liest ältere Nachrichten · Zu neuen Nachrichten springen“ / „Jump To Present“
@@ -759,6 +767,8 @@ class Leser:
         self.ich = ""                            # eigener Discord-Name (Benutzerbereich unten links)
         self.emoji_zuletzt = -10 ** 9            # wann zuletzt Server-Smileys abfotografiert wurden
         self.anhang_zuletzt = -10 ** 9           # wann zuletzt Bilder in Nachrichten abfotografiert wurden
+        self.foto_fertig = {}                    # Nachricht -> Zahl ihrer Bilder beim Foto (kleine Symbole zählen mit)
+        self.rollen_erlaubt = lambda: not gezeigt   # darf fürs Foto gerade gerollt werden? (kanal.py setzt mehr)
 
     def _suchen(self, uia, root) -> None:
         cr = _anfrage(uia, False)
@@ -880,7 +890,7 @@ class Leser:
             return
         offen = [n for n in nachrichten[-25:] if n.get("bilder") and n.get("id", "").isdigit()
                  and len(emojis.anhang_pfade(n["id"])) < min(n["bilder"], emojis.ANHANG_PRO_NACHRICHT)
-                 and emojis.anhang_versuchen(n["id"])]
+                 and self.foto_fertig.get(n["id"]) != n["bilder"] and emojis.anhang_versuchen(n["id"])]
         if not offen:
             return
         self.anhang_zuletzt = zeit.jetzt()
@@ -911,92 +921,172 @@ class Leser:
         x.top, x.bottom, x.left, x.right = oben, unten, links, rechts
         return x
 
-    def _anhaenge_fotografieren(self, uia, h, offen) -> None:
+    def _felder(self, uia, el, n) -> list:
+        """Lage der Bilder einer Nachricht (bzw. der ganzen Bot-Karte) -> [(x, y, b, h)] in Discords Reihenfolge."""
+        if n.get("karte"):                               # 1.1.55: ganze Bot-Karte als ein Bild
+            kr = uia.CreateCacheRequest()                # der Karten-Rahmen steht nur in der Roh-Ansicht
+            kr.AddProperty(30011)
+            kr.AddProperty(30001)
+            kr.TreeFilter = uia.RawViewCondition
+            kz = el.FindFirstBuildCache(4, uia.CreatePropertyCondition(AUTO_ID, f"message-accessories-{n['id']}"), kr)
+            if not kz:
+                return []
+            r = kz.CachedBoundingRectangle
+            unten = r.bottom
+            kr2 = uia.CreateCacheRequest()               # „Diese Nachricht kannst nur du sehen · verwerfen“ nicht mit
+            kr2.AddProperty(30005)
+            kr2.AddProperty(30001)
+            kr2.AddProperty(30003)
+            kr2.TreeFilter = uia.RawViewCondition
+            alle = el.FindAllBuildCache(4, uia.CreateTrueCondition(), kr2)
+            for i in range(alle.Length if alle else 0):
+                x = alle.GetElement(i)
+                nm, xr = str(x.CachedName or ""), x.CachedBoundingRectangle
+                oy = xr.top
+                if len(nm) < 60 and oy > r.top + 24 and NUR_DU.search(nm):   # nicht die Beschriftung des Ganzen
+                    unten = min(unten, oy - 4)
+                # 1.1.59 (Wunsch 21.12.): Knopfzeile unter der Karte („Undo Commend“) nicht mit – die Karte reicht
+                elif x.CachedControlType == T_KNOPF and oy > r.top + 24 and xr.bottom <= r.bottom + 2 \
+                        and xr.bottom - oy >= 28 and xr.right - xr.left >= 40:   # @Namen sind ~20 px
+                    unten = min(unten, oy - 4)
+            if r.right - r.left < 48 or unten - r.top < 32:
+                return []
+            return [(r.left, r.top, r.right - r.left, unten - r.top)]
         cr = uia.CreateCacheRequest()
         for p in (KLASSE, 30001):
             cr.AddProperty(p)
-        lr = self._sichtbar(uia)
-        aufnahme, neu = None, 0
-        for n in offen:
-            el = self.liste.FindFirst(4, uia.CreatePropertyCondition(AUTO_ID, f"chat-messages-{n.get('kanal_id', '')}-{n['id']}"))
-            if not el:
+        bilder = el.FindAllBuildCache(4, uia.CreatePropertyCondition(TYP, T_BILD), cr)
+        kand = []
+        for i in range(bilder.Length if bilder else 0):
+            e = bilder.GetElement(i)
+            kl = str(e.GetCachedPropertyValue(KLASSE) or "")
+            if any(x in kl for x in ("emoji", "avatar", "roleIcon", "Avatar")):
                 continue
-            if n.get("karte"):                           # 1.1.55: ganze Bot-Karte als ein Bild
-                kr = uia.CreateCacheRequest()            # der Karten-Rahmen steht nur in der Roh-Ansicht
-                kr.AddProperty(30011)
-                kr.AddProperty(30001)
-                kr.TreeFilter = uia.RawViewCondition
-                kz = el.FindFirstBuildCache(4, uia.CreatePropertyCondition(AUTO_ID, f"message-accessories-{n['id']}"), kr)
-                r = kz.CachedBoundingRectangle if kz else None
-                unten = r.bottom if r else 0
-                if r:                                    # „Diese Nachricht kannst nur du sehen · verwerfen“ nicht mit
-                    kr2 = uia.CreateCacheRequest()
-                    kr2.AddProperty(30005)
-                    kr2.AddProperty(30001)
-                    kr2.AddProperty(30003)
-                    kr2.TreeFilter = uia.RawViewCondition
-                    alle = el.FindAllBuildCache(4, uia.CreateTrueCondition(), kr2)
-                    for i in range(alle.Length if alle else 0):
-                        x = alle.GetElement(i)
-                        nm, xr = str(x.CachedName or ""), x.CachedBoundingRectangle
-                        oy = xr.top
-                        if len(nm) < 60 and oy > r.top + 24 and NUR_DU.search(nm):   # nicht die Beschriftung des Ganzen
-                            unten = min(unten, oy - 4)
-                        # 1.1.59 (Wunsch 21.12.): Knopfzeile unter der Karte („Undo Commend“) nicht mit – die Karte reicht
-                        elif x.CachedControlType == T_KNOPF and oy > r.top + 24 and xr.bottom <= r.bottom + 2 \
-                                and xr.bottom - oy >= 28 and xr.right - xr.left >= 40:   # @Namen sind ~20 px
-                            unten = min(unten, oy - 4)
-                karte_felder = [(r.left, r.top, r.right - r.left, unten - r.top)] if r and r.right - r.left >= 48 \
-                    and unten - r.top >= 32 else []
-                bilder = None
-            else:
-                bilder = el.FindAllBuildCache(4, uia.CreatePropertyCondition(TYP, T_BILD), cr)
-            kand = []
-            for i in range(bilder.Length if bilder else 0):
-                e = bilder.GetElement(i)
-                kl = str(e.GetCachedPropertyValue(KLASSE) or "")
-                if any(x in kl for x in ("emoji", "avatar", "roleIcon", "Avatar")):
-                    continue
-                r = e.CachedBoundingRectangle
-                b_, h_ = r.right - r.left, r.bottom - r.top
-                if b_ >= 48 and h_ >= 48:
-                    kand.append((r.left, r.top, b_, h_))
-            # Wunsch 20.12.: alle Bilder der Nachricht (Discords Raster), nicht nur das größte. Verschachtelte
-            # (Bild im Bild-Rahmen) zählen einmal – das größere bleibt.
-            kand.sort(key=lambda k: -k[2] * k[3])
-            felder = []
-            for k in kand:
-                if not any(k[0] >= f[0] - 2 and k[1] >= f[1] - 2 and k[0] + k[2] <= f[0] + f[2] + 2
-                           and k[1] + k[3] <= f[1] + f[3] + 2 for f in felder):
-                    felder.append(k)
-            if n.get("karte"):
-                felder = karte_felder
-            felder = sorted(felder, key=lambda k: (round(k[1] / 24), k[0]))[:emojis.ANHANG_PRO_NACHRICHT]
+            r = e.CachedBoundingRectangle
+            b_, h_ = r.right - r.left, r.bottom - r.top
+            if b_ >= 48 and h_ >= 48:
+                kand.append((r.left, r.top, b_, h_))
+        # Wunsch 20.12.: alle Bilder der Nachricht (Discords Raster), nicht nur das größte. Verschachtelte
+        # (Bild im Bild-Rahmen) zählen einmal – das größere bleibt.
+        kand.sort(key=lambda k: -k[2] * k[3])
+        felder = []
+        for k in kand:
+            if not any(k[0] >= f[0] - 2 and k[1] >= f[1] - 2 and k[0] + k[2] <= f[0] + f[2] + 2
+                       and k[1] + k[3] <= f[1] + f[3] + 2 for f in felder):
+                felder.append(k)
+        return sorted(felder, key=lambda k: (round(k[1] / 24), k[0]))[:emojis.ANHANG_PRO_NACHRICHT]
+
+    @staticmethod
+    def _ganz_da(feld, lr) -> bool:
+        x, y, b_, h_ = feld
+        return y >= lr.top and y + h_ <= lr.bottom and x >= lr.left and x + b_ <= lr.right
+
+    @staticmethod
+    def _ausschnitt(aufnahme, feld, karte: bool):
+        """Stück aus dem Foto des Fensters oder None (abgeschnitten / Bild noch nicht geladen)."""
+        x, y, b_, h_ = feld
+        x0, y0 = x - aufnahme.x, y - aufnahme.y
+        st = aufnahme.bgra[max(0, y0):y0 + h_, max(0, x0):x0 + b_]
+        if st.shape[0] < h_ - 2 or st.shape[1] < b_ - 2 or not emojis.anhang_geladen(st):
+            return None
+        return (_rand_weg(st) if karte else st).copy()   # Karte: rechts/unten leerer Discord-Hintergrund weg
+
+    def _unverrutscht(self, uia, el, n, felder) -> bool:
+        """Kam während des Fotos eine Nachricht dazu, passt der Ausschnitt nicht – die Lage dazu meldet der Browser
+        erst kurz danach. Also nachsehen, ob alles noch da steht, wo es beim Foto stand."""
+        zeit.schlafen(LAGE_NACHLAUF)
+        return self._felder(uia, el, n) == felder
+
+    def _rollen(self, prozent: float) -> bool:
+        from comtypes.gen import UIAutomationClient as U
+        sc = self._scroller()
+        if sc is None:
+            return False
+        # Chromium meldet die neue Lage bis zu 0,4 s später und verschluckt einen Bildlauf direkt nach dem vorigen –
+        # warten, bis er wirklich da steht (sonst passten Lage und Foto nicht zusammen), notfalls nochmal schicken.
+        for _ in range(3):
+            sc.GetCurrentPattern(M_SCROLL).QueryInterface(U.IUIAutomationScrollPattern).SetScrollPercent(-1.0, prozent)
+            ende = zeit.jetzt() + 500
+            while zeit.jetzt() < ende:
+                p = self.unten_prozent()
+                if p is not None and abs(p - prozent) < 0.5:
+                    return True
+                zeit.schlafen(40)
+        return False
+
+    def _hinrollen(self, uia, el, n, nr: int):
+        """1.1.76: Das nr-te Bild ganz in Sicht rollen (unsichtbarer Browser, ohne Fokus) und fotografieren.
+        -> Stück oder None. Vorher ging ein Bild nur, wenn die Nachricht zufällig ganz im Fenster stand – mit höherer
+        Windows-Skalierung oder ein paar neuen Nachrichten darunter blieb es für immer bei „📎 Anhang“."""
+        from Lib import bild
+        ende = zeit.jetzt() + HINROLLEN_MAX
+        while zeit.jetzt() < ende and self.rollen_erlaubt():
+            felder, lr = self._felder(uia, el, n), self._sichtbar(uia)
+            if nr >= len(felder):
+                return None
+            f = felder[nr]
+            if f[3] > lr.bottom - lr.top or f[2] > lr.right - lr.left:
+                return None                              # größer als das Fenster
+            if not self._ganz_da(f, lr):
+                sc = self._scroller()
+                p, sicht = self.unten_prozent(), sc.GetCurrentPropertyValue(SCROLL_SICHT) if sc is not None else None
+                if p is None or not isinstance(sicht, (int, float)) or not 0 < sicht < 100:
+                    return None
+                hoch = lr.bottom - lr.top                # Weg in px -> Prozent des Bildlaufs
+                weg = (f[1] + f[3] / 2) - (lr.top + hoch / 2)
+                strecke = hoch * 100.0 / sicht - hoch
+                self._rollen(min(100.0, max(0.0, p + weg * 100.0 / strecke)))
+                continue
+            aufnahme = bild.fenster(self.h)
+            st = self._ausschnitt(aufnahme, f, bool(n.get("karte"))) if aufnahme else None
+            if st is not None:
+                if self._unverrutscht(uia, el, n, felder):
+                    return st
+                continue
+            zeit.schlafen(150)                           # Bild lädt noch
+        return None
+
+    def _anhaenge_fotografieren(self, uia, h, offen) -> None:
+        lr = self._sichtbar(uia)
+        aufnahme, neu, gerollt = None, 0, False
+        for n in reversed(offen):                        # neueste zuerst
+            el = self.liste.FindFirst(4, uia.CreatePropertyCondition(AUTO_ID, f"chat-messages-{n.get('kanal_id', '')}-{n['id']}"))
+            felder = self._felder(uia, el, n) if el else []
             if not felder:
                 continue
-            if any(y < lr.top or y + h_ > lr.bottom or x < lr.left or x + b_ > lr.right for x, y, b_, h_ in felder):
+            if all(self._ganz_da(f, lr) for f in felder) and not gerollt:
+                if aufnahme is None:
+                    from Lib import bild
+                    aufnahme = bild.fenster(h) or False
+                if not aufnahme:
+                    protokoll("Bilder: Fenster des unsichtbaren Browsers ließ sich nicht aufnehmen")
+                    return
+                stuecke = [self._ausschnitt(aufnahme, f, bool(n.get("karte"))) for f in felder]
+                if all(s is not None for s in stuecke) and not self._unverrutscht(uia, el, n, felder):
+                    return                               # gleich nochmal mit frischem Foto
+            elif self.rollen_erlaubt() and not gerollt:  # je Durchgang nur eine Nachricht
+                gerollt = True
+                stuecke = []
+                try:
+                    for nr in range(len(felder)):
+                        stuecke.append(self._hinrollen(uia, el, n, nr))
+                        if stuecke[-1] is None:
+                            break
+                finally:
+                    self._rollen(100.0)                  # wieder ganz nach unten (neueste Nachricht)
+            else:
                 continue                                 # nicht alle ganz zu sehen -> später
-            if aufnahme is None:
-                from Lib import bild
-                aufnahme = bild.fenster(h) or False
-            if not aufnahme:
-                return
-            stuecke = []
-            for x, y, b_, h_ in felder:
-                x0, y0 = x - aufnahme.x, y - aufnahme.y
-                st = aufnahme.bgra[max(0, y0):y0 + h_, max(0, x0):x0 + b_]
-                if st.shape[0] < h_ - 2 or st.shape[1] < b_ - 2 or not emojis.anhang_geladen(st):
-                    stuecke = None
-                    break
-                if n.get("karte"):
-                    st = _rand_weg(st)                   # rechts/unten leerer Discord-Hintergrund weg
-                stuecke.append(st.copy())
-            if not stuecke:
-                emojis.anhang_fehlversuch(n["id"])
+            if any(s is None for s in stuecke):
+                if gerollt and not self.rollen_erlaubt():
+                    return                               # unterbrochen (du sendest/liest gerade) – zählt nicht
+                if emojis.anhang_fehlversuch(n["id"]) in (6, emojis.ANHANG_VERSUCHE):
+                    protokoll(f"Bilder: Bild einer Nachricht geht noch nicht (Bilder {[f[2:] for f in felder]}, "
+                              f"sichtbar {lr.right - lr.left}×{lr.bottom - lr.top}, {'gerollt' if gerollt else 'im Fenster'})")
                 continue
             for nr, st in enumerate(stuecke, 1):         # erst alle geladen, dann alle ablegen (nie halb)
                 if emojis.anhang_speichern(n["id"], st, nr):
                     neu += 1
+            self.foto_fertig[n["id"]] = n["bilder"]
         if neu:
             protokoll(f"Bilder: {neu} Bild(er) aus dem Chat abfotografiert")
 
@@ -1084,6 +1174,9 @@ class Leser:
                 r = knopf.CurrentBoundingRectangle
             except (OSError, COMError):
                 continue
+            lr = self._sichtbar(_automation())
+            if r.top < lr.top or r.bottom > lr.bottom:
+                continue                            # 1.1.76: unter Kopf-/Eingabeleiste – das wäre deren Farbe
             if aufnahme is None:
                 from Lib import bild
                 aufnahme = bild.fenster(h) or False

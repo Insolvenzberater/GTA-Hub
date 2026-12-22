@@ -410,6 +410,8 @@ ANHANG_BEHALTEN = 400                    # so viele Bilder bleiben liegen, älte
 _anh_fehl = {}                           # Nachrichten-ID -> Zahl der Fehlversuche (noch nicht geladen …)
 
 
+ANHANG_VERSUCHE = 14                     # so oft insgesamt versuchen …
+ANHANG_PAUSE = 12000                     # ms: … ab dem 7. Mal mit so viel Abstand
 ANHANG_PRO_NACHRICHT = 4                 # Wunsch 20.12.: mehrere Bilder einer Nachricht (wie Discords Raster)
 
 
@@ -436,11 +438,16 @@ def anhang_pfade(nid: str) -> list:
 
 
 def anhang_versuchen(nid: str) -> bool:
-    return _anh_fehl.get(nid, 0) < 6
+    """1.1.76: nicht mehr nach 6 Versuchen (~9 s) für immer aufgeben – langsam geladene Bilder kamen so nie. Danach
+    in größeren Abständen weiter, insgesamt ANHANG_VERSUCHE-mal."""
+    n, um = _anh_fehl.get(nid, (0, 0))
+    return n < 6 or (n < ANHANG_VERSUCHE and zeit.jetzt() - um >= ANHANG_PAUSE)
 
 
-def anhang_fehlversuch(nid: str) -> None:
-    _anh_fehl[nid] = _anh_fehl.get(nid, 0) + 1
+def anhang_fehlversuch(nid: str) -> int:
+    n = _anh_fehl.get(nid, (0, 0))[0] + 1
+    _anh_fehl[nid] = (n, zeit.jetzt())
+    return n
 
 
 def anhang_geladen(bgra) -> bool:

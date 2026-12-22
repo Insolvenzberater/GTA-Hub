@@ -12,6 +12,7 @@
   und blenden gemeinsam aus. Namen in Discords Rollenfarbe (Browser), sonst eine feste GTA-Farbe je Name.
 Das Overlay klickt sonst durch; die Eingabe nimmt den Fokus nur zum Tippen und gibt ihn an GTA zurück.
 """
+from ctypes import wintypes
 import math
 import time
 import threading
@@ -19,7 +20,7 @@ import unicodedata
 import zlib
 
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
-from PySide6.QtGui import (QBrush, QColor, QConicalGradient, QFont, QFontDatabase, QFontMetricsF, QLinearGradient, QPainter, QPainterPath, QPen,
+from PySide6.QtGui import (QBrush, QColor, QConicalGradient, QCursor, QFont, QFontDatabase, QFontMetricsF, QLinearGradient, QPainter, QPainterPath, QPen,
                            QPixmap, QTextLayout)
 from PySide6.QtWidgets import QLineEdit, QWidget
 
@@ -349,7 +350,26 @@ def woerter(text: str) -> list:
     return erg
 
 
-class ChatOverlay(QWidget):
+class _Zeiger:
+    """1.1.76 (22.12.: „über dem Crew-Chat kommt manchmal die Windows-Ladeschlange“): Windows fragt bei jeder
+    Mausbewegung nach dem Zeiger (WM_SETCURSOR). Qt antwortet darauf nicht, und seine Fenster haben keinen eigenen –
+    ein Ladekreis von vorher blieb einfach stehen. Hier bekommt Windows immer den Zeiger, der gerade gilt."""
+    _IDC = {Qt.CursorShape.PointingHandCursor: 32649, Qt.CursorShape.IBeamCursor: 32513,
+            Qt.CursorShape.SizeAllCursor: 32646, Qt.CursorShape.SizeFDiagCursor: 32642}
+
+    def nativeEvent(self, art, nachricht):
+        try:
+            m = wintypes.MSG.from_address(int(nachricht))
+            if m.message == 0x20 and (m.lParam & 0xFFFF) == 1:           # WM_SETCURSOR, HTCLIENT
+                w = self.childAt(self.mapFromGlobal(QCursor.pos())) or self
+                winapi.zeiger_setzen(self._IDC.get(w.cursor().shape(), 32512))
+                return True, 1
+        except (ValueError, TypeError, RuntimeError):
+            pass
+        return super().nativeEvent(art, nachricht)
+
+
+class ChatOverlay(_Zeiger, QWidget):
     """Crew-Kanal über GTA: rechts unter der Geld-Anzeige, klickt durch, nimmt nie den Fokus. Der Hub zeigt es nur,
     solange GTA (oder die T-Eingabe) vorne ist. Sichtbar über GTA in „Vollbild ohne Rand“ / Fenster."""
     LETZTE = 14
@@ -1940,7 +1960,7 @@ class ChatFlug(QWidget):
         p.end()
 
 
-class ChatEingabe(QWidget):
+class ChatEingabe(_Zeiger, QWidget):
     """T in GTA: Eingabe unter dem Overlay. ↑/↓ = Nachricht zum Antworten wählen (über die gezeigten hinaus: blättern,
     ganz oben: ältere nachladen), Bild↑/↓ = blättern, @ + Tab = Namen ergänzen, Enter = senden (gibt GTA den Fokus
     zurück), Esc = Antwort verwerfen bzw. zu. Maus aufs Overlay: Rechtsklick = antworten, Klick = @Name."""
@@ -2300,7 +2320,7 @@ class ChatEingabe(QWidget):
 
 
 # --- Karte bei T (Wunsch 18.12.) -----------------------------------------------------------------------------------
-class KartenLeiste(QWidget):
+class KartenLeiste(_Zeiger, QWidget):
     """Dünne Glas-Leiste über der Karte (Wunsch 20.12.): „📌 Minimap“ (an = was du bei T zuletzt auf der Karte siehst,
     steht danach als Minimap über GTA), „✂ Ausschnitt“ (Minimap-Ausschnitt per Rahmen) und ein schmaler Griff zum
     Verschieben. Nimmt nie den Fokus – Klicks gehen trotzdem (WS_EX_NOACTIVATE)."""
@@ -2445,7 +2465,7 @@ class KartenLeiste(QWidget):
             self.update()
 
 
-class KartenGriff(QWidget):
+class KartenGriff(_Zeiger, QWidget):
     """Ecke unten rechts an der Karte: ziehen = Karte größer/kleiner (Wunsch 18.12.). Nimmt nie den Fokus."""
 
     def __init__(self, ziehen):
@@ -2551,7 +2571,7 @@ class Minimap(QWidget):
         p.end()
 
 
-class KartenHalter(QWidget):
+class KartenHalter(_Zeiger, QWidget):
     """Rahmen für die Karte bei T (Wunsch 18.12.): die Karte steckt als Kind darin, alles außerhalb (Titelleiste,
     Kopf/Fuß der Seite) wird abgeschnitten. Nimmt nie den Fokus – Klicks/Mausrad gehen an die Karte."""
 

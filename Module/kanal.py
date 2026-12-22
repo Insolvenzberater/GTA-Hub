@@ -1498,6 +1498,8 @@ class _AppLeser(webkanal.Leser):
 
 
 crew.app_leser = _AppLeser()
+# 1.1.76: Fürs Foto eines Bildes kurz hinrollen – nie, während jemand liest, sendet, commendet oder beitritt
+_leser.rollen_erlaubt = lambda: quelle() == "browser" and not (webkanal.gezeigt or _verlauf or sendet or _commend or _beitritt)
 crew.app_texte = lambda: _texte()
 crew.app_art = lambda zeile: einladung_art(zeile, _texte())
 
