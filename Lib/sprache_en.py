@@ -1712,6 +1712,13 @@ EN.update({
     'Keine offene Einladung im Kanal – warte, bis jemand eine postet': 'No open invite in the channel – wait until someone posts one',
     'Keine offene Einladung': 'No open invite',
     'Warte, bis jemand eine postet': 'Wait until someone posts one',
+    'Texterkennung ging nicht – zeigt GTA eine Frage, bitte selbst mit Enter bestätigen':
+        'Text recognition failed – if GTA shows a question, please confirm it yourself with Enter',
+    'Einladung angenommen': 'Invite accepted',
+    'Fragt GTA nach, selbst mit Enter bestätigen': 'If GTA asks, confirm it yourself with Enter',
+    'Einladung angenommen, aber in GTA nichts erkannt – schau kurz in GTA':
+        'Invite accepted, but nothing recognized in GTA – please check GTA',
+    'In GTA nichts erkannt – schau kurz nach': 'Nothing recognized in GTA – please check',
     'Schon gefragt': 'Already asked',
     'In der Crew-Lobby angekommen': 'Arrived in the crew lobby',
 })

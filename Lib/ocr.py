@@ -16,6 +16,7 @@ import queue
 import re
 import subprocess
 import threading
+import time
 
 import cv2
 import numpy as np
@@ -28,23 +29,40 @@ START_MAX = 10.0                 # s: so lange darf der Helfer zum Starten brauc
 _proc = None
 _antworten: "queue.Queue[str]" = queue.Queue()
 _lock = threading.Lock()
-_kaputt = ""                     # Grund, falls OCR hier nicht geht (dann nie wieder versuchen)
+_kaputt = ""                     # Grund, falls OCR gerade nicht geht
+# 1.1.64: Ein einziger zu langsamer Start (22.12. 03:13) schaltete die Texterkennung bis zum Hub-Neustart ab – der
+# Beitritt um 12:00 sah die Frage in GTA nicht. Jetzt nach NOCHMAL_NACH wieder versuchen; nur ohne Sprache nie.
+NOCHMAL_NACH = 30.0              # s
+HAENGT_AB = 3                    # so oft hintereinander keine Antwort -> Helfer neu starten
+_kaputt_seit = 0.0
+_stumm = 0
 _nr = 0                          # Bilddatei im Wechsel: Windows hält die zuletzt gelesene manchmal noch kurz offen
 
 
-def _lesen_thread(p) -> None:
+def _lesen_thread(p, q) -> None:
     for zeile in p.stdout:
-        _antworten.put(zeile.rstrip("\r\n"))
-    _antworten.put("ENDE")
+        q.put(zeile.rstrip("\r\n"))
+    q.put("ENDE")
+
+
+def _endgueltig() -> bool:
+    return "OCR-Sprache" in _kaputt
+
+
+def nochmal() -> None:
+    """Nach einem Fehlstart sofort wieder versuchen (statt NOCHMAL_NACH abzuwarten) – vor dem Beitreten."""
+    global _kaputt
+    if _kaputt and not _endgueltig():
+        _kaputt = ""
 
 
 def starten() -> bool:
     """Helfer starten (falls noch nicht). False = OCR geht hier nicht (steht im Protokoll)."""
-    global _proc, _kaputt
+    global _proc, _kaputt, _kaputt_seit, _antworten, _stumm
     with _lock:
         if _proc and _proc.poll() is None:
             return True
-        if _kaputt:
+        if _kaputt and (_endgueltig() or time.monotonic() - _kaputt_seit < NOCHMAL_NACH):
             return False
         try:
             _proc = subprocess.Popen(
@@ -52,27 +70,27 @@ def starten() -> bool:
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
                 encoding="utf-8", errors="replace", bufsize=1, creationflags=subprocess.CREATE_NO_WINDOW)
         except OSError as e:
-            _kaputt = f"PowerShell startet nicht ({e})"
+            _kaputt, _kaputt_seit = f"PowerShell startet nicht ({e})", time.monotonic()
             protokoll("OCR: " + _kaputt)
             return False
-        while not _antworten.empty():
-            _antworten.get_nowait()
-        threading.Thread(target=_lesen_thread, args=(_proc,), daemon=True).start()
+        _antworten = queue.Queue()       # je Helfer eine eigene: das „ENDE“ des alten darf den neuen nicht stören
+        threading.Thread(target=_lesen_thread, args=(_proc, _antworten), daemon=True).start()
         try:
             a = _antworten.get(timeout=START_MAX)
         except queue.Empty:
             a = "FEHLER kein Start in 10 s"
         if a != "BEREIT":
-            _kaputt = a.removeprefix("FEHLER ").strip() or "unbekannt"
+            _kaputt, _kaputt_seit = a.removeprefix("FEHLER ").strip() or "unbekannt", time.monotonic()
             protokoll("OCR geht nicht: " + _kaputt)
             _stoppen()
             return False
+        _kaputt, _stumm = "", 0
         protokoll("OCR bereit (Windows-Texterkennung)")
         return True
 
 
 def geht() -> bool:
-    """False, wenn die Texterkennung hier nicht geht (dann versucht der Hub es nicht weiter)."""
+    """False, wenn die Texterkennung gerade nicht geht (der Hub versucht es später wieder)."""
     return not _kaputt
 
 
@@ -113,7 +131,7 @@ def text(bild: np.ndarray, timeout: float = 2.0, mit_lage: bool = False):
     mit_lage: Antwort ist JSON mit Zeilen + Rechtecken (siehe zeilen())."""
     if not starten():
         return None
-    global _nr
+    global _nr, _stumm
     with _lock:
         if not _proc or _proc.poll() is not None:
             return None
@@ -131,7 +149,15 @@ def text(bild: np.ndarray, timeout: float = 2.0, mit_lage: bool = False):
             _proc.stdin.write(("POS " if mit_lage else "") + datei + "\n")
             _proc.stdin.flush()
             a = _antworten.get(timeout=timeout)
-        except (OSError, ValueError, queue.Empty):
+            _stumm = 0
+        except queue.Empty:
+            _stumm += 1
+            if _stumm >= HAENGT_AB:              # hängt -> weg damit, das nächste Lesen startet ihn neu
+                protokoll("OCR antwortet nicht – Helfer wird neu gestartet")
+                _stumm = 0
+                _stoppen()
+            return None
+        except (OSError, ValueError):
             return None
     return a[3:] if a.startswith("OK ") else None
 
