@@ -1092,6 +1092,17 @@ def _c_mitglied(m: list, name: str) -> int:
     return -1
 
 
+def _c_name(eintrag: str, name: str) -> str:
+    """Der Name, wie er in Discord wirklich heißt (1.1.75, 22.12.: in der Karte stand „wid01234“ statt „_wido1234_“ –
+    so las ihn die Texterkennung). Aus „Anzeigename Benutzername“ der Teil, der am besten zum GTA-Namen passt."""
+    import difflib
+    x = crew._norm(name)
+    teile = [t for t in eintrag.split() if crew.gleicher_spieler(t, name)]
+    if not teile:
+        return eintrag.strip() or name
+    return max(teile, key=lambda t: difflib.SequenceMatcher(None, x, crew._norm(t)).ratio())
+
+
 def commend_senden(namen: list) -> None:
     """Im Hintergrund: /commend mit diesen GTA-Namen im gespiegelten Crew-Kanal abschicken (Wunsch 18.12.: Commend
     gehört immer zur Crew, deren Kanal gerade gespiegelt wird). Ergebnis in crew.commend_meldung."""
@@ -1189,11 +1200,14 @@ def _commend_los(namen: list) -> None:
                         c(ue("Leeres Feld user{1} ließ sich nicht entfernen – nichts gesendet", platz), "warn")
                         return
                 continue
+            echt = _c_name(m[k], name)
             _c_waehlen(r, k)
             if _c_feld().count("@") <= vorher_at:
                 c(ue("{1} ließ sich nicht auswählen – nichts gesendet", name), "warn")
                 return
-            gewaehlt.append(_c_gelernt.get(name, name))
+            gewaehlt.append(echt)
+            if echt != name:
+                protokoll(f"Crew-Commend: „{name}“ gelesen, in Discord „{echt}“ gewählt")
             if platz == 1:                               # Discord springt jetzt in „category“
                 kat = crew.COMMEND_KATEGORIE
                 m = _c_menue(h, lambda m: any(kat in x for x in m))

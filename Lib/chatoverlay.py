@@ -616,6 +616,13 @@ class ChatOverlay(QWidget):
             return False
         def norm(x):
             return " ".join(" ".join(x.get("text") or []).split()).casefold()
+
+        def gleich(x, w):
+            """Dieselbe Nachricht? Discord macht aus „:D“ ein 😄 -> ohne Smileys vergleichen (1.1.75)."""
+            if norm(x) == norm(w) or (norm(w) and norm(w) in norm(x)):
+                return True
+            kx, kw = (emojis.kern(" ".join(m.get("text") or [])) for m in (x, w))
+            return kx == kw and (bool(kw) or kanal.von_mir(x))   # nur Smileys: muss von dir sein
         alt = {schluessel(x) for x in self._n}
         # 1.1.34: nach dem TEXT zuordnen, nicht nach dem Namen – heißt man im Kanal anders als in Discord unten links
         # (Anzeigename), fand der Hub die eigene Nachricht nicht und die blasse blieb 25 s neben der echten stehen
@@ -623,7 +630,7 @@ class ChatOverlay(QWidget):
         neu.sort(key=lambda x: not kanal.von_mir(x))             # eigene zuerst
         bleibt, geaendert = [], False
         for w in self._warte:
-            passend = [x for x in neu if norm(x) == norm(w) or (norm(w) and norm(w) in norm(x))]
+            passend = [x for x in neu if gleich(x, w)]
             treffer = passend[0] if passend else None
             if treffer is not None:
                 neu.remove(treffer)
@@ -632,7 +639,8 @@ class ChatOverlay(QWidget):
                     self._landung["key"] = schluessel(treffer)
                 geaendert = True
                 # eindeutig und nicht nur „ok“: unter diesem Namen schreibst du -> merken (Name, Ton, Erwähnungen)
-                if not kanal.von_mir(treffer) and len(passend) == 1 and len(norm(w)) >= 4:
+                if not kanal.von_mir(treffer) and len(passend) == 1 and len(norm(w)) >= 4 \
+                        and norm(w) in norm(treffer):
                     kanal.ich_lernen(treffer.get("autor", ""))
             elif jetzt - w["seit"] > self.WARTE_MAX or (not kanal.sendet and kanal.meldung_art == "fehler"
                                                         and jetzt - w["seit"] > 1500):

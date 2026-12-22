@@ -157,6 +157,17 @@ def hintergrund(bgra, x0: int, y0: int, x1: int, y1: int):
     return tuple(int(v) for v in med)
 
 
+# 1.1.75 (22.12.: „ty :D“ blieb mit Ladeschnecke stehen, im Kanal stand längst „ty 😄“): Discord macht aus getippten
+# Smileys (:D ;) <3 …) und :namen: beim Senden Bilder. Zum Wiedererkennen zählt deshalb nur der Text ohne Smileys.
+_GETIPPT = re.compile(r"(?<!\S)(?:[>}\]]?[:;=8xX]['’,]?[-~^o]?[)(\]\[DdPpOo0/\\|3*sSxXcC@$]+|<\/?3+|[oO0]:-?\)|[bB]-?\)|-_+-|\^_*\^)(?!\S)")
+
+
+def kern(text: str) -> str:
+    """Nur Buchstaben und Ziffern, ohne Smileys jeder Art und ohne Satz-/Formatzeichen („ty :D“ = „ty 😄“ = „ty“)."""
+    t = _GETIPPT.sub(" ", MUSTER.sub(" ", text or ""))
+    return "".join(z for z in t.casefold() if z.isalnum())
+
+
 def ersetzen(text: str) -> str:
     """Für reine Text-Anzeigen (Zitat, Hub-Seite): :name: -> passendes echtes Smiley."""
     from Lib import smileys
