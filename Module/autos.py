@@ -5,6 +5,7 @@ Scannen (13.12., live erkundet): Interaktionsmenü (M) -> Fahrzeuge verwalten ->
 Positionen fest, ohne dass vorher etwas angelegt sein muss. Jede Garage: Enter, Liste „FAHRZEUG AUSWÄHLEN“ lesen
 (11–20 Plätze mit Zähler „1 / 20“: oben lesen, einmal Hoch = die unteren 10; mehr -> durchblättern), zurück, Runter. Etagen („EBENE AUSWÄHLEN“ – Firmengaragen,
 Nachtclub, Arena, Eclipse Blvd, Vinewood-Club; „IMMOBILIE AUSWÄHLEN“ – Villen) werden genauso durchgegangen.
+Ganz leere Garagen sind grau („Diese Garage ist leer.“) und gehen nicht auf – die überspringt der Scan (1.1.79).
 In Autolisten drückt der Scan NIE Enter (dort hieße Enter „Fahrzeug umparken“). Ergebnis je Steam-Konto in
 Daten\\autos.json, nach jeder Garage gespeichert.
 
@@ -35,11 +36,13 @@ SICHTBAR = 10                    # so viele Einträge zeigt ein GTA-Menü auf ei
 KOPF_BIS = 0.05
 MARKIER_X = (0.36, 0.42)         # rechts in der Zeile: weiß = markierte Zeile (Text reicht selten so weit)
 TEXT_X = (0.035, 0.30)
+GRAU_AB = 110                    # markierte Zeile: graue Schrift ist mindestens ~150 hell, normale fast schwarz
 AUTOS_MAX = 300                  # Sicherung beim Durchblättern einer Garage
 
 _BESCHREIBUNG = re.compile(r"lieferung\s*anfordern|request\s*delivery|garage\s*ist\s*leer|garage\s*is\s*empty",
                            re.IGNORECASE)
-_LEER = re.compile(r"garage\s*ist\s*leer|garage\s*is\s*empty", re.IGNORECASE)
+# Hinweis „Diese Garage ist leer.“, auch halb gelesen („Garage i leer“)
+_LEER = re.compile(r"(garage|ebene|etage|immobilie|floor|level|property)\W*\w{0,3}\s*(leer|empty)", re.IGNORECASE)
 # Beschreibungsbox unter der Liste, auch halb gelesen („ieferun anfordern?“, 13.12.) – kein Auto hat ein „?“
 _BOX = re.compile(r"anford|\?\s*$|request\s*deliv|ist\s*leer|is\s*empty|^\s*w[äa]hle\s|zum\s*umparken|u\s*parken|\baus\.\s*$|^\s*(select|choose)\s",
                   re.IGNORECASE)
@@ -124,6 +127,9 @@ def plaetze(ab: dict, nr: int, etage: int = 0) -> int:
     return ab.get("plaetze", PLAETZE)
 
 
+plaetze_zahl = plaetze              # unter diesem Namen, wo „plaetze“ schon eine Liste ist
+
+
 def anzeige() -> dict:
     return laden()
 
@@ -192,7 +198,7 @@ def grau(bgra, k: int, ist_markiert: bool) -> bool:
     y, r = _zeile_y(H, k), max(2, int(ZEILE_ABST * H * 0.3))
     feld = bgra[y - r:y + r, int(TEXT_X[0] * H):int(TEXT_X[1] * H), :3].min(axis=2)
     if ist_markiert:
-        return int((feld < 150).sum()) == 0
+        return int((feld < GRAU_AB).sum()) == 0
     return int(np.percentile(feld, 99.5)) < 200
 
 
@@ -201,6 +207,11 @@ def menue(bgra) -> dict:
     import cv2
     H, W = bgra.shape[:2]
     aus = bgra[0:int(H * 0.5), 0:min(W, int(H * 0.45)), :3]
+    mk = markiert(bgra)
+    if mk is not None and grau(bgra, mk, True):  # 1.1.79: grau auf weiß („3 Alta St“ -> „3 st“) – Kontrast hoch
+        y, r = _zeile_y(H, mk), int(ZEILE_ABST * H * 0.42)
+        aus = aus.copy()
+        aus[y - r:y + r] = ((aus[y - r:y + r].astype("float32") - 150) * (255 / 55)).clip(0, 255).astype("uint8")
     f = max(1.0, 1500 / H)                       # 1500 hoch liest am besten (Test 12.12.)
     kopf, zaehler, stuecke, unten, box_k = [], None, {}, [], None
     for t, x, y, b, h in ocr.zeilen(cv2.resize(aus, None, fx=f, fy=f, interpolation=cv2.INTER_CUBIC)) or []:
@@ -224,7 +235,6 @@ def menue(bgra) -> dict:
             continue
         stuecke.setdefault(k, []).append((xx, t.strip()))
     zeilen = {k: " ".join(t for _x, t in sorted(v)) for k, v in stuecke.items()}
-    mk = markiert(bgra)
     kopf_t = " ".join(kopf).upper()
     if ("FAHRZEUG" in kopf_t or "VEHICLE" in kopf_t) and zaehler is None and box_k is not None:
         # Graue „Leer“ liest die Texterkennung oft gar nicht (13.12. live) – die Plätze verrät die Box darunter
@@ -242,10 +252,15 @@ def menue(bgra) -> dict:
 
 
 def ist_leer(m: dict) -> bool:
-    """Markierte Garage grau = leer. Nur die Farbe zählt: der Hinweis „Diese Garage ist leer.“ unten kann nach
-    Runter noch von der vorigen Garage stehen (wie bei den Safes) – den wertet erst das Enter aus."""
+    """Markierter Eintrag grau = leer. Die Farbe zählt; der Hinweis „Diese Garage ist leer.“ unten kann nach Runter
+    noch vom vorigen Eintrag stehen (wie bei den Safes)."""
     k = m.get("markiert")
     return k is not None and m["grau"].get(k, False)
+
+
+def sicher_leer(m: dict) -> bool:
+    """1.1.79: grau UND der Hinweis steht da – so eine Garage öffnet GTA gar nicht, Enter wäre umsonst."""
+    return ist_leer(m) and bool(_LEER.search(m["unten"]))
 
 
 def _sauber(t: str) -> str:
@@ -551,29 +566,46 @@ def _eintrag(nr: int, name: str, plaetze: list, **mehr) -> dict:
                  "verlassen": verlassen_gesehen}, **mehr)
 
 
-def _oeffnen_und_warten(g, seit: float, kopf_zurueck: str = ""):
+def _leer_eintrag(ab: dict, nr: int, name: str) -> dict:
+    """Leere Garage, die GTA nicht öffnet (1.1.79): die Stellplätze bleiben so viele wie bisher bekannt."""
+    alt = ab["garagen"][nr - 1]
+    if alt.get("name") and not gleich(alt["name"], name):      # hier steht jetzt eine andere Garage
+        alt = {}
+    if alt.get("etagen"):
+        et = [dict(e, leer=True, autos=[], plaetze=[""] * plaetze(ab, nr, i + 1)) for i, e in enumerate(alt["etagen"])]
+        return {"nr": nr, "name": name, "leer": True, "autos": [], "etagen": et}
+    return _eintrag(nr, name, [""] * (len(alt.get("plaetze") or []) or ab.get("plaetze", PLAETZE)), verlassen=False)
+
+
+def _oeffnen_und_warten(g, seit: float, kopf_zurueck: str = "", versuche: int = 2):
     """Enter auf der markierten Garage/Etage -> Autoliste, Etagen-Menü oder None (nichts ging auf).
-    Kam nach „Menü“-Zeit nichts, einmal nachdrücken (Enter verschluckt) – leere Garagen öffnen hier trotzdem
-    ihre Liste mit lauter „Leer“."""
-    for versuch in range(2):
+    Kam nach „Menü“-Zeit nichts, einmal nachdrücken (Enter verschluckt) – außer der Eintrag ist grau (leer)."""
+    for versuch in range(versuche):
         _vor_enter(seit)
         if not _folge("autos.waehlen"):
             return None
         a = _warte(g, lambda x: ist_autoliste(x) or (ist_untermenue(x) and x["kopf"] != kopf_zurueck), "autos.sys_menue")
         if a is not None or abbruch:
             return a
-        protokoll("Autos: Enter nicht angekommen – nochmal")
+        if versuch < versuche - 1:
+            protokoll("Autos: Enter nicht angekommen – nochmal")
         seit = 0
     return None
 
 
-def _garage_lesen(g, nr: int, name: str, seit: float, ab: dict = None):
+def _garage_lesen(g, nr: int, name: str, seit: float, ab: dict, m: dict):
     """Markierte Garage öffnen und alle Plätze lesen -> Eintrag oder Fehlertext. Danach steht wieder die
     Garagenliste mit Zähler nr da."""
     global fortschritt
-    a = _oeffnen_und_warten(g, seit)
+    leer = ist_leer(m)                           # grau, aber ohne Hinweis: einmal Enter, dann glauben
+    a = None if sicher_leer(m) else _oeffnen_und_warten(g, seit, versuche=1 if leer else 2)
     if a is None:
-        return ue("Abgebrochen") if abbruch else ue("Garage {1} ging nicht auf", name or nr)
+        if abbruch:
+            return ue("Abgebrochen")
+        if leer:
+            protokoll(f"Autos: Garage {nr} {name}: leer")
+            return _leer_eintrag(ab, nr, name)
+        return ue("Garage {1} ging nicht auf", name or nr)
     zurueck = lambda: _warte(g, lambda x: ist_garagenliste(x) and x["zaehler"][0] == nr, "autos.sys_menue")
     if ist_autoliste(a):
         plaetze = _liste_lesen(g, a)
@@ -595,7 +627,13 @@ def _garage_lesen(g, nr: int, name: str, seit: float, ab: dict = None):
                 return ue("Runter in den Etagen von {1} ging nicht", name)
         seit = zeit.jetzt()
         fortschritt = ue("Garage {1} · {2}", nr, en)
-        e = _oeffnen_und_warten(g, seit, kopf)
+        um = _stabil(g, u) or u
+        leer = ist_leer(um)
+        e = None if sicher_leer(um) else _oeffnen_und_warten(g, seit, kopf, versuche=1 if leer else 2)
+        if e is None and leer and not abbruch:       # leere Etage: GTA öffnet sie nicht, wir stehen noch darauf
+            etagen.append(_eintrag(i + 1, en, [""] * plaetze_zahl(ab, nr, i + 1), verlassen=False))
+            protokoll(f"Autos: Garage {nr} {name} · {en}: leer")
+            continue
         if e is None or not ist_autoliste(e):
             return ue("Abgebrochen") if abbruch else ue("Etage {1} ging nicht auf", en)
         plaetze = _liste_lesen(g, e)
@@ -721,7 +759,7 @@ def _scan_ablauf(g) -> None:
         nr = m["zaehler"][0]
         name = _sauber(markiert_text(m))
         fortschritt = ue("Garage {1} / {2}", nr, n)
-        eintrag = _garage_lesen(g, nr, name, seit, ab)
+        eintrag = _garage_lesen(g, nr, name, seit, ab, m)
         if isinstance(eintrag, str):
             return _abgebrochen(eintrag + (" – " + ue("Garage 1–{1} sind gespeichert", fertig) if fertig else ""))
         _spezial_merken(ab, eintrag)
