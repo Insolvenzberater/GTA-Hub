@@ -781,6 +781,24 @@ def _norm(t: str) -> str:
     return re.sub(r"[^a-z0-9]", "", (t or "").lower().replace("i", "l").replace("o", "0"))
 
 
+NAMEN_MAX = 6                 # so viele Schreibweisen probiert der Hub höchstens in Discords Suche
+
+
+def schreibweisen(name: str) -> list:
+    """1.1.60 (22.12.: „lk_devito“ kam als „Ik_devito“ an): In GTAs Schrift sehen l/I und 0/O gleich aus. Discords
+    Suche braucht aber den genauen Namen -> der gelesene Name zuerst, dann die verwechselbaren Fassungen."""
+    erg, gesehen = [], set()
+    formen = (lambda t: t, lambda t: t.replace("I", "l"), lambda t: t.replace("l", "I"))
+    nullen = (lambda t: t, lambda t: re.sub("[Oo]", "0", t), lambda t: t.replace("0", "o"))
+    for n in nullen:
+        for f in formen:
+            v = n(f(name))
+            if v and v.lower() not in gesehen:       # Groß/klein ist Discord egal
+                gesehen.add(v.lower())
+                erg.append(v)
+    return erg[:NAMEN_MAX]
+
+
 def gleicher_spieler(a: str, b: str) -> bool:
     import difflib
     x, y = _norm(a), _norm(b)

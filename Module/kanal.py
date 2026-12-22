@@ -1003,7 +1003,9 @@ crew.browser_einladung = einladung_im_browser
 # Alles per Nachricht ans Browserfenster, ohne Fokus – GTA bleibt vorne. Jeder Schritt wird geprüft; passt etwas
 # nicht, wird das Feld geleert und nichts geschickt.
 C_MENUE_MAX = 3000           # ms: so lange auf Discords Vorschlagsliste warten
+C_WEITERE_MAX = 1500         # ms: dasselbe für die weiteren Schreibweisen eines Namens (l/I, 0/O)
 C_MENUE_TAKT = 100
+_c_gelernt = {}              # gelesener Name -> Schreibweise, die Discord kennt
 C_NACH_WAHL = 600            # ms: nach Enter im Menü, bis das Feld den Eintrag zeigt
 C_NACH_TASTE = 60            # ms zwischen Pfeiltasten
 C_GESENDET_MAX = 4000        # ms: so lange, bis das Feld nach dem Abschicken leer ist
@@ -1136,15 +1138,26 @@ def _commend_los(namen: list) -> None:
                     c(ue("Feld {1} ließ sich nicht öffnen – nichts gesendet", opt), "warn")
                     return
             vorher_at = _c_feld().count("@")
-            winapi.zeichen_senden(r, name)
-            m = _c_menue(h, lambda m, n=name: _c_mitglied(m, n) >= 0, C_MENUE_MAX)
-            k = _c_mitglied(m, name) if m else -1
-            if k < 0:
-                fehlt.append(name)                       # nicht in Discord gefunden -> wieder löschen, weiter
-                for _ in range(len(name)):
+            # 1.1.60: l/I und 0/O verwechselt die Texterkennung -> auch die anderen Schreibweisen suchen. Was einmal
+            # gefunden wurde, kommt beim nächsten Mal zuerst dran.
+            formen, k = crew.schreibweisen(name), -1
+            if name in _c_gelernt:
+                formen = [_c_gelernt[name]] + [f for f in formen if f != _c_gelernt[name]]
+            for nr, form in enumerate(formen):
+                winapi.zeichen_senden(r, form)
+                m = _c_menue(h, lambda m, n=form: _c_mitglied(m, n) >= 0, C_WEITERE_MAX if nr else C_MENUE_MAX)
+                k = _c_mitglied(m, form) if m else -1
+                if k >= 0:
+                    if form != name:
+                        protokoll(f"Crew-Commend: „{name}“ heißt in Discord „{form}“")
+                    _c_gelernt[name] = form
+                    break
+                for _ in range(len(form)):               # nicht gefunden -> wieder löschen
                     winapi.taste_senden(r, 0x08)
                     zeit.schlafen(8)
                 zeit.schlafen(200)
+            if k < 0:
+                fehlt.append(name)
                 if platz > 1:
                     winapi.taste_senden(r, 0x08)         # leeres Zusatzfeld wieder entfernen
                     zeit.schlafen(300)
@@ -1156,7 +1169,7 @@ def _commend_los(namen: list) -> None:
             if _c_feld().count("@") <= vorher_at:
                 c(ue("{1} ließ sich nicht auswählen – nichts gesendet", name), "warn")
                 return
-            gewaehlt.append(name)
+            gewaehlt.append(_c_gelernt.get(name, name))
             if platz == 1:                               # Discord springt jetzt in „category“
                 kat = crew.COMMEND_KATEGORIE
                 m = _c_menue(h, lambda m: any(kat in x for x in m))
