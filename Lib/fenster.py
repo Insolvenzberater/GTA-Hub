@@ -14,7 +14,7 @@ import threading
 import time
 
 from PySide6.QtCore import QEasingCurve, QEvent, QObject, QPoint, QPointF, QRectF, QSize, Qt, QTimer, QVariantAnimation, Signal
-from PySide6.QtGui import QAction, QBrush, QColor, QFontMetricsF, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QRadialGradient
+from PySide6.QtGui import QAction, QBrush, QColor, QConicalGradient, QFontMetricsF, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QRadialGradient
 from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QFrame, QInputDialog, QLabel, QLineEdit, QMenu, QProgressBar, QStyledItemDelegate,
                                QStyleOptionViewItem, QSystemTrayIcon, QTextBrowser, QWidget)
 
@@ -121,7 +121,7 @@ AKZENT = {"crew": F.TUERKIS, "cashflow": F.GRUEN, "arena": F.VIOLETT, "makros": 
           "debug": F.GRAU, "einstellungen": F.ORANGE}
 
 
-UPDATE_ERSTE = 4            # s nach dem Start: erste Suche (1.1.70, war 30 – so lange stand „prüft …“ da)
+UPDATE_ERSTE = 2            # s nach dem Start: erste Suche (bis 1.1.69: 30 – so lange stand „prüft …“ da)
 NEUSTART_NOCHMAL = 20       # s: läuft der alte Hub nach einem Update dann noch, versucht er den Neustart wieder
 NEUSTART_MAX = 3            # danach nur noch per Klick
 BALKEN_AUSLAUF = 1100       # ms: so lange darf der Ladebalken volllaufen, bevor der Hub neu startet
@@ -599,8 +599,11 @@ def _passend(text: str, breite: float, pt: float, gewicht: int = 700):
 
 class VersionsPlakette(QWidget):
     """Wunsch 20.12.: links in der Leiste – Version mit Ampel-Punkt. Grün = aktuell, gelb = Update da („→ neue Nummer“,
-    darunter schiebt sich der UpdateStreifen auf). Die stündliche Suche läuft unsichtbar: kein „prüft …“ mehr (1.1.70)."""
+    darunter schiebt sich der UpdateStreifen auf). Die stündliche Suche läuft unsichtbar: kein „prüft …“ mehr (1.1.70).
+    1.1.71 (Wunsch 22.12.: „sieht sonst so leer aus“): Solange nach dem Start noch nichts bekannt ist, dreht rechts eine
+    kleine Ladeschnecke; „aktuell“ blendet dann an ihrer Stelle weich ein."""
     klick = Signal()
+    OFFEN = ("aus", "sucht")
     PUNKT = {"aktuell": F.GRUEN, "neu": F.GELB, "laedt": F.TUERKIS, "fertig": F.GRUEN}
 
     def __init__(self, eltern, x, y, w, h):
@@ -608,13 +611,76 @@ class VersionsPlakette(QWidget):
         self.setGeometry(x, y, w, h)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.st, self.neueste = "aus", ""
+        self.da = 0.0                                    # 0 = Schnecke, 1 = Ergebnis (dazwischen: Überblendung)
+        self.winkel = 0.0
+        self._dreh = QTimer(self)
+        self._dreh.setInterval(16)
+        self._dreh.timeout.connect(self._drehen)
+        self._ein = QVariantAnimation(self)
+        self._ein.setDuration(380)
+        self._ein.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._ein.setEndValue(1.0)
+        self._ein.valueChanged.connect(self._einblenden)
 
     def setzen(self, st: str, neueste: str, tipp: str) -> None:
         if (st, neueste) != (self.st, self.neueste):
             self.st, self.neueste = st, neueste
             self.update()
+        if st in self.OFFEN:
+            self._ein.stop()
+            self.da = 0.0
+        elif self.da < 1 and self._ein.state() != QVariantAnimation.State.Running:
+            if self.isVisible():
+                self._ein.setStartValue(float(self.da))
+                self._ein.start()
+            else:
+                self.da = 1.0
+        self._dreh_pruefen()
         if tipp != self.toolTip():
             self.setToolTip(tipp)
+
+    def _dreh_pruefen(self) -> None:
+        """Dreht nur, solange man sie sieht – im Tray kostet das nichts."""
+        soll = self.da < 1 and self.isVisible()
+        if soll != self._dreh.isActive():
+            self._dreh.start() if soll else self._dreh.stop()
+
+    def showEvent(self, e) -> None:
+        super().showEvent(e)
+        self._dreh_pruefen()
+
+    def hideEvent(self, e) -> None:
+        super().hideEvent(e)
+        self._dreh.stop()
+
+    def _drehen(self) -> None:
+        self.winkel = (self.winkel - 5.5) % 360
+        self.update()
+
+    def _einblenden(self, v) -> None:
+        self.da = float(v)
+        self._dreh_pruefen()
+        self.update()
+
+    def _schnecke(self, p, deckung: float) -> None:
+        """Dünner Ring, der sich nach hinten auflöst – im Mint-Türkis des Hubs."""
+        r, m = 5.5, QPointF(self.width() - 18, self.height() / 2)
+        g = QConicalGradient(m, self.winkel)
+        g.setColorAt(0.0, _qf(F.TUERKIS, 235))
+        g.setColorAt(0.35, _qf(F.GRUEN, 130))
+        g.setColorAt(0.8, _qf(F.GRUEN, 0))
+        g.setColorAt(1.0, _qf(F.GRUEN, 0))
+        p.save()
+        p.setOpacity(deckung)
+        stift = QPen(QBrush(g), 1.8)
+        p.setPen(stift)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawEllipse(m, r, r)
+        kopf = math.radians(self.winkel)                 # runder Kopf vorne
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(_qf(F.TUERKIS, 235))
+        p.drawEllipse(QPointF(m.x() + r * math.cos(kopf), m.y() - r * math.sin(kopf)), 0.9, 0.9)
+        p.restore()
 
     def paintEvent(self, e) -> None:
         p = QPainter(self)
@@ -655,10 +721,13 @@ class VersionsPlakette(QWidget):
         p.setPen(_qf(F.TEXT))
         p.drawText(QRectF(26, 0, w - 30, h), mitte, v)
         klein = {"aktuell": ue("aktuell"), "fehler": ue("offline"), "git": "Git"}.get(self.st, "")
-        if klein:
+        if self.da < 0.45:                               # erst die Schnecke weg, dann die Schrift – nie übereinander
+            self._schnecke(p, 1 - self.da / 0.45)
+        elif klein:
+            p.setOpacity((self.da - 0.45) / 0.55)
             p.setFont(_passend(klein, w - 10 - 26 - b - 5, 8, 400))
             p.setPen(_qf(F.GRUEN, 200) if self.st == "aktuell" else _qf(F.LEISE))
-            p.drawText(QRectF(0, 0, w - 10, h), mitte | int(Qt.AlignmentFlag.AlignRight), klein)
+            p.drawText(QRectF(0, 0, w - 10 + 5 * (1 - self.da), h), mitte | int(Qt.AlignmentFlag.AlignRight), klein)
         p.end()
 
     def mousePressEvent(self, e) -> None:
