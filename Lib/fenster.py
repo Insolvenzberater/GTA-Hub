@@ -5557,9 +5557,11 @@ class Hub(QObject):
             if not self.gta_karte(False, ue("Nicht gefragt"), ue("Der Chat kann gerade nicht senden")):
                 self.info(ue("Im Chat fragen ging gerade nicht"), 3000)
             return
-        self.chat_overlay.fliegen(crew.FRAGE_TEXT)       # 1.1.44: tippt sich ins Feld und fliegt in den Chat
         crew._setzen(ue("Im Chat nach einer Einladung gefragt – kommt eine, meldet sich der Hub"))
-        if not self.gta_karte(True, ue("Im Chat gefragt"), ue("Kommt eine Einladung, meldet sich der Hub")):
+        karte = self.gta_karte(True, ue("Im Chat gefragt"), ue("Kommt eine Einladung, meldet sich der Hub"))
+        # 1.1.80 (Wunsch 23.12.): die Nachricht gleitet vom grünen Kasten nach rechts unten in den Chat
+        self.chat_overlay.fliegen(crew.FRAGE_TEXT, self.commend_karte if karte else None)
+        if not karte:
             self.info(ue("Im Chat gefragt – kommt eine Einladung, meldet sich der Hub"), 3500)
         self._einladung_ab = kanal.letzte_nr()
         self._einladung_bis = zeit.jetzt() + crew.EINLADUNG_WARTEN

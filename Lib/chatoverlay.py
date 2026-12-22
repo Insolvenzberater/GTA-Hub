@@ -20,7 +20,7 @@ import threading
 import unicodedata
 import zlib
 
-from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
+from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import (QBrush, QColor, QConicalGradient, QCursor, QFont, QFontDatabase, QFontMetricsF, QLinearGradient, QPainter, QPainterPath, QPen,
                            QPixmap, QTextLayout)
 from PySide6.QtWidgets import QLineEdit, QWidget
@@ -486,36 +486,39 @@ class ChatOverlay(_Zeiger, QWidget):
     # --- Lage ---------------------------------------------------------------------------------------------------
     groesse = None                               # Vorschau: eigene Werte statt der gespeicherten
 
-    def fliegen(self, text: str) -> None:
-        """1.1.44 (Wunsch 21.12.): Nachricht, die der Hub selbst schickt (Einladung erfragen), sichtbar „durch den
-        Chat“ schicken: sie tippt sich ins Eingabefeld unter dem Overlay und fliegt nach oben in den Verlauf.
-        Overlay nicht zu sehen (GTA nicht vorne, F7 eingeklappt) -> wie bisher nur blass unten einreihen."""
-        g = winapi.gta_fenster()
-        r = winapi.innen_rechteck(g) if g and not winapi.minimiert(g) else None
-        if not r or not self.isVisible() or (self.eingeklappt and not self.offen) or self.offen:
+    def fliegen(self, text: str, kasten=None) -> None:
+        """Nachricht, die der Hub selbst schickt (Einladung erfragen): 1.1.80 gleitet sie vom Kasten oben über GTA
+        (kasten) auf ihren Platz im Chat. Kein Kasten oder Chat nicht zu sehen -> wie jede andere Nachricht unten
+        einreihen (blass, mit Ladeschnecke)."""
+        if kasten is None or not kasten.isVisible() or not self.isVisible() or self.eingeklappt or self.offen:
             self.ausstehend(text)
             return
         if not hasattr(self, "_flug"):
-            self._flug = ChatFlug()
-        # 1.1.66 (Wunsch 22.12.: „fliegt zu schnell/zu hoch, clippt in den Chat, bevor der hochrutscht“): der Chat macht
-        # zuerst weich Platz, die Nachricht landet genau auf ihrer Zeile und wird dort überblendet.
+            self._flug = ChatFlug(self)
+        # 1.1.66: der Chat macht zuerst weich Platz, dann landet die Nachricht genau auf ihrer Zeile
         jetzt = zeit.jetzt()
         self._landung = {"key": f"warte:{self._warte_nr + 1}", "von": jetzt + ChatFlug.PLATZ_AB, "an": jetzt + ChatFlug.ANKUNFT}
         self.ausstehend(text)
-        self._flug.starten(r, self.geometry(), text, self._landeplatz())
+        if not self._flug.starten(kasten):
+            self._landung = None                         # ohne Flug: normal einblenden
+            self._erst[f"warte:{self._warte_nr}"] = jetzt
 
     _landung = None                              # fliegende Nachricht: {"key", "von" (Platz machen), "an" (Ankunft)}
 
-    def _landeplatz(self) -> float:
-        """Mitte der Textzeilen der untersten Nachricht (y im Overlay) – dorthin fliegt die Nachricht."""
-        if not self._bloecke:
-            return self.height() - 24 * self._s
-        b = self._bloecke[-1]
-        zeilen = sorted({t[1].y for t in b["teile"] if t[0] == "t"})
-        if len(zeilen) > 1 and not b["folge"]:
-            zeilen = zeilen[1:]                  # erste Zeile = Name
-        y = sum(zeilen) / len(zeilen) if zeilen else b["h"] / 2
-        return self._unten - b["h"] + y - 5.5 * self._s
+    def landeplatz(self):
+        """Fliegende Nachricht -> (Bild, Zielecke auf dem Bildschirm, Deckkraft am Ziel, Breite des Inhalts) oder None.
+        Dieselbe Rechnung wie in paintEvent – dort zeichnet der Chat sie nach der Landung."""
+        l, unten = self._landung, self._unten
+        if not l or self.eingeklappt:
+            return None
+        for b in reversed(self._bloecke):
+            if b["key"] == l["key"]:
+                bild = b.get("bild") or self._block_bild(b)
+                ecke = self.mapToGlobal(QPoint(round(self._x0 or 0), round(unten - b["h"]) - b["rand"]))
+                return bild, ecke, 0.5 if str(b["key"]).startswith("warte:") else 1.0, b.get("inhalt", self.width())
+            f = self._zustand(b, zeit.jetzt())[2]
+            unten -= b["h"] * (self.ALT_GROESSE + (1 - self.ALT_GROESSE) * f)
+        return None
 
     def _landung_platz(self, key: str, jetzt: float) -> float:
         """Anteil der Höhe, den die landende Nachricht schon einnimmt (0 … 1) – der Chat darüber rutscht weich hoch."""
@@ -1290,9 +1293,10 @@ class ChatOverlay(_Zeiger, QWidget):
             fg = max(self._frische_t(t), 1 - (1 - max(0.0, t_gruppe / self.EINBLENDEN)) ** 3)
         f = max(fg, self._offen_anteil(jetzt))
         if t < self.EINBLENDEN:
+            if self._landung and self._landung["key"] == b["key"]:   # gelandet: gleichmäßig vom Flug übernehmen
+                return max(0.0, min(1.0, t / ChatFlug.UEBER)), 0.0, f
             a = 1 - (1 - max(0.0, t / self.EINBLENDEN)) ** 3
-            landet = self._landung and self._landung["key"] == b["key"]
-            return a, 0.0 if landet else (1 - a) * 10 * self._s, f
+            return a, (1 - a) * 10 * self._s, f
         rest = 0.0 if self.ausblenden else self.RUHE
         return rest + (1 - rest) * f, 0.0, f
 
@@ -2011,13 +2015,15 @@ def _qt_index(t: str, i: int) -> int:
 
 
 class ChatFlug(QWidget):
-    """1.1.44: kurze Animation unter dem Overlay – Eingabefeld blendet ein, der Text tippt sich hinein, „Enter“
-    lässt den Rand kurz aufleuchten und die Nachricht steigt als Pille in den Chat. Klickt durch, nimmt nie den Fokus."""
-    EIN, TIPPEN, ENTER, FLUG, UEBER = 180, 520, 120, 640, 200   # ms je Abschnitt (UEBER = Überblenden am Ziel)
-    ANKUNFT = EIN + TIPPEN + ENTER + FLUG                # ab hier blendet die (blasse) Nachricht im Overlay ein
-    PLATZ_AB, PLATZ = EIN + TIPPEN, 380                  # vom „Enter“ an rutscht der Chat hoch – fertig, bevor sie ankommt
+    """1.1.80 (Wunsch 23.12.): Fragt der Hub im Chat, gleitet die fertige Nachricht vom Kasten „Im Chat gefragt“ oben
+    nach rechts unten auf ihren Platz im Chat. Es ist von Anfang an dasselbe Bild, das der Chat danach zeigt – nichts
+    verwandelt sich, sie landet pixelgenau. (Bis 1.1.79 tippte sie sich unten ins Eingabefeld und stieg als Pille auf.)
+    Das Fenster ist nur so groß wie die Nachricht und wird nur verschoben. Klickt durch, nimmt nie den Fokus."""
+    WARTEN, FLUG, UEBER = 160, 1000, 140                 # ms: Kasten steht erst kurz · Gleiten · Übergabe an den Chat
+    ANKUNFT = WARTEN + FLUG
+    PLATZ_AB, PLATZ = 330, 380                           # Chat macht Platz – fertig, bevor sie unten einschwenkt
 
-    def __init__(self):
+    def __init__(self, overlay):
         super().__init__(None, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
                          | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.WindowDoesNotAcceptFocus
                          | Qt.WindowType.WindowTransparentForInput)
@@ -2025,104 +2031,67 @@ class ChatFlug(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.setWindowTitle("GTA Hub Kanal – Nachricht")
-        self.text, self._s, self._seit, self._oben = "", 1.0, 0.0, 0.0
+        self.overlay, self.bild, self._seit, self._start, self._quer = overlay, None, 0.0, QPointF(), 0.25
         self._uhr = QTimer(self)
         self._uhr.setTimerType(Qt.TimerType.PreciseTimer)
         self._uhr.timeout.connect(self._tick)
 
-    def starten(self, r, ov, text: str, ziel_y: float) -> None:
-        """r = GTA-Innenbereich, ov = Lage des Overlays (QRect), ziel_y = Mitte ihrer Zeile im Overlay."""
-        g = kanal.overlay_groesse()
-        self._s = s = max(0.6, r[3] / 1080 * g["schrift"] / 100)
-        self._kz, self._fh = round(26 * s), round(36 * s)
-        unten = min(ov.y() + ov.height() + round(4 * s) + self._kz + self._fh + round(4 * s), r[1] + r[3] - 4)
-        self.setGeometry(ov.x(), ov.y(), ov.width(), unten - ov.y())
-        self._feld_y = self.height() - self._fh - round(4 * s)     # Oberkante Feld (wie bei T)
-        self._ziel_y = ziel_y
-        self.text = text
+    def starten(self, kasten) -> bool:
+        """kasten = Fenster des grünen Kastens (die Nachricht kommt dahinter hervor). False = geht nicht."""
+        z = self.overlay.landeplatz()
+        if z is None:
+            return False
+        bild, _ziel, _deck, breite = z
+        g, dpr = kasten.geometry(), bild.devicePixelRatio()
+        # links am Chat vorbei: nie über andere Nachrichten hinweg (Chat sehr breit -> normal einreihen)
+        x = min(g.x() + (g.width() - breite) / 2, self.overlay.x() - breite - 8)
+        if x < g.x() - breite * 0.4:
+            return False
+        self._start = QPointF(x, g.y() + (g.height() - bild.height() / dpr) / 2)
+        # breiter Chat fängt fast unter dem Kasten an: dann erst ganz hinunter, danach zur Seite
+        frei = (self.overlay.x() - x - breite) / max(1.0, self.overlay.x() - x)
+        self._quer = 0.25 if frei >= 0.35 else 0.55
         self._seit = zeit.jetzt()
-        self.setWindowOpacity(1.0)
+        self.setWindowOpacity(0.0)
+        self._setzen(0.0)
         self.show()
-        self.raise_()
+        kasten.raise_()                                  # sie gleitet hinter dem Kasten hervor
         self._uhr.start(16)
-        self.update()
+        return True
+
+    def _setzen(self, t: float) -> bool:
+        z = self.overlay.landeplatz()
+        if z is None or not self.overlay.isVisible():
+            return False
+        bild, ziel, deck, _breite = z                    # jedes Mal frisch: kommt etwas dazu, wandert das Ziel mit
+        if bild is not self.bild:
+            self.bild = bild
+            dpr = bild.devicePixelRatio()
+            self.resize(round(bild.width() / dpr), round(bild.height() / dpr))
+            self.update()
+        a = max(0.0, min(1.0, (t - self.WARTEN) / self.FLUG))
+        # Bogen: erst hinunter, dann nach rechts in die freie Zeile (beides sanft los, sanft an, überlappend)
+        kx, ky = (v * v * v * (v * (6 * v - 15) + 10) for v in (max(0.0, (a - self._quer) / (1 - self._quer)), min(1.0, a / 0.6)))
+        self.move(round(self._start.x() + (ziel.x() - self._start.x()) * kx),
+                  round(self._start.y() + (ziel.y() - self._start.y()) * ky))
+        ein = min(1.0, a / 0.18)
+        blass = max(0.0, (a - 0.55) / 0.45)              # landet so blass, wie sie bis zum Ankommen im Kanal ist
+        weg = max(0.0, min(1.0, (t - self.ANKUNFT) / self.UEBER))
+        self.setWindowOpacity(ein * (1 + (deck - 1) * blass) * (1 - weg))
+        return True
 
     def _tick(self) -> None:
-        if zeit.jetzt() - self._seit > self.ANKUNFT + self.UEBER + 40:
+        t = zeit.jetzt() - self._seit
+        if t > self.ANKUNFT + self.UEBER or not self._setzen(t):
             self._uhr.stop()
             self.hide()
-            return
-        self.update()
+            self.bild = None
 
     def paintEvent(self, e) -> None:
-        s, w = self._s, self.width()
-        t = zeit.jetzt() - self._seit
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
-        t_tipp, t_enter = self.EIN, self.EIN + self.TIPPEN
-        t_flug = t_enter + self.ENTER
-        # Feld: ein- und nach dem Abschicken wieder ausblenden
-        if t < self.EIN:
-            fa = 1 - (1 - t / self.EIN) ** 3
-        elif t < t_flug:
-            fa = 1.0
-        else:
-            fa = max(0.0, 1 - (t - t_flug) / (self.FLUG * 0.6))
-        r = QRectF(1.5 * s, self._feld_y + 1.5 * s, w - 3 * s, self._fh - 3 * s)
-        if fa > 0:
-            p.setOpacity(fa)
-            g = QLinearGradient(r.left(), 0, r.right(), 0)
-            g.setColorAt(0, QColor(17, 19, 28, 232))
-            g.setColorAt(0.6, QColor(24, 20, 36, 226))
-            g.setColorAt(1, QColor(34, 20, 40, 220))
-            rand = QLinearGradient(r.left(), 0, r.right(), 0)
-            rand.setColorAt(0, QColor("#" + TUERKIS))
-            rand.setColorAt(0.5, QColor("#9D86F0"))
-            rand.setColorAt(1, QColor("#E0559F"))
-            blitz = max(0.0, 1 - abs(t - t_enter - self.ENTER / 2) / (self.ENTER / 2)) if t_enter <= t < t_flug else 0.0
-            p.setPen(QPen(QBrush(rand), (1.6 + 1.4 * blitz) * s))
-            p.setBrush(QBrush(g))
-            p.drawRoundedRect(r, r.height() / 2, r.height() / 2)
-            if blitz:                                     # „Enter“: Rand leuchtet kurz auf
-                p.setPen(QPen(QColor(255, 255, 255, int(70 * blitz)), 4.0 * s))
-                p.setBrush(Qt.BrushStyle.NoBrush)
-                p.drawRoundedRect(r.adjusted(-1.5 * s, -1.5 * s, 1.5 * s, 1.5 * s), r.height() / 2, r.height() / 2)
-        f = gta_schrift(17 * s)                           # 1.1.77: Schrift wie im Chat und im Eingabefeld
-        fm = QFontMetricsF(f)
-        platz = r.width() - 32 * s
-        voll = fm.elidedText(self.text, Qt.TextElideMode.ElideRight, platz)
-        base = r.center().y() + (fm.ascent() - fm.descent()) / 2
-        if t < t_flug:                                    # tippen: Zeichen für Zeichen, mit Strich dahinter
-            n = len(voll) if t >= t_enter else int(len(voll) * max(0.0, (t - t_tipp) / self.TIPPEN))
-            sicht = voll[:n]
-            p.setOpacity(fa)
-            if sicht:
-                text_malen(p, _T(r.left() + 15.5 * s, base, sicht, f, WEISS), s)
-            if t < t_enter and int(t / 260) % 2 == 0 or t < t_tipp + self.TIPPEN:
-                cx = r.left() + 15.5 * s + fm.horizontalAdvance(sicht) + 1.5 * s
-                p.setPen(QPen(QColor(255, 255, 255, 200), max(1.0, 1.6 * s)))
-                p.drawLine(QPointF(cx, r.center().y() - fm.ascent() * 0.62), QPointF(cx, r.center().y() + fm.ascent() * 0.62))
-        else:                                             # abgeschickt: als Pille nach oben in den Verlauf
-            a = min(1.0, (t - t_flug) / self.FLUG)
-            k = a * a * a * (a * (6 * a - 15) + 10)       # sanft los, sanft an
-            bw = fm.horizontalAdvance(voll) + 28 * s
-            ph = fm.height() + (12 - 9 * k) * s           # wird am Ziel flacher: berührt die Zeile darüber nicht
-            x0, y0 = r.left() + 4 * s, r.center().y() - ph / 2
-            x1, y1 = 2 * s, self._ziel_y - ph / 2         # Text liegt am Ziel genau über der Chatzeile
-            pr = QRectF(x0 + (x1 - x0) * k, y0 + (y1 - y0) * k, bw, ph)
-            p.setOpacity(max(0.0, min(1.0, 1 - (t - self.ANKUNFT) / self.UEBER)))
-            gp = QLinearGradient(pr.left(), 0, pr.right(), 0)
-            gp.setColorAt(0, QColor(22, 30, 34, 236))
-            gp.setColorAt(1, QColor(28, 22, 40, 230))
-            rp = QLinearGradient(pr.left(), 0, pr.right(), 0)
-            rp.setColorAt(0, QColor("#" + TUERKIS))
-            rp.setColorAt(1, QColor("#9D86F0"))
-            p.setPen(QPen(QBrush(rp), 1.4 * s))
-            p.setBrush(QBrush(gp))
-            p.drawRoundedRect(pr, ph / 2, ph / 2)
-            text_malen(p, _T(pr.left() + 14 * s, pr.center().y() + (fm.ascent() - fm.descent()) / 2, voll, f, WEISS), s)
-        p.end()
+        if self.bild is not None:
+            p = QPainter(self)
+            p.drawPixmap(0, 0, self.bild)
+            p.end()
 
 
 class ChatEingabe(_Zeiger, QWidget):
@@ -2933,7 +2902,8 @@ class CommendMeldung(QWidget):
     def _karte(self, r, ok, titel: str, text: str, stehen: float) -> None:
         x, y, b, h = r
         s = max(0.7, h / 1080)
-        lief = self.isVisible() and self.ok is None and self._uhr.isActive()
+        # 1.1.80: steht schon eine Karte da (Schnecke, „F10 nochmal …“), nahtlos austauschen statt neu einblenden
+        lief = self.isVisible() and self._uhr.isActive() and (self.ok is None or self.windowOpacity() > 0.95)
         self.ok, self.titel, self.text, self._s = ok, titel, text, s
         fk, ft = gta_schrift(25 * s, "kopf"), gta_schrift(17 * s, "fett")
         breite = max(QFontMetricsF(fk).horizontalAdvance(titel.upper()) + 8 * s,

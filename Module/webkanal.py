@@ -875,7 +875,7 @@ class Leser:
             return
         self._smileys_schaerfen()
         namen = {m for n in nachrichten for z in (n.get("text") or []) for m in emojis.MUSTER.findall(z)}
-        if not any(emojis.groesse(x) < 40 and emojis.braucht(x, 40) for x in namen):
+        if not any(emojis.sichere_groesse(x) < 40 and emojis.braucht(x, 40) for x in namen):
             return
         self.emoji_zuletzt = zeit.jetzt()
         try:
@@ -1109,12 +1109,20 @@ class Leser:
         threading.Thread(target=los, name="Smileys-schaerfen", daemon=True).start()
 
     def _smileys_fotografieren(self, uia, h, namen) -> None:
+        """1.1.80: nur, was ganz im sichtbaren Teil der Liste steht, und mit Gegenprobe der Lage nach dem Foto. Vorher
+        kam bei einem halb rausgescrollten Smiley die Discord-Kopfzeile mit aufs Bild – und blieb für immer. Steht
+        keins ganz da, rollt der Hub das neueste kurz in Sicht (unsichtbarer Browser)."""
+        from Lib import bild
         cr = uia.CreateCacheRequest()
         for p in (NAME, KLASSE, 30001):                  # Name, DOM-Klasse, Lage
             cr.AddProperty(p)
+
+        def lage(e):
+            r = e.CurrentBoundingRectangle
+            k = min(r.right - r.left, r.bottom - r.top)
+            return r.left, r.top, k, k
         bilder = self.liste.FindAllBuildCache(4, uia.CreatePropertyCondition(TYP, T_BILD), cr)
-        aufnahme = None
-        neu = 0
+        offen = {}                                       # Name -> (Kante, Element): das größte, bei gleicher Größe das neueste
         for i in range(bilder.Length if bilder else 0):
             e = bilder.GetElement(i)
             name = e.CachedName or ""
@@ -1122,22 +1130,46 @@ class Leser:
                 continue
             r = e.CachedBoundingRectangle
             kante = min(r.right - r.left, r.bottom - r.top)
-            if kante < 12 or not emojis.braucht(name, kante):
-                continue
-            if aufnahme is None:
-                from Lib import bild
-                aufnahme = bild.fenster(h) or False
-            if not aufnahme:
-                return
-            x0, y0 = r.left - aufnahme.x, r.top - aufnahme.y
-            x1, y1 = x0 + kante, y0 + kante
-            hg = emojis.hintergrund(aufnahme.bgra, x0, y0, x1, y1)
-            if hg is None:                               # nicht im Bild / unruhiger Hintergrund -> später nochmal
-                continue
-            if emojis.speichern(name, aufnahme.bgra[y0:y1, x0:x1].copy(), hg):
-                neu += 1
-            else:
+            if kante >= 12 and emojis.braucht(name, kante) and kante >= offen.get(name, (0,))[0]:
+                offen[name] = (kante, e)
+        if not offen:
+            return
+        gerollt, lr = False, self._sichtbar(uia)
+        da = {n: (e, lage(e)) for n, (_k, e) in offen.items() if self._ganz_da(lage(e), lr)}
+        if not da and self.rollen_erlaubt():
+            name, (_k, e) = list(offen.items())[-1]
+            f, sc = lage(e), self._scroller()
+            p, sicht = self.unten_prozent(), sc.GetCurrentPropertyValue(SCROLL_SICHT) if sc is not None else None
+            if p is not None and isinstance(sicht, (int, float)) and 0 < sicht < 100:
+                hoch = lr.bottom - lr.top                # Weg in px -> Prozent des Bildlaufs (wie _hinrollen)
+                weg = (f[1] + f[3] / 2) - (lr.top + hoch / 2)
+                gerollt = True
+                self._rollen(min(100.0, max(0.0, p + weg * 100.0 / (hoch * 100.0 / sicht - hoch))))
+                zeit.schlafen(LAGE_NACHLAUF)
+                if self._ganz_da(lage(e), lr):
+                    da = {name: (e, lage(e))}
+        neu = 0
+        try:
+            aufnahme = bild.fenster(h) if da else None
+            if aufnahme is not None and da:
+                zeit.schlafen(LAGE_NACHLAUF)             # die Lage hinkt dem Bild hinterher -> danach nochmal vergleichen
+                for name, (e, f) in da.items():
+                    if lage(e) != f:
+                        continue                         # verrutscht: beim nächsten Mal
+                    x0, y0 = f[0] - aufnahme.x, f[1] - aufnahme.y
+                    hg = emojis.hintergrund(aufnahme.bgra, x0, y0, x0 + f[2], y0 + f[3])
+                    if hg is None:                       # unruhiger Hintergrund -> später nochmal
+                        emojis.fehlversuch(name)
+                        continue
+                    if emojis.speichern(name, aufnahme.bgra[y0:y0 + f[3], x0:x0 + f[2]].copy(), hg):
+                        neu += 1
+                    else:
+                        emojis.fehlversuch(name)
+            elif gerollt:
                 emojis.fehlversuch(name)
+        finally:
+            if gerollt:
+                self._rollen(100.0)                      # wieder ganz nach unten (neueste Nachricht)
         if neu:
             protokoll(f"Smileys: {neu} Server-Smiley(s) abfotografiert")
 

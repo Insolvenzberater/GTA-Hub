@@ -61,13 +61,48 @@ def groesse(name: str) -> int:
     return _laden().get(name, 0)
 
 
+_geprueft = None                         # Namen, deren Foto seit 1.1.80 sicher das richtige Stück zeigt
+
+
+def _geprueft_laden() -> set:
+    global _geprueft
+    if _geprueft is None:
+        import json
+        try:
+            with open(os.path.join(ORDNER, "geprueft.json"), encoding="utf-8") as f:
+                _geprueft = set(json.load(f))
+        except (OSError, ValueError, TypeError):
+            _geprueft = set()
+    return _geprueft
+
+
+def _geprueft_merken(name: str) -> None:
+    import json
+    if name in _geprueft_laden():
+        return
+    _geprueft.add(name)
+    try:
+        with open(os.path.join(ORDNER, "geprueft.json"), "w", encoding="utf-8") as f:
+            json.dump(sorted(_geprueft), f, ensure_ascii=False)
+    except OSError:
+        pass
+
+
+def sichere_groesse(name: str) -> int:
+    """Größe des Fotos, 0 = fehlt oder stammt von vor 1.1.80: da konnte ein halb rausgescrolltes Smiley ein Stück der
+    Discord-Kopfzeile zeigen („runningapple“ = „| pc-cr…“). Solche werden beim nächsten Auftauchen neu fotografiert.
+    Die scharfen (HD) sind einzeln wiedererkannt und damit sicher."""
+    k = groesse(name)
+    return k if k >= HD or name in _geprueft_laden() else 0
+
+
 def braucht(name: str, kante: int) -> bool:
     """Lohnt sich ein Foto in dieser Größe? (neu, oder deutlich größer als das gespeicherte)"""
     if not GANZ.match(name):
         return False
     if zeit.jetzt() - _versucht.get(name, -10 ** 9) < NEU_VERSUCH:
         return False
-    return kante >= groesse(name) + 6
+    return kante >= sichere_groesse(name) + 6
 
 
 def pfad(name: str) -> str:
@@ -121,6 +156,12 @@ def speichern(name: str, bgra, hg) -> bool:
     rein = freistellen(bgra, hg)
     if int((rein[:, :, 3] > 40).sum()) < h * w * 0.08:        # fast leer: noch nicht geladen
         return False
+    if groesse(name) > max(h, w):                            # altes, größeres Foto: zeigt es dasselbe, bleibt es
+        gross = cv2.imread(pfad(name), cv2.IMREAD_UNCHANGED)
+        if gross is not None and gross.ndim == 3 and gross.shape[2] == 4 and h == w \
+                and _abweichung(rein, gross, True) <= VERGLEICH_GUT:
+            _geprueft_merken(name)
+            return True
     with _lock:
         os.makedirs(ORDNER, exist_ok=True)
         alt = pfad(name)
@@ -137,6 +178,7 @@ def speichern(name: str, bgra, hg) -> bool:
                 pass
         _laden()[name] = max(h, w)
         stand += 1
+    _geprueft_merken(name)
     return True
 
 
