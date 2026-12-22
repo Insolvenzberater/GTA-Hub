@@ -378,6 +378,17 @@ def unter_setzen(hwnd, ueber) -> None:
         user32.SetWindowPos(hwnd, HWND(ueber), 0, 0, 0, 0, 0x13)        # NOSIZE|NOMOVE|NOACTIVATE
 
 
+def lage_setzen(hwnd, x: int, y: int, b: int, h: int, ueber=0) -> None:
+    """Lage + Größe in Bildpunkten, eingereiht direkt unter ueber (0 = ganz oben), ohne Fokus."""
+    user32.SetWindowPos(hwnd, HWND(ueber or 0), int(x), int(y), int(b), int(h), 0x10)      # NOACTIVATE
+
+
+def ecken_eckig(hwnd) -> None:
+    """Windows 11 rundet Fensterecken – hier nicht."""
+    v = ctypes.c_int(1)                                                 # DWMWCP_DONOTROUND
+    ctypes.windll.dwmapi.DwmSetWindowAttribute(HWND(int(hwnd)), 33, ctypes.byref(v), 4)
+
+
 def verschieben(hwnd, x: int, y: int) -> None:
     """Nur die Lage ändern – Größe, Ebene und Fokus bleiben."""
     user32.SetWindowPos(hwnd, None, int(x), int(y), 0, 0, 0x15)         # NOSIZE|NOZORDER|NOACTIVATE

@@ -295,6 +295,9 @@ FRAGE_PAUSE = 180000            # ms: frühestens dann wieder fragen
 EINLADUNG_WARTEN = 300000       # ms: nach dem Fragen so lange auf eine neue Einladung im Spiegel achten
 chat_senden = None              # vom Kanal-Spiegel gesetzt: (text) -> bool (im Hintergrund in den Kanal)
 chat_frei = None                # vom Kanal-Spiegel gesetzt: () -> bool (sendet gerade nichts)
+standbild_zeigen = None         # vom Hub gesetzt: (Aufnahme, Fenster darüber) -> True, sobald das Standbild zu sehen ist (1.1.68)
+standbild_weg = lambda: None
+STANDBILD_NACH = 120            # ms
 chat_an = lambda: True          # vom Kanal-Spiegel gesetzt: ist der Chat eingeschaltet?
 chat_wecken = lambda: None      # vom Kanal-Spiegel gesetzt: ruhenden Chat aufwecken (zum Fragen nach einer Einladung)
 app_leser = None                # vom Kanal-Spiegel gesetzt: eigener Leser (Bedienungshilfen) für die Discord-App (1.1.67)
@@ -540,6 +543,7 @@ class _Waechter:
     def __init__(self, h, vorher, lassen: bool, sichtbar: bool = False):
         self.h, self.vorher, self.lassen, self.sichtbar = h, vorher, lassen, sichtbar
         self.war_vorne = False                   # Discord kam einmal nach vorne = es hat den Link verarbeitet
+        self._standbild = False
         self._stopp = threading.Event()
         self._t = threading.Thread(target=self._lauf, daemon=True, name="Discord-Wächter")
 
@@ -566,7 +570,17 @@ class _Waechter:
             self._stopp.wait(WAECHTER_TAKT / 1000)
 
     def durchsichtig(self) -> None:
-        """Erst jetzt nötig (der Link holt Discord gleich nach vorne)."""
+        """Erst jetzt nötig (Discord wechselt gleich den Kanal bzw. holt sich nach vorne). 1.1.68 (Wunsch 22.12.: „ploppt
+        immer noch auf, nix mit Hintergrund“): Steht es offen da, liegt an seinem Platz solange ein Standbild – sonst
+        wäre das Fenster ein paar Sekunden weg."""
+        if self.lassen or not self.sichtbar:
+            return
+        if self.h and standbild_zeigen is not None:
+            try:
+                a = bild.fenster(self.h)
+                self._standbild = a is not None and bool(standbild_zeigen(a, winapi.darueber(self.h)))
+            except Exception as e:
+                protokoll(f"Crew: Standbild ging nicht ({e!r})")
         self.sichtbar = False
         self._verdecken()
 
@@ -577,6 +591,9 @@ class _Waechter:
             if not self.sichtbar:
                 winapi.unsichtbar(self.h, False)
             winapi.ohne_aktivierung(self.h, False)
+        if self._standbild:
+            zeit.schlafen(STANDBILD_NACH)        # erst weg, wenn Windows das echte Fenster wieder zeichnet
+            standbild_weg()
 
 
 def _im_browser(nid: str, vorher, versuch: int = 1) -> str:
@@ -708,6 +725,8 @@ def _in_der_app(vorher, versuch: int = 1) -> str:
                         break
                     zeit.schlafen(300)
                 da = bool(d and d["kanal_id"] == kid and d["liste"])
+                if not da and h and not war_min:
+                    w.durchsichtig()             # ab hier wechselt die App den Kanal
                 gewechselt = not da and bool(d and d["url"]) and _app_seitenleiste(h, kid)
             per_link = not da and not gewechselt
             protokoll("Crew: Discord-App " + ("zeigt den Crew-Kanal schon" if da else "wechselt über die Seitenleiste"

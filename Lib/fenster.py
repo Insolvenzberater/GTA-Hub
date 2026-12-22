@@ -144,6 +144,7 @@ class Bote(QObject):
     cashflow_taste = Signal()        # F8 in GTA: Cashflow einmal einsammeln (Wunsch 20.12.)
     commend_ergebnis = Signal(bool, str, str)   # Commend fertig: (gesendet, Titel, Text) -> Ton + Karte über GTA
     beitreten_ergebnis = Signal(bool, str, str)  # 1.1.5: Beitreten fertig -> Ton + Karte über GTA
+    standbild = Signal(object)       # 1.1.68: (Aufnahme, Fenster darüber, Event) -> Standbild von Discord zeigen, None -> weg
     einladung_fragen = Signal()      # 1.1.36: Beitreten per Knopf fand keine Einladung -> im Chat fragen?
 
 
@@ -722,6 +723,57 @@ class ChatAnsicht(QTextBrowser):
         alt = sb.value()
         self.setHtml(inhalt)
         sb.setValue(sb.maximum() if unten else alt)
+
+
+class StandBild(QWidget):
+    """1.1.68: Bild der Discord-App genau an ihrem Platz und in ihrer Ebene, solange sie dahinter unsichtbar den Kanal
+    wechselt. Nimmt keinen Fokus und keine Klicks; nach STAND_MAX geht es auf jeden Fall wieder weg."""
+    STAND_MAX = 25000
+
+    def __init__(self):
+        super().__init__(None, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
+                         | Qt.WindowType.WindowDoesNotAcceptFocus | Qt.WindowType.WindowTransparentForInput
+                         | Qt.WindowType.NoDropShadowWindowHint)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent)
+        self.bild = None
+        self._uhr = QTimer(self)
+        self._uhr.setSingleShot(True)
+        self._uhr.timeout.connect(self._weg)
+
+    def paintEvent(self, _e) -> None:
+        if self.bild is not None:
+            QPainter(self).drawImage(self.rect(), self.bild)
+
+    def _weg(self) -> None:
+        self._uhr.stop()
+        self.hide()
+        self.bild = None
+
+    def auftrag(self, was) -> None:
+        if was is None:
+            self._weg()
+            return
+        from PySide6.QtGui import QImage
+        a, ueber, fertig = was
+        self.bild = QImage(a.bgra.tobytes(), a.w, a.h, a.w * 4, QImage.Format.Format_RGB32).copy()
+        h = int(self.winId())
+        winapi.ecken_eckig(h)
+        winapi.lage_setzen(h, a.x, a.y, a.w, a.h, ueber)     # erst an den Platz, dann zeigen – sonst blitzt es woanders auf
+        self.show()
+        winapi.lage_setzen(h, a.x, a.y, a.w, a.h, ueber)     # Bildpunkte, auch bei anderer Skalierung des Monitors
+        self.repaint()
+        self._uhr.start(self.STAND_MAX)
+        QTimer.singleShot(50, fertig.set)                    # drei Bilder später ist es sicher auf dem Schirm
+
+
+def standbild_haken(senden) -> tuple:
+    """(zeigen, weg) für Module/crew.py – laufen im Beitreten-Thread, gezeichnet wird in der Oberfläche."""
+    def zeigen(a, ueber) -> bool:
+        fertig = threading.Event()
+        senden((a, ueber, fertig))
+        return fertig.wait(0.6)
+    return zeigen, lambda: senden(None)
 
 
 class EinrichtLeiste(QWidget):
@@ -4496,6 +4548,9 @@ class Hub(QObject):
         crew.commend_rueckmeldung = self.bote.commend_ergebnis.emit
         self.bote.beitreten_ergebnis.connect(self.beitreten_ergebnis)     # gleiche Karte, eigener weicher Ton (1.1.31)
         crew.beitreten_rueckmeldung = self.bote.beitreten_ergebnis.emit
+        self.standbild = StandBild()
+        self.bote.standbild.connect(self.standbild.auftrag)
+        crew.standbild_zeigen, crew.standbild_weg = standbild_haken(self.bote.standbild.emit)
         self.bote.einladung_fragen.connect(self.einladung_fragen_dialog)
         crew.einladung_fragen = self.bote.einladung_fragen.emit
         signale.bote.info = self.bote.info.emit
