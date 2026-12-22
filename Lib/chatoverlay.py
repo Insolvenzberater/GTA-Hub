@@ -361,7 +361,12 @@ class ChatOverlay(QWidget):
     OFFEN_AUF = 260              # ms: T auf -> alte Nachrichten wachsen so weich auf und werden bunt (19.12.: war 180)
     OFFEN_ZU = 220               # ms: T zu -> Nachrichten schrumpfen so weich zurück (19.12.: war 160)
     TEXT_BREITE = 1.0            # Nachrichten höchstens so breit (Anteil der Chat-Fläche) – lange brechen um
-    SCROLL_ZEIT = 280            # ms: Blättern gleitet so lange statt zu springen (Wunsch 20.12.: war 140 – weicher)
+    # Blättern gleitet (1.1.74, Wunsch 22.12.: ↑ halten – der Chat flog leer vorbei): gleichmäßiges Tempo, am Ende sanft
+    SCROLL_TEMPO = 0.7           # px je ms (× Skalierung) – so schnell läuft der Chat höchstens beim Halten von ↑/↓
+    SCROLL_AUS = 70              # ms: so weich läuft er aus
+    SCROLL_WEIT = 450            # ms: weite Sprünge (Bild↑, Mausrad) holt er etwa so schnell auf
+    SCROLL_VORRAT = 90           # px (× Skalierung): Taste gehalten -> nächster Schritt erst, wenn nur noch so viel fehlt
+    TASTE_TAKT = 75              # ms: gehaltene Taste wandert höchstens so oft, solange nichts gleitet
     KANTE_WEICH = 34             # px (× Skalierung): oben/unten blenden Nachrichten so weich aus statt abzureißen
     OBEN_OFFEN = 13              # % der GTA-Höhe: mit T ragt der Chat bis hier hinauf (sonst „oben“ = 26 %)
     ZITAT_BREITE = 0.92          # Antwort-Zitat / Name höchstens so breit (Anteil)
@@ -398,6 +403,8 @@ class ChatOverlay(QWidget):
         self._x0_von, self._x0_seit = 0.0, 0.0
         self._scroll_alt = None                  # Lage vor dem Blättern (key -> y) – daraus wird ein weiches Gleiten
         self._scroll_von, self._scroll_seit = 0.0, 0.0
+        self._streifen = None                    # alles, was _nachbar zum Bauen eines Blocks braucht
+        self._schritt_um = 0.0                   # letzter Schritt einer gehaltenen Taste
         self.ausblenden = kanal.alte_ausblenden()
         self.auswahl = ""                        # Schlüssel der Nachricht, auf die geantwortet wird
         self.gesendet_um = 0.0                   # Eingabe hat gesendet -> Meldung oben zeigen
@@ -687,20 +694,55 @@ class ChatOverlay(QWidget):
             neu = None
         else:
             neu = schluessel(self._gefiltert[max(0, i)])
-        if neu != self.ende:
-            self._scroll_alt = {b["key"]: b.get("y", 0.0) + self._scroll_rest(zeit.jetzt()) for b in self._bloecke
-                                if b.get("hs")}
-            # Wunsch 20.12.: was beim Blättern rausfällt, gleitet noch weich mit hinaus (statt sofort weg)
-            self._raus_kandidaten = [(b, b.get("y", 0.0) + self._scroll_rest(zeit.jetzt())) for b in self._bloecke
-                                     if b.get("hs")]
+        if neu == self.ende:
+            return
+        if not self.offen:                       # T gerade zu: gleich unten, rutscht nur sanft nach (siehe paintEvent)
+            self._scroll_alt = {}
             self.ende = neu
             kanal.verlauf_setzen(neu is not None)
             self._bauen()
+            return
+        jetzt = zeit.jetzt()
+        von, lage = self._ende_index(), self._unten + self._scroll_rest(jetzt)
+        self.ende = neu
+        kanal.verlauf_setzen(neu is not None)
+        self._bauen()
+        if not self._streifen:
+            return
+        # Alle Nachrichten sind ein durchgehender Streifen: so weit liegt er noch neben seiner neuen Lage
+        nach = self._ende_index()
+        d = lage - self._unten - sum(self._nachbar(j)["h"] for j in range(nach + 1, von + 1)) \
+            + sum(self._nachbar(j)["h"] for j in range(von + 1, nach + 1))
+        weit = 1.5 * self.height()
+        self._scroll_von = max(-weit, min(weit, d))
+        self._scroll_seit = jetzt if abs(d) >= 1 else 0.0
+        if self._uhr.isActive() and self._uhr.interval() != 16:
+            self._uhr.setInterval(16)            # sofort flüssig, nicht erst beim nächsten Takt
+
+    def _nachbar(self, i: int) -> dict:
+        """Block der Nachricht i (gemerkt) – auch für die, die beim Gleiten nur kurz durchs Bild laufen."""
+        liste, keys, folge, letzter, links, breite, kurz = self._streifen
+        weiter = i + 1 < len(liste) and folge[i + 1]
+        ck = (keys[i], _inhalt_sig(liste[i]), folge[i], weiter, autor_farbe(liste[i].get("autor", "")), kurz)
+        b = self._bcache.get(ck)
+        if b is None:
+            b = self._bcache[ck] = self._block(liste[i], links, breite, folge[i], weiter, kurz)
+        b["letzter"] = letzter[i]
+        return b
+
+    def weiter_halten(self) -> bool:
+        """Gehaltene Taste: darf jetzt der nächste Schritt kommen? Sonst liefe das Ziel dem Bild davon."""
+        jetzt = zeit.jetzt()
+        rest = abs(self._scroll_rest(jetzt))
+        if rest > self.SCROLL_VORRAT * self._s or (rest < 1 and jetzt - self._schritt_um < self.TASTE_TAKT):
+            return False
+        self._schritt_um = jetzt
+        return True
 
     def _zeigen(self, key: str) -> None:
         """Gewählte Nachricht muss zu sehen sein: nach unten bzw. Stück für Stück nach oben blättern."""
-        if any(b["key"] == key for b in self._bloecke):
-            return
+        if any(b["key"] == key and not b.get("teil") for b in self._bloecke):
+            return                               # (oben nur angeschnitten zählt nicht – ganz ins Bild holen)
         keys = [schluessel(x) for x in self._gefiltert]
         if key not in keys:
             return
@@ -708,19 +750,24 @@ class ChatOverlay(QWidget):
         if i > e:
             self._ende_setzen(i)
             return
-        while e > i and not any(b["key"] == key for b in self._bloecke):
+        while e > i and not any(b["key"] == key and not b.get("teil") for b in self._bloecke):
             e -= 1
             self._ende_setzen(e)
 
     def _scroll_rest(self, jetzt: float) -> float:
-        """Versatz, der vom letzten Blättern noch übrig ist (gleitet in SCROLL_ZEIT auf 0, schnell hin, dann steht)."""
+        """Versatz, der vom letzten Blättern noch übrig ist. Das Tempo hängt nur vom Rest ab: kommt beim Halten der
+        Taste ein Schritt dazu, läuft der Chat einfach gleich schnell weiter statt neu anzusetzen."""
         if not self._scroll_seit:
             return 0.0
-        a = (jetzt - self._scroll_seit) / self.SCROLL_ZEIT
-        if a >= 1:
+        dt, d = max(0.0, jetzt - self._scroll_seit), abs(self._scroll_von)
+        tempo = max(self.SCROLL_TEMPO * self._s, d / self.SCROLL_WEIT)
+        knie = tempo * self.SCROLL_AUS
+        t1 = max(0.0, d - knie) / tempo
+        rest = d - tempo * dt if dt < t1 else min(d, knie) * math.exp((t1 - dt) / self.SCROLL_AUS)
+        if rest < 0.4:
             self._scroll_seit = 0.0
             return 0.0
-        return self._scroll_von * (1 - a) ** 4           # Wunsch 20.12.: sanfter auslaufen (quartisch)
+        return math.copysign(rest, self._scroll_von)
 
     def ganz_oben(self) -> bool:
         if not (self._bloecke and self._gefiltert):
@@ -833,6 +880,7 @@ class ChatOverlay(QWidget):
                 letzter[i] = letzter[i + 1]
 
         kurz = not self.offen
+        self._streifen = (liste, keys, folge, letzter, links, breite, kurz) if liste else None
 
         def block(i, als_folge):
             weiter = i + 1 < len(liste) and folge[i + 1]
@@ -1360,32 +1408,36 @@ class ChatOverlay(QWidget):
                 b["hs"] = 0                              # ganz oben raus
                 continue
             lagen.append((b, a, dy, f, sk, y))
-        if self._scroll_alt is not None:                 # gerade geblättert: von der alten Lage aus hingleiten
-            alt, self._scroll_alt = self._scroll_alt, None
-            d = next((alt[b["key"]] - y for b, _a, _dy, _f, _sk, y in lagen if b["key"] in alt), 0.0)
-            if getattr(self, "_zu_sprung", False):       # T zu nach dem Blättern: direkt unten, nur sanft nachrutschen
-                self._zu_sprung = False                  # (vorher flogen alle Nachrichten dazwischen kurz vorbei)
-                d = -18 * self._s                        # von etwas weiter oben herein: unten nie angeschnitten
-                self._raus_kandidaten = []
-            if abs(d) >= 1:
-                self._scroll_von, self._scroll_seit = d, jetzt
-                da = {b["key"] for b, *_r in lagen}
-                self._raus = [(b, ya - d) for b, ya in getattr(self, "_raus_kandidaten", []) if b["key"] not in da]
-                if self._uhr.isActive() and self._uhr.interval() != 16:
-                    self._uhr.setInterval(16)            # sofort flüssig, nicht erst beim nächsten Takt
-            self._raus_kandidaten = []
+        if self._scroll_alt is not None:                 # T zu nach dem Blättern: direkt unten, nur sanft nachrutschen
+            self._scroll_alt = None                      # (von etwas weiter oben herein: unten nie angeschnitten)
+            self._zu_sprung = False
+            self._scroll_von, self._scroll_seit = -18 * self._s, jetzt
+            if self._uhr.isActive() and self._uhr.interval() != 16:
+                self._uhr.setInterval(16)
         versatz = self._scroll_rest(jetzt)
         raus = []
         if versatz:
             lagen = [(b, a, dy, f, sk, y + versatz) for b, a, dy, f, sk, y in lagen]
             for b, *_r, y in lagen:
                 b["y"] = y
-            for b, y0 in getattr(self, "_raus", []):     # rausfallende gleiten mit hinaus (nur zum Ansehen)
-                a, _dy, f = self._zustand(b, jetzt)
-                sk = self.ALT_GROESSE + (1 - self.ALT_GROESSE) * f
-                raus.append((b, a, 0.0, f, sk, y0 + versatz))
-        else:
-            self._raus = []
+            if self.offen and lagen and self._streifen:  # 1.1.74: was gerade durchläuft, füllt das Bild – nie leer
+                keys = self._streifen[1]
+
+                def dazu(i, y, hoch):
+                    b = self._nachbar(i)
+                    a, _dy, f = self._zustand(b, jetzt)
+                    sk = self.ALT_GROESSE + (1 - self.ALT_GROESSE) * f
+                    hs = b["h"] * sk
+                    raus.append((b, a, 0.0, f, sk, y - hs if hoch else y))
+                    return y - hs if hoch else y + hs
+                i, y = self._ende_index() + 1, self._unten + versatz
+                while i < len(keys) and y < self.height():
+                    y = dazu(i, y, False)
+                    i += 1
+                i, y = keys.index(lagen[-1][0]["key"]) - 1, lagen[-1][5]
+                while i >= 0 and y > rand:
+                    y = dazu(i, y, True)
+                    i -= 1
         # Wunsch 18.12.: linksbündig mit EINER gemeinsamen Kante – so weit rechts, wie die breiteste Nachricht erlaubt
         # (kein leerer Streifen rechts, kein Zickzack). Kommt eine breitere, gleitet die Kante weich nach links.
         sichtbar = [(b, sk) for b, a, _dy, _f, sk, _y in lagen if a > 0.01]
@@ -1746,7 +1798,7 @@ class _EingabeFeld(QLineEdit):
         k = {Qt.Key.Key_Escape: "esc", Qt.Key.Key_Up: "hoch", Qt.Key.Key_Down: "runter",
              Qt.Key.Key_PageUp: "seite_hoch", Qt.Key.Key_PageDown: "seite_runter"}.get(e.key())
         if k:
-            self._tasten(k)
+            self._tasten(k, e.isAutoRepeat())
             return
         super().keyPressEvent(e)
 
@@ -2029,7 +2081,9 @@ class ChatEingabe(QWidget):
         self.feld.setFocus()
 
     # --- Tasten -------------------------------------------------------------------------------------------------
-    def _taste(self, k: str) -> None:
+    def _taste(self, k: str, gehalten: bool = False) -> None:
+        if gehalten and k != "esc" and self.overlay and not self.overlay.weiter_halten():
+            return                               # Taste gehalten: erst weiter, wenn der Chat hinterhergekommen ist
         if k == "esc":
             if self._vorschlaege:
                 self._vorschlaege = []
