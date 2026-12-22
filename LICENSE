@@ -19,8 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
-Third-party files in Lib/ keep their own licenses:
-- ViGEmBusSetup_x64.msi – ViGEmBus, BSD-3-Clause, (c) Nefarius Software Solutions e.U.
-- ViGEmClient.dll – ViGEmClient, MIT, (c) Nefarius Software Solutions e.U.
-- FindText.ahk / FindTextV1.ahk – FindText by FeiYue

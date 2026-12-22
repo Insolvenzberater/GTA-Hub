@@ -1,13 +1,24 @@
 # GTA Hub
 
-🇬🇧 [English](README.md)
+<p align="center">
+  <img src="docs/banner.png" width="100%" alt="GTA Hub">
+</p>
+
+<p align="center">
+  <a href="https://github.com/Insolvenzberater/GTA-Hub/releases/latest"><img src="https://img.shields.io/github/v/release/Insolvenzberater/GTA-Hub?style=flat-square&label=Version&color=34d399" alt="Version"></a>
+  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-22c3dd?style=flat-square" alt="Windows 10 | 11">
+  <img src="https://img.shields.io/badge/GTA%20V-Enhanced-22c3dd?style=flat-square" alt="GTA V Enhanced">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-34d399?style=flat-square" alt="MIT"></a>
+</p>
+
+<p align="center"><b><a href="https://github.com/Insolvenzberater/GTA-Hub/releases/latest">⬇ Herunterladen</a></b> · 🇬🇧 <a href="README.md">English</a></p>
 
 **Dein Begleiter für GTA Online am PC.** Crew-Chat direkt im Spiel, alle Garagen auf einen Blick, Makros,
 Kontowechsel und ein Editor für jede Tastenfolge – alles in einem Fenster, für **GTA V Enhanced** auf Steam.
 Oberfläche auf Deutsch und Englisch (unten links **DE | EN**).
 
 <p align="center">
-  <img src="docs/de-chat.jpg" width="640" alt="Crew-Chat als Overlay über GTA">
+  <img src="docs/de-chat.jpg" width="760" alt="Crew-Chat als Overlay über GTA">
   <br><sub>Der Discord-Kanal deiner Crew als Overlay über GTA – mit T antworten, ohne das Spiel zu verlassen</sub>
 </p>
 
@@ -30,44 +41,42 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
   unberührt. Läuft GTA nicht, ruht der Chat und spart Strom.
 - **Kein Bot, kein Discord-Token:** der Hub liest wie ein Screenreader (Windows-Bedienungshilfen) und tippt wie du.
 
-### 🤝 Crew-Lobby beitreten und Commends
+### 🤝 Crew-Lobby beitreten und commenden
 
-<p align="center"><img src="docs/de-crew.png" width="760" alt="Seite Overlay"></p>
+<p align="center"><img src="docs/de-crew.png" width="760" alt="Seite Overlay mit dem Crew-Chat"></p>
 
-- **Crew-Lobby beitreten:** ein Klick oder F10 – der Hub drückt „Beitreten“ an der neuesten offenen GTA-Einladung in
-  deiner Discord-App und bestätigt danach die Beitrittsfrage in GTA. Discord kommt dabei nicht nach vorne, deine Maus
-  bleibt, wo sie ist, und danach steht die App wieder im vorigen Kanal. Ist keine Einladung offen, bietet er an, im Chat
-  nach einer zu fragen. Ist GTA zu, startet es über die Einladung. Braucht die Discord-App.
-- **Chat-Töne:** über GTA ein sehr leiser Tropfen bei neuen Nachrichten und zwei klare Kristall-Glocken, wenn dich
-  jemand erwähnt oder dir antwortet – in Stereo mit kleinem Raumhall. Eigene Nachrichten klingen nicht. Auf der Seite Overlay öffnet „🔔 Töne & Bilder“ eine Karte direkt im Hub: Töne und Server-Smileys/Bilder an- und ausschalten, und für neue Nachrichten, Erwähnungen und Helfer-Gesuche nebeneinander den Ton wählen – Klick wählt und spielt vor, ▶ spielt nur vor. Zur Wahl: Tropfen, Kristall und Ruf im Auswahlfeld sowie eigene WAV/MP3-Töne je Spalte (bleiben nur bei dir); stumm schaltet der Schalter oben in jeder Spalte. Über jeder Spalte stellt ein Regler die Lautstärke ein (beim Loslassen spielt der Ton zur Probe).
-- **Abgeschickt = sofort zu sehen:** was du über T schickst, steht gleich unten im Chat – blass mit kleiner Ladeschnecke –, bis es wirklich im Kanal angekommen ist. Dann wird es zur normalen Nachricht, an der richtigen Stelle im Verlauf. Klappt das Senden nicht, verschwindet sie wieder.
-- **Helfer-Gesuche im Chat:** Nachrichten wie „LF3 coke“, „lf 1-2 weed“ oder „can we sell acid lab?“ bekommen einen
-  kleinen bernsteinfarbenen Chip „SUCHT HILFE“ und einen leisen Schimmer, dazu einen eigenen Ton („Ruf“, unter 🔔 Töne & Bilder
-  wählbar). Eingebaut sind Tropfen, Kristall und Ruf (je Spalte ein Auswahlfeld) – eigene WAV/MP3-Töne lassen sich beliebig hinzufügen, jede Spalte hat ihre eigenen; Dateien lassen sich auch aus dem Explorer auf eine Spalte ziehen.
-- **Hinweise nie am Mauszeiger:** mit GTA vorne kommt ein Hinweis als Karte über GTA (Stil der Commend-Karte), sonst
-  unten im Hub-Fenster. Auch die Erklärungen der Knöpfe (Maus darüber) stehen dort statt an der Maus.
-- **Bilder im Chat:** gepostete Bilder erscheinen als Vorschau direkt im Chat – mehrere in einer Nachricht nebeneinander wie in Discords Raster (etwa 5 Zeilen hoch, mit T größer).
-  Der unsichtbare Browser fotografiert jedes Bild einmal ab, solange es zu sehen ist (`Daten\Anhaenge`, die neuesten
-  400 bleiben liegen). Schalter: 🔔 Töne & Bilder, „Server-Smileys & Bilder“.
-- **Chat bleibt beim Raustabben:** das Chat-Overlay bleibt über GTA stehen, auch wenn ein anderes Fenster vorne ist –
-  weg nur, wenn GTA minimiert ist oder ein anderes Fenster über der Chat-Fläche liegt.
-- **Server-Smileys:** die eigenen Discord-Smileys des Servers (:kekw: …) erscheinen als echtes Bild im Chat – der
-  Hub fotografiert jedes einmal aus dem unsichtbaren Browser ab (liegt in `Daten\Smileys`, bleibt bei dir). Danach findet er dasselbe Smiley im
-  Zwischenspeicher des unsichtbaren Browsers und nimmt die scharfe Fassung (bis 128 px, vom öffentlichen Discord-CDN).
-  Nachrichten nur aus Smileys zeigen sie groß. Bis ein Smiley einmal zu sehen war, steht ein passendes normales da. Schalter unter 🔔 Töne & Bilder.
-- **Karten-Overlay:** eine Webseite (z. B. eine Sammel-Karte mit Cloud-Speicher) bei T links neben dem Chat,
-  angeheftet als Minimap über GTA. Ein Schalter macht das ganze Modul an oder aus, samt Minimap. Welcher Teil der
-  Seite zu sehen ist, stellst du auf der Seite Overlay mit „✂ Bereich einstellen“ ein (über einem Bild der ganzen
-  Seite). Den Minimap-Ausschnitt kannst du auch bei T mit „✂ Ausschnitt“ in der schlanken Leiste über der Karte ändern.
-- **Crew lesen:** liest die Spielerliste in GTA und schreibt für alle in deiner CEO/MC eine fertige
-  `/commend`-Zeile zum Kopieren.
-- **Lobby beitreten (F10 oder Knopf):** oben in GTA steht dieselbe Karte wie beim Commenden – mit Ladeschnecke und dem
-  aktuellen Schritt, danach das Ergebnis („Lobby beigetreten“, „Schon in der Lobby“, „Einladung ist abgelaufen“ …) mit Ton.
-- **Commenden (F11 oder Knopf):** schon währenddessen steht oben in GTA die Karte mit drehender Ladeschnecke und dem aktuellen Schritt; danach erscheint dort das Ergebnis mit Rahmen – grün mit ✓ und einem sanften,
-  freudigen Ton, wenn es gesendet wurde, grau mit neutralem Ton, wenn nicht (mit Grund).
-- **Dein Name in GTA ist dein Rockstar-Name**, nicht der Steam-Name: der Hub liest ihn, während GTA läuft, aus dem Log
-  des Rockstar Launchers und merkt ihn sich je Steam-Konto. Er steht oben links und damit findet der Hub dich in der
-  Spielerliste.
+- **Beitreten (F10):** der Hub drückt „Beitreten“ an der neuesten offenen GTA-Einladung in deiner Discord-App und
+  bestätigt die Frage in GTA. Discord bleibt im Hintergrund, deine Maus bleibt, wo sie ist. Keine Einladung offen? Dann
+  bietet er an, im Chat nach einer zu fragen.
+- **Commenden (F11):** liest die Spielerliste in GTA und schickt den `/commend` für alle in deiner CEO/MC.
+- **Du siehst immer, was passiert:** eine kleine Karte über GTA zeigt den aktuellen Schritt und danach das Ergebnis, mit
+  Ton.
+- **Helfer-Gesuche fallen auf:** „LF3 coke“ oder „can we sell acid lab?“ bekommen einen bernsteinfarbenen Chip „SUCHT
+  HILFE“ und einen eigenen Ton; Antworten an dich sind ebenfalls markiert.
+- **Bilder und Server-Smileys** erscheinen direkt im Chat.
+
+<details>
+<summary><b>Mehr zu Chat, Tönen und Karte</b></summary>
+
+- **Töne:** ein sehr leiser Tropfen bei neuen Nachrichten, zwei Kristall-Glocken, wenn dich jemand erwähnt oder dir
+  antwortet. Unter „🔔 Töne & Bilder“ wählst du Ton und Lautstärke getrennt für Nachrichten, Erwähnungen und
+  Helfer-Gesuche – Tropfen, Kristall, Ruf oder eigene WAV/MP3-Dateien (bleiben nur bei dir). Eigene Nachrichten klingen
+  nicht.
+- **Abgeschickt = sofort zu sehen:** deine Nachricht steht gleich im Chat, blass mit kleiner Ladeschnecke, bis sie
+  wirklich im Kanal angekommen ist. Klappt das Senden nicht, verschwindet sie wieder.
+- **Bilder:** mehrere in einer Nachricht stehen wie in Discord nebeneinander, mit T größer. Der unsichtbare Browser
+  fotografiert jedes ab, solange es zu sehen ist (`Daten\Anhaenge`, die neuesten 400 bleiben liegen).
+- **Server-Smileys:** einmal aus dem unsichtbaren Browser abfotografiert (`Daten\Smileys`), danach durch die scharfe
+  Fassung vom öffentlichen Discord-CDN ersetzt. Bis dahin steht ein passendes normales da.
+- **Chat bleibt beim Raustabben:** weg ist er nur, wenn GTA minimiert ist oder ein anderes Fenster über der Chat-Fläche
+  liegt. F7 klappt ihn ganz ein.
+- **Karten-Overlay:** eine Webseite (z. B. eine Sammel-Karte) bei T neben dem Chat, angeheftet als Minimap über GTA.
+  „✂ Bereich einstellen“ auf der Seite Overlay wählt den sichtbaren Teil, „✂ Ausschnitt“ über der Karte die Minimap.
+- **Hinweise nie am Mauszeiger:** mit GTA vorne kommen sie als Karte über GTA, sonst unten im Hub-Fenster.
+- **Dein Name in GTA ist dein Rockstar-Name**, nicht der Steam-Name: der Hub liest ihn aus dem Log des Rockstar
+  Launchers und merkt ihn sich je Steam-Konto.
+
+</details>
 
 ### 🚗 Alle Garagen auf einen Blick
 
@@ -113,11 +122,11 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 | **Updates** | Der Hub sucht beim Start, jede Stunde und beim Wechsel in den Hub (höchstens alle 10 Minuten) nach einer neuen Version und lädt sie still im Hintergrund. Dann steht links „Neue Version verfügbar“: ein Klick, Ladebalken, kurzer Neustart – danach zeigt „Was ist neu?“ die Änderungen. Läuft gerade ein Skript, wartet das Update. Geht etwas schief, bleibt deine alte Version. In den Einstellungen gibt es auch „Automatisch“. |
 
 <details>
-<summary><b>Reiter Skripte: Cashflow, Arena-Grind und Anti-Save</b> (gegen Rockstars Nutzungsbedingungen)</summary>
+<summary><b>Reiter Skripte: Cashflow, Arena-Grind, Bot und Anti-Save</b> (gegen Rockstars Nutzungsbedingungen)</summary>
 
-Alle drei liegen im Reiter **Skripte**. Cashflow und Arena-Grind automatisieren GTA Online, während du nicht
-davor sitzt, Anti-Save ist ein Exploit. Das verstößt gegen Rockstars Nutzungsbedingungen – Nutzung auf eigenes
-Risiko. Arena-Grind und Anti-Save liegen dort als Baustelle („WIP“), lassen sich aber weiter öffnen und starten.
+Alle liegen im Reiter **Skripte** und bleiben aus, bis du sie startest. Cashflow, Arena-Grind und Bot automatisieren
+GTA Online, während du nicht davor sitzt, Anti-Save ist ein Exploit. Das verstößt gegen Rockstars Nutzungsbedingungen
+und kann dich dein Konto kosten – Nutzung auf eigenes Risiko. Arena-Grind, Bot und Anti-Save liegen dort als Baustelle („WIP“), lassen sich aber weiter öffnen und starten.
 Der Controller-Modus (Cashflow über einen virtuellen Xbox-Controller statt der Tastatur) ist dort eine eigene Kachel.
 
 - **Cashflow** (braucht GTA+): schickt alle 50 Minuten Personal los, leert Safes und verhindert den AFK-Kick.
@@ -126,6 +135,8 @@ Der Controller-Modus (Cashflow über einen virtuellen Xbox-Controller statt der 
   dabei nur klein auf dem zweiten Monitor. „Einmal einsammeln“ macht einen Durchgang und erinnert, wenn es wieder fällig
   ist. Startet GTA bei Bedarf selbst und nach einem Absturz neu.
 - **Arena-Grind:** Arena War mit 2–3 Konten, läuft im Hub mit, gespeicherte Spielerliste.
+- **Bot:** für Zweit-Konten – nimmt Rockstar-Einladungen an, macht sich in Job-Lobbys bereit, belebt schneller wieder
+  und verhindert den AFK-Kick.
 - **Anti-Save:** eine Firewall-Regel hält GTA vom Speicher-Server fern, damit du ein Heist-Finale wiederholen
   kannst. Ablauf und Heist-Liste stehen auf der Seite. Häufige Nutzung kann laut VaultOps zu Maßnahmen gegen
   das Konto führen.
@@ -187,8 +198,11 @@ py -3.12 -m venv .venv
 | M3 (mittlere Maustaste) | GTA Instant Stop (F5, Esc) – nur wenn GTA vorne ist, sonst normaler Klick |
 | Controller Home-Taste | GTA Instant Stop – die Xbox-Taste in der Mitte (Xbox-Controller, XInput), nur wenn GTA vorne ist. Öffnet Steam oder Game Bar dabei ein Overlay, dort die Taste abschalten |
 | T | Crew-Chat: schreiben (nur mit GTA vorne und Kanal-Spiegel an; Umschalt+T bleibt normal) |
+| F7 | Chat-Overlay zeigen oder verstecken (nur mit GTA vorne) |
 | F8 | Cashflow einmal einsammeln, wie der Knopf „Einmal einsammeln“ (nur mit GTA vorne; Ton hoch = geht los, doppelt = noch nicht fällig, Erinnerung gestellt; tief = geht gerade nicht) |
 | F9 | Anti-Save aus – nur solange Anti-Save an ist (Ton runter = aus, tief = Fehler) |
+| F10 | Crew-Lobby beitreten (nur mit GTA vorne) |
+| F11 | Crew commenden (nur mit GTA vorne) |
 | F2 | Panik, solange Arena-Grind läuft: GTA + Skript zu |
 | Esc 1 s halten | Laufendes Skript abbrechen – solange Maus und Tastatur gesperrt sind |
 | Umschalt+F11 | Hub öffnen bzw. wieder weg und zurück zu GTA |
@@ -307,8 +321,11 @@ AutoHotkey v1. Die alte AutoHotkey-Fassung gibt es noch unter dem Tag
 
 ## Hinweis
 
-Nutzung auf eigenes Risiko. Das Automatisieren von GTA Online kann gegen Rockstars Nutzungsbedingungen
-verstoßen. Dieses Projekt hat nichts mit Rockstar Games oder Take-Two Interactive zu tun.
+Nutzung auf eigenes Risiko. Makros und Skripte, die GTA Online automatisieren, können gegen Rockstars
+Nutzungsbedingungen verstoßen. Der Crew-Chat läuft über deine eigene Discord-Anmeldung in einem unsichtbaren Browser;
+Discord erlaubt es nicht, normale Konten zu automatisieren – auch dort bleibt also ein Restrisiko.
+
+Dieses Projekt hat nichts mit Rockstar Games oder Take-Two Interactive zu tun.
 
 ## Danke
 
@@ -321,4 +338,4 @@ verstoßen. Dieses Projekt hat nichts mit Rockstar Games oder Take-Two Interacti
 
 ## Lizenz
 
-[MIT](LICENSE)
+[MIT](LICENSE) – fremde Dateien in `Lib/` behalten ihre eigenen Lizenzen, siehe [THIRD-PARTY.md](THIRD-PARTY.md).

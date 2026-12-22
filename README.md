@@ -1,13 +1,24 @@
 # GTA Hub
 
-🇩🇪 [Deutsche Anleitung](README.de.md)
+<p align="center">
+  <img src="docs/banner.png" width="100%" alt="GTA Hub">
+</p>
+
+<p align="center">
+  <a href="https://github.com/Insolvenzberater/GTA-Hub/releases/latest"><img src="https://img.shields.io/github/v/release/Insolvenzberater/GTA-Hub?style=flat-square&label=release&color=34d399" alt="release"></a>
+  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-22c3dd?style=flat-square" alt="Windows 10 | 11">
+  <img src="https://img.shields.io/badge/GTA%20V-Enhanced-22c3dd?style=flat-square" alt="GTA V Enhanced">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-34d399?style=flat-square" alt="MIT"></a>
+</p>
+
+<p align="center"><b><a href="https://github.com/Insolvenzberater/GTA-Hub/releases/latest">⬇ Download</a></b> · 🇩🇪 <a href="README.de.md">Deutsche Anleitung</a></p>
 
 **Your companion for GTA Online on PC.** Crew chat right inside the game, all your garages at a glance, macros,
 account switching and an editor for every key sequence – all in one window, for **GTA V Enhanced** on Steam.
 English and German UI (switch at the bottom left, **DE | EN**).
 
 <p align="center">
-  <img src="docs/en-chat.jpg" width="640" alt="Crew chat as an overlay over GTA">
+  <img src="docs/en-chat.jpg" width="760" alt="Crew chat as an overlay over GTA">
   <br><sub>Your crew's Discord channel as an overlay over GTA – press T to reply without leaving the game</sub>
 </p>
 
@@ -30,43 +41,40 @@ text that stays readable on any background.
   While GTA isn't running, the chat rests and saves power.
 - **No bot, no Discord token:** the hub reads like a screen reader (Windows accessibility) and types like you do.
 
-### 🤝 Join the crew lobby and commends
+### 🤝 Join the crew lobby and commend
 
-<p align="center"><img src="docs/en-crew.png" width="760" alt="Overlay page"></p>
+<p align="center"><img src="docs/en-crew.png" width="760" alt="Overlay page with the crew chat"></p>
 
-- **Join crew lobby:** one click or F10 – the hub presses *Join* on the newest open GTA invite in your Discord app and
-  then confirms the join question in GTA. Discord doesn't come to the front, your mouse stays where it is, and
-  afterwards the app is back in the channel it was in. If no invite is open, it offers to ask for one in the chat. If
-  GTA is closed, the invite starts it. Needs the Discord app.
-- **Chat sounds:** over GTA, a very quiet drop for new messages and two clear crystal bells when someone mentions you or
-  replies to you – in stereo with a little room reverb. Your own messages make no sound. On the Overlay page, “🔔 Sounds & pictures” opens a card right in the hub: switch sounds and server emojis/pictures on or off, and pick a sound for new messages, mentions and help requests side by side – a click picks and plays it, ▶ just plays it. Each column has a dropdown for the built-in sounds (Drop, Crystal, Call) and its own list of your WAV/MP3 sounds – files added to one column stay in that column (on your PC only). A slider above each column sets the volume (on release the sound plays as a sample).
-- **Sent = visible at once:** what you send via T shows right away at the bottom of the chat – faded with a small loading spinner – until it has really arrived in the channel. Then it becomes a normal message, in the right place in the history. If sending fails, it disappears again.
-- **Help requests in the chat:** messages like “LF3 coke”, “lf 1-2 weed” or “can we sell acid lab?” get a small amber
-  “LF HELP” chip and a faint amber glow, plus their own sound (“Call”, choosable under 🔔 Sounds & pictures). Built-in sounds:
-  Drop, Crystal and Call (one dropdown per column) – add as many of your own WAV/MP3 sounds as you like, each column keeps its own; you can also drag files from Explorer onto a column.
-- **Hints never at the mouse pointer:** with GTA in front a hint comes as a card over GTA (same style as the commend
-  card), otherwise at the bottom of the hub window. Button explanations (hover) also show there instead of at the mouse.
-- **Pictures in the chat:** pictures someone posts show as a preview right in the chat – several in one message side by side, like Discord's grid (about 5 lines high, larger
-  with T). The hidden browser photographs each picture once while it is on screen (`Daten\Anhaenge`, the newest 400
-  are kept). Switch: 🔔 Sounds & pictures, “Server emojis & pictures”.
-- **Chat stays when you tab out:** the chat overlay stays over GTA even when another window is in front – it only
-  hides when GTA is minimised or another window lies over the chat area.
-- **Server emojis:** the server's own Discord emojis (:kekw: …) show as real pictures in the chat – the hub
-  photographs each one once from the hidden browser (stored in `Daten\Smileys`, stays on your PC). It then finds the same emoji in the
-  hidden browser's cache and swaps in the sharp version (up to 128 px, from Discord's public emoji CDN). Emoji-only
-  messages show them large. Until an emoji has been seen, a matching normal emoji stands in. Switch under 🔔 Sounds & pictures.
-- **Map overlay:** a website (e.g. a collectibles map with cloud saving) next to the chat on T, pinned as a minimap
-  over GTA. One switch turns the whole module on or off, minimap included. Which part of the page shows you set on the
-  Overlay page with “✂ Set area” (over a picture of the whole page). The minimap section can also be changed on T with
-  “✂ Section” in the slim bar above the map.
-- **Read crew:** reads the player list in GTA and writes a ready-to-copy `/commend` line for everyone in your
-  CEO/MC.
-- **Join the lobby (F10 or button):** the same card as for commends shows at the top of GTA – with a loading spinner
-  and the current step, then the result (“Joined the lobby”, “Already in the lobby”, “Invite has expired” …) with a sound.
-- **Commend (F11 or button):** while it runs, the card already shows at the top of GTA with a spinning loader and the current step; afterwards the result appears there with a frame – green with ✓ and a soft,
-  happy sound when it was sent, grey with a neutral sound when not (with the reason).
-- **Your name in GTA is your Rockstar name**, not your Steam name: the hub reads it from the Rockstar Launcher's log
-  while GTA runs and remembers it per Steam account. It shows at the top left and is used to find you in the player list.
+- **Join (F10):** the hub presses *Join* on the newest open GTA invite in your Discord app and confirms the question in
+  GTA. Discord stays in the background and your mouse stays where it is. No open invite? It offers to ask for one.
+- **Commend (F11):** reads the player list in GTA and sends the `/commend` for everyone in your CEO/MC.
+- **You always see what happens:** a small card over GTA shows the current step and then the result, with a sound.
+- **Help requests stand out:** “LF3 coke” or “can we sell acid lab?” get an amber “LF HELP” chip and their own sound;
+  replies to you are marked too.
+- **Pictures and server emojis** show right in the chat.
+
+<details>
+<summary><b>More about chat, sounds and the map</b></summary>
+
+- **Sounds:** a very quiet drop for new messages, two crystal bells when someone mentions you or replies to you. Under
+  “🔔 Sounds & pictures” you pick sound and volume separately for messages, mentions and help requests – Drop, Crystal,
+  Call or your own WAV/MP3 files (they stay on your PC). Your own messages make no sound.
+- **Sent = visible at once:** your message shows right away, faded with a small spinner, until it has really arrived in
+  the channel. If sending fails, it disappears again.
+- **Pictures:** several in one message sit side by side like in Discord, larger with T. The hidden browser photographs
+  each one while it is on screen (`Daten\Anhaenge`, the newest 400 are kept).
+- **Server emojis:** photographed once from the hidden browser (`Daten\Smileys`), then replaced by the sharp version
+  from Discord's public emoji CDN. Until then a matching normal emoji stands in.
+- **Chat stays when you tab out:** it only hides when GTA is minimised or another window lies over the chat area. F7
+  folds it away completely.
+- **Map overlay:** a website (e.g. a collectibles map) next to the chat on T, pinned as a minimap over GTA. “✂ Set area”
+  on the Overlay page picks the part that shows, “✂ Section” above the map changes the minimap.
+- **Hints never at the mouse pointer:** with GTA in front they come as a card over GTA, otherwise at the bottom of the
+  hub window.
+- **Your name in GTA is your Rockstar name**, not your Steam name: the hub reads it from the Rockstar Launcher's log and
+  remembers it per Steam account.
+
+</details>
 
 ### 🚗 All your garages at a glance
 
@@ -105,18 +113,18 @@ text that stays readable on any background.
 
 | | |
 |---|---|
-| **Macros** | F1 snacks, F2 armor, F3 store car, F5/F6 Sparrow, mouse button 4 (side) or the Home button (Xbox button) on the controller = GTA instant stop. Only active while GTA runs. |
+| **Macros** | F1 snacks, F2 armor, F3 store car, F5/F6 Sparrow, M3 (middle mouse button) or the Home button (Xbox button) on the controller = GTA instant stop. Only active while GTA runs. |
 | **Fullscreen / Window** | One click switches GTA between borderless fullscreen and a 1024 × 768 window (through GTA's own menu). |
 | **Mute / minimize GTA** | Buttons in the sidebar – mute affects only GTA, in the Windows volume mixer. |
 | **Settings** | Everything on one page: on the left GTA graphics and every value of your `settings.xml` (kept safe in the hub and restored after every hub start), on the right the hub (updates, window size, cloud backup) and where the GTA window goes during cashflow. The hub window has its own title bar (drag it, double-click = maximize); drag its edge to any size, or pick 860 × 620, 1600 × 900 or 1920 × 1080. |
 | **Updates** | The hub looks for a new version at start, every hour and when you switch to it (at most every 10 minutes) and downloads it quietly in the background. Then “New version available” appears on the left: one click, a progress bar, a short restart – afterwards “What's new?” shows the changes. If a script is running, the update waits. If something goes wrong, your old version stays. There is also “Automatic” in the settings. |
 
 <details>
-<summary><b>Scripts tab: Cashflow, Arena Grind and Anti-Save</b> (against Rockstar's terms of service)</summary>
+<summary><b>Scripts tab: Cashflow, Arena Grind, Bot and Anti-Save</b> (against Rockstar's terms of service)</summary>
 
-All three live in the **Scripts** tab. Cashflow and Arena Grind automate GTA Online while you're away from the
-keyboard, Anti-Save is an exploit. That's against Rockstar's terms of service – use at your own risk. Arena Grind
-and Anti-Save are filed there as work in progress (“WIP”), but you can still open and start them. Controller mode
+All of these live in the **Scripts** tab and stay off unless you start them. Cashflow, Arena Grind and Bot automate
+GTA Online while you're away from the keyboard, Anti-Save is an exploit. That's against Rockstar's terms of service and
+can cost you your account – use at your own risk. Arena Grind, Bot and Anti-Save are filed there as work in progress (“WIP”), but you can still open and start them. Controller mode
 (Cashflow through a virtual Xbox controller instead of the keyboard) has its own tile there.
 
 - **Cashflow** (needs GTA+): every 50 minutes it sends out your staff, empties the safes and prevents the AFK
@@ -125,6 +133,8 @@ and Anti-Save are filed there as work in progress (“WIP”), but you can still
   second monitor. *Collect once* does one run and reminds you when it's due again. Starts GTA when needed and restarts
   it after a crash.
 - **Arena Grind:** Arena War with 2–3 accounts, runs inside the hub, saved player list.
+- **Bot:** for second accounts – accepts Rockstar invites, readies up in job lobbies, respawns faster and prevents the
+  AFK kick.
 - **Anti-Save:** a firewall rule keeps GTA away from the save server so you can replay a heist finale. Steps and
   heist list are on the page. According to VaultOps, frequent use can lead to action against the account.
 
@@ -138,8 +148,8 @@ and Anti-Save are filed there as work in progress (“WIP”), but you can still
   controller doesn't reach the game
 - For controller mode: the **ViGEmBus** driver – the installer is in `Lib/`, the hub offers to install it
 - Text recognition (safes, staff, crew, cars) uses the OCR built into Windows with the German language pack
-  (Windows Settings → Time & language → Language: add German). It currently reads the German game menus only –
-  English menus aren't supported yet.
+  (Windows Settings → Time & language → Language: add German). Safes, staff and cars need GTA in German – English
+  menus aren't supported there yet.
 - Nothing else for the crew chat (if no suitable browser exists at all, the hub offers Google Chrome); joining with
   F10 needs the Discord app
 
@@ -183,8 +193,11 @@ py -3.12 -m venv .venv
 | M3 (middle mouse button) | GTA instant stop (F5, Esc) – only while GTA is in front, otherwise a normal click |
 | Controller Home button | GTA instant stop – the Xbox button in the middle (Xbox controller, XInput), only while GTA is in front. If Steam or Game Bar opens an overlay too, turn the button off there |
 | T | Crew chat: type (only while GTA is in front and the channel mirror is on; Shift+T stays normal) |
+| F7 | Show or hide the chat overlay (only while GTA is in front) |
 | F8 | Collect cashflow once, like the “Collect once” button (only while GTA is in front; rising tone = starts, double beep = not due yet, a reminder is set; low = busy) |
 | F9 | Anti-Save off – only while Anti-Save is on (falling tone = off, low = error) |
+| F10 | Join the crew lobby (only while GTA is in front) |
+| F11 | Commend your crew (only while GTA is in front) |
 | F2 | Panic while Arena Grind runs: closes GTA + script |
 | Hold Esc for 1 s | Abort the running script – while mouse and keyboard are locked |
 | Shift+F11 | Open the hub, or hide it and go back to GTA |
@@ -303,7 +316,10 @@ available under the tag [`autohotkey`](https://github.com/Insolvenzberater/GTA-H
 
 ## Disclaimer
 
-Use at your own risk. Automating GTA Online may be against Rockstar's terms of service.
+Use at your own risk. Macros and scripts that automate GTA Online can be against Rockstar's terms of service. The crew
+chat runs through your own Discord login in a hidden browser; Discord doesn't allow automating user accounts, so a
+remaining risk is possible there too.
+
 This project is not affiliated with Rockstar Games or Take-Two Interactive.
 
 ## Credits
@@ -317,4 +333,4 @@ This project is not affiliated with Rockstar Games or Take-Two Interactive.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE) – third-party files in `Lib/` keep their own licenses, see [THIRD-PARTY.md](THIRD-PARTY.md).
