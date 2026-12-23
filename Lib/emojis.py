@@ -247,7 +247,7 @@ def auswahl(suche: str = "", zuletzt_max: int = 9) -> tuple:
     if _benutzt is None:
         _benutzt = _json_laden("benutzt.json")
     s = suche.strip(":").lower()
-    alle = sorted(list(_laden()), key=lambda n: (not n[1:].lower().startswith(s), n.lower()))
+    alle = sorted((n for n in list(_laden()) if zeigbar(n)), key=lambda n: (not n[1:].lower().startswith(s), n.lower()))
     if s:
         alle = [n for n in alle if s in n.lower()]
     ja, nitro = [n for n in alle if geht(n)], [n for n in alle if not geht(n)]
@@ -263,6 +263,12 @@ def sichere_groesse(name: str) -> int:
     Die scharfen (HD) sind einzeln wiedererkannt und damit sicher."""
     k = groesse(name)
     return k if k >= HD or name in _geprueft_laden() else 0
+
+
+def zeigbar(name: str) -> bool:
+    """1.1.91: Foto da UND sicher das richtige? Alte, nie bestätigte (vor 1.1.80) zeigten manchmal ein Stück Chat statt
+    des Smileys. Sie bleiben liegen, erscheinen aber erst wieder, wenn sie bestätigt oder neu fotografiert sind."""
+    return groesse(name) > 0 and (sichere_groesse(name) > 0 or name in _kennungen_gemerkt())
 
 
 def braucht(name: str, kante: int) -> bool:

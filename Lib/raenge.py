@@ -9,7 +9,8 @@ from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QLinearGradient, QPainter, QPainterPath, QPen
 
 SERVER = "673720693208383489"        # nur hier bedeuten die Farben diese Ränge
-NAH = 6                              # so weit darf jeder Farbkanal abweichen
+NAH = 2                              # so weit darf jeder Farbkanal abweichen. Eng: Namen mit Farbverlauf misst der Hub
+                                     # nur im Schnitt, so ein Mischwert soll nie zufällig wie ein Rang aussehen
 
 
 class Rang(NamedTuple):

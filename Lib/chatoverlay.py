@@ -406,7 +406,7 @@ def woerter(text: str) -> list:
                     folge.append((st, WEISS))
                 if j < len(namen):
                     nm = namen[j]
-                    folge.append((nm, BILD) if mit_bild and emojis.pfad(nm) else (smileys.smiley(nm), WEISS))
+                    folge.append((nm, BILD) if mit_bild and emojis.zeigbar(nm) else (smileys.smiley(nm), WEISS))
             for j, (st, fb) in enumerate(folge):
                 erg.append((st + (leer if j == len(folge) - 1 else ""), fb))
             continue
