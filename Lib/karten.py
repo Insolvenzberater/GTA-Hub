@@ -1094,33 +1094,6 @@ class Navigation(QWidget):
         p.end()
 
 
-class Marke(QWidget):
-    """1.1.1: das Hub-Logo (Lib/GTA-Hub.png) oben links in der eigenen Titelleiste."""
-    _bild = None
-
-    def __init__(self, eltern, x, y, d=26):
-        super().__init__(eltern)
-        self.setGeometry(int(x), int(y), int(d), int(d))
-        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        if Marke._bild is None:
-            import os
-            from PySide6.QtGui import QPixmap
-            Marke._bild = QPixmap(os.path.join(os.path.dirname(os.path.abspath(__file__)), "GTA-Hub.png"))
-
-    def paintEvent(self, e) -> None:
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-        if Marke._bild is not None and not Marke._bild.isNull():
-            b = Marke._bild.scaled(self.width() * 2, self.height() * 2, Qt.AspectRatioMode.KeepAspectRatio,
-                                   Qt.TransformationMode.SmoothTransformation)
-            b.setDevicePixelRatio(2.0)
-            x = (self.width() - b.width() / 2) / 2
-            y = (self.height() - b.height() / 2) / 2
-            p.drawPixmap(QPointF(x, y), b)
-        p.end()
-
-
 def beschriften(karte: QWidget, x, y, w, h, text="", **k) -> Text:
     """Text auf einer Karte (Kind der Karte, durchsichtig für die Maus – Klicks gehen an die Karte)."""
     t = Text(karte, x, y, w, h, text, **k)
@@ -1465,7 +1438,7 @@ class TastenTafel(_Tafel):
 
 
 class Titelleiste(QWidget):
-    """1.1.1: eigene Titelleiste statt der von Windows – Logo + „GTA HUB“ links, — ▢ ✕ rechts.
+    """1.1.1: eigene Titelleiste statt der von Windows – — ▢ ✕ rechts (Logo und Name: HubBanner).
     Ziehen verschiebt das Fenster (mit Andocken von Windows), Doppelklick = maximieren / zurück."""
     KNOEPFE = ("min", "max", "zu")
 
@@ -1474,9 +1447,6 @@ class Titelleiste(QWidget):
         self.setGeometry(0, 0, fenster.width(), hoehe)
         self.setMouseTracking(True)
         self._hover = self._druck = None
-        self.marke = Marke(self, 14, (hoehe - 20) // 2, 20)
-        self.marke.hide()                                   # 1.1.3: Logo wird in der Leiste selbst gemalt
-        self.leiste_b = 184                                 # Breite der Seitenleiste: Logo + Name stehen mittig darüber
 
     def _rechtecke(self):
         bw = 46
@@ -1544,7 +1514,6 @@ class Titelleiste(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
-        self._marke_malen(p)
         maxi = self.window().isMaximized()
         for k, r in self._rechtecke():
             hv, dr = self._hover == k, self._druck == k
@@ -1573,33 +1542,75 @@ class Titelleiste(QWidget):
         p.end()
 
 
-def _titel_marke(self, p: QPainter) -> None:
-    """1.1.6: „GTA HUB“ genau mittig über der Seitenleiste, das Logo (logo_bild) links daneben."""
-    h = self.height()
-    d = 24
-    f = schrift(10.5, 800)
-    f.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 1.2)
-    fm = QFontMetricsF(f)
-    w1, w2 = fm.horizontalAdvance("GTA "), fm.horizontalAdvance("HUB")
-    gruppe = d + 8 + w1 + w2                          # 1.1.8: Logo + Text zusammen mittig über den Kacheln
-    tx = 92 - gruppe / 2 + d + 8
-    if getattr(self, "_logo", None) is None or self._logo[0] != d:
-        from PySide6.QtGui import QPixmap
-        pm = QPixmap.fromImage(logo_bild(d * 3, schein=True))
-        pm.setDevicePixelRatio(3.0)
-        self._logo = (d, pm)
-    p.drawPixmap(QPointF(tx - 8 - d, (h - d) / 2), self._logo[1])
-    p.setFont(f)
-    p.setPen(QColor("#EEF2F6"))
-    p.drawText(QRectF(tx, 0, w1 + 2, h), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), "GTA ")
-    hg = QLinearGradient(tx + w1, 0, tx + w1 + w2, 0)
-    hg.setColorAt(0, QColor("#6EE7A0"))
-    hg.setColorAt(1, QColor("#22D3EE"))
-    p.setPen(QPen(QBrush(hg), 1))
-    p.drawText(QRectF(tx + w1, 0, w2 + 4, h), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), "HUB")
+class HubBanner(QWidget):
+    """1.1.82 (Wunsch 23.12.: „Banner einbauen“): Logo + „GTA HUB“ als Kachel oben links, wie das Kopfbild auf GitHub.
+    Steht an der Stelle der alten kleinen Marke in der Titelleiste – Ziehen und Doppelklick wirken deshalb genauso."""
+    # Glas oben links / Mitte / unten rechts · Schein links / rechts · Rand links / rechts
+    FARBEN = {"blau": ("0F1B31", "05080F", "0A1730", "22D3EE", "3B82F6", "22D3EE", "3B82F6")}
+    NACHT = ("0E1F1B", "060B0B", "08161B", "34D399", "22D3EE", "6EE7A0", "22C3DD")
 
+    def __init__(self, fenster, x: int, y: int, w: int, h: int):
+        super().__init__(fenster)
+        self.setGeometry(x, y, w, h)
+        self._logo = None
 
-Titelleiste._marke_malen = _titel_marke
+    def mousePressEvent(self, e) -> None:
+        if e.button() == Qt.MouseButton.LeftButton:
+            w = self.window().windowHandle()
+            if w is not None:
+                w.startSystemMove()
+
+    def mouseDoubleClickEvent(self, e) -> None:
+        if e.button() == Qt.MouseButton.LeftButton:
+            self.window().titelleiste.max_umschalten()
+
+    def paintEvent(self, e) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        w, h = self.width(), self.height()
+        g1, g2, g3, s1, s2, r1, r2 = (QColor("#" + c) for c in self.FARBEN.get(THEMA, self.NACHT))
+        weg = QPainterPath()
+        weg.addRoundedRect(QRectF(1, 1, w - 2, h - 2), 13, 13)
+        g = QLinearGradient(0, 0, w, h)
+        g.setColorAt(0, g1)
+        g.setColorAt(0.55, g2)
+        g.setColorAt(1, g3)
+        p.fillPath(weg, g)
+        for mitte, radius, farbe in ((QPointF(28, h / 2), 60, s1), (QPointF(w, h), 80, s2)):
+            schein = QRadialGradient(mitte, radius)
+            for stelle, deck in ((0, 70), (1, 0)):
+                c = QColor(farbe)
+                c.setAlpha(deck)
+                schein.setColorAt(stelle, c)
+            p.fillPath(weg, schein)
+        rand = QLinearGradient(0, 0, w, 0)
+        rand.setColorAt(0, r1)
+        rand.setColorAt(1, r2)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(QBrush(rand), 1.4))
+        p.drawPath(weg)
+        d = h - 10
+        if self._logo is None:
+            from PySide6.QtGui import QPixmap
+            self._logo = QPixmap.fromImage(logo_bild(d * 2, schein=True))   # genau halbiert = glatte Kanten
+            self._logo.setDevicePixelRatio(2.0)
+        p.drawPixmap(QPointF(7, 5), self._logo)
+        f = schrift(13.5, 800)
+        f.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 0.4)
+        fm = QFontMetricsF(f)
+        w1, w2 = fm.horizontalAdvance("GTA "), fm.horizontalAdvance("HUB")
+        x, y = 5 + d + (w - 7 - d - w1 - w2) / 2, h / 2 + (fm.ascent() - fm.descent()) / 2
+        p.setFont(f)
+        p.setPen(QColor("#F1F5F4"))
+        p.drawText(QPointF(x, y), "GTA ")
+        hg = QLinearGradient(x + w1, 0, x + w1 + w2, 0)
+        hg.setColorAt(0, QColor("#6EE7A0"))
+        hg.setColorAt(1, QColor("#22D3EE"))
+        p.setPen(QPen(QBrush(hg), 1))
+        p.drawText(QPointF(x + w1, y), "HUB")
+        p.end()
 
 
 class Griff(QWidget):

@@ -25,7 +25,7 @@ from .version import VERSION
 from .chatoverlay import CommendMeldung, InfoMeldung, KartenGriff, KartenHalter, ChatEingabe, ChatOverlay, KartenLeiste, Minimap, schluessel as chat_schluessel
 from .protokoll import protokoll
 from .sprache import ue
-from .karten import (CloudKachel, Griff, Karte, Kachel, Knopf, KontoKarte, ListenTafel, Navigation, ProfilKarte, Schalter, Taste,
+from .karten import (CloudKachel, Griff, HubBanner, Karte, Kachel, Knopf, KontoKarte, ListenTafel, Navigation, ProfilKarte, Schalter, Taste,
                      TastenKachel, TastenTafel, Titelleiste, beschriften, glyphe, symbol_schrift)
 from .ui import A, MODERN
 from .ui import (F, AKZENT_WAHL, chat_hintergrund, nacht_stil, Balken, Feld, Liste, MonitorAnsicht, StringFeld, Text, auswahl, dunkel, frage, hinweis, schrift,
@@ -1341,17 +1341,18 @@ class HubFenster(QWidget):
             pass
 
     def _titel_bauen(self) -> None:
-        """1.1.1: alles um die Titelleiste nach unten, oben Logo + „GTA HUB“ und — ▢ ✕ (ersetzt die Windows-Leiste)."""
+        """1.1.1: alles um die Titelleiste nach unten, oben — ▢ ✕ und links das Banner (ersetzt die Windows-Leiste)."""
         for w in self.findChildren(QWidget, "", Qt.FindChildOption.FindDirectChildrenOnly):
             w.move(w.x(), w.y() + TB)
         self.titelleiste = Titelleiste(self, TB)
+        self.banner = HubBanner(self, 12, 10, 160, 52)    # 1.1.82: ragt aus der Titelleiste in die Seitenleiste
         self.griffe = [Griff(self, a) for a in ("l", "r", "o", "u", "lo", "ro", "lu", "ru")]
         Griff.legen(self.griffe, self.width(), self.height(), not self.isMaximized())
 
     def _seitenleiste(self) -> None:
         """1.1.0: Marke, Konto-Karte (Klick = Konten), Navigation, GTA-Karte, Version, kleine Schalter."""
         d = je(0, 12)
-        ky = 10 + d
+        ky = 40 + d                                        # darüber: HubBanner
         self.ko_box = ProfilKarte(self, 12, ky, 160, 60)          # 1.1.6: Profil als Hingucker
         self.ko_box.geklickt.connect(lambda: self.seite_zeigen("konten"))
         self.navi = Navigation(self, 12, ky + 72, 160, [(e[0], ue(e[1]), e[2]) if e else None for e in self.NAV],
