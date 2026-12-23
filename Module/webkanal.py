@@ -482,7 +482,9 @@ def _automation():
 NAME, AUTO_ID, TYP, WERT, FOKUS = 30005, 30011, 30003, 30045, 30008
 KLASSE = 30012                               # DOM-Klassen (z. B. „replyBar_…“)
 T_KNOPF, T_LINK, T_BILD, T_TEXT, T_EDIT, T_LISTE, T_DOKUMENT = 50000, 50005, 50006, 50020, 50004, 50008, 50030
-T_LISTENEINTRAG = 50007
+T_LISTENEINTRAG, T_DIALOG = 50007, 50032
+PROFIL_ABSTAND = 170                         # px: so weit über/unter dem Klick auf einen Namen kein anderer Knopf
+PROFIL_MAX = 3000                            # ms: so lange auf Profil und Rollen warten
 # Bildlauf senkrecht: Stand in %, sichtbarer Anteil in %, scrollbar? (1.1.76: vorher 30053 = waagerecht, immer -1)
 SCROLL_PROZENT, SCROLL_SICHT, SCROLL_V = 30055, 30056, 30058
 LAGE_NACHLAUF = 400                          # ms: so lange hinkt die gemeldete Lage dem Bild höchstens hinterher
@@ -774,7 +776,8 @@ class Leser:
         self.h = 0
         self.doc = self.liste = self.feld = self.scroller = None
         self.tp = None
-        self.farben = {}                         # Name -> Rollenfarbe "RRGGBB" ("" = keine), je Name einmal
+        self.farben = {}                         # Name -> Rollenfarbe "RRGGBB" ("" = keine)
+        self.farbe_um = {}                       # Name -> (Zahl, Zeitpunkt) der ungenauen Lesungen; None = steht fest
         self.ich = ""                            # eigener Discord-Name (Benutzerbereich unten links)
         self.emoji_zuletzt = -10 ** 9            # wann zuletzt Server-Smileys abfotografiert wurden
         self.anhang_zuletzt = -10 ** 9           # wann zuletzt Bilder in Nachrichten abfotografiert wurden
@@ -852,7 +855,7 @@ class Leser:
                             m = nachricht(k, knopf_arten, texte, vorher)
                             erg["nachrichten"].append(m)
                             vorher = m["autor"] or vorher
-                            if m["autor"] and not m.get("folge") and m["autor"] not in self.farben \
+                            if m["autor"] and not m.get("folge") and self._farbe_faellig(m["autor"]) \
                                     and all(a != m["autor"] for _e, a in ohne_farbe):
                                 ohne_farbe.append((el, m["autor"]))
                     erg["nachrichten"] = erg["nachrichten"][-max_n:]
@@ -1199,10 +1202,26 @@ class Leser:
             self.tp = self.doc.GetCurrentPattern(M_TEXT).QueryInterface(U.IUIAutomationTextPattern)
         return self.tp
 
+    def _farbe_faellig(self, autor: str) -> bool:
+        """1.1.92: Gleich nach dem Laden meldet Discord alle Namen grau, die Farbe kommt erst danach – bisher blieb so
+        jemand bis zum Neustart grau. Fest steht nur die exakt gelesene Farbe; der Rest wird nachgesehen: am Anfang
+        ein paarmal schnell, dann einmal pro Minute."""
+        if autor not in self.farben:
+            return True
+        z = self.farbe_um.get(autor)
+        return z is not None and zeit.jetzt() - z[1] >= (2000 if z[0] < 5 else 60000)
+
+    def _farbe_ungenau(self, autor: str, f: str) -> None:
+        alt = self.farben.get(autor)
+        self.farbe_um[autor] = ((self.farbe_um.get(autor) or (0, 0))[0] + 1, zeit.jetzt())
+        if alt and f and max(abs(int(alt[i:i + 2], 16) - int(f[i:i + 2], 16)) for i in (0, 2, 4)) <= 16:
+            return                                       # nur Messrauschen: Farbe nicht bei jeder Messung wackeln
+        self.farben[autor] = f
+
     def _farben_lesen(self, h, eintraege) -> None:
         """Rollenfarbe je Name: Textfarbe des Namens über die Bedienungshilfen (exakt, ~0,3 ms). Nitro-Namen mit
         Farbverlauf melden dort nur Standardgrau -> Pixel im (versteckten) Fenster, aber nur, solange der Name zu
-        sehen ist. Jeder Name nur einmal."""
+        sehen ist."""
         try:
             tp = self._textmuster()
         except (OSError, COMError, AttributeError):
@@ -1220,6 +1239,7 @@ class Leser:
                 continue
             if isinstance(v, int) and bunt(_hex(v)):
                 self.farben[autor] = _hex(v)
+                self.farbe_um[autor] = None
                 continue
             try:
                 r = knopf.CurrentBoundingRectangle
@@ -1236,7 +1256,7 @@ class Leser:
             f = pixel_farbe(aufnahme.bgra, r.left - aufnahme.x, r.top - aufnahme.y,
                             r.right - aufnahme.x, r.bottom - aufnahme.y)
             if f is not None:                       # None = gerade nicht im Bild -> später nochmal
-                self.farben[autor] = f
+                self._farbe_ungenau(autor, f)
 
     # --- ganz unten bleiben (nur der eigene, unsichtbare Browser – deine Discord-App bleibt, wo du sie hinscrollst)
     def _scroller(self):
@@ -1705,6 +1725,106 @@ class Leser:
                     break
             else:
                 klick(p)                             # Knopf nochmal = zu
+
+    # --- 1.1.92: Rollen aus dem Profil lesen (wer eine Sonderfarbe hat, dessen Rang sieht man im Chat nicht) --------
+    def _profil(self, name: str = ""):
+        """Das offene Profil-Fenster von Discord (Dialog „Profil von …“) oder None."""
+        try:
+            e = self.doc.FindFirst(4, _automation().CreatePropertyCondition(TYP, T_DIALOG))
+            return e if e and name in (e.CurrentName or "") else None
+        except (OSError, COMError, ValueError):
+            return None
+
+    def _name_punkt(self, name: str, meiden):
+        """Klickpunkt auf dem neuesten ganz sichtbaren Namen – nur, wenn in derselben Spalte darüber und darunter kein
+        anderer Knopf liegt: schiebt eine neue Nachricht den Chat genau beim Klick hoch, darf nie eine Reaktion oder
+        „Beitreten“ getroffen werden."""
+        uia = _automation()
+        cr = uia.CreateCacheRequest()
+        for p in (NAME, KLASSE, 30001):
+            cr.AddProperty(p)
+        lr, kn = self._sichtbar(uia), self.liste.FindAllBuildCache(4, uia.CreatePropertyCondition(TYP, T_KNOPF), cr)
+        namen, andere = [], []
+        for i in range(kn.Length if kn else 0):
+            e = kn.GetElement(i)
+            q = e.CachedBoundingRectangle
+            if q.right <= q.left or q.bottom < lr.top - 60 or q.top > lr.bottom + 60:
+                continue
+            if any(c.startswith("username") for c in str(e.GetCachedPropertyValue(KLASSE) or "").split()):
+                if e.CachedName == name and q.top >= lr.top + 4 and q.bottom <= lr.bottom - 4:
+                    namen.append(q)
+            else:
+                andere.append(q)
+        for q in reversed(namen):
+            y = (q.top + q.bottom) // 2
+            for x in ((q.left + q.right) // 2, q.right - 5, q.left + 5):
+                if not any(a.left - 6 <= x <= a.right + 6 and abs((a.top + a.bottom) / 2 - y) < meiden for a in andere):
+                    return x, y
+        return None
+
+    def profil_rollen(self, name: str, klick, esc, halt):
+        """Profil öffnen, Rollen lesen, wieder zu. -> Liste der Rollen ([] = ließ sich nicht lesen); None = Name
+        gerade nicht gut anklickbar oder abgebrochen – es wurde nichts angeklickt."""
+        from comtypes.gen import UIAutomationClient as U
+        uia = _automation()
+
+        def lesen(dlg):
+            cr = uia.CreateCacheRequest()
+            for p in (NAME, KLASSE, TYP):
+                cr.AddProperty(p)
+            al, rollen, mehr = dlg.FindAllBuildCache(4, uia.RawViewCondition, cr), [], None
+            for i in range(al.Length if al else 0):
+                e = al.GetElement(i)
+                kl = str(e.GetCachedPropertyValue(KLASSE) or "")
+                if e.CachedControlType == T_LISTENEINTRAG and "roleTag" in kl:
+                    rollen.append(e.CachedName or "")
+                elif "expandButton" in kl:
+                    mehr = e
+            return rollen, mehr
+        try:
+            if self._profil() is not None:
+                esc()
+                return None
+            p = self._name_punkt(name, PROFIL_ABSTAND)
+            if p is None:
+                return None
+            zeit.schlafen(LAGE_NACHLAUF)                 # die Lage hinkt hinterher: nur klicken, wenn sie gleich bleibt
+            if halt() or self._name_punkt(name, PROFIL_ABSTAND) != p:
+                return None
+        except (OSError, COMError, AttributeError, ValueError):
+            return None
+        klick(p)
+        try:
+            ende, vorher, geklappt = zeit.jetzt() + PROFIL_MAX, None, False
+            while zeit.jetzt() < ende and not halt():
+                zeit.schlafen(60)
+                dlg = self._profil(name)
+                if dlg is None:
+                    continue
+                try:
+                    rollen, mehr = lesen(dlg)
+                    if mehr is not None and not geklappt:    # „+4“: der Rang kann dahinter stecken
+                        mehr.GetCurrentPattern(M_INVOKE).QueryInterface(U.IUIAutomationInvokePattern).Invoke()
+                        geklappt = True                  # danach steht dort „weniger anzeigen“
+                        continue
+                except (OSError, COMError, AttributeError, ValueError):
+                    continue                             # baut sich gerade noch auf
+                if rollen and rollen == vorher:          # zweimal dasselbe: fertig geladen
+                    return rollen
+                vorher = rollen
+            return []
+        finally:
+            # Zu: nochmal auf den Namen. Esc nur als Ersatz – es kommt nicht an, wenn das Fenster den Fokus verloren hat
+            for nr in range(4):
+                if self._profil() is None:
+                    break
+                if nr % 2 == 0 and self._name_punkt(name, PROFIL_ABSTAND) == p:
+                    klick(p)
+                else:
+                    esc()
+                ende = zeit.jetzt() + 600
+                while self._profil() is not None and zeit.jetzt() < ende:
+                    zeit.schlafen(40)
 
     def feld_text(self):
         for versuch in range(2):

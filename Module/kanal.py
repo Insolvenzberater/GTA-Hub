@@ -16,12 +16,13 @@ Bilderkennung (Rückfall), wie bei „Crew-Lobby beitreten“ ohne Bot und ohne 
   Nur wenn im Eingabefeld der Platzhalter steht (also nichts angefangen ist) und der Kanal der gemerkte
   Crew-Kanal ist – sonst wird nichts geschickt.
 """
+import contextlib
 import html
 import os
 import re
 import threading
 
-from Lib import bild, emojis, gta, ini, ocr, pfade, raenge, winapi, zeit
+from Lib import bild, emojis, gta, ini, ocr, pfade, profilrang, raenge, winapi, zeit
 from Lib.protokoll import protokoll
 from Lib.sprache import ue
 from Module import crew, webkanal
@@ -469,6 +470,7 @@ def _ziel_daten(d: dict) -> None:
         if any(_farben.get(k) != v for k, v in f.items()):
             _farben.update(f)
             neu = True
+            _aussehen_neu()
         ich = d.get("ich") or ich
     _setzen_daten(kanal=d["kanal"], nachrichten=d["nachrichten"][-NACHRICHTEN_MAX:], hinweis="", art="info",
                   anmelden=False, gelesen=zeit.jetzt())
@@ -596,16 +598,32 @@ def farbe(autor: str) -> str:
 
 
 _rang_server = [-1e9, False]
+aussehen_stand = 0           # zählt hoch, wenn Farbe oder Rang von jemandem dazukommt (Overlay zeichnet dann neu)
+
+
+def _aussehen_neu() -> None:
+    global aussehen_stand
+    aussehen_stand += 1
+
+
+def _rang_hier() -> bool:
+    if zeit.jetzt() - _rang_server[0] > 5000:            # wird je Bild und Nachricht gefragt: Link nicht ständig lesen
+        _rang_server[:] = [zeit.jetzt(), _server() == raenge.SERVER]
+    return _rang_server[1]
+
+
+def farb_rang(autor: str):
+    """Rang, den die Namensfarbe zeigt (Lib/raenge.py), oder None – nur auf dem Server, dessen Farben das bedeuten."""
+    f = farbe(autor)
+    return raenge.rang(f) if f and _rang_hier() else None
 
 
 def rang(autor: str):
-    """Rang dieses Namens in der Crew (Lib/raenge.py) oder None – nur auf dem Server, dessen Farben das bedeuten."""
+    """Rang fürs Abzeichen: aus der Farbe – bei einer Sonderfarbe der aus dem Profil (1.1.92), sonst None."""
     f = farbe(autor)
-    if not f:
+    if not f or not _rang_hier():
         return None
-    if zeit.jetzt() - _rang_server[0] > 5000:            # wird je Bild und Nachricht gefragt: Link nicht ständig lesen
-        _rang_server[:] = [zeit.jetzt(), _server() == raenge.SERVER]
-    return raenge.rang(f) if _rang_server[1] else None
+    return raenge.rang(f) or profilrang.rang((autor or "").strip())
 
 
 def farblos(autor: str) -> bool:
@@ -807,6 +825,7 @@ def _lesen_browser() -> dict:
     if not webkanal.gezeigt and not _verlauf:     # beim Blättern im Verlauf nicht nach unten holen
         d = _unten_halten(h, d)
     _ziel_daten(d)
+    profil_schritt(h, d)
     return d
 
 
@@ -1682,6 +1701,78 @@ def _feld_klick(h, r, p, ms: int) -> None:
         winapi.ex_style_setzen(h, stil)
 
 
+_ruhig = [0]                 # Browserfenster, das beim letzten Klicken ganz hinten blieb (die ersten Klicks springen vor)
+
+
+@contextlib.contextmanager
+def _browser_hinten(h):
+    """Solange geklickt wird: der unsichtbare Browser kommt nicht nach vorne – und wenn doch, sofort wieder zurück."""
+    stil, vorne, fertig, sprung = winapi.ex_style(h), winapi.vordergrund(), threading.Event(), []
+
+    def hinten_halten():
+        while not fertig.wait(0.005):
+            if vorne != h and winapi.vordergrund() == h:
+                sprung.append(1)
+                if vorne:
+                    winapi.aktivieren(vorne)
+    winapi.ex_style_setzen(h, stil | 0x08000000)         # WS_EX_NOACTIVATE
+    winapi.vordergrund_sperren(True)
+    threading.Thread(target=hinten_halten, daemon=True).start()
+    try:
+        yield
+        zeit.schlafen(150)
+    finally:
+        fertig.set()
+        winapi.vordergrund_sperren(False)
+        winapi.ex_style_setzen(h, stil)
+        _ruhig[0] = 0 if sprung else h
+
+
+# --- 1.1.92: Rang von Leuten mit Sonderfarbe aus dem Discord-Profil --------------------------------------------------
+PROFIL_TAKT = 12000          # ms zwischen zwei Profilen
+_profil_um = -10 ** 9
+
+
+def profil_schritt(h, d) -> None:
+    """Nach jedem Lesen: Steht jemand mit Sonderfarbe im Chat, dessen Rang der Hub noch nicht kennt? Dann im
+    unsichtbaren Browser einmal das Profil öffnen, Rollen lesen, zu – höchstens eins alle 12 s, nie während jemand
+    sendet, blättert, commendet oder beitritt. Getippt oder verschickt wird nichts."""
+    global _profil_um, _probe_stopp
+    if quelle() != "browser" or not d or not d.get("liste") or zeit.jetzt() - _profil_um < PROFIL_TAKT \
+            or _verlauf or _probe_halt_jetzt() or not _rang_hier() \
+            or d["kanal_id"] != webkanal.kanal_id(crew.link()):
+        return
+    if _ruhig[0] != h and winapi.gta_aktiv():            # könnte GTA kurz den Fokus nehmen -> erst außerhalb vom Spiel
+        return
+    wer = next((a for a in (n.get("autor", "") for n in reversed(d["nachrichten"][-15:]) if not n.get("folge"))
+                if a and farbe(a) and not farb_rang(a) and profilrang.faellig(a)), "")
+    if not wer or not _probe.acquire(blocking=False):
+        return
+    neu = False
+    try:
+        _profil_um, _probe_stopp = zeit.jetzt(), False
+        r = winapi.kind_fenster(h, "Chrome_RenderWidgetHostHWND") or h
+        with _leser_lock, _browser_hinten(h):
+            rollen = _leser.profil_rollen(wer, lambda p: winapi.klick_senden(r, *p),
+                                          lambda: winapi.taste_senden(r, 0x1B), _probe_halt)
+        if not rollen:
+            if not _probe_halt():
+                profilrang.fehlversuch(wer, rollen is not None)
+            return
+        rg = raenge.aus_rollen(rollen)
+        neu = profilrang.merken(wer, rg)
+        protokoll(f"Ränge: {wer} laut Profil {rg.name if rg else 'ohne Rang'}")
+    except Exception as e:
+        profilrang.fehlversuch(wer)
+        protokoll(f"Ränge: Profil lesen ging nicht: {e!r}")
+    finally:
+        _probe.release()
+        if neu:
+            with _lock:
+                _aussehen_neu()
+                daten["stand"] += 1
+
+
 def smileys_pruefen() -> None:
     """Im Hintergrund, sobald du die Smiley-Auswahl öffnest: in Discords eigener Auswahl (unsichtbarer Browser)
     nachlesen, welche Smileys zum Server der Crew gehören. Getippt oder verschickt wird dabei nichts."""
@@ -1698,7 +1789,11 @@ def nachlesen_vorne(h) -> bool:
 
 
 def _probe_halt() -> bool:
-    return _probe_stopp or sendet or _commend or _beitritt or crew.laeuft or webkanal.gezeigt
+    return _probe_stopp or _probe_halt_jetzt()
+
+
+def _probe_halt_jetzt() -> bool:
+    return sendet or _commend or _beitritt or crew.laeuft or webkanal.gezeigt
 
 
 def _probe_beenden() -> None:
@@ -1723,25 +1818,10 @@ def _smileys_pruefen_los() -> None:
             d = _leser.lesen(h, crew.KNOPF_ARTEN, _texte(), 5)
             if not d or d["kanal_id"] != webkanal.kanal_id(crew.link()):
                 return
-            stil, vorne, fertig = winapi.ex_style(h), winapi.vordergrund(), threading.Event()
-
-            def hinten_halten():
-                """Discord setzt den Fokus selbst ins Suchfeld der Auswahl – sofort zurück an das Fenster von vorher."""
-                while not fertig.wait(0.01):
-                    if vorne and vorne != h and winapi.vordergrund() == h:
-                        winapi.aktivieren(vorne)
-            winapi.ex_style_setzen(h, stil | 0x08000000)     # WS_EX_NOACTIVATE
-            winapi.vordergrund_sperren(True)
-            threading.Thread(target=hinten_halten, daemon=True).start()
-            try:
+            with _browser_hinten(h):                 # Discord setzt den Fokus selbst ins Suchfeld der Auswahl
                 namen = _leser.server_smileys(lambda q: winapi.klick_senden(r, *q),
                                               lambda q, n: winapi.rad_senden(r, *q, n),
                                               lambda: winapi.taste_senden(r, 0x1B), _probe_halt)
-                zeit.schlafen(150)
-            finally:
-                fertig.set()
-                winapi.vordergrund_sperren(False)
-                winapi.ex_style_setzen(h, stil)
         if namen:
             alle = emojis.sendbar_offen("")
             emojis.sendbar_merken({n: n in namen for n in alle}, server)

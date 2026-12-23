@@ -93,7 +93,7 @@ def lesbar(farbe: str) -> str:
 
 def autor_farbe(name: str) -> str:
     """Discord-Rollenfarbe (wenn bekannt, aufgehellt) – sonst fest eine GTA-HUD-Farbe je Name."""
-    r = kanal.rang(name)
+    r = kanal.farb_rang(name)
     if r:                                               # 1.1.88: Farbe = Rang in der Crew -> so genau wie in Discord
         return r.farbe
     f = kanal.farbe(name)
@@ -102,6 +102,12 @@ def autor_farbe(name: str) -> str:
     if kanal.farblos(name):                             # keine Zufallsfarbe: die sähe aus wie ein Rang
         return FARBLOS
     return GTA_FARBEN[zlib.crc32((name or "?").strip().lower().encode("utf-8")) % len(GTA_FARBEN)]
+
+
+def _name_sig(name: str) -> tuple:
+    """Farbe und Rang – ändert sich eins davon, wird die Nachricht neu gezeichnet."""
+    r = kanal.rang(name)
+    return autor_farbe(name), r.name if r else ""
 
 
 def folgt(a: dict, b: dict) -> bool:
@@ -633,8 +639,9 @@ class ChatOverlay(_Zeiger, QWidget):
         self._ton(ton, jetzt)
         if n == self._n and getattr(self, "_estand", -1) != emojis.stand:
             self._bauen()                                # Wunsch 20.12.: neues Smiley-Foto -> gleich als Bild zeigen
-        if n == self._n and warte_neu:
-            self._bauen()
+        if n == self._n and (warte_neu or self._aussehen != kanal.aussehen_stand):
+            self._bauen()                                # 1.1.92: Farbe/Rang erst nachträglich bekannt -> gleich zeigen
+        self._aussehen = kanal.aussehen_stand
         if n != self._n:
             aelter = bool(n and self._n and _nr(n[0]) and _nr(n[0]) < _nr(self._n[0]))
             self._n = n
@@ -650,6 +657,7 @@ class ChatOverlay(_Zeiger, QWidget):
             self._meldung = (m[0], m[1], jetzt)
         self._tick(erzwingen=True)
 
+    _aussehen = 0                                # kanal.aussehen_stand beim letzten Zeichnen
     TON_ABSTAND = 1500                           # ms: der leise „Plopp“ höchstens so oft (Schwall = ein Ton)
     _ton_um = 0.0
 
@@ -820,7 +828,7 @@ class ChatOverlay(_Zeiger, QWidget):
         """Block der Nachricht i (gemerkt) – auch für die, die beim Gleiten nur kurz durchs Bild laufen."""
         liste, keys, folge, letzter, links, breite, kurz = self._streifen
         weiter = i + 1 < len(liste) and folge[i + 1]
-        ck = (keys[i], _inhalt_sig(liste[i]), folge[i], weiter, autor_farbe(liste[i].get("autor", "")), kurz)
+        ck = (keys[i], _inhalt_sig(liste[i]), folge[i], weiter, _name_sig(liste[i].get("autor", "")), kurz)
         b = self._bcache.get(ck)
         if b is None:
             b = self._bcache[ck] = self._block(liste[i], links, breite, folge[i], weiter, kurz)
@@ -984,7 +992,7 @@ class ChatOverlay(_Zeiger, QWidget):
 
         def block(i, als_folge):
             weiter = i + 1 < len(liste) and folge[i + 1]
-            ck = (keys[i], _inhalt_sig(liste[i]), als_folge, weiter, autor_farbe(liste[i].get("autor", "")), kurz)
+            ck = (keys[i], _inhalt_sig(liste[i]), als_folge, weiter, _name_sig(liste[i].get("autor", "")), kurz)
             b = self._bcache.get(ck) or self._block(liste[i], links, breite, als_folge, weiter, kurz)
             genutzt[ck] = b
             b["letzter"] = letzter[i]
@@ -1055,7 +1063,7 @@ class ChatOverlay(_Zeiger, QWidget):
             if i < len(liste):
                 weiter = i + 1 < len(liste) and folge[i + 1]
                 for als_folge in (folge[i],):            # (oben abgeschnitten: Namens-Fassung baut _bauen selbst)
-                    ck = (keys[i], _inhalt_sig(liste[i]), als_folge, weiter, autor_farbe(liste[i].get("autor", "")), False)
+                    ck = (keys[i], _inhalt_sig(liste[i]), als_folge, weiter, _name_sig(liste[i].get("autor", "")), False)
                     b = self._bcache.get(ck)
                     if b is None:
                         b = self._bcache[ck] = self._block(liste[i], links, breite, als_folge, weiter, False)
@@ -1163,7 +1171,7 @@ class ChatOverlay(_Zeiger, QWidget):
             wer = n.get("farbe_autor") or (n.get("autor") or "").strip() or autor
             rg = kanal.rang(wer)
             # Rang: Verlauf fast nur in der eigenen Farbe – sie sagt ja, welcher es ist
-            tn = _T(links, y, name, f["name"], farbe, verlauf="FF" + hell(farbe, 0.15).name()[1:] if rg else farbe)
+            tn = _T(links, y, name, f["name"], farbe, verlauf="FF" + hell(farbe, 0.15).name()[1:] if kanal.farb_rang(wer) else farbe)
             teile.append(("t", tn))
             xr = links + tn.breite + 8 * s
             if rg:
