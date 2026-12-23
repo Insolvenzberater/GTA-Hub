@@ -41,8 +41,13 @@ RAENGE = {"B57171": Rang("THUG", 5, 1, "BE7E7E"),
 SEITE = {"pille": 6, "schraeg": 9, "spitz": 10, "banner": 12, "krone": 11, "schwingen": 16}   # Platz links/rechts vom Text
 
 
+GROESSE = 0.84
+DEZENT = 0.75                        # Rahmen, Füllung und Schein treten zurück, die Schrift bleibt voll
+
+
 def groesse(r: Rang) -> float:
-    return 0.86 if r.lv == 5 else 1.0                    # Wunsch 23.12.: „Thug muss am kleinsten sein“
+    """Wunsch 23.12.: Die Namen sind die Hauptsache, das Abzeichen ist nur Info – klein, aber lesbar. Thug am kleinsten."""
+    return GROESSE * (0.95 if r.lv == 5 else 1.0)
 
 
 def seite(r: Rang) -> float:
@@ -151,12 +156,12 @@ def malen(p: QPainter, r: QRectF, rg: Rang, texte, s: float, text_malen) -> None
     p.setBrush(Qt.BrushStyle.NoBrush)
     if stufe >= 5:                                       # weicher Schein nach außen
         for d, a in ((9.0, 16), (6.0, 26), (3.2, 40)):
-            a += 12 * (stufe - 5)
+            a = round((a + 12 * (stufe - 5)) * DEZENT * 0.7)
             p.strokePath(pfad, stift(verlauf(a, a), d * s))
     p.fillPath(pfad, _a("0B1220", {1: 90, 2: 110, 3: 160}.get(stufe, 205)))
     if stufe >= 4:
-        p.fillPath(pfad, verlauf(60, 60 if rg.farbe2 else 35))
-    p.setOpacity({1: 0.45, 2: 0.55, 3: 0.85}.get(stufe, 1.0))
+        p.fillPath(pfad, verlauf(round(60 * DEZENT), round((60 if rg.farbe2 else 35) * DEZENT)))
+    p.setOpacity({1: 0.45, 2: 0.55, 3: 0.85}.get(stufe, 1.0) * DEZENT)
     p.strokePath(pfad, stift(verlauf(255, 255), dick))
     p.restore()
     for x in texte:

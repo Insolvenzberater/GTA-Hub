@@ -1176,7 +1176,7 @@ class ChatOverlay(_Zeiger, QWidget):
             xr = links + tn.breite + 8 * s
             if rg:
                 sr = s * raenge.groesse(rg)
-                fr, fl = gta_schrift(11.5 * sr, "kopf"), gta_schrift(10 * sr, "kopf")
+                fr, fl = gta_schrift(11.5 * sr, "kopf"), gta_schrift(11 * sr, "kopf")
                 fm_r, fm_c = QFontMetricsF(fr), QFontMetricsF(f["chip"])
                 rh = fm_r.height() + 2 * sr
                 rest = QFontMetricsF(f["zeit"]).horizontalAdvance(n.get("zeit") or "") + 16 * s \
