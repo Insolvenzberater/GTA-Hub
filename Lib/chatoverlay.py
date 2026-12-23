@@ -1186,7 +1186,7 @@ class ChatOverlay(_Zeiger, QWidget):
                     rb = raenge.breite(rg, rt, fm_c, s)
                     mitte_n = y - (fn.ascent() - fn.descent()) / 2
                     rr = QRectF(xr, mitte_n - rh / 2, rb, rh)
-                    tx = rr.left() + raenge.text_links(rg, s)
+                    tx = rr.left() + (rb - fm_c.horizontalAdvance(rt)) / 2
                     teile.append(("rang", rr, rg, _T(tx, mitte_n + (fm_c.ascent() - fm_c.descent()) / 2, rt, f["chip"],
                                                      raenge.schrift_farbe(rg))))
                     xr = rr.right() + 8 * s
