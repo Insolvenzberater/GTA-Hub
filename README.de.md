@@ -48,6 +48,8 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 - **Beitreten (F10):** der Hub drückt „Beitreten“ an der neuesten offenen GTA-Einladung in deiner Discord-App und
   bestätigt die Frage in GTA. Discord bleibt im Hintergrund, deine Maus bleibt, wo sie ist. Keine Einladung offen? Dann
   bietet er an, im Chat nach einer zu fragen.
+- **Sitzung voll?** Der Hub lehnt die GTA-Warteschlange ab, wartet, bis weniger als 30 Spieler drin sind, und versucht es
+  dann mit einem Ton neu. Nochmal F10 bricht das Warten ab.
 - **Commenden (F11):** liest die Spielerliste in GTA und schickt den `/commend` für alle in deiner CEO/MC. Wer in Discord anders heißt, lässt sich unter „Feste Namen“ einmal zuordnen.
 - **Du siehst immer, was passiert:** eine kleine Karte über GTA zeigt den aktuellen Schritt und danach das Ergebnis, mit
   Ton.

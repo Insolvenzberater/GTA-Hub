@@ -150,6 +150,8 @@ class Bote(QObject):
     commend_ergebnis = Signal(bool, str, str)   # Commend fertig: (gesendet, Titel, Text) -> Ton + Karte über GTA
     beitreten_ergebnis = Signal(bool, str, str)  # 1.1.5: Beitreten fertig -> Ton + Karte über GTA
     standbild = Signal()             # 1.1.68: Standbild von Discord zeigen/wegnehmen – der Auftrag liegt in StandBild.auftraege
+    platz_wartet = Signal()          # 1.1.103: Sitzung voll, Warteschlange abgelehnt -> Karte mit Ladeschnecke
+    platz_frei = Signal()            # … Platz ist frei -> Ton + neuer Versuch
     einladung_fragen = Signal()      # 1.1.36: Beitreten per Knopf fand keine Einladung -> im Chat fragen?
 
 
@@ -1703,14 +1705,15 @@ class HubFenster(QWidget):
             self._intro_glanz.start()
         for w in self.cr_karte_teile:
             w.setVisible(kanal.an() or karte.an())      # 19.12.: Karte (gtaweb) erst, wenn der Spiegel an ist
-        geht = not crew.laeuft and bool(crew.link())
+        beitritt = crew.laeuft or crew.wartet_auf_platz
+        geht = not beitritt and bool(crew.link())
         nacht = MODERN                                    # 1.1.24: edel wie gewählte Felder, Abbrechen scharf rot
         self.cr_beitreten.edel = nacht and geht
-        self.cr_beitreten.scharf = nacht and crew.laeuft
-        self.cr_beitreten.farbe(("FCA5A5" if crew.laeuft else A.TEXT_HELL) if nacht and (geht or crew.laeuft)
-                                else F.WEISS if geht or crew.laeuft else F.AUS,
-                                F.BTN_STOPP if crew.laeuft else F.BTN_BLAU if geht else F.BG2)
-        self.cr_beitreten.setzen(ue("■  Abbrechen") if crew.laeuft else ue("🎮  Beitreten") if GROESSE == "klein"
+        self.cr_beitreten.scharf = nacht and beitritt
+        self.cr_beitreten.farbe(("FCA5A5" if beitritt else A.TEXT_HELL) if nacht and (geht or beitritt)
+                                else F.WEISS if geht or beitritt else F.AUS,
+                                F.BTN_STOPP if beitritt else F.BTN_BLAU if geht else F.BG2)
+        self.cr_beitreten.setzen(ue("■  Abbrechen") if beitritt else ue("🎮  Beitreten") if GROESSE == "klein"
                                  else ue("🎮  Crew-Lobby beitreten"))
         hat = bool(crew.link())
         liste = crew.kanaele()
@@ -1727,9 +1730,10 @@ class HubFenster(QWidget):
         farbe = {"ok": F.GRUEN, "warn": F.GELB, "fehler": F.ROT}.get(crew.meldung_art, F.GEDIMMT)
         self.cr_meldung.setzen(crew.meldung)
         self.cr_meldung.farbe(farbe)
-        self.cr_status.setzen(ue("● Tritt bei …") if crew.laeuft else ue("● Liest die Spielerliste …")
+        self.cr_status.setzen(ue("● Tritt bei …") if crew.laeuft else ue("● Wartet auf einen Platz …")
+                              if crew.wartet_auf_platz and not crew.commend_laeuft else ue("● Liest die Spielerliste …")
                               if crew.commend_laeuft else ue("● Bereit"))
-        self.cr_status.farbe(F.TUERKIS if crew.laeuft or crew.commend_laeuft else F.GEDIMMT)
+        self.cr_status.farbe(F.TUERKIS if beitritt or crew.commend_laeuft else F.GEDIMMT)
         c_geht = not crew.commend_laeuft and not crew.laeuft
         self.cr_commend.edel = MODERN and c_geht
         self.cr_commend.farbe((A.TEXT_HELL if MODERN else F.WEISS) if c_geht
@@ -2091,6 +2095,10 @@ class HubFenster(QWidget):
         """aus_gta: F10 in GTA. 1.1.36: Kurz nach „Keine Einladung“ heißt F10 „im Chat höflich fragen“."""
         if crew.laeuft:
             crew.abbrechen()
+            return
+        if crew.wartet_auf_platz:                      # 1.1.103: nur aufhören – das nächste F10 fängt neu an
+            crew.platz_abbrechen()
+            self.aktualisieren()
             return
         if aus_gta and crew.frage_offen():
             self.hub.einladung_erfragen()
@@ -4860,6 +4868,9 @@ class Hub(QObject):
         crew.standbild_zeigen, crew.standbild_weg = standbild_haken(self.standbild, self.bote.standbild.emit)
         self.bote.einladung_fragen.connect(self.einladung_fragen_dialog)
         crew.einladung_fragen = self.bote.einladung_fragen.emit
+        self.bote.platz_wartet.connect(self.platz_wartet)
+        self.bote.platz_frei.connect(self.platz_frei)
+        crew.platz_wartet, crew.platz_frei = self.bote.platz_wartet.emit, self.bote.platz_frei.emit
         signale.bote.info = self.bote.info.emit
         signale.bote.meldung = self.bote.meldung.emit
         signale.bote.aktualisieren = self.bote.aktualisieren.emit
@@ -4987,7 +4998,7 @@ class Hub(QObject):
     def update_darf(self) -> bool:
         """Automatisch, sobald nichts läuft (Wunsch 18.12.: auch mit offenem GTA – der Hub startet nur kurz neu)."""
         return not (cashflow.aktiv() or gtastart.laeuft or makros.laeuft or arenagrind.laeuft()
-                    or antisave.aktiv() or gtaeinstellungen.geaendert or crew.laeuft or kanal.sendet
+                    or antisave.aktiv() or gtaeinstellungen.geaendert or crew.laeuft or crew.wartet_auf_platz or kanal.sendet
                     or cashflow.hochfahren or self.chat_eingabe.isVisible())    # 1.1.70: nicht mitten im Tippen (T)
 
     def update_takt(self) -> None:
@@ -5387,7 +5398,7 @@ class Hub(QObject):
     def modul_status(self, key: str) -> tuple:
         """Status-Punkt je Modul in der Navigation: (Text, Farbe, Zeichen)"""
         if key == "crew":
-            if crew.laeuft:
+            if crew.laeuft or crew.wartet_auf_platz:
                 return "", F.TUERKIS, "●"
         elif key == "cashflow":
             if cashflow.status in ("pad_fehler", "kein_gta", "start_fehler"):
@@ -5493,12 +5504,51 @@ class Hub(QObject):
             self.commend_laeuft_zeigen()
         self.fenster.aktualisieren()
 
-    def karte_laden(self, titel: str, text: str, quelle, laeuft) -> None:
+    # --- 1.1.103 (Wunsch 23.12.): Sitzung voll -> Warteschlange abgelehnt, mit Ladeschnecke auf einen Platz warten ------
+    def platz_wartet(self) -> None:
+        if not hasattr(self, "_platz_uhr"):
+            self._platz_uhr = QTimer(self)
+            self._platz_uhr.timeout.connect(self._platz_tick)
+        self._platz_karte()
+        self._platz_uhr.start(500)
+        self.fenster.aktualisieren()
+
+    def _platz_laeuft(self) -> bool:
+        return crew.wartet_auf_platz
+
+    def _platz_karte(self) -> None:
+        self.karte_laden(ue("Sitzung ist voll"), crew.platz_text, lambda: crew.platz_text, self._platz_laeuft, ohne_ende=True)
+
+    def _platz_tick(self) -> None:
+        """Karte nur, solange GTA vorne ist (es kann Minuten dauern); nach einer anderen Karte (Commend …) kommt sie wieder."""
+        if not crew.wartet_auf_platz:
+            self._platz_uhr.stop()
+            self.fenster.aktualisieren()
+            return
+        k = self.commend_karte
+        vorne = winapi.gta_aktiv() or self.chat_eingabe.isVisible()
+        if vorne and not k.isVisible():
+            self._platz_karte()
+        elif not vorne and k.isVisible() and k.ok is None and k._laeuft == self._platz_laeuft:
+            k.weg()
+
+    def platz_frei(self) -> None:
+        """Weniger als 30 Spieler: Ton und neuer Versuch. Tippst du gerade oder läuft ein Skript, fragt crew gleich nochmal."""
+        if not crew.wartet_auf_platz or crew.laeuft or crew.commend_laeuft or kanal.sendet or kanal._commend \
+                or self.chat_eingabe.isVisible() or self.skript_grund():
+            return
+        if crew.beitreten(True, auto=True):
+            protokoll("Crew: Platz ist frei – neuer Versuch")
+            klang.beitreten(True)
+            self.karte_laden(ue("Platz ist frei"), ue("Trete der Lobby bei …"), lambda: crew.meldung, lambda: crew.laeuft)
+        self.fenster.aktualisieren()
+
+    def karte_laden(self, titel: str, text: str, quelle, laeuft, ohne_ende: bool = False) -> None:
         """1.1.5: Karte mit Ladeschnecke oben über GTA (Commenden, Lobby beitreten) – das Ergebnis ersetzt sie."""
         g = winapi.gta_fenster()
         r = winapi.innen_rechteck(g) if g and not winapi.minimiert(g) else None
         if r and r[2] >= 400 and r[3] >= 300:
-            self.commend_karte.laden(r, titel, text, quelle, laeuft)
+            self.commend_karte.laden(r, titel, text, quelle, laeuft, ohne_ende)
 
     def commend_laeuft_zeigen(self) -> None:
         """Wunsch 21.12.: gleich beim Start die Commend-Karte mit Ladeschnecke – das Ergebnis ersetzt sie."""
@@ -5585,7 +5635,7 @@ class Hub(QObject):
         self.fenster.aktualisieren()
 
     def _einladung_tick(self) -> None:
-        if crew.laeuft:                                # inzwischen selbst beigetreten (F10 / Knopf)
+        if crew.laeuft or crew.wartet_auf_platz:       # inzwischen selbst beigetreten (F10 / Knopf)
             self._einladung_uhr.stop()
             return
         if zeit.jetzt() > self._einladung_bis:
@@ -5693,7 +5743,8 @@ class Hub(QObject):
 
     def _neustart_frei(self) -> bool:
         return not (cashflow.aktiv() or gtastart.laeuft or makros.laeuft or arenagrind.laeuft() or antisave.aktiv()
-                    or gtaeinstellungen.geaendert or crew.laeuft or kanal.sendet)
+                    or gtaeinstellungen.geaendert or crew.laeuft or crew.wartet_auf_platz
+                    or kanal.sendet)
 
     def _thema_takt(self) -> None:
         if getattr(self, "_thema_neustart", False) and self._neustart_frei():

@@ -474,6 +474,10 @@ def _ziel_daten(d: dict) -> None:
         ich = d.get("ich") or ich
     _setzen_daten(kanal=d["kanal"], nachrichten=d["nachrichten"][-NACHRICHTEN_MAX:], hinweis="", art="info",
                   anmelden=False, gelesen=zeit.jetzt())
+    if crew.wartet_auf_platz:
+        global _lobby
+        t = _texte()
+        _lobby = (zeit.jetzt(), crew.stand_aus(d["nachrichten"], lambda z: einladung_art(z, t)))
     if neu:
         with _lock:
             daten["stand"] += 1
@@ -1655,6 +1659,19 @@ def letzte_nr() -> int:
     """1.1.36: Kennung der neuesten Nachricht im Spiegel (0 = keine)."""
     with _lock:
         return max((_nr(n) for n in daten["nachrichten"]), default=0)
+
+
+LOBBY_FRISCH = 20000            # ms: ältere Spielerzahlen zählen nicht (Spiegel steht gerade)
+_lobby = (0.0, None)
+
+
+def lobby_stand():
+    """1.1.103: Spielerzahl der neuesten offenen Einladung, wie sie der Spiegel gerade gelesen hat, oder None."""
+    um, stand = _lobby
+    return stand if um and zeit.jetzt() - um <= LOBBY_FRISCH else None
+
+
+crew.lobby_stand = lobby_stand
 
 
 def einladung_neuer_als(nr_ab: int) -> bool:

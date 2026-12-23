@@ -138,6 +138,8 @@ def entscheiden(zeilen) -> tuple:
     if p and re.search(r"are\s+you\s+sure|bist\s+du\s+sicher|another\s+session|andere\s+sitzung", alles, re.I):
         return "join", p
     z = next((z for z in zeilen if BEREIT.search(z[0])), None)
+    if crew.warteschlange_frage(alles):          # 1.1.103: nie in eine GTA-Warteschlange (Wunsch 23.12.)
+        return "schlange", None
     # GTA-Rückfrage nur ohne Lobby-Menü und nur mit „Sitzung/Session“ – Enter in einer Lobby wäre falsch
     if not z and crew.beitritt_frage(alles) and re.search(r"sitzung|session", alles, re.I):
         return "gta_frage", None
@@ -345,6 +347,10 @@ def _lauf() -> None:
                 if _vorne(g):
                     _taste("Enter", 70)
                     _merken(ue("Beitritt in GTA bestätigt"))
+            elif art == "schlange":                   # „Sitzung voll – Warteschlange?“ -> Nein
+                if _vorne(g):
+                    _taste("Escape", 70)
+                    _merken(ue("Sitzung voll – Warteschlange abgelehnt"))
             elif art == "tot":
                 _wiederbeleben(g)
             elif art == "bereit":

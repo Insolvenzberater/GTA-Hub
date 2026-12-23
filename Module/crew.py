@@ -13,6 +13,7 @@ Hub Discord wie du – seit 19.12. nur noch unsichtbar:
 import os
 import re
 import threading
+import time
 
 from Lib import bild, gta, ini, ocr, pfade, winapi, zeit
 from Lib.protokoll import protokoll
@@ -265,13 +266,13 @@ GTA_HOLT = re.compile(r"werden\s+abgerufen|details\s+der\s+gta|retrieving", re.I
 
 def warteschlange_frage(t: str) -> bool:
     """1.1.102 (Bild 23.12.): „Die Sitzung … ist gegenwärtig voll mit Spielern. Willst du einer Warteschlange beitreten?“
-    Nie bei „Warteschlange verlassen?“ oder einer Fehlermeldung."""
-    t = (t or "").lower()
-    if not re.search(r"warteschlange|\bqueue", t) or not re.search(r"beitreten|beizutreten|\bjoin", t):
+    Streng, denn darauf folgt Esc: „voll“ UND die Frage selbst müssen dastehen. Ein Lobby-Menü, in dem irgendwo
+    „Warteschlange“ steht, „Warteschlange verlassen?“ und Fehlermeldungen zählen nicht."""
+    t = re.sub(r"[\s|]+", " ", (t or "").lower())
+    if not re.search(r"\bvoll\b|\bfull\b", t):
         return False
-    if re.search(r"verlassen|\bleave|konnte|could\s+not|unable|fehlgeschlagen|\bfailed|nicht\s+m[öo]glich", t):
-        return False
-    return bool(re.search(r"willst|m[öo]chtest|want\s+to|like\s+to|\?", t))
+    return bool(re.search(r"(willst|m[öo]chtest) du (dich )?(in )?(einer|der|eine|die) warteschlange (beitreten|einreihen)", t)
+                or re.search(r"(want|like) to (join|enter) (a|the) queue", t))
 
 
 def beitritt_frage(t: str) -> bool:
@@ -279,7 +280,7 @@ def beitritt_frage(t: str) -> bool:
     Vorsichtig: Enter nur, wenn „beitreten“, ein Wort zur Sitzung/Einladung UND eine Frage dasteht – und keine
     Fehlermeldung („Die Sitzung, der du beitreten wolltest, ist nicht mehr verfügbar“ hat auch „beitreten“)."""
     if warteschlange_frage(t):
-        return True
+        return False                             # 1.1.103: nie der Warteschlange beitreten (Wunsch 23.12.)
     t = (t or "").lower()
     if not re.search(r"beitreten|beizutreten|\bjoin", t):
         return False
@@ -292,12 +293,12 @@ def beitritt_frage(t: str) -> bool:
 
 def _spaete_frage(t: str) -> bool:
     """Im Hintergrund wird Enter nur bei einer eindeutigen GTA-Frage gedrückt – man spielt vielleicht schon."""
-    return warteschlange_frage(t) or (beitritt_frage(t) and bool(re.search(r"bist\s+du\s+sicher|are\s+you\s+sure", t, re.I)))
+    return beitritt_frage(t) and bool(re.search(r"bist\s+du\s+sicher|are\s+you\s+sure", t, re.I))
 
 
 def gta_fehler(t: str) -> bool:
     """1.1.33: GTA zeigt eine Fehlermeldung zum Beitreten (Sitzung weg, voll, Zeitüberschreitung …)."""
-    return bool(t) and not beitritt_frage(t) and bool(GTA_FEHLER.search(t))
+    return bool(t) and not beitritt_frage(t) and not warteschlange_frage(t) and bool(GTA_FEHLER.search(t))
 
 
 def gta_laedt(t: str) -> bool:
@@ -334,6 +335,23 @@ browser_beitreten = None        # vom Kanal-Spiegel gesetzt: (nachricht_id) -> "
 beitreten_stand = None          # vom Kanal-Spiegel gesetzt: (nachricht_id) -> steht der Knopf noch da? (1.1.65)
 knopf_warten = None             # vom Kanal-Spiegel gesetzt: ([nachricht_id], ms) -> nachricht_id mit Knopf oder "" (1.1.66)
 browser_frisch = lambda: 0.0    # vom Kanal-Spiegel gesetzt: ms, in denen „abgelaufen“ nach dem Start noch falsch sein kann
+# 1.1.103 (Wunsch 23.12.: „bei Warteschlange einfach Nein drücken und solange Ladeschnecke, bis weniger als 30 Personen in
+# der Lobby sind … dann wieder beitreten versuchen … F10 nochmal zum Abbrechen“)
+PLATZ_UNTER = 30                # ab weniger Spielern an der Einladung wird es neu versucht (Discord zählt bis 32)
+PLATZ_TAKT = 1500               # ms: so oft auf die Spielerzahl schauen (der Spiegel liest sie ohnehin laufend)
+PLATZ_SOFORT = 5000             # ms nach dem Ablehnen: frühestens dann, wenn die Zahl zwischendurch 30 oder mehr war
+PLATZ_PAUSEN = (15000, 30000, 60000)   # … sonst (GTA sagt „voll“, Discord zeigt weniger als 30) immer etwas länger
+PLATZ_FEHLVERSUCHE = 3          # so oft darf ein neuer Versuch anders scheitern, dann wird es gemeldet
+PLATZ_GTA_WEG = 10000           # ms ohne GTA-Fenster -> aufhören (sonst würde Discord GTA neu starten)
+PLATZ_DRIN = 20000              # ms: so lange „Beigetreten“ an der Einladung -> du bist schon drin
+SCHLANGE_ESC_MAX = 3
+lobby_stand = None              # vom Kanal-Spiegel gesetzt: () -> (offen/drin, Spieler, höchstens) der neuesten Einladung oder None
+platz_wartet = None             # vom Hub gesetzt: () -> Karte mit Ladeschnecke zeigen
+platz_frei = None               # vom Hub gesetzt: () -> Ton + neuer Versuch (nur, wenn gerade nichts anderes läuft)
+wartet_auf_platz = False
+platz_text = ""                 # zweite Zeile der Karte
+_platz_nr = _ablehnungen = _fehlversuche = 0
+_voll = _auto = False           # dieser Lauf: Warteschlange abgelehnt / vom Hub selbst gestartet
 einladung_fragen = None         # vom Hub gesetzt: () -> Ja/Nein-Frage im Hub (Beitreten per Knopf)
 frage_bis = 0.0                 # bis dahin: F10 = im Chat fragen
 gefragt_um = 0.0                # zuletzt im Chat gefragt
@@ -391,18 +409,136 @@ def abbrechen() -> None:
     _abbruch = True
 
 
-def beitreten(aus_gta: bool = False) -> bool:
+def beitreten(aus_gta: bool = False, auto: bool = False) -> bool:
     """Im Hintergrund starten. False = läuft schon / geht gerade nicht (Grund in meldung).
-    aus_gta: über F10 in GTA (dann heißt „Keine Einladung“: F10 nochmal = im Chat fragen)."""
-    global laeuft, _abbruch, _aus_gta, frage_bis
+    aus_gta: über F10 in GTA (dann heißt „Keine Einladung“: F10 nochmal = im Chat fragen).
+    auto (1.1.103): neuer Versuch, weil in der vollen Lobby ein Platz frei ist."""
+    global laeuft, _abbruch, _aus_gta, frage_bis, wartet_auf_platz, _platz_nr, _ablehnungen, _fehlversuche, _voll, _auto
     with _lock:
         if laeuft:
             return False
+        if auto and not wartet_auf_platz:
+            return False                         # gerade abgebrochen
         laeuft, _abbruch, _aus_gta, frage_bis = True, False, bool(aus_gta), 0.0
+        wartet_auf_platz, _platz_nr, _voll, _auto = False, _platz_nr + 1, False, bool(auto)
+        if not auto:
+            _ablehnungen = _fehlversuche = 0
     ocr.nochmal()
     threading.Thread(target=ocr.starten, daemon=True).start()    # startet, während er die Einladung sucht
     threading.Thread(target=_beitreten, daemon=True, name="Crew-Beitreten").start()
     return True
+
+
+def platz_abbrechen() -> None:
+    """F10 / Knopf, während auf einen Platz gewartet wird: aufhören. Das nächste F10 fängt ganz normal neu an."""
+    global wartet_auf_platz, _platz_nr
+    with _lock:
+        if not wartet_auf_platz:
+            return
+        wartet_auf_platz, _platz_nr = False, _platz_nr + 1
+    _platz_ende(ue("Warten abgebrochen"), ue("F10 startet einen neuen Versuch"), "warn")
+
+
+def _platz_ende(titel: str, text: str, art: str) -> None:
+    _setzen(f"{titel} – {text}", art)
+    if beitreten_rueckmeldung:
+        try:
+            beitreten_rueckmeldung(art == "ok", titel, text)
+        except Exception as e:
+            protokoll(f"Crew: Rückmeldung ging nicht ({e!r})")
+
+
+def _platz_lesen():
+    """(art, spieler, höchstens) der neuesten offenen Einladung oder None. Spiegel zuerst; ist er aus, die Discord-App –
+    aber nur, wenn sie den Crew-Kanal ohnehin gerade zeigt (nichts anfassen)."""
+    try:
+        r = lobby_stand() if lobby_stand is not None else None
+        if r is not None or (chat_an() and lobby_stand is not None):
+            return r
+        h = discord_fenster()
+        if not h or winapi.minimiert(h) or app_leser is None:
+            return None
+        d = _app_lesen(h)
+        return stand_aus(d["nachrichten"], app_art) if d and d.get("kanal_id") == _kid(link()) else None
+    except Exception as e:
+        protokoll(f"Crew: Spielerzahl lesen ging nicht ({e!r})")
+        return None
+
+
+def stand_aus(nachrichten: list, art_von):
+    """Neueste offene (oder schon beigetretene) GTA-Einladung -> (art, spieler, höchstens); ohne Zahl (art, None, None)."""
+    for n in sorted(nachrichten, key=lambda n: int(n["id"]) if str(n["id"]).isdigit() else 0, reverse=True):
+        for z in n.get("text") or ():
+            art = art_von(z)
+            if art in ("beitreten", "drin"):
+                m = re.search(r"(\d+)\s*/\s*(\d+)", z)
+                return (art, int(m.group(1)), int(m.group(2))) if m else (art, None, None)
+    return None
+
+
+def _auf_platz_warten() -> None:
+    """1.1.103: Warteschlange ist abgelehnt -> auf die Spielerzahl der Einladung achten, bis weniger als PLATZ_UNTER drin
+    sind, dann über den Hub (Ton) neu beitreten. Läuft, bis es klappt oder F10 / „Abbrechen“ kommt. Der Hub bleibt
+    solange frei (Chat, Commend …), denn „laeuft“ ist dabei aus."""
+    global wartet_auf_platz, _platz_nr, platz_text, _ablehnungen
+    with _lock:
+        _platz_nr += 1
+        nr, wartet_auf_platz = _platz_nr, True
+        _ablehnungen += 1
+    pause = PLATZ_PAUSEN[min(_ablehnungen, len(PLATZ_PAUSEN)) - 1]
+    platz_text = ue("Warte auf einen Platz – F10 bricht ab")
+    _setzen(ue("Sitzung ist voll – warte, bis weniger als {1} Spieler drin sind", PLATZ_UNTER))
+
+    def fertig(titel: str, text: str, art: str) -> None:
+        global wartet_auf_platz, _platz_nr
+        with _lock:
+            if nr != _platz_nr:
+                return
+            wartet_auf_platz, _platz_nr = False, _platz_nr + 1
+        _platz_ende(titel, text, art)
+
+    def lauf():
+        global platz_text
+        while laeuft and nr == _platz_nr:        # der Beitreten-Lauf räumt noch auf
+            time.sleep(0.02)
+        start = da = zeit.jetzt()
+        drin_seit, war_voll, letzte = 0.0, False, None
+        while nr == _platz_nr:
+            jetzt = zeit.jetzt()
+            if gta.gta_da():
+                da = jetzt
+            elif jetzt - da > PLATZ_GTA_WEG:
+                fertig(ue("Warten beendet"), ue("GTA ist zu"), "warn")
+                return
+            st = _platz_lesen()
+            art, n, hoch = st or ("", None, None)
+            if st != letzte:
+                letzte = st
+                protokoll("Crew: warte auf Platz – " + (f"{n}/{hoch} Spieler" if n is not None else "Spielerzahl nicht zu sehen"))
+            drin_seit = (drin_seit or jetzt) if art == "drin" else 0.0
+            if drin_seit and jetzt - drin_seit >= PLATZ_DRIN:
+                fertig(ue("Schon in der Lobby"), ue("„Beigetreten“ – du bist schon drin"), "ok")
+                return
+            if n is None and jetzt - start < 6000:
+                pass                             # der Spiegel liest gleich
+            elif n is None:
+                platz_text = ue("Spielerzahl nicht zu sehen – F10 bricht ab") if st else ue("Warte auf eine offene Einladung – F10 bricht ab")
+            elif n >= PLATZ_UNTER:
+                war_voll = True
+                platz_text = ue("{1}/{2} Spieler drin – F10 bricht ab", n, hoch)
+            elif jetzt - start < (PLATZ_SOFORT if war_voll else pause):
+                platz_text = ue("{1}/{2} Spieler – gleich neuer Versuch", n, hoch)
+            elif art == "beitreten":
+                platz_text = ue("{1}/{2} Spieler – trete bei …", n, hoch)
+                if platz_frei is not None and nr == _platz_nr:
+                    platz_frei()                 # startet neu oder lässt es (Chat-Eingabe offen, Cashflow …) – dann gleich nochmal
+            zeit.schlafen(PLATZ_TAKT)
+    threading.Thread(target=lauf, daemon=True, name="Crew-Platz").start()
+    if platz_wartet is not None:
+        try:
+            platz_wartet()
+        except Exception as e:
+            protokoll(f"Crew: Warte-Karte ging nicht ({e!r})")
 
 
 def _warte(ms: float) -> bool:
@@ -509,7 +645,7 @@ def _im_browser_beitreten(vorher) -> str:
 
 def _beitreten() -> None:
     """1.1.67 (Wunsch 22.12.): immer über die Discord-App (_in_der_app). Keine offene Einladung -> fragen anbieten."""
-    global laeuft, _ergebnis, _nachsehen_nr, frage_bis
+    global laeuft, _ergebnis, _nachsehen_nr, frage_bis, _fehlversuche
     vorher = winapi.vordergrund()
     _ergebnis = None
     fragen = ""                                  # 1.1.36: "gta" / "hub" = keine Einladung -> fragen anbieten
@@ -519,7 +655,7 @@ def _beitreten() -> None:
             _setzen(ue("Erst den Link zum Discord-Kanal eintragen"), "warn", (ue("Nicht beigetreten"), ue("Erst den Kanal-Link eintragen")))
             return
         r = _in_der_app(vorher)
-        if r in ("beendet", "abgelaufen", "keine") and not _abbruch:
+        if r in ("beendet", "abgelaufen", "keine") and not _abbruch and not _auto:
             if schon_gefragt():
                 _ergebnis = (False, _ergebnis[1], ue("Schon im Chat gefragt – kommt eine, meldet sich der Hub"))
             else:
@@ -527,9 +663,17 @@ def _beitreten() -> None:
     except Exception as e:                       # nie den Hub mitreißen
         _setzen(ue("Fehler: {1}", repr(e)), "fehler", (ue("Nicht beigetreten"), ue("Unerwarteter Fehler – siehe Protokoll")))
     finally:
-        laeuft = False
         erg = _ergebnis or (meldung_art == "ok", ue("Lobby beigetreten") if meldung_art == "ok"
                             else ue("Nicht beigetreten"), meldung)
+        weiter = _voll and not _abbruch
+        if _auto and not _voll and not _abbruch and not erg[0]:      # neuer Versuch ging anders schief: weiter warten
+            _fehlversuche += 1
+            weiter = _fehlversuche < PLATZ_FEHLVERSUCHE
+        if weiter:                               # vor laeuft = False: F10 heißt ohne Lücke „abbrechen“
+            _auf_platz_warten()
+            laeuft = False
+            return
+        laeuft = False
         if fragen == "gta":                      # vor der Karte: sie zeigt den ablaufenden Ring
             frage_bis = zeit.jetzt() + FRAGE_ZEIT
         if beitreten_rueckmeldung:               # Wunsch 21.12.: Ergebnis wie beim Commenden als Karte über GTA
@@ -1012,7 +1156,8 @@ def _aehnlich(a: str, b: str) -> float:
 def _gta_bestaetigen(vorher, discord, wiederholen=None, annahme=None) -> None:
     """Nach dem Klick schnell klären, was GTA macht (1.1.33, Wunsch 21.12.: „nicht 30 s orgeln und nix liefern“):
     · Beitrittsfrage (man ist schon in einer Lobby) -> zweimal erkannt -> Enter -> fertig
-    · „Sitzung voll – einer Warteschlange beitreten?“ -> ebenso Enter; kommt oft erst nach der Ladeanzeige (1.1.102)
+    · „Sitzung voll – einer Warteschlange beitreten?“ -> Nein (Esc) und auf einen Platz warten; kommt oft erst nach der
+      Ladeanzeige (1.1.102/103)
     · Fehlermeldung (Sitzung weg, voll, Zeitüberschreitung …) -> sofort melden
     · Ladeanzeige unten rechts („GTA Online wird betreten“, aus dem Hauptmenü kommt keine Frage) -> sofort „lädt“
       melden und im Hintergrund noch auf eine Fehlermeldung achten (GTA wirft einen sonst still ins Hauptmenü)
@@ -1022,7 +1167,7 @@ def _gta_bestaetigen(vorher, discord, wiederholen=None, annahme=None) -> None:
     global _spaete_enter
     _spaete_enter = 0
     start, treffer, fehler_n, gesehen = zeit.jetzt(), 0, 0, set()
-    erst, veraendert, holt = None, False, False
+    erst, veraendert, holt, voll_n = None, False, False, 0
     while zeit.jetzt() - start < warten:
         if not _warte(GTA_TAKT):
             _setzen(ue("Abgebrochen"), "warn", (ue("Abgebrochen"), ue("Beitreten abgebrochen")))
@@ -1058,7 +1203,12 @@ def _gta_bestaetigen(vorher, discord, wiederholen=None, annahme=None) -> None:
             return
         treffer = treffer + 1 if beitritt_frage(t) else 0
         if treffer >= 2:
-            _enter_in_gta(g, warteschlange_frage(t))
+            _enter_in_gta(g)
+            _nachsehen_starten()                 # 1.1.103: „Sitzung voll – Warteschlange?“ kommt auch danach noch
+            return
+        voll_n = voll_n + 1 if warteschlange_frage(t) else 0
+        if voll_n >= 2:
+            _schlange_ablehnen(g)
             return
         if wiederholen and not holt and zeit.jetzt() - start > UNVERAENDERT_MS:
             protokoll("Crew: GTA zeigt nach dem Klick weder Frage noch Ladeanzeige – Klick kam wohl nicht an, "
@@ -1090,7 +1240,33 @@ def _kurz_text(t: str, n: int = 110) -> str:
     return t[:n].rstrip() + ("…" if len(t) > n else "")
 
 
-def _enter_in_gta(g, schlange: bool = False) -> None:
+def _schlange_ablehnen(g) -> bool:
+    """„Willst du einer Warteschlange beitreten?“ -> Nein (Esc). Nochmal nur, wenn die Frage nachweislich noch dasteht –
+    ein Esc zu viel öffnet das Pausenmenü."""
+    global _voll
+    protokoll("Crew: Sitzung ist voll – lehne die Warteschlange ab")
+    for _ in range(SCHLANGE_ESC_MAX):
+        winapi.aktivieren(g)
+        zeit.schlafen(GTA_VOR_ENTER)
+        if winapi.vordergrund() != g:
+            break
+        winapi.eingaben_sperren(True)
+        try:
+            winapi.taste("Escape", False)
+            zeit.schlafen(65)
+            winapi.taste("Escape", True)
+        finally:
+            winapi.eingaben_sperren(False)
+        zeit.schlafen(1000)
+        if not warteschlange_frage(_gta_text(g)):
+            _voll = True
+            return True
+    _setzen(ue("Sitzung ist voll – die Warteschlange bitte selbst mit Esc ablehnen"), "warn",
+            (ue("Sitzung ist voll"), ue("Warteschlange bitte selbst mit Esc ablehnen")))
+    return False
+
+
+def _enter_in_gta(g) -> None:
     winapi.aktivieren(g)                         # Tasten nimmt GTA nur vorne an
     zeit.schlafen(GTA_VOR_ENTER)
     if winapi.vordergrund() != g:
@@ -1104,11 +1280,6 @@ def _enter_in_gta(g, schlange: bool = False) -> None:
         winapi.taste("Enter", True)
     finally:
         winapi.eingaben_sperren(False)
-    if schlange:
-        _setzen(ue("Die Sitzung ist voll – Warteschlange in GTA bestätigt"), "ok",
-                (ue("In der Warteschlange"), ue("Die Sitzung ist gerade voll")))
-        _nachsehen_starten()                     # wird ein Platz frei, lädt GTA; geht etwas schief, kommt eine Karte
-        return
     _setzen(ue("Beitritt in GTA bestätigt"), "ok", (ue("Lobby beigetreten"), ue("Beitritt in GTA bestätigt")))
     # Wunsch 17.12.: danach in GTA bleiben (nicht zurück zum Hub)
 
@@ -1135,8 +1306,12 @@ def _nachsehen_starten(laedt: bool = False, gta_zu: bool = False) -> None:
         global _spaete_enter
         ganz = ende = zeit.jetzt() + (GTA_NACHSEHEN_START if gta_zu else GTA_NACHSEHEN)
         n, lud, ohne = 0, laedt, 0
-        frage, da = 0, False
+        frage, voll_n, da = 0, 0, False
         gesehen = not gta_zu                     # GTA war zu: erst warten, bis sein Fenster kommt
+        # 1.1.103: Der Beitreten-Lauf ist hier meist noch nicht ganz zu Ende (laeuft) – ohne das Warten hörte das Nachsehen
+        # sofort wieder auf und sah die späte Warteschlangen-Frage nie
+        while laeuft and nr == _nachsehen_nr:
+            time.sleep(0.02)
         while zeit.jetzt() < ende and nr == _nachsehen_nr and not laeuft:
             zeit.schlafen(GTA_NACHSEHEN_TAKT)
             g = winapi.gta_fenster()
@@ -1150,19 +1325,23 @@ def _nachsehen_starten(laedt: bool = False, gta_zu: bool = False) -> None:
             except Exception:
                 return
             frage = frage + 1 if _spaete_frage(t) else 0
-            if frage:                                        # 1.1.102: zweimal gelesen -> Enter, dann ist dieser Lauf fertig
+            if frage:                                        # 1.1.102: zweimal gelesen -> Enter
                 if frage >= 2 and nr == _nachsehen_nr and not laeuft:
                     if _spaete_enter >= SPAETE_ENTER_MAX:
                         return                               # GTA nimmt Enter nicht an: nicht endlos drücken
                     _spaete_enter += 1
                     protokoll("Crew: GTA fragt noch nach: " + _kurz_text(t))
-                    schlange, erste = warteschlange_frage(t), _spaete_enter == 1
-                    _enter_in_gta(g, schlange)
-                    if schlange and erste and meldung_art == "ok" and beitreten_rueckmeldung:
-                        try:
-                            beitreten_rueckmeldung(True, ue("In der Warteschlange"), ue("Die Sitzung ist gerade voll"))
-                        except Exception as e:
-                            protokoll(f"Crew: Rückmeldung ging nicht ({e!r})")
+                    _enter_in_gta(g)
+                    frage = 0                                # weiter achten: danach kann noch „Sitzung voll“ kommen
+                continue
+            voll_n = voll_n + 1 if warteschlange_frage(t) else 0
+            if voll_n:                                       # 1.1.103: Nein, dann warten, bis ein Platz frei ist
+                if voll_n >= 2 and nr == _nachsehen_nr and not laeuft:
+                    if _schlange_ablehnen(g):
+                        if nr == _nachsehen_nr and not laeuft:       # nicht, wenn gerade F10 kam
+                            _auf_platz_warten()
+                    elif beitreten_rueckmeldung:
+                        beitreten_rueckmeldung(False, ue("Sitzung ist voll"), ue("Warteschlange bitte selbst mit Esc ablehnen"))
                     return
                 continue
             if gta_laedt(ecke) or gta_laedt(t):

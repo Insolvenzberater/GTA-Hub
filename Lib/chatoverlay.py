@@ -3129,11 +3129,16 @@ class CommendMeldung(QWidget):
 
     LADEN_MAX = 90000                # ms: so lange dreht die Schnecke höchstens (falls nie ein Ergebnis kommt)
 
-    def laden(self, r, titel: str, text: str, quelle=None, laeuft=None) -> None:
+    def laden(self, r, titel: str, text: str, quelle=None, laeuft=None, ohne_ende: bool = False) -> None:
         """Wunsch 21.12.: während des Commendens dieselbe Karte mit drehender Schnecke – man sieht, dass etwas passiert.
         quelle() liefert laufend die zweite Zeile (was gerade passiert). Das Ergebnis (zeigen) ersetzt sie nahtlos."""
         self._quelle, self._laeuft, self._aus_seit, self._frist = quelle, laeuft, 0.0, 0.0
-        self._karte(r, None, titel, text, self.LADEN_MAX)
+        self._karte(r, None, titel, text, float("inf") if ohne_ende else self.LADEN_MAX)
+
+    def weg(self) -> None:
+        """Sofort weg (GTA ist nicht mehr vorne)."""
+        self._uhr.stop()
+        self.hide()
 
     def zeigen(self, r, ok: bool, titel: str, text: str, frist: float = 0.0) -> None:
         """r = GTA-Innenbereich (x, y, b, h). frist (ms, 1.1.44): so lange gilt ein Angebot („F10 nochmal …“) – die
