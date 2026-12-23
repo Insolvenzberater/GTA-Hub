@@ -12,7 +12,7 @@ import string
 import threading
 import time
 
-from Lib import ini, pfade
+from Lib import dateien, ini, pfade
 
 AUSLASSEN = ("hub-protokoll*.txt", "ocr*.png", "overlay-vorschau.png", "*.tmp", "*.sync-tmp")
 TAKT = 60.0                  # alle 60 s nachsehen, ob sich etwas geändert hat (nur Größe/Zeit, kostet nichts)
@@ -73,7 +73,7 @@ def _kopieren(quelle: str, ziel: str) -> None:
     os.makedirs(os.path.dirname(ziel), exist_ok=True)
     tmp = ziel + ".sync-tmp"
     shutil.copy2(quelle, tmp)
-    os.replace(tmp, ziel)
+    dateien.tauschen(tmp, ziel)
 
 
 def _spiegeln(von: str, nach: str, nur_neuer: bool) -> int:

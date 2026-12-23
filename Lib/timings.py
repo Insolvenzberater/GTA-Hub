@@ -18,7 +18,7 @@ import json
 import os
 import threading
 
-from . import pfade
+from . import dateien, pfade
 
 DATEI = pfade.daten("timings.json")
 SAETZE = ("60", "120")
@@ -254,7 +254,7 @@ def _speichern() -> None:
     tmp = DATEI + ".neu"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(_daten, f, ensure_ascii=False, indent=1)
-    os.replace(tmp, DATEI)
+    dateien.tauschen(tmp, DATEI)
 
 
 def neu_laden() -> None:

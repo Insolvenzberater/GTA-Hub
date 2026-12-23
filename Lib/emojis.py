@@ -8,7 +8,7 @@ import os
 import re
 import threading
 
-from Lib import pfade, zeit
+from Lib import dateien, pfade, zeit
 
 ORDNER = pfade.daten("Smileys")
 MUSTER = re.compile(r":[A-Za-z0-9_~\-]{2,40}:")
@@ -115,7 +115,7 @@ def _json_schreiben(datei: str, d: dict) -> None:
         ziel = os.path.join(ORDNER, datei)
         with open(ziel + ".neu", "w", encoding="utf-8") as f:
             json.dump(d, f, ensure_ascii=False)
-        os.replace(ziel + ".neu", ziel)
+        dateien.tauschen(ziel + ".neu", ziel, 0.3)
     except OSError:
         pass
 

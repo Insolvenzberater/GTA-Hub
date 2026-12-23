@@ -22,7 +22,7 @@ import os
 import re
 import threading
 
-from Lib import bild, eingabe, ini, ocr, pfade, timings, winapi, zeit
+from Lib import bild, dateien, eingabe, ini, ocr, pfade, timings, winapi, zeit
 from Lib.protokoll import protokoll
 from Lib.sprache import ue
 
@@ -69,13 +69,27 @@ def konto() -> str:
         return ""
 
 
+_datei_lock = threading.Lock()   # Seite liest, Scan schreibt – nie im selben Moment
+_zuletzt = {}                    # letzter gelesener/geschriebener Stand, falls die Datei gerade gesperrt ist
+
+
+def _lesen_datei() -> dict:
+    """OSError, wenn die Datei da, aber gerade gesperrt ist – das heißt nicht „keine Garagen“."""
+    global _zuletzt
+    try:
+        with _datei_lock, open(DATEI, encoding="utf-8") as f:
+            d = json.load(f)
+    except (FileNotFoundError, ValueError):
+        return {}
+    _zuletzt = d if isinstance(d, dict) else {}
+    return _zuletzt
+
+
 def _alle() -> dict:
     try:
-        with open(DATEI, encoding="utf-8") as f:
-            d = json.load(f)
-        return d if isinstance(d, dict) else {}
-    except (OSError, ValueError):
-        return {}
+        return _lesen_datei()
+    except OSError:
+        return json.loads(json.dumps(_zuletzt))
 
 
 def laden(name: str = None) -> dict:
@@ -135,13 +149,23 @@ def anzeige() -> dict:
 
 
 def speichern(abbild: dict, name: str = None) -> None:
+    global _zuletzt
     pfade.daten_anlegen()
-    d = _alle()
+    for versuch in range(50):                     # höchstens 1 s
+        try:
+            d = dict(_lesen_datei())
+            break
+        except OSError:                           # nie mit leerem Stand weiter: die anderen Konten wären weg
+            if versuch == 49:
+                raise
+            zeit.schlafen(20)
     d[konto() if name is None else name] = abbild
+    text = json.dumps(d, ensure_ascii=False, indent=1)
     tmp = DATEI + ".neu"
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(d, f, ensure_ascii=False, indent=1)
-    os.replace(tmp, DATEI)
+        f.write(text)
+    dateien.tauschen(tmp, DATEI, sperre=_datei_lock)
+    _zuletzt = json.loads(text)
 
 
 def hoch() -> int:
@@ -706,8 +730,9 @@ def _abgebrochen(text: str) -> None:
     _setzen(ue("Abgebrochen") if abbruch else text, "warn")
 
 
-def _merken(ab: dict, eintrag: dict) -> None:
-    """Eine Garage in die vorbereitete Liste eintragen und gleich speichern (Abbruch: der Rest bleibt wie er war)."""
+def _merken(ab: dict, eintrag: dict) -> bool:
+    """Eine Garage in die vorbereitete Liste eintragen und gleich speichern (Abbruch: der Rest bleibt wie er war).
+    False = nicht gespeichert; der Scan läuft weiter, die nächste Garage speichert alles bisherige mit."""
     nr = eintrag["nr"]
     g = ab["garagen"][nr - 1]
     g.update({k: v for k, v in eintrag.items() if k != "etagen"})
@@ -717,9 +742,14 @@ def _merken(ab: dict, eintrag: dict) -> None:
         g.pop("etagen", None)
     g["gescannt"] = zeit_text()
     ab["zeit"] = zeit_text()
-    speichern(ab)
+    try:
+        speichern(ab)
+    except OSError as e:
+        protokoll(f"Autos: Garage {nr} noch nicht gespeichert ({e!r}) – kommt mit der nächsten")
+        return False
     from Lib import signale
     signale.aktualisieren()
+    return True
 
 
 def _spezial_merken(ab: dict, eintrag: dict) -> None:
@@ -763,8 +793,8 @@ def _scan_ablauf(g) -> None:
         if isinstance(eintrag, str):
             return _abgebrochen(eintrag + (" – " + ue("Garage 1–{1} sind gespeichert", fertig) if fertig else ""))
         _spezial_merken(ab, eintrag)
-        _merken(ab, eintrag)
-        fertig = nr
+        if _merken(ab, eintrag):
+            fertig = nr
         if nr >= n:
             break
         m = _lesen(g) or m
@@ -773,6 +803,8 @@ def _scan_ablauf(g) -> None:
             return _abgebrochen(ue("Runter zur Garage {1} ging nicht", nr + 1) + " – " + ue("Garage 1–{1} sind gespeichert", fertig))
         m, seit = neu, zeit.jetzt()
     _folge("autos.schliessen")
+    if fertig < n:
+        speichern(ab)                             # letzter Versuch; klappt auch der nicht, steht der Fehler da
     voll = [x for x in ab["garagen"] if not x["leer"]]
     _setzen(ue("{1} Garagen eingelesen, {2} mit Autos, {3} Autos", n, len(voll), sum(anzahl_autos(x) for x in voll)), "ok")
 
