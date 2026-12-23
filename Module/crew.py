@@ -23,11 +23,11 @@ DISCORD_EXE = ("discord.exe", "discordptb.exe", "discordcanary.exe")
 LINK_MUSTER = re.compile(r"discord(?:app)?\.com/channels/(\d+|@me)/(\d+)(?:/(\d+))?", re.IGNORECASE)
 
 ZURUECK_NACH = 800        # nach dem Klick: so lange warten, dann Alt+← (zurück zum vorigen Kanal)
-GTA_WARTEN = 8000         # 1.1.33: so lange nach dem Klick auf Frage / Ladeanzeige / Fehler in GTA warten
+GTA_WARTEN = 15000        # 1.1.33/1.1.102: so lange nach dem Klick auf Frage / Ladeanzeige / Fehler in GTA warten
 # 1.1.65 (Wunsch 22.12.): Kam der Klick im versteckten Browser sicher an, klappt es auch in GTA – Discord und GTA sind
 # verbunden. Höchstens 10 s später kommt in GTA die Frage (in einer Sitzung) oder „GTA Online wird betreten“
 # (Hauptmenü); ist GTA zu, kommt gar nichts. Darum zählt der Knopf im Browser: weg = angenommen.
-GTA_WARTEN_BROWSER = 15000   # so lange auf Frage / Ladeanzeige warten, danach zählt „angenommen“
+GTA_WARTEN_BROWSER = 20000   # so lange auf Frage / Ladeanzeige warten, danach zählt „angenommen“
 KNOPF_WARTEN = 30000         # 1.1.66: Einladung da, aber noch kein „Beitreten“ -> so lange in Sicht halten (gemessen: 10–35 s)
 KNOPF_WARTEN_ZU = 15000      # … wenn alle „abgelaufen“ zeigen (stimmt meistens, manchmal kennt Discord den Stand nur noch nicht)
 KNOPF_TAKT = 700             # so oft nachsehen, ob der Knopf weg ist (zweimal hintereinander = angenommen)
@@ -36,6 +36,7 @@ GTA_TAKT = 350            # so oft liest er GTA (ein Lesen dauert selbst ~0,1–
 GTA_NACHSEHEN = 240000    # 1.1.33: nach „lädt“ so lange im Hintergrund auf eine GTA-Fehlermeldung achten
                           # 1.1.37: und darauf, dass die Ladeanzeige weg ist (dann „angekommen“ statt „betritt …“)
 GTA_NACHSEHEN_TAKT = 1500
+GTA_NACH_ANKUNFT = 45000  # 1.1.102: „Sitzung voll – Warteschlange?“ kommt erst, wenn die Ladeanzeige schon weg ist
 GTA_NACHSEHEN_START = 480000   # 1.1.65: GTA war zu – Start bis in die Lobby dauert Minuten
 WARTEN_MAX = 3            # 1.1.66: bei so vielen Einladungen (neueste zuerst) auf den Knopf warten
 VERSUCHE_MAX = 5          # 1.1.28: so viele Einladungen (neueste zuerst) probiert er in der App
@@ -259,10 +260,26 @@ GTA_LAEDT = re.compile(r"wird\s+betreten|betritt\s+gta|joining|beitritt\s+l[äa]
                        r"entering\s+gta|lade\s+gta", re.IGNORECASE)
 
 
+GTA_HOLT = re.compile(r"werden\s+abgerufen|details\s+der\s+gta|retrieving", re.IGNORECASE)   # GTA hat den Klick und arbeitet
+
+
+def warteschlange_frage(t: str) -> bool:
+    """1.1.102 (Bild 23.12.): „Die Sitzung … ist gegenwärtig voll mit Spielern. Willst du einer Warteschlange beitreten?“
+    Nie bei „Warteschlange verlassen?“ oder einer Fehlermeldung."""
+    t = (t or "").lower()
+    if not re.search(r"warteschlange|\bqueue", t) or not re.search(r"beitreten|beizutreten|\bjoin", t):
+        return False
+    if re.search(r"verlassen|\bleave|konnte|could\s+not|unable|fehlgeschlagen|\bfailed|nicht\s+m[öo]glich", t):
+        return False
+    return bool(re.search(r"willst|m[öo]chtest|want\s+to|like\s+to|\?", t))
+
+
 def beitritt_frage(t: str) -> bool:
     """OCR-Text aus GTA -> True, wenn es die Frage „… beitreten?“ nach dem Klick auf die Einladung ist.
     Vorsichtig: Enter nur, wenn „beitreten“, ein Wort zur Sitzung/Einladung UND eine Frage dasteht – und keine
     Fehlermeldung („Die Sitzung, der du beitreten wolltest, ist nicht mehr verfügbar“ hat auch „beitreten“)."""
+    if warteschlange_frage(t):
+        return True
     t = (t or "").lower()
     if not re.search(r"beitreten|beizutreten|\bjoin", t):
         return False
@@ -271,6 +288,11 @@ def beitritt_frage(t: str) -> bool:
     if GTA_FEHLER.search(t):
         return False
     return bool(re.search(r"sicher|willst|m[öo]chtest|are\s+you\s+sure|want\s+to|\?", t))
+
+
+def _spaete_frage(t: str) -> bool:
+    """Im Hintergrund wird Enter nur bei einer eindeutigen GTA-Frage gedrückt – man spielt vielleicht schon."""
+    return warteschlange_frage(t) or (beitritt_frage(t) and bool(re.search(r"bist\s+du\s+sicher|are\s+you\s+sure", t, re.I)))
 
 
 def gta_fehler(t: str) -> bool:
@@ -990,14 +1012,17 @@ def _aehnlich(a: str, b: str) -> float:
 def _gta_bestaetigen(vorher, discord, wiederholen=None, annahme=None) -> None:
     """Nach dem Klick schnell klären, was GTA macht (1.1.33, Wunsch 21.12.: „nicht 30 s orgeln und nix liefern“):
     · Beitrittsfrage (man ist schon in einer Lobby) -> zweimal erkannt -> Enter -> fertig
+    · „Sitzung voll – einer Warteschlange beitreten?“ -> ebenso Enter; kommt oft erst nach der Ladeanzeige (1.1.102)
     · Fehlermeldung (Sitzung weg, voll, Zeitüberschreitung …) -> sofort melden
     · Ladeanzeige unten rechts („GTA Online wird betreten“, aus dem Hauptmenü kommt keine Frage) -> sofort „lädt“
       melden und im Hintergrund noch auf eine Fehlermeldung achten (GTA wirft einen sonst still ins Hauptmenü)
     · nichts davon nach UNVERAENDERT_MS -> einmal neu klicken; danach nach GTA_WARTEN ehrlich melden.
     annahme (1.1.65) = Beitritt im versteckten Browser: Der Knopf dort sagt, ob der Klick ankam."""
     warten = GTA_WARTEN_BROWSER if annahme else GTA_WARTEN
+    global _spaete_enter
+    _spaete_enter = 0
     start, treffer, fehler_n, gesehen = zeit.jetzt(), 0, 0, set()
-    erst, veraendert = None, False
+    erst, veraendert, holt = None, False, False
     while zeit.jetzt() - start < warten:
         if not _warte(GTA_TAKT):
             _setzen(ue("Abgebrochen"), "warn", (ue("Abgebrochen"), ue("Beitreten abgebrochen")))
@@ -1020,6 +1045,7 @@ def _gta_bestaetigen(vorher, discord, wiederholen=None, annahme=None) -> None:
         if kurz and kurz not in gesehen and len(gesehen) < 12:     # fürs Protokoll: was GTA gerade zeigt
             gesehen.add(kurz)
             protokoll("Crew: GTA zeigt: " + kurz)
+        holt = holt or bool(GTA_HOLT.search(alles))
         fehler_n = fehler_n + 1 if gta_fehler(t) else 0
         if fehler_n >= 2:
             _setzen(ue("GTA meldet einen Fehler: {1}", _kurz_text(t)), "fehler",
@@ -1032,15 +1058,15 @@ def _gta_bestaetigen(vorher, discord, wiederholen=None, annahme=None) -> None:
             return
         treffer = treffer + 1 if beitritt_frage(t) else 0
         if treffer >= 2:
-            _enter_in_gta(g)
+            _enter_in_gta(g, warteschlange_frage(t))
             return
-        if wiederholen and zeit.jetzt() - start > UNVERAENDERT_MS:
+        if wiederholen and not holt and zeit.jetzt() - start > UNVERAENDERT_MS:
             protokoll("Crew: GTA zeigt nach dem Klick weder Frage noch Ladeanzeige – Klick kam wohl nicht an, "
                       "versuche es noch einmal")
             _setzen(ue("Klick kam nicht an – versuche es noch einmal …"))
             wiederholen()
             return
-    if annahme and annahme.ok and ocr.geht():    # Klick sicher angekommen -> klappt auch in GTA
+    if ((annahme and annahme.ok) or holt) and ocr.geht():    # Klick sicher angekommen -> klappt auch in GTA
         _setzen(ue("Einladung angenommen – GTA betritt die Lobby"), "ok",
                 (ue("Einladung angenommen"), ue("GTA betritt die Crew-Lobby")))
         _nachsehen_starten()
@@ -1064,7 +1090,7 @@ def _kurz_text(t: str, n: int = 110) -> str:
     return t[:n].rstrip() + ("…" if len(t) > n else "")
 
 
-def _enter_in_gta(g) -> None:
+def _enter_in_gta(g, schlange: bool = False) -> None:
     winapi.aktivieren(g)                         # Tasten nimmt GTA nur vorne an
     zeit.schlafen(GTA_VOR_ENTER)
     if winapi.vordergrund() != g:
@@ -1078,11 +1104,18 @@ def _enter_in_gta(g) -> None:
         winapi.taste("Enter", True)
     finally:
         winapi.eingaben_sperren(False)
+    if schlange:
+        _setzen(ue("Die Sitzung ist voll – Warteschlange in GTA bestätigt"), "ok",
+                (ue("In der Warteschlange"), ue("Die Sitzung ist gerade voll")))
+        _nachsehen_starten()                     # wird ein Platz frei, lädt GTA; geht etwas schief, kommt eine Karte
+        return
     _setzen(ue("Beitritt in GTA bestätigt"), "ok", (ue("Lobby beigetreten"), ue("Beitritt in GTA bestätigt")))
     # Wunsch 17.12.: danach in GTA bleiben (nicht zurück zum Hub)
 
 
 _nachsehen_nr = 0
+SPAETE_ENTER_MAX = 3
+_spaete_enter = 0
 
 
 def _nachsehen_starten(laedt: bool = False, gta_zu: bool = False) -> None:
@@ -1099,7 +1132,10 @@ def _nachsehen_starten(laedt: bool = False, gta_zu: bool = False) -> None:
             _setzen(text, "ok")
 
     def lauf():
-        ende, n, lud, ohne = zeit.jetzt() + (GTA_NACHSEHEN_START if gta_zu else GTA_NACHSEHEN), 0, laedt, 0
+        global _spaete_enter
+        ganz = ende = zeit.jetzt() + (GTA_NACHSEHEN_START if gta_zu else GTA_NACHSEHEN)
+        n, lud, ohne = 0, laedt, 0
+        frage, da = 0, False
         gesehen = not gta_zu                     # GTA war zu: erst warten, bis sein Fenster kommt
         while zeit.jetzt() < ende and nr == _nachsehen_nr and not laeuft:
             zeit.schlafen(GTA_NACHSEHEN_TAKT)
@@ -1113,15 +1149,32 @@ def _nachsehen_starten(laedt: bool = False, gta_zu: bool = False) -> None:
                 t, ecke = _gta_text(g, ecke=True)
             except Exception:
                 return
+            frage = frage + 1 if _spaete_frage(t) else 0
+            if frage:                                        # 1.1.102: zweimal gelesen -> Enter, dann ist dieser Lauf fertig
+                if frage >= 2 and nr == _nachsehen_nr and not laeuft:
+                    if _spaete_enter >= SPAETE_ENTER_MAX:
+                        return                               # GTA nimmt Enter nicht an: nicht endlos drücken
+                    _spaete_enter += 1
+                    protokoll("Crew: GTA fragt noch nach: " + _kurz_text(t))
+                    schlange, erste = warteschlange_frage(t), _spaete_enter == 1
+                    _enter_in_gta(g, schlange)
+                    if schlange and erste and meldung_art == "ok" and beitreten_rueckmeldung:
+                        try:
+                            beitreten_rueckmeldung(True, ue("In der Warteschlange"), ue("Die Sitzung ist gerade voll"))
+                        except Exception as e:
+                            protokoll(f"Crew: Rückmeldung ging nicht ({e!r})")
+                    return
+                continue
             if gta_laedt(ecke) or gta_laedt(t):
-                lud, ohne = True, 0
+                lud, ohne, da, ende = True, 0, False, ganz
             elif lud:
                 ohne += 1
                 if ohne >= 2 and not gta_fehler(t):          # zweimal hintereinander keine Ladeanzeige: drin
                     protokoll("Crew: Ladeanzeige ist weg – in der Lobby angekommen")
                     angekommen(ue("In der Crew-Lobby angekommen"))
-                    return
-            n = n + 1 if gta_fehler(t) else 0
+                    lud, da = False, True                    # noch kurz auf die Warteschlangen-Frage achten
+                    ende = min(ende, zeit.jetzt() + GTA_NACH_ANKUNFT)
+            n = n + 1 if gta_fehler(t) and not da else 0     # angekommen: „fehlgeschlagen“ gehört dann zum Spiel
             if n >= 2 and nr == _nachsehen_nr and not laeuft:
                 _setzen(ue("GTA meldet beim Laden einen Fehler: {1}", _kurz_text(t)), "fehler")
                 if beitreten_rueckmeldung:
@@ -1130,7 +1183,7 @@ def _nachsehen_starten(laedt: bool = False, gta_zu: bool = False) -> None:
                     except Exception as e:
                         protokoll(f"Crew: Rückmeldung ging nicht ({e!r})")
                 return
-        if zeit.jetzt() >= ende:                             # lange nichts Auffälliges: „betritt …“ nicht ewig stehen lassen
+        if zeit.jetzt() >= ende and not da:                  # lange nichts Auffälliges: „betritt …“ nicht ewig stehen lassen
             angekommen(ue("Lobby beigetreten"))
     threading.Thread(target=lauf, daemon=True, name="Crew-Nachsehen").start()
 

@@ -1826,6 +1826,9 @@ EN.update({
     'Für Leute, die in Discord anders heißen als in GTA': 'For people whose Discord name differs from their GTA name',
     'Zuordnen …': 'Assign …',
     '{1} wurde in Discord nicht gefunden – hier den Namen dort eintragen': '{1} was not found in Discord – enter their name there here',
+    'Die Sitzung ist voll – Warteschlange in GTA bestätigt': 'The session is full – confirmed the queue in GTA',
+    'In der Warteschlange': 'In the queue',
+    'Die Sitzung ist gerade voll': 'The session is full right now',
     'Schon gefragt': 'Already asked',
     'In der Crew-Lobby angekommen': 'Arrived in the crew lobby',
 })
