@@ -95,7 +95,7 @@ def autor_farbe(name: str) -> str:
     """Discord-Rollenfarbe (wenn bekannt, aufgehellt) – sonst fest eine GTA-HUD-Farbe je Name."""
     r = kanal.rang(name)
     if r:                                               # 1.1.88: Farbe = Rang in der Crew -> so genau wie in Discord
-        return r[2]
+        return r.farbe
     f = kanal.farbe(name)
     if f:
         return lesbar(f)
@@ -1168,16 +1168,18 @@ class ChatOverlay(_Zeiger, QWidget):
             xr = links + tn.breite + 8 * s
             if rg:
                 fm_c = QFontMetricsF(f["chip"])
-                rb, rh = raenge.breite(rg, fm_c, s), fm_c.height() + 2 * s
+                rh = fm_c.height() + 2 * s
                 rest = QFontMetricsF(f["zeit"]).horizontalAdvance(n.get("zeit") or "") + 16 * s \
                     + (fm_c.horizontalAdvance(ue("SUCHT HILFE")) + 12 * s if gesuch else 0)
-                if xr + rb + rest <= links + breite:     # wird es eng, haben Uhrzeit und „SUCHT HILFE“ Vorrang
+                # wird es eng, haben Uhrzeit und „SUCHT HILFE“ Vorrang: erst der kurze Name, dann gar keiner
+                rt = next((x for x in (rg.name, rg.kurz)
+                           if xr + raenge.breite(rg, x, fm_c, s) + rest <= links + breite), "")
+                if rt:
+                    rb = raenge.breite(rg, rt, fm_c, s)
                     mitte_n = y - (fn.ascent() - fn.descent()) / 2
                     rr = QRectF(xr, mitte_n - rh / 2, rb, rh)
-                    tx = rr.left() + (rb - fm_c.horizontalAdvance(rg[0])) / 2
-                    if raenge.sterne(rg[1]) == 1:        # Stern nur links: Text entsprechend weiter rechts
-                        tx = rr.right() - 6 * s - fm_c.horizontalAdvance(rg[0])
-                    teile.append(("rang", rr, rg, _T(tx, mitte_n + (fm_c.ascent() - fm_c.descent()) / 2, rg[0], f["chip"],
+                    tx = rr.left() + (rb - fm_c.horizontalAdvance(rt)) / 2
+                    teile.append(("rang", rr, rg, _T(tx, mitte_n + (fm_c.ascent() - fm_c.descent()) / 2, rt, f["chip"],
                                                      raenge.schrift_farbe(rg))))
                     xr = rr.right() + 8 * s
             if n.get("zeit"):

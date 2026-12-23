@@ -1,27 +1,43 @@
 """Ränge der Crew im Chat-Overlay (1.1.88, Wunsch 23.12.: „die Farben signalisieren Level – je höher, desto krasser“).
 
 Discord zeigt den Level-Rang nur als Namensfarbe. Der Hub liest diese Farbe exakt, also lässt sich der Rang daraus
-ablesen. Keine Zahlen: angezeigt wird nur die grobe Stufe. Wer eine eigene Farbe trägt (Booster …), bekommt kein
-Abzeichen – raten wäre schlimmer als nichts."""
-import math
+ablesen. Keine Zahlen, nur der Name der Rolle. Wer eine eigene Farbe trägt (Booster …), bekommt kein Abzeichen –
+raten wäre schlimmer als nichts. 1.1.90: jeder Rang hat eine Pille, ab Public Enemy eine eigene Form."""
+from typing import NamedTuple
 
-from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QLinearGradient, QPainter, QPainterPath, QPen
 
 SERVER = "673720693208383489"        # nur hier bedeuten die Farben diese Ränge
 NAH = 6                              # so weit darf jeder Farbkanal abweichen
 
-# Farbe in Discord -> (Name im Abzeichen, Stufe 1 … 6, Farbe im Overlay, zweite Farbe für den Verlauf ab Stufe 5)
-RAENGE = {"B57171": ("THUG", 1, "BE7E7E", ""), "A8356D": ("HUSTLER", 2, "CA4083", ""),
-          "35B29A": ("SOLDIER", 2, "3ABFA6", ""), "D5DE84": ("TRIGGER", 3, "D5DE84", ""),
-          "228DFA": ("ENFORCER", 3, "3E9DFF", ""), "00FFD6": ("FIXER", 3, "00FFD6", ""),
-          "00FF20": ("ENEMY", 4, "22F53E", ""), "E91E63": ("ENEMY", 4, "F5336F", ""),
-          "A5BE7F": ("CALLER", 4, "B2CC8B", ""), "FF00A0": ("BOSS", 5, "FF2BB0", "B44DFF"),
-          "FFA000": ("KINGPIN", 5, "FFA31A", "FF4D2E"), "FFFA00": ("WANTED", 6, "FFF43A", "FF3B3B")}
+
+class Rang(NamedTuple):
+    name: str                        # wie in Discord
+    kurz: str                        # wenn der volle Name nicht mehr in die Zeile passt
+    stufe: int                       # 1 … 6: wie auffällig
+    farbe: str                       # im Overlay
+    farbe2: str = ""                 # zweite Farbe für den Verlauf ab Stufe 5
+    form: str = "pille"
+
+
+RAENGE = {"B57171": Rang("THUG", "THUG", 1, "BE7E7E"),
+          "A8356D": Rang("HUSTLER", "HUSTLER", 2, "CA4083"),
+          "35B29A": Rang("SOLDIER", "SOLDIER", 2, "3ABFA6"),
+          "D5DE84": Rang("TRIGGER", "TRIGGER", 3, "D5DE84"),
+          "228DFA": Rang("ENFORCER", "ENFORCER", 3, "3E9DFF"),
+          "00FFD6": Rang("FACILITATOR", "FACILITATOR", 3, "00FFD6"),
+          "00FF20": Rang("PUBLIC ENEMY", "ENEMY", 4, "22F53E", form="schraeg"),
+          "E91E63": Rang("PUBIC ENEMY", "ENEMY", 4, "F5336F", form="schraeg"),
+          "A5BE7F": Rang("SHOT CALLER", "CALLER", 4, "B2CC8B", form="spitz"),
+          "FF00A0": Rang("STREET BOSS", "BOSS", 5, "FF2BB0", "B44DFF", "banner"),
+          "FFA000": Rang("KINGPIN", "KINGPIN", 5, "FFA31A", "FF4D2E", "krone"),
+          "FFFA00": Rang("FIB MOST WANTED", "WANTED", 6, "FFF43A", "FF3B3B", "schwingen")}
+SEITE = {"pille": 6, "schraeg": 9, "spitz": 10, "banner": 12, "krone": 11, "schwingen": 16}   # Platz links/rechts vom Text
 
 
 def rang(farbe: str):
-    """"RRGGBB" aus Discord -> (Name, Stufe, Farbe, zweite Farbe) oder None."""
+    """"RRGGBB" aus Discord -> Rang oder None."""
     if len(farbe or "") != 6:
         return None
     if farbe.upper() in RAENGE:
@@ -33,30 +49,49 @@ def rang(farbe: str):
     return None
 
 
-def sterne(stufe: int) -> int:
-    return {5: 1, 6: 2}.get(stufe, 0)
-
-
-def schrift_farbe(r) -> str:
+def schrift_farbe(r: Rang) -> str:
     """Im Abzeichen ab Stufe 5 fast weiß mit einem Hauch der Rangfarbe – sonst geht die Schrift im Schein unter."""
-    if r[1] < 5:
-        return r[2]
-    c = QColor("#" + r[2])
+    if r.stufe < 5:
+        return r.farbe
+    c = QColor("#" + r.farbe)
     return "".join(f"{round(k + (255 - k) * 0.72):02X}" for k in (c.red(), c.green(), c.blue()))
 
 
-def breite(r, fm, s: float) -> float:
-    rand = 0 if r[1] == 1 else 12 * s
-    return fm.horizontalAdvance(r[0]) + rand + sterne(r[1]) * (fm.ascent() * 0.82 + 3 * s)
+def breite(r: Rang, text: str, fm, s: float) -> float:
+    return fm.horizontalAdvance(text) + 2 * SEITE[r.form] * s
 
 
-def _stern(x: float, y: float, rad: float) -> QPainterPath:
+def _vieleck(punkte) -> QPainterPath:
     p = QPainterPath()
-    for i in range(10):
-        w, q = -math.pi / 2 + i * math.pi / 5, rad if i % 2 == 0 else rad * 0.44
-        pt = QPointF(x + q * math.cos(w), y + q * math.sin(w))
-        p.moveTo(pt) if i == 0 else p.lineTo(pt)
+    for i, (x, y) in enumerate(punkte):
+        p.lineTo(x, y) if i else p.moveTo(x, y)
     p.closeSubpath()
+    return p
+
+
+def umriss(form: str, r: QRectF, s: float) -> QPainterPath:
+    l, o, re, u, m, h = r.left(), r.top(), r.right(), r.bottom(), r.center().y(), r.height()
+    if form == "schraeg":                                # Fahndungsschild: schräg gestellt
+        d = 5 * s
+        return _vieleck(((l + d, o), (re, o), (re - d, u), (l, u)))
+    if form == "spitz":                                  # beide Enden laufen spitz zu
+        d = 6 * s
+        return _vieleck(((l + d, o), (re - d, o), (re, m), (re - d, u), (l + d, u), (l, m)))
+    if form == "banner":                                 # Banner mit eingeschnittenen Enden
+        d = 6 * s
+        return _vieleck(((l, o), (re, o), (re - d, m), (re, u), (l, u), (l + d, m)))
+    if form == "krone":                                  # Krone: außen zwei Spitzen, in der Mitte die höchste
+        z, c, b = h * 0.34, r.center().x(), 7 * s
+        return _vieleck(((l, o - z * 0.8), (l + 7 * s, o + h * 0.06), (c - b, o + h * 0.06), (c, o - z),
+                         (c + b, o + h * 0.06), (re - 7 * s, o + h * 0.06), (re, o - z * 0.8),
+                         (re - 3.5 * s, u), (l + 3.5 * s, u)))
+    if form == "schwingen":                              # Enden wie Schwingen: drei Federn, oben die längste
+        x = [(0, 0.0), (5.5, 0.30), (3.5, 0.34), (8, 0.62), (6.5, 0.66), (11, 1.0)]
+        links = [(l + a * s, o + b * h) for a, b in x]
+        rechts = [(re - a * s, o + b * h) for a, b in x]
+        return _vieleck(rechts + links[::-1])
+    p = QPainterPath()
+    p.addRoundedRect(r, h / 2, h / 2)
     return p
 
 
@@ -66,46 +101,33 @@ def _a(f: str, a: int) -> QColor:
     return c
 
 
-def malen(p: QPainter, r: QRectF, rg, text, s: float, text_malen) -> None:
-    """text = fertiges Stück Text (schon an seiner Stelle). Stufe 1 nur farbige Schrift, 2 zarter Rand, 3 klarer
-    Rand, 4 satter Rand mit Füllung, 5/6 Verlaufsrahmen, Schein und Sterne."""
-    name, stufe, f1, f2 = rg
-    rund = r.height() / 2
-    p.save()
-    if stufe >= 2:
+def malen(p: QPainter, r: QRectF, rg: Rang, text, s: float, text_malen) -> None:
+    """text = fertiges Stück Text (schon an seiner Stelle). Stufe 1–3 immer klarerer Rand, 4 satter Rand mit Füllung,
+    5/6 Verlauf mit Schein."""
+    f1, f2, stufe = rg.farbe, rg.farbe2 or rg.farbe, rg.stufe
+
+    def verlauf(a1: int, a2: int) -> QBrush:
         g = QLinearGradient(r.left(), 0, r.right(), 0)
-        g.setColorAt(0, _a(f1, 255))
-        g.setColorAt(1, _a(f2 or f1, 255))
-        if stufe >= 5:                                   # weicher Schein nach außen
-            p.setPen(Qt.PenStyle.NoPen)
-            for d, a in ((4.5, 16), (3.0, 26), (1.6, 40)):
-                sg = QLinearGradient(r.left(), 0, r.right(), 0)
-                sg.setColorAt(0, _a(f1, a + 12 * (stufe - 5)))
-                sg.setColorAt(1, _a(f2, a + 12 * (stufe - 5)))
-                p.setBrush(QBrush(sg))
-                p.drawRoundedRect(r.adjusted(-d * s, -d * s, d * s, d * s), rund + d * s, rund + d * s)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(_a("0B1220", {2: 110, 3: 160}.get(stufe, 205)))
-        p.drawRoundedRect(r, rund, rund)
-        if stufe >= 4:
-            fg = QLinearGradient(r.left(), 0, r.right(), 0)
-            fg.setColorAt(0, _a(f1, 60))
-            fg.setColorAt(1, _a(f2 or f1, 60 if f2 else 35))
-            p.setBrush(QBrush(fg))
-            p.drawRoundedRect(r, rund, rund)
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        p.setOpacity({2: 0.55, 3: 0.85}.get(stufe, 1.0))
-        dick = {2: 1.0, 3: 1.1, 4: 1.3, 5: 1.6, 6: 1.8}[stufe] * s
-        p.setPen(QPen(QBrush(g), dick))
-        p.drawRoundedRect(r.adjusted(dick / 2, dick / 2, -dick / 2, -dick / 2), rund, rund)
-        p.setOpacity(1.0)
-    n = sterne(stufe)
-    if n:
-        rad = r.height() * 0.29
-        for i in range(n):
-            x = r.left() + 6 * s + rad if i == 0 else r.right() - 6 * s - rad
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(_a(f1 if i == 0 else f2, 255))
-            p.drawPath(_stern(x, r.center().y() + rad * 0.06, rad))
+        g.setColorAt(0, _a(f1, a1))
+        g.setColorAt(1, _a(f2, a2))
+        return QBrush(g)
+
+    def stift(pinsel: QBrush, dick: float) -> QPen:
+        st = QPen(pinsel, dick)
+        st.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        return st
+    p.save()
+    dick = {1: 1.0, 2: 1.0, 3: 1.1, 4: 1.3, 5: 1.5, 6: 1.7}[stufe] * s
+    pfad = umriss(rg.form, r.adjusted(dick / 2, dick / 2, -dick / 2, -dick / 2), s)
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    if stufe >= 5:                                       # weicher Schein nach außen
+        for d, a in ((9.0, 16), (6.0, 26), (3.2, 40)):
+            a += 12 * (stufe - 5)
+            p.strokePath(pfad, stift(verlauf(a, a), d * s))
+    p.fillPath(pfad, _a("0B1220", {1: 90, 2: 110, 3: 160}.get(stufe, 205)))
+    if stufe >= 4:
+        p.fillPath(pfad, verlauf(60, 60 if rg.farbe2 else 35))
+    p.setOpacity({1: 0.45, 2: 0.55, 3: 0.85}.get(stufe, 1.0))
+    p.strokePath(pfad, stift(verlauf(255, 255), dick))
     p.restore()
     text_malen(p, text, s, 0.75)
