@@ -54,6 +54,7 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 - **Helfer-Gesuche fallen auf:** „LF3 coke“ oder „can we sell acid lab?“ bekommen einen bernsteinfarbenen Chip „SUCHT
   HILFE“ und einen eigenen Ton; Antworten an dich sind ebenfalls markiert.
 - **Bilder und Server-Smileys** erscheinen direkt im Chat.
+- **Server-Smileys verschicken:** auf das Gesicht im Eingabefeld klicken oder `:kek` tippen und Tab drücken.
 
 <details>
 <summary><b>Mehr zu Chat, Tönen und Karte</b></summary>

@@ -1133,6 +1133,7 @@ def _commend_los(namen: list) -> None:
     _commend, sendet = True, True
     _setzen_daten(hinweis=ue("📣 Commend wird gesendet …"), art="info")
     getippt, gewaehlt, fehlt = False, [], []
+    _probe_beenden()
     try:
         # 1. Der Spiegel steht schon im Crew-Kanal – nur prüfen
         with _leser_lock:
@@ -1594,9 +1595,108 @@ def _sperren_an() -> None:
     _gesperrt = True
 
 
+# --- 1.1.84: Welche Smileys kommen in der Crew als Bild an? ----------------------------------------------------------
+_probe = threading.Lock()    # gehalten, solange Discords Smiley-Auswahl im unsichtbaren Browser offen ist
+_probe_stopp = False
+
+
+def _ohne_leer(t) -> str:
+    return re.sub(r"[\s\u200b\u2060\ufeff]+", "", t or "")
+
+
+def _server() -> str:
+    m = re.search(r"/channels/(\d+)/", webkanal.url(crew.link()) or "")
+    return m.group(1) if m else ""
+
+
+def _feld_klick(h, r, p, ms: int) -> None:
+    """In den unsichtbaren Browser klicken, ohne dass sein Fenster dabei nach vorne kommt – das würde die offene
+    T-Eingabe schließen."""
+    stil = winapi.ex_style(h)
+    winapi.ex_style_setzen(h, stil | 0x08000000)     # WS_EX_NOACTIVATE
+    try:
+        winapi.klick_senden(r, *p)
+        zeit.schlafen(ms)
+    finally:
+        winapi.ex_style_setzen(h, stil)
+
+
+def smileys_pruefen() -> None:
+    """Im Hintergrund, sobald du die Smiley-Auswahl öffnest: in Discords eigener Auswahl (unsichtbarer Browser)
+    nachlesen, welche Smileys zum Server der Crew gehören. Getippt oder verschickt wird dabei nichts."""
+    threading.Thread(target=emojis.animierte_holen, daemon=True, name="Smileys-Animiert").start()
+    if not (an() and quelle() == "browser") or sendet or crew.laeuft or _probe.locked() \
+            or not emojis.sendbar_offen(_server()):
+        return
+    threading.Thread(target=_smileys_pruefen_los, daemon=True, name="Smileys-Liste").start()
+
+
+def nachlesen_vorne(h) -> bool:
+    """Hat sich gerade nur der unsichtbare Browser beim Nachlesen vorgedrängelt? (T soll dann offen bleiben)"""
+    return _probe.locked() and bool(h) and h == webkanal.fenster()
+
+
+def _probe_halt() -> bool:
+    return _probe_stopp or sendet or _commend or _beitritt or crew.laeuft or webkanal.gezeigt
+
+
+def _probe_beenden() -> None:
+    """Vor dem Senden: Discords Auswahl erst wieder zu."""
+    global _probe_stopp
+    _probe_stopp = True
+    if _probe.acquire(timeout=4):
+        _probe.release()
+
+
+def _smileys_pruefen_los() -> None:
+    global _probe_stopp
+    if not _probe.acquire(blocking=False):
+        return
+    try:
+        _probe_stopp = False
+        h, server = webkanal.fenster(), _server()
+        if not h or not server or _probe_halt():
+            return
+        r = winapi.kind_fenster(h, "Chrome_RenderWidgetHostHWND") or h
+        with _leser_lock:                            # der Spiegel liest solange nicht (die Auswahl verdeckt den Chat)
+            d = _leser.lesen(h, crew.KNOPF_ARTEN, _texte(), 5)
+            if not d or d["kanal_id"] != webkanal.kanal_id(crew.link()):
+                return
+            stil, vorne, fertig = winapi.ex_style(h), winapi.vordergrund(), threading.Event()
+
+            def hinten_halten():
+                """Discord setzt den Fokus selbst ins Suchfeld der Auswahl – sofort zurück an das Fenster von vorher."""
+                while not fertig.wait(0.01):
+                    if vorne and vorne != h and winapi.vordergrund() == h:
+                        winapi.aktivieren(vorne)
+            winapi.ex_style_setzen(h, stil | 0x08000000)     # WS_EX_NOACTIVATE
+            winapi.vordergrund_sperren(True)
+            threading.Thread(target=hinten_halten, daemon=True).start()
+            try:
+                namen = _leser.server_smileys(lambda q: winapi.klick_senden(r, *q),
+                                              lambda q, n: winapi.rad_senden(r, *q, n),
+                                              lambda: winapi.taste_senden(r, 0x1B), _probe_halt)
+                zeit.schlafen(150)
+            finally:
+                fertig.set()
+                winapi.vordergrund_sperren(False)
+                winapi.ex_style_setzen(h, stil)
+        if namen:
+            alle = emojis.sendbar_offen("")
+            emojis.sendbar_merken({n: n in namen for n in alle}, server)
+            protokoll(f"Smileys: {sum(n in namen for n in alle)} von {len(alle)} gesammelten gehören zum Crew-Server")
+        elif not _probe_halt():
+            protokoll("Smileys: Discords Smiley-Liste war nicht lesbar")
+    except Exception as e:
+        protokoll(f"Smileys: Discords Smiley-Liste lesen ging nicht: {e!r}")
+    finally:
+        _probe.release()
+
+
 def _senden(text: str, zurueck: int, antwort: dict | None = None, vorher=None) -> None:
     global sendet, _gesperrt
     _gesperrt = False
+    _probe_beenden()
     if vorher:
         try:
             vorher()
@@ -1610,8 +1710,8 @@ def _senden(text: str, zurueck: int, antwort: dict | None = None, vorher=None) -
                 return
             if not antwort:
                 _senden_hintergrund(h, text)         # Wunsch 18.12.: ohne Fokus – Overlay bleibt stehen, GTA vorne
-                return
-            _senden_uia(h, text, antwort)            # „Antworten“ braucht Discord kurz vorne (Knopf nur beim Drüberfahren)
+            else:
+                _senden_uia(h, text, antwort)        # „Antworten“ braucht Discord kurz vorne (Knopf nur beim Drüberfahren)
             return
         h = crew.discord_fenster()
         if not h:
@@ -1656,8 +1756,7 @@ def _senden_hintergrund(h, text: str) -> None:
     if not p:
         _meldung(ue("Eingabefeld nicht erreichbar – nichts gesendet"), "warn")
         return
-    winapi.klick_senden(r, *p)
-    zeit.schlafen(H_NACH_KLICK)
+    _feld_klick(h, r, p, H_NACH_KLICK)
     if voll or _c_feld():
         _c_leeren(r, p)
         if _c_feld():
@@ -1665,10 +1764,7 @@ def _senden_hintergrund(h, text: str) -> None:
             return
         protokoll("Kanal-Spiegel: alten Text im Discord-Eingabefeld gelöscht")
     winapi.zeichen_senden(r, text, H_ZEICHEN)
-    ende = zeit.jetzt() + NACH_EINGABE_MAX
-    while not _gleich(_c_feld(), text) and zeit.jetzt() < ende:
-        zeit.schlafen(30)
-    if not _gleich(_c_feld(), text):
+    if not _warte_feld(text):
         _c_leeren(r)
         _meldung(ue("Text kam nicht richtig an – nicht abgeschickt"), "warn")
         return
@@ -1691,7 +1787,24 @@ def _senden_hintergrund(h, text: str) -> None:
 
 
 def _gleich(a, b) -> bool:
-    return re.sub(r"\s+", " ", a or "").strip() == re.sub(r"\s+", " ", b or "").strip()
+    """Steht im Feld, was getippt wurde? Ohne Leerraum: um ein Smiley herum fügt Discord Umbrüche und unsichtbare
+    Zeichen ein (1.1.84 – „hi :kekw: jo“ galt sonst als „kam nicht richtig an“)."""
+    return _ohne_leer(a) == _ohne_leer(b)
+
+
+def _warte_feld(text: str) -> bool:
+    """Warten, bis genau der Text im Feld steht – so lange noch etwas dazukommt, sonst höchstens NACH_EINGABE_MAX."""
+    vorher, start = None, zeit.jetzt()
+    ende = start + NACH_EINGABE_MAX
+    while True:
+        f = _c_feld()
+        if _gleich(f, text):
+            return True
+        if f != vorher:
+            vorher, ende = f, zeit.jetzt() + NACH_EINGABE_MAX
+        if zeit.jetzt() >= min(ende, start + 5000):
+            return False
+        zeit.schlafen(30)
 
 
 def _feld_leeren() -> None:

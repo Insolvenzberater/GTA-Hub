@@ -279,6 +279,12 @@ def aktivieren(hwnd) -> bool:
     return vordergrund() == hwnd
 
 
+def vordergrund_sperren(an: bool) -> bool:
+    """Solange der Hub vorne ist: andere Programme dürfen sich nicht nach vorne holen (Windows hebt das bei Alt oder
+    einem Klick woanders selbst wieder auf)."""
+    return bool(user32.LockSetForegroundWindow(1 if an else 2))
+
+
 def gta_passiv(zurueck: int = 0) -> bool:
     """GTA nicht mehr vorne – wie Raustabben (Wunsch 12.12.): Fokus an zurueck (das Fenster von vorher,
     wenn es das noch sichtbar gibt), sonst an den Desktop. Kein Minimieren: GTA bleibt sichtbar

@@ -88,6 +88,175 @@ def _geprueft_merken(name: str) -> None:
         pass
 
 
+# --- 1.1.84: Smileys selbst verschicken -------------------------------------------------------------------------------
+# Ohne Nitro kommt ein Smiley nur als Bild an, wenn es zum Server der Crew gehört und nicht animiert ist. Alle anderen
+# macht Discord beim Abschicken zu Text (:name:) – verloren geht nichts (Echt-Test 23.12.). Wer zum Server gehört, liest
+# der Hub in Discords eigener Auswahl nach (kanal.smileys_pruefen), ob es animiert ist, weiß Discords Bild-Server.
+SENDBAR_FRISCH = 14 * 86400              # s: danach nochmal nachsehen (Server hat neue Smileys …)
+sendbar_stand = 0                        # zählt hoch, sobald sich etwas geändert hat (Auswahl baut neu)
+_sendbar = None                          # Name -> [geht, Zeitpunkt]
+_benutzt = None                          # Name -> Zeitpunkt, zuletzt selbst verschickt
+
+
+def _json_laden(datei: str) -> dict:
+    import json
+    try:
+        with open(os.path.join(ORDNER, datei), encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _json_schreiben(datei: str, d: dict) -> None:
+    import json
+    try:
+        os.makedirs(ORDNER, exist_ok=True)
+        ziel = os.path.join(ORDNER, datei)
+        with open(ziel + ".neu", "w", encoding="utf-8") as f:
+            json.dump(d, f, ensure_ascii=False)
+        os.replace(ziel + ".neu", ziel)
+    except OSError:
+        pass
+
+
+def _sendbar_laden() -> dict:
+    global _sendbar
+    if _sendbar is None:
+        _sendbar = {k: v for k, v in _json_laden("sendbar.json").items() if isinstance(v, list) and len(v) == 2}
+    return _sendbar
+
+
+def sendbar(name: str):
+    """True/False, None = noch nicht gesehen."""
+    e = _sendbar_laden().get(name)
+    return bool(e[0]) if e else None
+
+
+def sendbar_merken(ergebnis: dict, server: str = "") -> None:
+    """{Name: gehört zum Server der Crew}"""
+    import time
+    global sendbar_stand
+    if not ergebnis:
+        return
+    with _lock:
+        d = _sendbar_laden()
+        for n, g in ergebnis.items():
+            d[n] = [bool(g), int(time.time())]
+        d["server"] = [server, int(time.time())]
+        _json_schreiben("sendbar.json", d)
+    sendbar_stand += 1
+
+
+def sendbar_offen(server: str) -> list:
+    """Gesammelte Smileys, bei denen (wieder) nachgesehen werden muss – alle, wenn es ein anderer Server ist als
+    beim letzten Mal ("" = einfach alle)."""
+    import time
+    d, jetzt = _sendbar_laden(), time.time()
+    alle = sorted(list(_laden()))
+    if not server or (d.get("server") or [""])[0] != server:
+        return alle
+    return [n for n in alle if n not in d or not 0 <= jetzt - d[n][1] < SENDBAR_FRISCH]
+
+
+_animiert = None                         # Discord-Kennung -> bool
+_holt = False
+
+
+def _animiert_laden() -> dict:
+    global _animiert
+    if _animiert is None:
+        _animiert = _json_laden("animiert.json")
+    return _animiert
+
+
+def animiert(name: str):
+    """True/False, None = nicht bekannt."""
+    d = _animiert_laden()
+    return d.get(name, d.get(_kennungen_gemerkt().get(name, "")))
+
+
+_kenn = (-1, {})
+
+
+def _kennungen_gemerkt() -> dict:
+    global _kenn
+    if _kenn[0] != stand or not _kenn[1]:
+        _kenn = (stand, _kennungen())
+    return _kenn[1]
+
+
+def _gif_da(kennung: str):
+    import urllib.error
+    import urllib.request
+    try:
+        anfrage = urllib.request.Request(f"https://cdn.discordapp.com/emojis/{kennung}.gif?size=16",
+                                         headers={"User-Agent": "GTA-Hub"})
+        with urllib.request.urlopen(anfrage, timeout=6) as r:
+            return "gif" in (r.headers.get("Content-Type") or "").lower()
+    except urllib.error.HTTPError as e:
+        return False if e.code == 415 else None
+    except Exception:
+        return None
+
+
+def animierte_holen() -> int:
+    """Im Hintergrund: bei allen Smileys mit bekannter Kennung einmal nachsehen, ob sie animiert sind. -> Anzahl neu."""
+    global _holt, sendbar_stand
+    from concurrent.futures import ThreadPoolExecutor
+    if _holt:
+        return 0
+    _holt = True
+    try:
+        offen = sorted({i for n, i in _kennungen().items() if groesse(n) and i not in _animiert_laden()})
+        if not offen:
+            return 0
+        with ThreadPoolExecutor(6) as p:
+            neu = {i: g for i, g in zip(offen, p.map(_gif_da, offen)) if g is not None}
+        if neu:
+            with _lock:
+                _animiert_laden().update(neu)
+                _json_schreiben("animiert.json", _animiert)
+            sendbar_stand += 1
+        return len(neu)
+    finally:
+        _holt = False
+
+
+def geht(name: str) -> bool:
+    """Kommt es auch ohne Nitro als Bild an? (noch nicht nachgesehen: ja)"""
+    return sendbar(name) is not False and not animiert(name)
+
+
+def benutzt_merken(text: str) -> None:
+    import time
+    global _benutzt
+    namen = [n for n in MUSTER.findall(text or "") if groesse(n)]
+    if not namen:
+        return
+    if _benutzt is None:
+        _benutzt = _json_laden("benutzt.json")
+    for i, n in enumerate(namen):
+        _benutzt[n] = time.time() + i / 1000
+    _json_schreiben("benutzt.json", _benutzt)
+
+
+def auswahl(suche: str = "", zuletzt_max: int = 9) -> tuple:
+    """-> (zuletzt benutzt, alle, nur mit Nitro) für die Tafel. suche: nur passende, Anfang des Namens zuerst."""
+    global _benutzt
+    if _benutzt is None:
+        _benutzt = _json_laden("benutzt.json")
+    s = suche.strip(":").lower()
+    alle = sorted(list(_laden()), key=lambda n: (not n[1:].lower().startswith(s), n.lower()))
+    if s:
+        alle = [n for n in alle if s in n.lower()]
+    ja, nitro = [n for n in alle if geht(n)], [n for n in alle if not geht(n)]
+    if s:
+        return [], ja, nitro
+    zuletzt = sorted((n for n in alle if n in _benutzt), key=lambda n: -_benutzt[n])[:zuletzt_max]
+    return zuletzt, ja, nitro
+
+
 def sichere_groesse(name: str) -> int:
     """Größe des Fotos, 0 = fehlt oder stammt von vor 1.1.80: da konnte ein halb rausgescrolltes Smiley ein Stück der
     Discord-Kopfzeile zeigen („runningapple“ = „| pc-cr…“). Solche werden beim nächsten Auftauchen neu fotografiert.

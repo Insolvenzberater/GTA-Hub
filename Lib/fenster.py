@@ -5111,7 +5111,7 @@ class Hub(QObject):
 
     def _eigene_overlays(self) -> set:
         """Fenster des Hubs, die über GTA liegen dürfen, ohne den Chat zu „verdecken“ (das Hub-Fenster selbst zählt)."""
-        ws = [self.chat_overlay, self.chat_eingabe, getattr(self, "minimap", None), getattr(self, "overlay", None),
+        ws = [self.chat_overlay, self.chat_eingabe, self.chat_eingabe.tafel, getattr(self, "minimap", None), getattr(self, "overlay", None),
               getattr(self, "karten_leiste", None), getattr(self, "karten_griff", None),
               getattr(self, "commend_karte", None), getattr(self, "as_overlay", None),
               getattr(self, "karten_halter", None), getattr(self, "karten_rahmen", None)]

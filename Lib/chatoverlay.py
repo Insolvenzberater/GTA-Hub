@@ -204,6 +204,14 @@ class _T:
         self.laeufe, self.pfad, self.asc = ([], None, 0.0) if emoji else _glyphen(text, font, x, y)
 
 
+class _Smiley:
+    """1.1.84: gesammeltes Server-Smiley im Eingabefeld – steht dort als :name:, gezeichnet wird das Bild."""
+    __slots__ = ("text", "breite", "img", "kante", "emoji")
+
+    def __init__(self, text, img, kante, luft):
+        self.text, self.img, self.kante, self.breite, self.emoji = text, img, kante, kante + luft, True
+
+
 def text_malen(p: QPainter, t: _T, s: float, kontur: float = 1.0) -> None:
     if t.emoji:
         p.setFont(t.font)
@@ -912,6 +920,9 @@ class ChatOverlay(_Zeiger, QWidget):
 
     def rad(self, delta: int) -> None:
         """Mausrad (aus dem Maus-Hook oder direkt übers Overlay): 120 = eine Nachricht."""
+        ein = getattr(self, "eingabe", None)
+        if ein is not None and ein.tafel.rad(delta):     # 1.1.84: Maus über der Smiley-Auswahl
+            return
         if not self.offen:
             self._rad = 0
             return
@@ -1902,19 +1913,64 @@ class _EingabeFeld(QLineEdit):
     def _stuecke(self, text: str, y: float = 0.0) -> list:
         """[(Anfang, _T)] nebeneinander ab x = 0: Text weiß, @Namen hellblau, Emojis farbig."""
         erg, i, x = [], 0, 0.0
-        for teil in re.split(r"(@[^\s@]+)", text):
+        for teil in re.split(r"(@[^\s@]+|:[A-Za-z0-9_~\-]{2,40}:)", text):
+            sm = self._smiley(teil)
+            if sm is not None:
+                erg.append((i, x, sm))
+                i, x = i + len(teil), x + sm.breite
+                continue
             for w, emo in _teile(teil):
                 t = _T(0, y, w, self.font(), ERWAEHNUNG if teil.startswith("@") else WEISS, emoji=emo)
                 erg.append((i, x, t))
                 i, x = i + len(w), x + t.breite
         return erg
 
+    bild = None                                          # (Name, Kante) -> QImage | None, setzt ChatEingabe
+
+    def _smiley(self, teil: str):
+        if self.bild is None or not emojis.GANZ.match(teil):
+            return None
+        kante = round(24 * self._s)
+        img = self.bild(teil, round(kante * self.devicePixelRatioF()))
+        return None if img is None else _Smiley(teil, img, kante, 3 * self._s)
+
+    def _smiley_neben(self, vor: bool) -> str:
+        """Smiley direkt vor bzw. hinter der Schreibmarke – es zählt als ein Zeichen."""
+        t, c = self.text(), _py_index(self.text(), self.cursorPosition())
+        for a, _x, st in self._stuecke(t):
+            if isinstance(st, _Smiley) and (a < c <= a + len(st.text) if vor else a <= c < a + len(st.text)):
+                return st.text
+        return ""
+
+    def _smiley_taste(self, e) -> bool:
+        """←/→/Rücktaste/Entf über ein ganzes Smiley (die Zeichen von :name: sieht man ja nicht)."""
+        k, K = e.key(), Qt.Key
+        if k not in (K.Key_Left, K.Key_Right, K.Key_Backspace, K.Key_Delete) or ":" not in self.text():
+            return False
+        if e.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            return False
+        loeschen, vor = k in (K.Key_Backspace, K.Key_Delete), k in (K.Key_Left, K.Key_Backspace)
+        if loeschen and self.hasSelectedText():
+            return False
+        n = self._smiley_neben(vor)
+        if not n:
+            return False
+        halten = loeschen or bool(e.modifiers() & Qt.KeyboardModifier.ShiftModifier)
+        if vor:
+            self.cursorBackward(halten, len(n))
+        else:
+            self.cursorForward(halten, len(n))
+        if loeschen:
+            self.del_()
+            self.textEdited.emit(self.text())
+        return True
+
     def _x_bei(self, stuecke: list, i: int) -> float:
         """Abstand vom Textanfang bis vor das i-te Zeichen."""
         for a, x, t in reversed(stuecke):
             if i >= a:
                 n = i - a
-                return x + (t.breite if n >= len(t.text) else 0.0 if n <= 0 else
+                return x + (t.breite if n >= len(t.text) else 0.0 if n <= 0 or isinstance(t, _Smiley) else
                             t.breite * n / len(t.text) if t.emoji else QFontMetricsF(t.font).horizontalAdvance(t.text[:n]))
         return 0.0
 
@@ -1972,7 +2028,13 @@ class _EingabeFeld(QLineEdit):
             if x + t.breite >= self._ab - rand and x <= self._ab + b:     # nur, was zu sehen ist
                 p.save()
                 p.translate(round(x), 0)
-                text_malen(p, t, s)
+                if isinstance(t, _Smiley):
+                    d = self.devicePixelRatioF()
+                    bb, bh = t.img.width() / d, t.img.height() / d
+                    p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+                    p.drawImage(QRectF(round((t.breite - bb) / 2), round(mitte - bh / 2), bb, bh), t.img)
+                else:
+                    text_malen(p, t, s)
                 p.restore()
         if self._an and self.hasFocus() and not self.hasSelectedText():
             g = QLinearGradient(0, mitte - fm.height() * 0.42, 0, mitte + fm.height() * 0.42)
@@ -1993,10 +2055,16 @@ class _EingabeFeld(QLineEdit):
     def keyPressEvent(self, e) -> None:
         k = {Qt.Key.Key_Escape: "esc", Qt.Key.Key_Up: "hoch", Qt.Key.Key_Down: "runter",
              Qt.Key.Key_PageUp: "seite_hoch", Qt.Key.Key_PageDown: "seite_runter"}.get(e.key())
+        if k is None and self.pfeile is not None and self.pfeile():
+            k = {Qt.Key.Key_Left: "links", Qt.Key.Key_Right: "rechts"}.get(e.key())     # Smiley-Tafel offen
         if k:
             self._tasten(k, e.isAutoRepeat())
             return
+        if self._smiley_taste(e):
+            return
         super().keyPressEvent(e)
+
+    pfeile = None                                        # pfeile() -> gehören ←/→ gerade der Smiley-Tafel?
 
 
 def _py_index(t: str, q: int) -> int:
@@ -2114,6 +2182,14 @@ class ChatEingabe(_Zeiger, QWidget):
         self.feld.returnPressed.connect(self._enter)
         self.feld.textEdited.connect(lambda _t: self._vorschlaege_neu())
         self.feld.cursorPositionChanged.connect(lambda *_a: self._vorschlaege_neu())
+        from .smileytafel import SmileyKnopf, SmileyTafel
+        self._bilder = None                      # Bildspeicher ohne Overlay (Tests)
+        self.feld.bild = self._smiley_bild
+        self.tafel = SmileyTafel(self._smiley_bild, self.smiley_einfuegen)
+        self.knopf = SmileyKnopf(self, self.tafel_umschalten)
+        self.feld.pfeile = self.tafel.isVisible
+        self._smiley_vor = []                    # „:kek“ getippt: passende Smileys als Chips über dem Feld
+        self._smiley_chips = []                  # [(QRectF, Name)] fürs Anklicken
         self.gta = 0
         self.antwort = None                      # gewählte Nachricht (dict)
         self._vorschlaege = []
@@ -2140,7 +2216,8 @@ class ChatEingabe(_Zeiger, QWidget):
         self.setGeometry(x, min(y + h + round(4 * s), r[1] + r[3] - hoch - 4), w, hoch)
         self.stil()
         self.feld.clear()
-        self.antwort, self._vorschlaege, self._zyklus = None, [], None
+        self.antwort, self._vorschlaege, self._zyklus, self._smiley_vor = None, [], None, []
+        self.tafel_zu()
         if self.overlay:
             self.overlay.setzen(offen=True, auswahl="")
         self.show()
@@ -2156,7 +2233,9 @@ class ChatEingabe(_Zeiger, QWidget):
     def stil(self) -> None:
         """Lage und Schrift des Felds – dieselbe Schrift und Größe wie der Text im Chat (1.1.77)."""
         s = self._s
-        self.feld.setGeometry(round(14 * s), self._kz + round(3 * s), self.width() - round(28 * s), self._fh - round(6 * s))
+        kn = self._fh - round(6 * s)
+        self.knopf.setGeometry(self.width() - round(8 * s) - kn, self._kz + round(3 * s), kn, kn)
+        self.feld.setGeometry(round(14 * s), self._kz + round(3 * s), self.knopf.x() - round(16 * s), kn)
         self.feld._s = s
         self.feld.setFont(gta_schrift(17 * s))
         self.feld.setStyleSheet("QLineEdit { background: transparent; border: none; padding: 0; }")
@@ -2167,6 +2246,7 @@ class ChatEingabe(_Zeiger, QWidget):
         self._wache.stop()
         if self.rad:
             self.rad(False)
+        self.tafel_zu()
         self.hide()
         if self.overlay:
             self.overlay.setzen(offen=False, auswahl="")
@@ -2179,6 +2259,8 @@ class ChatEingabe(_Zeiger, QWidget):
         if not self.isVisible():
             self._wache.stop()
             return
+        if self.tafel.isVisible():
+            self.tafel.auffrischen()             # neues Smiley da / Discord nimmt eins nicht an
         if kanal.sendet:
             return
         vorne = winapi.vordergrund()
@@ -2189,6 +2271,9 @@ class ChatEingabe(_Zeiger, QWidget):
             return
         if self.erlaubt(vorne):
             return
+        if kanal.nachlesen_vorne(vorne):
+            self._fokus()
+            return
         if vorne == self.gta and zeit.jetzt() - self._offen_seit < 600:
             return
         self._zu()
@@ -2196,6 +2281,55 @@ class ChatEingabe(_Zeiger, QWidget):
     def wheelEvent(self, e) -> None:
         if self.overlay is not None:
             self.overlay.rad(e.angleDelta().y())
+
+    # --- Smileys (1.1.84) ---------------------------------------------------------------------------------------
+    def _smiley_bild(self, name: str, kante: int = 0):
+        if self.overlay is not None:
+            return self.overlay._smiley_bild(name, kante)
+        self._bilder = self._bilder or type("_Ablage", (), {})()
+        return ChatOverlay._smiley_bild(self._bilder, name, kante)
+
+    def tafel_umschalten(self) -> None:
+        if self.tafel.isVisible():
+            self.tafel_zu()
+        else:
+            s = self._s
+            g = getattr(self, "gta_rechteck", None)
+            self.tafel.auf(self.x(), self.y() - round(1 * s), self.width(), s, (g[1] + round(8 * s)) if g else 0)
+            self.knopf.offen = True
+            self.knopf.update()
+            self._vorschlaege_neu()
+            kanal.smileys_pruefen()                  # einmal je Konto: was nimmt Discord an?
+        self.update()
+        self._fokus()
+
+    def tafel_zu(self) -> None:
+        if self.tafel.isVisible():
+            self.tafel.zu()
+        self.knopf.offen = False
+        self.knopf.update()
+        self._vorschlaege_neu()
+        self.update()
+
+    def smiley_einfuegen(self, name: str) -> None:
+        """An der Schreibstelle einsetzen (ein angefangenes „:kek“ wird ersetzt), Leerzeichen drumherum."""
+        t, c = self.feld.text(), self._cursor()
+        m = re.search(r":[A-Za-z0-9_~\-]*$", t[:c])
+        a = m.start() if m and (m.start() == 0 or t[m.start() - 1] == " ") else c
+        neu = ("" if a == 0 or t[a - 1] == " " else " ") + name + " "
+        rest = t[c:].lstrip(" ")
+        if len(t[:a] + neu + rest) <= kanal.MAX_ZEICHEN:
+            self.feld.setText(t[:a] + neu + rest)
+            self._cursor_setzen(a + len(neu))
+            self._vorschlaege_neu()
+        self._fokus()
+
+    def mousePressEvent(self, e) -> None:
+        for r, name in self._smiley_chips:
+            if r.contains(e.position()):
+                self.smiley_einfuegen(name)
+                return
+        super().mousePressEvent(e)
 
     def abbrechen(self) -> None:
         self._zu()
@@ -2207,6 +2341,7 @@ class ChatEingabe(_Zeiger, QWidget):
         vorher passierte das HIER, und so lange stand die Oberfläche (keine blasse Nachricht, kein Bild). Jetzt
         zuerst Eingabe zu + blasse Nachricht mit Schnecke sofort zeichnen, GTA holt der Sende-Thread nach vorne."""
         t = self.feld.text().strip()
+        emojis.benutzt_merken(t)
         antwort = {"id": self.antwort.get("id", ""), "autor": self.antwort.get("autor", "")} if self.antwort else None
         gta = self.gta if self.gta and winapi.existiert(self.gta) else 0
         self._zu()
@@ -2237,6 +2372,9 @@ class ChatEingabe(_Zeiger, QWidget):
             return
         if self.erlaubt(winapi.vordergrund()):           # in die Karte geklickt: T bleibt offen
             return
+        if kanal.nachlesen_vorne(winapi.vordergrund()):
+            self._fokus()
+            return
         self._zu()
 
     def _fokus(self) -> None:
@@ -2246,10 +2384,23 @@ class ChatEingabe(_Zeiger, QWidget):
 
     # --- Tasten -------------------------------------------------------------------------------------------------
     def _taste(self, k: str, gehalten: bool = False) -> None:
+        if self.tafel.isVisible():               # 1.1.84: Pfeile, Tab und Esc gehören der Smiley-Auswahl
+            if k == "esc":
+                self.tafel_zu()
+            elif k == "tab":
+                n = self.tafel.markiert()
+                if n:
+                    self.smiley_einfuegen(n)
+            else:
+                self.tafel.taste(k)
+            return
         if gehalten and k != "esc" and self.overlay and not self.overlay.weiter_halten():
             return                               # Taste gehalten: erst weiter, wenn der Chat hinterhergekommen ist
         if k == "esc":
-            if self._vorschlaege:
+            if self._smiley_vor:
+                self._smiley_vor = []
+                self.update()
+            elif self._vorschlaege:
                 self._vorschlaege = []
                 self.update()
             elif self.antwort:
@@ -2327,6 +2478,13 @@ class ChatEingabe(_Zeiger, QWidget):
 
     def _vorschlaege_neu(self) -> None:
         _a, _c, wort = self._wort_am_cursor()
+        auf = self.tafel.isVisible()                         # offen: „:kek“ filtert die Tafel, sonst Chips
+        if auf:
+            self.tafel.suchen(wort[1:] if re.match(r"^:[A-Za-z0-9_~\-]*$", wort) else "")
+        chips = emojis.auswahl(wort)[1][:6] if not auf and re.match(r"^:[A-Za-z0-9_~\-]{2,}$", wort) else []
+        if chips != self._smiley_vor:
+            self._smiley_vor = chips
+            self.update()
         neu = self._kandidaten(wort[1:])[:4] if wort.startswith("@") else []
         if self._zyklus and wort.startswith("@") and wort[1:] in self._kandidaten(self._zyklus[0]):
             return                                       # gerade per Tab ergänzt – Liste stehen lassen
@@ -2336,6 +2494,9 @@ class ChatEingabe(_Zeiger, QWidget):
             self.update()
 
     def _tab(self) -> None:
+        if self._smiley_vor:
+            self.smiley_einfuegen(self._smiley_vor[0])
+            return
         a, c, wort = self._wort_am_cursor()
         t = self.feld.text()
         if wort.startswith("@"):
@@ -2393,7 +2554,31 @@ class ChatEingabe(_Zeiger, QWidget):
         mitte = self._kz / 2
         base_k = mitte + (fmk.ascent() - fmk.descent()) / 2
         x = 6 * s
-        if self._vorschlaege:
+        self._smiley_chips = []
+        if self._smiley_vor and not self.tafel.isVisible():
+            p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+            dpr, k = self.devicePixelRatioF(), round(20 * s)
+            for i, name in enumerate(self._smiley_vor):
+                img = self._smiley_bild(name, round(k * dpr))
+                t = fmk.elidedText(name.strip(":"), Qt.TextElideMode.ElideRight, 110 * s)
+                b = k + fmk.horizontalAdvance(t) + 17 * s
+                if img is None or x + b > w - 34 * s:
+                    break
+                ch = QRectF(x, mitte - fmk.height() / 2 - 3 * s, b, fmk.height() + 6 * s)
+                if i == 0:
+                    pille_malen(p, ch, TUERKIS, "9D86F0", 235)
+                else:
+                    pille_malen(p, ch, "14181F", "221A2C", 235, rand="9D86F0")
+                bb, bh = img.width() / dpr, img.height() / dpr
+                p.drawImage(QRectF(round(ch.left() + 6 * s + (k - bb) / 2), round(mitte - bh / 2), bb, bh), img)
+                if i == 0:
+                    schrift(p, ch.left() + k + 10 * s, base_k, t, fk, "0B1220")
+                else:
+                    text_malen(p, _T(ch.left() + k + 10 * s, base_k, t, fk, WEISS), s, 0.7)
+                self._smiley_chips.append((ch, name))
+                x += b + 6 * s
+            text_malen(p, _T(x + 2 * s, base_k, ue("Tab"), fk, "DCE2EA"), s, 0.7)
+        elif self._vorschlaege:
             for i, name in enumerate(self._vorschlaege):
                 t = "@" + name
                 b = fmk.horizontalAdvance(t) + 16 * s
@@ -2410,7 +2595,7 @@ class ChatEingabe(_Zeiger, QWidget):
                 if x > w - 60 * s:
                     break
             text_malen(p, _T(x + 2 * s, base_k, ue("Tab"), fk, "DCE2EA"), s, 0.7)
-        elif self.antwort:
+        elif self.antwort and not self.tafel.isVisible():
             farbe = autor_farbe(self.antwort.get("autor", ""))
             t = "↩ " + ue("ANTWORT AN")
             b = fmc.horizontalAdvance(t) + 14 * s
@@ -2430,6 +2615,8 @@ class ChatEingabe(_Zeiger, QWidget):
             # Wunsch 20.12.: nur was wirklich geht, als kleine Tasten-Chips + Wort – mittig, nie abgeschnitten
             # (passt es nicht, fällt der letzte Hinweis weg statt mit „…“ zu enden)
             teile_ = [("↑ ↓", ue("antworten")), ("@ + Tab", ue("erwähnen")), (ue("Mausrad"), ue("scrollen"))]
+            if self.tafel.isVisible():
+                teile_ = [(ue("Klick"), ue("einfügen")), ("Enter", ue("senden")), ("Esc", ue("schließen"))]
             fkey = gta_schrift(12 * s, "fett")
             fmkey = QFontMetricsF(fkey)
             luecke, innen_, nach = 14 * s, 7 * s, 5 * s

@@ -1611,6 +1611,101 @@ class Leser:
                 pass
         return False
 
+    # --- 1.1.84: Discords eigene Smiley-Auswahl lesen (wer gehört zum Server der Crew?) ---------------------------
+    def _smiley_knopf(self):
+        """Mitte des Smiley-Knopfs – nur wenn genau einer direkt rechts neben dem Eingabefeld sitzt, sonst None (auch
+        Reaktionen an Nachrichten heißen „emoji …“, die dürfen nie getroffen werden)."""
+        if not self._feld_lebt():
+            return None
+        uia = _automation()
+        f, e = self.feld.CurrentBoundingRectangle, self.feld
+        for _ in range(5):
+            e = uia.RawViewWalker.GetParentElement(e)
+            if not e:
+                return None
+        kn, treffer = e.FindAll(4, uia.CreatePropertyCondition(TYP, 50000)), []
+        for i in range(kn.Length):
+            k = kn.GetElement(i)
+            if any(c.startswith("emojiButton") for c in (k.CurrentClassName or "").split()):
+                q = k.CurrentBoundingRectangle
+                if q.left >= f.right - 4 and 0 < q.right - q.left < 60 \
+                        and abs((q.top + q.bottom) - (f.top + f.bottom)) < 60:
+                    treffer.append(((q.left + q.right) // 2, (q.top + q.bottom) // 2))
+        return treffer[0] if len(treffer) == 1 else None
+
+    def _nach_id(self, aid: str):
+        try:
+            e = self.doc.FindFirst(4, _automation().CreatePropertyCondition(AUTO_ID, aid))
+            return e if e else None
+        except (OSError, COMError, ValueError):
+            return None
+
+    def server_smileys(self, klick, rad, esc, halt) -> set:
+        """Auswahl öffnen, zum Server dieses Kanals springen, durchblättern, wieder zu. -> Namen (leer = ging nicht)."""
+        uia, namen = _automation(), set()
+
+        def warte(aid, da=True, ms=2500):
+            ende = zeit.jetzt() + ms
+            while zeit.jetzt() < ende and not (da and halt()):
+                e = self._nach_id(aid)
+                if bool(e) == da:
+                    return e or True
+                zeit.schlafen(60)
+            return None
+        # „:kekw: von HeistTeams | …“ / „:kekw: from HeistTeams | …“
+        titel = winapi.fenster_titel(fenster()) or ""
+        p = self._smiley_knopf()
+        if not p or halt() or self._nach_id("emoji-picker-grid"):
+            return namen
+        klick(p)
+        try:
+            gitter = warte("emoji-picker-grid")
+            if not gitter:
+                return namen
+            zeit.schlafen(250)
+            tafel = self._nach_id("emoji-picker-tab-panel")
+            ziel, server = None, ""
+            li = tafel.FindAll(4, uia.CreatePropertyCondition(TYP, T_LISTENEINTRAG))
+            for i in range(li.Length):
+                k = li.GetElement(i)
+                nm = (k.CurrentName or "").strip()
+                if "categoryItemGuild" in (k.CurrentClassName or "") and nm and nm in titel:
+                    ziel, server = k, nm             # Server dieses Kanals steht im Fenstertitel
+                    break
+            if ziel is None or halt():
+                return namen
+            q = ziel.CurrentBoundingRectangle
+            klick(((q.left + q.right) // 2, (q.top + q.bottom) // 2))
+            zeit.schlafen(350)
+            q = gitter.CurrentBoundingRectangle
+            mitte, ohne = ((q.left + q.right) // 2, (q.top + q.bottom) // 2), 0
+            for _ in range(60):
+                if halt():
+                    return set()                     # halbe Liste zählt nicht
+                g = self._nach_id("emoji-picker-grid")
+                kn = g.FindAll(4, uia.CreatePropertyCondition(TYP, 50000)) if g else None
+                vorher, hier = len(namen), 0
+                for i in range(kn.Length if kn else 0):
+                    m = re.match(r"^(:[^:\s]+:)\s+\S+\s+(.+)$", kn.GetElement(i).CurrentName or "")
+                    if m and m.group(2).startswith(server):
+                        namen.add(m.group(1))
+                        hier += 1
+                ohne = 0 if len(namen) > vorher else ohne + 1
+                if ohne >= 3 or (namen and not hier):
+                    break
+                rad(mitte, -2)
+                zeit.schlafen(220)
+            return namen
+        except (OSError, COMError, AttributeError, ValueError):
+            return set()
+        finally:
+            for versuch in range(3):
+                esc()
+                if warte("emoji-picker-grid", da=False, ms=700):
+                    break
+            else:
+                klick(p)                             # Knopf nochmal = zu
+
     def feld_text(self):
         for versuch in range(2):
             if versuch and not self._feld_neu():

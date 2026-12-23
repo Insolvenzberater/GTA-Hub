@@ -1,0 +1,323 @@
+"""1.1.84 (Wunsch 23.12.): Smileys im Ingame-Chat auswählen und mitschicken.
+
+Die Tafel steht über der T-Eingabe und zeigt alle gesammelten Server-Smileys (Daten\\Smileys). Sie nimmt nie den Fokus –
+geschrieben wird weiter im Feld. Klick oder Tab setzt das Smiley ein, Mausrad blättert, Esc macht sie zu. Was ohne
+Nitro nur als Text ankommt (animiert oder von einem anderen Server), steht blasser ganz unten."""
+from PySide6.QtCore import QEasingCurve, QPointF, QPropertyAnimation, QRectF, Qt, QTimer
+from PySide6.QtGui import QBrush, QColor, QCursor, QFontMetricsF, QLinearGradient, QPainter, QPainterPath, QPen
+from PySide6.QtWidgets import QWidget
+
+from Lib import emojis
+from Lib.chatoverlay import TUERKIS, _T, _Zeiger, farbe_a, gta_schrift, text_malen
+
+from Lib.sprache import ue
+
+ZEILEN = 5.4                             # so viele Reihen sind auf einmal zu sehen (die halbe zeigt: es geht weiter)
+
+
+def gesicht_malen(p: QPainter, r: QRectF, stift: QPen) -> None:
+    """Kleines Smiley-Gesicht als Linien (Knopf im Eingabefeld)."""
+    p.setPen(stift)
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawEllipse(r)
+    b = r.width()
+    m = QPainterPath(QPointF(r.left() + b * 0.27, r.top() + b * 0.58))
+    m.quadTo(QPointF(r.center().x(), r.top() + b * 0.92), QPointF(r.right() - b * 0.27, r.top() + b * 0.58))
+    p.drawPath(m)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(stift.brush())
+    for x in (0.34, 0.66):
+        p.drawEllipse(QPointF(r.left() + b * x, r.top() + b * 0.38), b * 0.065, b * 0.085)
+
+
+def verlauf(x0: float, x1: float, alpha: int = 255) -> QBrush:
+    g = QLinearGradient(x0, 0, x1, 0)
+    for ort, f in ((0, TUERKIS), (0.5, "9D86F0"), (1, "E0559F")):
+        g.setColorAt(ort, farbe_a(f, alpha))
+    return QBrush(g)
+
+
+class SmileyKnopf(QWidget):
+    """Rechts im Eingabefeld: Tafel auf/zu."""
+
+    def __init__(self, eltern, geklickt):
+        super().__init__(eltern)
+        self._geklickt, self.offen, self._drauf = geklickt, False, False
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+
+    def enterEvent(self, e) -> None:
+        self._drauf = True
+        self.update()
+
+    def leaveEvent(self, e) -> None:
+        self._drauf = False
+        self.update()
+
+    def mousePressEvent(self, e) -> None:
+        if e.button() == Qt.MouseButton.LeftButton:
+            self._geklickt()
+
+    def paintEvent(self, e) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        b = min(self.width(), self.height())
+        k = b * (0.68 if self._drauf else 0.62)
+        r = QRectF((self.width() - k) / 2, (self.height() - k) / 2, k, k)
+        an = self.offen or self._drauf
+        pinsel = verlauf(r.left(), r.right()) if an else QBrush(QColor(205, 212, 224, 215))
+        gesicht_malen(p, r, QPen(pinsel, max(1.4, b * 0.062), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        p.end()
+
+
+class SmileyTafel(_Zeiger, QWidget):
+    def __init__(self, bild, gewaehlt):
+        super().__init__(None, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
+                         | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.WindowDoesNotAcceptFocus)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self.setWindowTitle("GTA Hub Smileys")
+        self.setMouseTracking(True)
+        self._bild, self._gewaehlt = bild, gewaehlt
+        self._s, self._ab, self._ziel, self._hoehe = 1.0, 0.0, 0.0, 0.0
+        self._suche, self._felder, self._koepfe = "", [], []
+        self._marke = 0                          # Feld, das Tab einsetzt
+        self._drauf = -1                         # Feld unter der Maus
+        self._stand = None
+        self._takt = QTimer(self)                # weiches Blättern
+        self._takt.setInterval(15)
+        self._takt.timeout.connect(self._gleiten)
+        self._blende = QPropertyAnimation(self, b"windowOpacity", self)
+        self._blende.setDuration(120)
+        self._blende.setEasingCurve(QEasingCurve.Type.OutCubic)
+
+    # --- auf / zu -----------------------------------------------------------------------------------------------
+    def auf(self, x: int, unten: int, b: int, s: float, oben_min: int = 0) -> None:
+        self._s = s
+        h = round(self._kopf() + ZEILEN * self._zelle() + 8 * s)
+        h = max(round(120 * s), min(h, unten - oben_min))
+        self.setGeometry(x, unten - h, b, h)
+        self._suche, self._ab, self._ziel, self._marke, self._drauf = "", 0.0, 0.0, 0, -1
+        self._bauen()
+        self._blende.stop()
+        self.setWindowOpacity(0.0)
+        self.show()
+        self.raise_()
+        self._blende.setStartValue(0.0)
+        self._blende.setEndValue(1.0)
+        self._blende.start()
+
+    def zu(self) -> None:
+        self._takt.stop()
+        self._blende.stop()
+        self.hide()
+
+    def suchen(self, text: str) -> None:
+        if text != self._suche:
+            self._suche, self._marke, self._ab, self._ziel = text, 0, 0.0, 0.0
+            self._bauen()
+
+    def auffrischen(self) -> None:
+        """Neues Smiley fotografiert oder geprüft, ob Discord es annimmt: Stelle behalten, Liste neu."""
+        st = (emojis.stand, emojis.sendbar_stand)
+        if st != self._stand:
+            n = self.markiert()
+            self._bauen()
+            namen = [f[0] for f in self._felder]
+            self._marke = namen.index(n) if n in namen else 0
+
+    # --- Aufbau -------------------------------------------------------------------------------------------------
+    def _kopf(self) -> float:
+        return 30 * self._s
+
+    def _zelle(self) -> float:
+        return 42 * self._s
+
+    def _spalten(self) -> int:
+        return max(4, int((self.width() - 20 * self._s) / self._zelle()))
+
+    def _bauen(self) -> None:
+        """self._felder = [(Name, QRectF im Inhalt, geht)], self._koepfe = [(Text, y)]."""
+        self._stand = (emojis.stand, emojis.sendbar_stand)
+        s, z, n = self._s, self._zelle(), self._spalten()
+        zuletzt, alle, nitro = emojis.auswahl(self._suche, n)
+        self._felder, self._koepfe = [], []
+        links = (self.width() - 6 * s - n * z) / 2
+        y = 0.0
+        for titel, namen in ((ue("ZULETZT"), zuletzt), (ue("ALLE"), alle),
+                             (ue("NUR MIT NITRO – SONST KOMMT :NAME: AN"), nitro)):
+            if not namen:
+                continue
+            if titel != ue("ALLE") or zuletzt:
+                self._koepfe.append((titel, y))
+                y += 22 * s
+            for i, name in enumerate(namen):
+                self._felder.append((name, QRectF(links + (i % n) * z, y + (i // n) * z, z, z), emojis.geht(name)))
+            y += ((len(namen) - 1) // n + 1) * z + 4 * s
+        self._hoehe = y
+        self._ziel = min(self._ziel, self._max())
+        self._ab = min(self._ab, self._max())
+        self.update()
+
+    def _sicht(self) -> float:
+        return self.height() - self._kopf() - 7 * self._s
+
+    def _max(self) -> float:
+        return max(0.0, self._hoehe - self._sicht())
+
+    # --- Bedienung ----------------------------------------------------------------------------------------------
+    def markiert(self) -> str:
+        """Name, den Tab einsetzt ("" = nichts da)."""
+        return self._felder[self._marke][0] if 0 <= self._marke < len(self._felder) else ""
+
+    def taste(self, k: str) -> None:
+        """Pfeile: Markierung bewegen (über Abschnitte hinweg), Bild↑/↓: blättern."""
+        if k in ("seite_hoch", "seite_runter"):
+            self.rollen((-1 if k == "seite_hoch" else 1) * self._sicht() * 0.85)
+            return
+        gehen = list(range(len(self._felder)))
+        if not gehen:
+            return
+        if self._marke not in gehen:
+            self._marke = gehen[0]
+        r = self._felder[self._marke][1]
+        if k in ("links", "rechts"):
+            j = gehen.index(self._marke) + (1 if k == "rechts" else -1)
+            self._marke = gehen[max(0, min(len(gehen) - 1, j))]
+        else:
+            hin = [i for i in gehen if (self._felder[i][1].top() > r.top() + 1) == (k == "runter")
+                   and abs(self._felder[i][1].top() - r.top()) > 1]
+            if hin:
+                nah = min(abs(self._felder[i][1].top() - r.top()) for i in hin)
+                reihe = [i for i in hin if abs(abs(self._felder[i][1].top() - r.top()) - nah) < 1]
+                self._marke = min(reihe, key=lambda i: abs(self._felder[i][1].left() - r.left()))
+        r = self._felder[self._marke][1]
+        if r.top() < self._ziel:
+            self._hin(r.top() - 22 * self._s)
+        elif r.bottom() > self._ziel + self._sicht():
+            self._hin(r.bottom() - self._sicht() + 4 * self._s)
+        self.update()
+
+    def rollen(self, px: float) -> None:
+        self._hin(self._ziel + px)
+
+    def rad(self, delta: int) -> bool:
+        """Mausrad über der Tafel -> True. Sonst gehört es dem Chat."""
+        if not self.isVisible() or not self.geometry().contains(QCursor.pos()):
+            return False
+        self.rollen(-delta / 120 * self._zelle() * 1.5)
+        return True
+
+    def _hin(self, y: float) -> None:
+        self._ziel = max(0.0, min(self._max(), y))
+        if not self._takt.isActive():
+            self._takt.start()
+
+    def _gleiten(self) -> None:
+        d = self._ziel - self._ab
+        if abs(d) < 0.6:
+            self._ab = self._ziel
+            self._takt.stop()
+        else:
+            self._ab += d * 0.28
+        self._maus(self.mapFromGlobal(QCursor.pos()))
+        self.update()
+
+    def _bei(self, pos) -> int:
+        if not self.rect().contains(pos) or pos.y() < self._kopf():
+            return -1
+        q = QPointF(pos.x(), pos.y() - self._kopf() + self._ab)
+        return next((i for i, f in enumerate(self._felder) if f[1].contains(q)), -1)
+
+    def _maus(self, pos) -> None:
+        i = self._bei(pos)
+        if i != self._drauf:
+            self._drauf = i
+            self.setCursor(Qt.CursorShape.PointingHandCursor if i >= 0
+                           else Qt.CursorShape.ArrowCursor)
+            self.update()
+
+    def mouseMoveEvent(self, e) -> None:
+        self._maus(e.position().toPoint())
+
+    def leaveEvent(self, e) -> None:
+        self._drauf = -1
+        self.update()
+
+    def wheelEvent(self, e) -> None:
+        self.rollen(-e.angleDelta().y() / 120 * self._zelle() * 1.5)
+
+    def mousePressEvent(self, e) -> None:
+        i = self._bei(e.position().toPoint())
+        if e.button() == Qt.MouseButton.LeftButton and i >= 0:
+            self._marke = i
+            self.update()
+            self._gewaehlt(self._felder[i][0])
+
+    # --- Malen --------------------------------------------------------------------------------------------------
+    def paintEvent(self, e) -> None:
+        s = self._s
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        w, h, kopf = self.width(), self.height(), self._kopf()
+        r = QRectF(1.5 * s, 1.5 * s, w - 3 * s, h - 3 * s)
+        g = QLinearGradient(r.topLeft(), r.bottomRight())        # deckend: der Chat dahinter soll nicht durchscheinen
+        g.setColorAt(0, QColor(17, 19, 28, 252))
+        g.setColorAt(1, QColor(31, 21, 40, 252))
+        p.setPen(QPen(verlauf(r.left(), r.right()), 1.6 * s))
+        p.setBrush(QBrush(g))
+        p.drawRoundedRect(r, 14 * s, 14 * s)
+        fk, fn = gta_schrift(13 * s, "kopf"), gta_schrift(13.5 * s)
+        fmk, fmn = QFontMetricsF(fk), QFontMetricsF(fn)
+        base = kopf / 2 + 2 * s + (fmk.ascent() - fmk.descent()) / 2
+        titel = _T(14 * s, base, ue("SMILEYS"), fk, TUERKIS, verlauf="9D86F0")
+        text_malen(p, titel, s, 0.7)
+        # rechts: Name unter der Maus, sonst der markierte
+        i = self._drauf if self._drauf >= 0 else self._marke
+        if 0 <= i < len(self._felder):
+            platz = w - 14 * s - (titel.x + titel.breite + 14 * s)
+            name = fmn.elidedText(self._felder[i][0], Qt.TextElideMode.ElideRight, platz)
+            text_malen(p, _T(w - 14 * s - fmn.horizontalAdvance(name), base, name, fn,
+                             "DCE2EA" if self._felder[i][2] else "8A93A3"), s, 0.7)
+        p.setClipRect(QRectF(3 * s, kopf, w - 6 * s, self._sicht()))
+        p.translate(0, kopf - self._ab)
+        dpr = self.devicePixelRatioF()
+        unten = self._ab + self._sicht()
+        fkl = gta_schrift(11 * s, "kopf")
+        fmkl = QFontMetricsF(fkl)
+        for text, y in self._koepfe:
+            if y < unten and y + 22 * s > self._ab:
+                text_malen(p, _T(14 * s, y + 11 * s + (fmkl.ascent() - fmkl.descent()) / 2, text, fkl, "98A2B3"), s, 0.5)
+        for i, (name, f, geht) in enumerate(self._felder):
+            if f.top() > unten or f.bottom() < self._ab:
+                continue
+            innen = f.adjusted(2 * s, 2 * s, -2 * s, -2 * s)
+            if i == self._marke:
+                p.setPen(QPen(verlauf(innen.left(), innen.right()), 1.4 * s))
+                p.setBrush(farbe_a("9D86F0", 46))
+                p.drawRoundedRect(innen, 9 * s, 9 * s)
+            elif i == self._drauf:
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(QColor(255, 255, 255, 26))
+                p.drawRoundedRect(innen, 9 * s, 9 * s)
+            k = round((33 if i == self._drauf else 30) * s)
+            img = self._bild(name, round(k * dpr))
+            if img is not None:
+                bb, bh = img.width() / dpr, img.height() / dpr
+                p.setOpacity(1.0 if geht or i == self._drauf else 0.5)
+                p.drawImage(QRectF(round(f.center().x() - bb / 2), round(f.center().y() - bh / 2), bb, bh), img)
+                p.setOpacity(1.0)
+        p.resetTransform()
+        p.setClipping(False)
+        if not self._felder:
+            t = ue("Kein Smiley mit diesem Namen") if self._suche else ue("Noch keine Smileys gesammelt")
+            text_malen(p, _T((w - fmn.horizontalAdvance(t)) / 2, kopf + self._sicht() / 2, t, fn, "98A2B3"), s, 0.7)
+        if self._max() > 0:                                      # schmale Laufleiste
+            bahn = self._sicht() - 6 * s
+            lang = max(24 * s, bahn * self._sicht() / self._hoehe)
+            y = kopf + 2 * s + (bahn - lang) * self._ab / self._max()
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(255, 255, 255, 60))
+            p.drawRoundedRect(QRectF(w - 9 * s, y, 3.5 * s, lang), 1.7 * s, 1.7 * s)
+        p.end()

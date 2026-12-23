@@ -52,6 +52,7 @@ text that stays readable on any background.
 - **Help requests stand out:** “LF3 coke” or “can we sell acid lab?” get an amber “LF HELP” chip and their own sound;
   replies to you are marked too.
 - **Pictures and server emojis** show right in the chat.
+- **Send server emojis:** click the smiley in the input field, or type `:kek` and press Tab.
 
 <details>
 <summary><b>More about chat, sounds and the map</b></summary>
