@@ -6,7 +6,7 @@ raten wäre schlimmer als nichts. 1.1.90: jeder Rang hat einen Rahmen, ab Public
 1.1.95 (Wünsche 23.12.: „an der Pille sehen, welcher höher ist“, „ab Thug hochzählen“, „subtiler, keine Pfeile“,
 „Stein – veredle die Idee“): Thug bis Facilitator haben dieselbe Pille mit einem Edelstein vor dem Namen, der von Rang
 zu Rang feiner geschliffen ist: Dreieck, Raute, Fünfeck, Sechseck, Smaragdschliff, Diamant. Die Schilder darüber haben
-Streifen und Pfeilspitzen außen."""
+Streifen und Pfeilspitzen außen. 1.1.96 („mit der Größe arbeiten“): je höher der Rang, desto größer (GROESSE)."""
 import math
 import re
 from typing import NamedTuple
@@ -41,7 +41,14 @@ RAENGE = {"B57171": Rang("THUG", "THUG", 1, "BE7E7E", mehr=1),
           "FF00A0": Rang("STREET BOSS", "BOSS", 5, "FF2BB0", "B44DFF", "banner"),
           "FFA000": Rang("KINGPIN", "KINGPIN", 5, "FFA31A", "FF4D2E", "krone"),
           "FFFA00": Rang("FIB MOST WANTED", "WANTED", 6, "FFF43A", "FF3B3B", "schwingen")}
+# Größe je Rang von Thug bis FIB Most Wanted. Viel mehr geht nicht: sonst ragt es in den Text darunter
+GROESSE = dict(zip((x.farbe for x in RAENGE.values()), (0.89, 0.92, 0.95, 0.98, 1.0, 1.03, 1.07, 1.10, 1.13, 1.16, 1.18, 1.25)))
 SEITE = {"stein": 8, "schraeg": 9, "spitz": 10, "banner": 12, "krone": 11, "schwingen": 16}   # Platz links/rechts vom Text
+
+
+def groesse(r: Rang) -> float:
+    """Faktor für Schrift und alle Maße des Abzeichens."""
+    return GROESSE[r.farbe]
 
 
 def rang(farbe: str):
@@ -246,6 +253,8 @@ def malen(p: QPainter, r: QRectF, rg: Rang, text, s: float, text_malen) -> None:
     k = r.adjusted(dick / 2 + rand, dick / 2, -dick / 2 - rand, -dick / 2)
     pfad = umriss(rg.form, k, s)
     p.setBrush(Qt.BrushStyle.NoBrush)
+    if stufe == 4:                                       # nur ein Hauch von Schein
+        p.strokePath(pfad, stift(verlauf(30, 30), 4.0 * s))
     if stufe >= 5:                                       # weicher Schein nach außen
         for d, a in ((9.0, 16), (6.0, 26), (3.2, 40)):
             a += 12 * (stufe - 5)
@@ -258,11 +267,24 @@ def malen(p: QPainter, r: QRectF, rg: Rang, text, s: float, text_malen) -> None:
         p.fillPath(pfad, QBrush(g))
     if stufe >= 4:
         p.fillPath(pfad, verlauf(60, 60 if rg.farbe2 else 35))
+    if stufe == 4:                                       # Glas: obere Hälfte heller, harte Kante in der Mitte
+        g = QLinearGradient(0, k.top(), 0, k.bottom())
+        for x, a in ((0, 120), (0.49, 52), (0.51, 8), (1, 46)):
+            g.setColorAt(x, _a(f1, a))
+        p.fillPath(pfad, QBrush(g))
     p.setOpacity(0.42 + 0.09 * rg.mehr if stufe <= 3 else 1.0)
     p.strokePath(pfad, stift(verlauf(255, 255), dick))
-    for z in _beiwerk(rg, k, s):
-        st = stift(verlauf(190, 190), 1.2 * s)
-        st.setCapStyle(Qt.PenCapStyle.RoundCap)
+    if stufe == 4:                                       # Lichtkante oben
+        rein = 7 * s
+        g = QLinearGradient(k.left() + rein, 0, k.right() - rein, 0)
+        for x, a in ((0, 0), (0.3, 210), (0.75, 0)):
+            g.setColorAt(x, QColor(255, 255, 255, a))
+        p.setPen(QPen(QBrush(g), 1.0 * s))
+        p.drawLine(QPointF(k.left() + rein, k.top()), QPointF(k.right() - rein, k.top()))
+    for i, z in enumerate(_beiwerk(rg, k, s)):           # nach außen schwächer
+        st = stift(QBrush(_a(f1, 235 if i < 2 else 125)), 1.7 * s)
+        st.setCapStyle(Qt.PenCapStyle.FlatCap)
+        st.setJoinStyle(Qt.PenJoinStyle.MiterJoin)
         p.strokePath(z, st)
     p.restore()
     text_malen(p, text, s, 0.75)

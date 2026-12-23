@@ -1175,19 +1175,21 @@ class ChatOverlay(_Zeiger, QWidget):
             teile.append(("t", tn))
             xr = links + tn.breite + 8 * s
             if rg:
-                fm_c = QFontMetricsF(f["chip"])
-                rh = fm_c.height() + 2 * s
+                sr = s * raenge.groesse(rg)              # Wunsch 23.12.: höherer Rang = größeres Abzeichen
+                fr = gta_schrift(11.5 * sr, "kopf")
+                fm_r, fm_c = QFontMetricsF(fr), QFontMetricsF(f["chip"])
+                rh = fm_r.height() + 2 * sr
                 rest = QFontMetricsF(f["zeit"]).horizontalAdvance(n.get("zeit") or "") + 16 * s \
                     + (fm_c.horizontalAdvance(ue("SUCHT HILFE")) + 12 * s if gesuch else 0)
                 # wird es eng, haben Uhrzeit und „SUCHT HILFE“ Vorrang: erst der kurze Name, dann gar keiner
                 rt = next((x for x in (rg.name, rg.kurz)
-                           if xr + raenge.breite(rg, x, fm_c, s) + rest <= links + breite), "")
+                           if xr + raenge.breite(rg, x, fm_r, sr) + rest <= links + breite), "")
                 if rt:
-                    rb = raenge.breite(rg, rt, fm_c, s)
+                    rb = raenge.breite(rg, rt, fm_r, sr)
                     mitte_n = y - (fn.ascent() - fn.descent()) / 2
                     rr = QRectF(xr, mitte_n - rh / 2, rb, rh)
-                    tx = rr.left() + raenge.text_links(rg, s)
-                    teile.append(("rang", rr, rg, _T(tx, mitte_n + (fm_c.ascent() - fm_c.descent()) / 2, rt, f["chip"],
+                    tx = rr.left() + raenge.text_links(rg, sr)
+                    teile.append(("rang", rr, rg, _T(tx, mitte_n + (fm_r.ascent() - fm_r.descent()) / 2, rt, fr,
                                                      raenge.schrift_farbe(rg))))
                     xr = rr.right() + 8 * s
             if n.get("zeit"):
@@ -1782,7 +1784,7 @@ class ChatOverlay(_Zeiger, QWidget):
             elif t[0] == "strich":
                 q.fillRect(t[1], farbe_a(KARTE_DICH[1], 150))
             elif t[0] == "rang":
-                raenge.malen(q, t[1], t[2], t[3], s, text_malen)
+                raenge.malen(q, t[1], t[2], t[3], s * raenge.groesse(t[2]), text_malen)
             elif t[0] == "chip":
                 pille_malen(q, t[1], t[2], hell(t[2], 0.35).name()[1:], 230)
                 tt = t[3]
