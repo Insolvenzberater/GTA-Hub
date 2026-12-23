@@ -3,14 +3,16 @@
 Discord zeigt den Level-Rang nur als Namensfarbe. Der Hub liest diese Farbe exakt, also lässt sich der Rang daraus
 ablesen. Keine Zahlen, nur der Name der Rolle. Wer eine eigene Farbe trägt (Booster …), bekommt kein Abzeichen –
 raten wäre schlimmer als nichts. 1.1.90: jeder Rang hat einen Rahmen, ab Public Enemy eine eigene Form.
-1.1.94 (Wünsche 23.12.: „an der Pille sehen, welcher höher ist“, „ab Thug hochzählen“, „subtiler, keine Pfeile“):
-Thug bis Facilitator haben dieselbe Platte, nur die Anzeige darin zählt 1 bis 6 hoch. Die Schilder darüber haben
+1.1.95 (Wünsche 23.12.: „an der Pille sehen, welcher höher ist“, „ab Thug hochzählen“, „subtiler, keine Pfeile“,
+„Stein – veredle die Idee“): Thug bis Facilitator haben dieselbe Pille mit einem Edelstein vor dem Namen, der von Rang
+zu Rang feiner geschliffen ist: Dreieck, Raute, Fünfeck, Sechseck, Smaragdschliff, Diamant. Die Schilder darüber haben
 Streifen und Pfeilspitzen außen."""
+import math
 import re
 from typing import NamedTuple
 
-from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QBrush, QColor, QLinearGradient, QPainter, QPainterPath, QPen
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import QBrush, QColor, QLinearGradient, QPainter, QPainterPath, QPen, QRadialGradient
 
 SERVER = "673720693208383489"        # nur hier bedeuten die Farben diese Ränge
 NAH = 2                              # so weit darf jeder Farbkanal abweichen. Eng: Namen mit Farbverlauf misst der Hub
@@ -23,8 +25,8 @@ class Rang(NamedTuple):
     stufe: int                       # 1 … 6: wie auffällig
     farbe: str                       # im Overlay
     farbe2: str = ""                 # zweite Farbe für den Verlauf ab Stufe 5
-    form: str = "platte"
-    mehr: int = 0                    # Platte: 1 … 6 von ZAEHLER; sonst Streifen (schräg) bzw. Pfeilspitzen (spitz)
+    form: str = "stein"
+    mehr: int = 0                    # Stein: Schliff 1 … 6; sonst Streifen (schräg) bzw. Pfeilspitzen (spitz)
 
 
 RAENGE = {"B57171": Rang("THUG", "THUG", 1, "BE7E7E", mehr=1),
@@ -39,8 +41,7 @@ RAENGE = {"B57171": Rang("THUG", "THUG", 1, "BE7E7E", mehr=1),
           "FF00A0": Rang("STREET BOSS", "BOSS", 5, "FF2BB0", "B44DFF", "banner"),
           "FFA000": Rang("KINGPIN", "KINGPIN", 5, "FFA31A", "FF4D2E", "krone"),
           "FFFA00": Rang("FIB MOST WANTED", "WANTED", 6, "FFF43A", "FF3B3B", "schwingen")}
-ZAEHLER = 6
-SEITE = {"platte": 7, "schraeg": 9, "spitz": 10, "banner": 12, "krone": 11, "schwingen": 16}   # Platz links/rechts vom Text
+SEITE = {"stein": 8, "schraeg": 9, "spitz": 10, "banner": 12, "krone": 11, "schwingen": 16}   # Platz links/rechts vom Text
 
 
 def rang(farbe: str):
@@ -79,11 +80,19 @@ def _rand(r: Rang) -> float:
     """Platz außen neben dem Körper für Zacken, Streifen und Pfeilspitzen (vor dem Skalieren)."""
     if not r.mehr:
         return 0.0
-    return 0.0 if r.form == "platte" else 4.2 * r.mehr
+    return 0.0 if r.form == "stein" else 4.2 * r.mehr
+
+
+STEIN_X, STEIN_R = 9.0, 5.1          # Mitte und Halbmesser des Steins
+
+
+def text_links(r: Rang, s: float) -> float:
+    """So weit rechts vom Rand des Abzeichens beginnt der Name."""
+    return (17.6 if r.form == "stein" else SEITE[r.form] + _rand(r)) * s
 
 
 def breite(r: Rang, text: str, fm, s: float) -> float:
-    return fm.horizontalAdvance(text) + 2 * (SEITE[r.form] + _rand(r)) * s
+    return text_links(r, s) + fm.horizontalAdvance(text) + (SEITE[r.form] + _rand(r)) * s
 
 
 def _vieleck(punkte) -> QPainterPath:
@@ -115,18 +124,76 @@ def umriss(form: str, r: QRectF, s: float) -> QPainterPath:
         links = [(l + a * s, o + b * h) for a, b in x]
         rechts = [(re - a * s, o + b * h) for a, b in x]
         return _vieleck(rechts + links[::-1])
-    e = 4.2 * s                                          # Platte: rechteckig mit schrägen Ecken
-    return _vieleck(((l + e, o), (re - e, o), (re, o + e), (re, u - e), (re - e, u), (l + e, u), (l, u - e), (l, o + e)))
+    p = QPainterPath()
+    p.addRoundedRect(r, h / 2, h / 2)
+    return p
 
 
-def _zaehler(rg: Rang, k: QRectF, s: float) -> list:
-    """Unterkante in ZAEHLER kleine Stücke geteilt -> [(QRectF, leuchtet)]."""
-    if rg.form != "platte":
-        return []
-    luft, dick = 1.6 * s, 1.7 * s
-    l, b = k.left() + 5.2 * s, k.width() - 10.4 * s
-    st = (b - luft * (ZAEHLER - 1)) / ZAEHLER
-    return [(QRectF(l + i * (st + luft), k.bottom() - dick * 0.45, st, dick), i < rg.mehr) for i in range(ZAEHLER)]
+def _regel(n: int, dreh: float = -90, rx: float = 1.0, ry: float = 1.0) -> list:
+    return [(rx * math.cos(math.radians(dreh + 360 * i / n)), ry * math.sin(math.radians(dreh + 360 * i / n))) for i in range(n)]
+
+
+# Umriss je Schliff (Mitte 0/0, Halbmesser 1) und wie groß die Tafel in der Mitte ist
+SCHLIFF = {1: ([(x, y + 0.2) for x, y in _regel(3)], 0.36),
+           2: (_regel(4, rx=0.84), 0.42),
+           3: ([(x, y + 0.04) for x, y in _regel(5)], 0.48),
+           4: (_regel(6), 0.52),
+           5: ([(-0.42, -1), (0.42, -1), (0.8, -0.62), (0.8, 0.62), (0.42, 1), (-0.42, 1), (-0.8, 0.62), (-0.8, -0.62)], 0.54)}
+_O = ((-0.6, -0.78), (0.0, -0.78), (0.6, -0.78))         # Diamant von der Seite: Tafel, Gürtel, Spitze
+_G = ((-1.0, -0.2), (-0.4, -0.2), (0.4, -0.2), (1.0, -0.2))
+_S = (0.0, 0.98)
+DIAMANT = (((_O[0], _G[0], _G[1]), 0.30), ((_O[0], _G[1], _O[1]), 0.62), ((_O[1], _G[1], _G[2]), 0.42), ((_O[1], _G[2], _O[2]), 0.14),
+           ((_O[2], _G[2], _G[3]), -0.18), ((_G[0], _G[1], _S), 0.12), ((_G[1], _G[2], _S), -0.12), ((_G[2], _G[3], _S), -0.42))
+
+
+def _facetten(schliff: int) -> tuple:
+    """(Umriss, [(Punkte, Helligkeit -1 … 1)]) – Licht von oben links."""
+    if schliff >= 6:
+        return (_O[0], _O[2], _G[3], _S, _G[0]), DIAMANT
+    aussen, tafel = SCHLIFF[schliff]
+    mx, my = (sum(p[i] for p in aussen) / len(aussen) for i in (0, 1))
+    innen = [(mx + (x - mx) * tafel, my + (y - my) * tafel) for x, y in aussen]
+    f = []
+    for i, a in enumerate(aussen):
+        j = (i + 1) % len(aussen)
+        w = math.atan2((a[1] + aussen[j][1]) / 2 - my, (a[0] + aussen[j][0]) / 2 - mx)
+        f.append(((a, aussen[j], innen[j], innen[i]), 0.55 * math.cos(w - math.radians(-125))))
+    f.append((innen, 0.22))
+    return aussen, f
+
+
+def _ton(f: str, h: float) -> QColor:
+    """h > 0: Richtung Weiß, h < 0: Richtung Dunkel."""
+    c, z = QColor("#" + f), 255 if h > 0 else 14
+    return QColor(*(round(k + (z - k) * min(abs(h), 1.0)) for k in (c.red(), c.green(), c.blue())))
+
+
+def _stein_malen(p: QPainter, rg: Rang, pille: QPainterPath, c: QPointF, rad: float, s: float) -> None:
+    glanz = 0.55 + 0.11 * rg.mehr                        # Thug stumpf, Facilitator poliert
+    aussen, facetten = _facetten(rg.mehr)
+
+    def pfad(punkte) -> QPainterPath:
+        return _vieleck([(c.x() + x * rad, c.y() + y * rad) for x, y in punkte])
+    u = pfad(aussen)
+    p.save()
+    p.setPen(Qt.PenStyle.NoPen)
+    if rg.mehr >= 4:                                     # Hauch von Schein um die besten drei
+        g = QRadialGradient(c, rad * 1.9)
+        g.setColorAt(0.35, _a(rg.farbe, 34 + 16 * (rg.mehr - 4)))
+        g.setColorAt(1, _a(rg.farbe, 0))
+        p.fillPath(pille, QBrush(g))
+    st = QPen(_a("070B12", 210), 1.5 * s)
+    st.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    p.strokePath(u, st)
+    p.fillPath(u, _ton(rg.farbe, -0.1))
+    for punkte, h in facetten:
+        p.fillPath(pfad(punkte), _ton(rg.farbe, h * glanz * (1.0 if h > 0 else 1.05)))
+    if rg.mehr >= 5:                                     # Funkeln oben links
+        x, y, l = c.x() - 0.5 * rad, c.y() - (0.62 if rg.mehr == 5 else 0.5) * rad, (0.42 if rg.mehr == 5 else 0.72) * rad
+        d = l * 0.16
+        p.fillPath(_vieleck(((x, y - l), (x + d, y - d), (x + l, y), (x + d, y + d), (x, y + l), (x - d, y + d), (x - l, y),
+                             (x - d, y - d))), QColor(255, 255, 255, 235))
+    p.restore()
 
 
 def _beiwerk(rg: Rang, k: QRectF, s: float) -> list:
@@ -159,7 +226,7 @@ def _a(f: str, a: int) -> QColor:
 
 
 def malen(p: QPainter, r: QRectF, rg: Rang, text, s: float, text_malen) -> None:
-    """text = fertiges Stück Text (schon an seiner Stelle). Stufe 1–3 schlichte Platte mit Zähler, 4 satter Rand mit Füllung,
+    """text = fertiges Stück Text (schon an seiner Stelle). Stufe 1–3 schlichte Pille mit Edelstein, 4 satter Rand mit Füllung,
     5/6 Verlauf mit Schein."""
     f1, f2, stufe = rg.farbe, rg.farbe2 or rg.farbe, rg.stufe
 
@@ -184,32 +251,20 @@ def malen(p: QPainter, r: QRectF, rg: Rang, text, s: float, text_malen) -> None:
             a += 12 * (stufe - 5)
             p.strokePath(pfad, stift(verlauf(a, a), d * s))
     p.fillPath(pfad, _a("0B1220", {1: 130, 2: 160, 3: 180}.get(stufe, 205)))
-    if stufe <= 3:                                       # Schimmer von der Anzeige unten, je höher desto mehr
+    if stufe <= 3:                                       # Schimmer von oben, je höher desto mehr
         g = QLinearGradient(0, r.top(), 0, r.bottom())
-        g.setColorAt(0, _a(f1, 8))
-        g.setColorAt(1, _a(f1, 26 + 9 * rg.mehr))
+        g.setColorAt(0, _a(f1, 14 + 9 * rg.mehr))
+        g.setColorAt(1, _a(f1, 6 + 3 * rg.mehr))
         p.fillPath(pfad, QBrush(g))
     if stufe >= 4:
         p.fillPath(pfad, verlauf(60, 60 if rg.farbe2 else 35))
-    p.setOpacity(0.40 + 0.05 * rg.mehr if stufe <= 3 else 1.0)
-    zaehler = _zaehler(rg, k, s)
-    if zaehler:                                          # die Unterkante zeichnet der Zähler
-        p.save()
-        weg = QPainterPath()
-        weg.addRect(r.adjusted(-dick, -dick, dick, dick))
-        frei = QPainterPath()
-        frei.addRect(QRectF(zaehler[0][0].left() - 0.8 * s, k.bottom() - dick, zaehler[-1][0].right() - zaehler[0][0].left()
-                            + 1.6 * s, 3 * dick))
-        p.setClipPath(weg.subtracted(frei), Qt.ClipOperation.IntersectClip)
-        p.strokePath(pfad, stift(verlauf(255, 255), dick))
-        p.restore()
-    else:
-        p.strokePath(pfad, stift(verlauf(255, 255), dick))
+    p.setOpacity(0.42 + 0.09 * rg.mehr if stufe <= 3 else 1.0)
+    p.strokePath(pfad, stift(verlauf(255, 255), dick))
     for z in _beiwerk(rg, k, s):
         st = stift(verlauf(190, 190), 1.2 * s)
         st.setCapStyle(Qt.PenCapStyle.RoundCap)
         p.strokePath(z, st)
     p.restore()
     text_malen(p, text, s, 0.75)
-    for q, an in zaehler:                                # über dem Schriftschatten, sonst wirkt die Kante angefressen
-        p.fillRect(q, _a(f1, 255 if an else 70))
+    if rg.form == "stein":
+        _stein_malen(p, rg, pfad, QPointF(k.left() + STEIN_X * s, k.center().y()), STEIN_R * s, s)
