@@ -62,18 +62,31 @@ ERWAEHNUNG_STIL = "glas"                         # Wunsch 20.12.: wie die Commen
 HELL_MIN = 170                                   # so hell muss ein Name mindestens sein (mit schwarzer Kontur über GTA)
 
 
+def _pink(farbe: str) -> float:
+    """0 … 1: wie sehr es Lila/Pink ist (Farbton 285–345°, weich auslaufend). Mit viel Weiß wird daraus blasses Rosa –
+    im Overlay war es deshalb viel heller als in Discord (1.1.87, 23.12.)."""
+    c = QColor("#" + farbe)
+    h = c.hsvHue()
+    if h < 0:
+        return 0.0
+    return max(0.0, min(1.0, (h - 260) / 25, (360 - h) / 15))
+
+
 def lesbar(farbe: str) -> str:
     """Discord-Rollenfarben heller machen (dort oft sehr dunkel) – es zählt nur der Farbton: erst volle Leuchtkraft
-    bei gleicher Sättigung, dann mit Weiß mischen, bis sie über GTA gut lesbar ist."""
+    bei gleicher Sättigung, dann mit Weiß mischen, bis sie über GTA gut lesbar ist. Lila/Pink bleibt kräftig."""
     c = QColor("#" + farbe)
     v = max(c.red(), c.green(), c.blue())
     if v <= 0:
         return "A3ADBA"
     r, g, b = (min(255.0, k * 255 / v) for k in (c.red(), c.green(), c.blue()))
     y = 0.299 * r + 0.587 * g + 0.114 * b
-    if y < HELL_MIN:
-        t = (HELL_MIN - y) / (255 - y)
+    w = _pink(farbe)
+    ziel = HELL_MIN - 55 * w
+    if y < ziel:
+        t = (ziel - y) / (255 - y)
         r, g, b = (k + (255 - k) * t for k in (r, g, b))
+    r, g, b = (k * (1 - 0.08 * w) for k in (r, g, b))
     return "".join(f"{round(k):02X}" for k in (r, g, b))
 
 
@@ -225,7 +238,7 @@ def text_malen(p: QPainter, t: _T, s: float, kontur: float = 1.0) -> None:
     if t.verlauf:
         g = QLinearGradient(t.x, 0, t.x + max(1.0, t.breite), 0)
         g.setColorAt(0, QColor("#" + t.farbe))
-        g.setColorAt(1, hell(t.verlauf, 0.55) if len(t.verlauf) == 6 else QColor("#" + t.verlauf))
+        g.setColorAt(1, hell(t.verlauf, 0.55 - 0.35 * _pink(t.verlauf)) if len(t.verlauf) == 6 else QColor("#" + t.verlauf))
         pinsel = QBrush(g)
     else:
         pinsel = QBrush(QColor("#" + t.farbe))
