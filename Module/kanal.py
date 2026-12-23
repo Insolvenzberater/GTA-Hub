@@ -21,7 +21,7 @@ import os
 import re
 import threading
 
-from Lib import bild, emojis, gta, ini, ocr, pfade, winapi, zeit
+from Lib import bild, emojis, gta, ini, ocr, pfade, raenge, winapi, zeit
 from Lib.protokoll import protokoll
 from Lib.sprache import ue
 from Module import crew, webkanal
@@ -593,6 +593,24 @@ def farbe(autor: str) -> str:
     """Discord-Rollenfarbe eines Namens ("RRGGBB") – leer, wenn keine bekannt (Discord-App oder Standardname)."""
     with _lock:
         return _farben.get((autor or "").strip(), "")
+
+
+_rang_server = [-1e9, False]
+
+
+def rang(autor: str):
+    """Rang dieses Namens in der Crew (Lib/raenge.py) oder None – nur auf dem Server, dessen Farben das bedeuten."""
+    f = farbe(autor)
+    if not f:
+        return None
+    if zeit.jetzt() - _rang_server[0] > 5000:            # wird je Bild und Nachricht gefragt: Link nicht ständig lesen
+        _rang_server[:] = [zeit.jetzt(), _server() == raenge.SERVER]
+    return raenge.rang(f) if _rang_server[1] else None
+
+
+def farblos(autor: str) -> bool:
+    """Browser: keine Rollenfarbe (oder noch nicht gelesen). In der Discord-App kennt der Hub nie Farben -> False."""
+    return not farbe(autor) and quelle() == "browser"
 
 
 def verlauf() -> list:

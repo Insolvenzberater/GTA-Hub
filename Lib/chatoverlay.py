@@ -26,7 +26,7 @@ from PySide6.QtGui import (QBrush, QColor, QConicalGradient, QCursor, QFont, QFo
 from PySide6.QtWidgets import QLineEdit, QWidget
 
 from Module import kanal
-from . import emojis, smileys, winapi, zeit
+from . import emojis, raenge, smileys, winapi, zeit
 from .sprache import ue
 
 # GTA-HUD-Farben (blau, grün, gelb, orange, lila, pink, türkis, rot) – je Name fest eine davon
@@ -59,6 +59,7 @@ ERWAEHNUNG_DECKUNG = 150                         # Füllung der Pille (0–255):
 ERWAEHNUNG_STIL = "glas"                         # Wunsch 20.12.: wie die Commend-Karte – "glas", "glas_at" oder "voll"
 
 
+FARBLOS = "D3DAE3"                               # Name ohne Rollenfarbe (in Discord grau-weiß)
 HELL_MIN = 170                                   # so hell muss ein Name mindestens sein (mit schwarzer Kontur über GTA)
 
 
@@ -92,9 +93,14 @@ def lesbar(farbe: str) -> str:
 
 def autor_farbe(name: str) -> str:
     """Discord-Rollenfarbe (wenn bekannt, aufgehellt) – sonst fest eine GTA-HUD-Farbe je Name."""
+    r = kanal.rang(name)
+    if r:                                               # 1.1.88: Farbe = Rang in der Crew -> so genau wie in Discord
+        return r[2]
     f = kanal.farbe(name)
     if f:
         return lesbar(f)
+    if kanal.farblos(name):                             # keine Zufallsfarbe: die sähe aus wie ein Rang
+        return FARBLOS
     return GTA_FARBEN[zlib.crc32((name or "?").strip().lower().encode("utf-8")) % len(GTA_FARBEN)]
 
 
@@ -1154,9 +1160,26 @@ class ChatOverlay(_Zeiger, QWidget):
             fn, fz = QFontMetricsF(f["name"]), QFontMetricsF(f["zeit"])
             y += fn.ascent()
             name = fn.elidedText(autor, Qt.TextElideMode.ElideRight, breite * self.ZITAT_BREITE)
-            tn = _T(links, y, name, f["name"], farbe, verlauf=farbe)
+            wer = n.get("farbe_autor") or (n.get("autor") or "").strip() or autor
+            rg = kanal.rang(wer)
+            # Rang: Verlauf fast nur in der eigenen Farbe – sie sagt ja, welcher es ist
+            tn = _T(links, y, name, f["name"], farbe, verlauf="FF" + hell(farbe, 0.15).name()[1:] if rg else farbe)
             teile.append(("t", tn))
             xr = links + tn.breite + 8 * s
+            if rg:
+                fm_c = QFontMetricsF(f["chip"])
+                rb, rh = raenge.breite(rg, fm_c, s), fm_c.height() + 2 * s
+                rest = QFontMetricsF(f["zeit"]).horizontalAdvance(n.get("zeit") or "") + 16 * s \
+                    + (fm_c.horizontalAdvance(ue("SUCHT HILFE")) + 12 * s if gesuch else 0)
+                if xr + rb + rest <= links + breite:     # wird es eng, haben Uhrzeit und „SUCHT HILFE“ Vorrang
+                    mitte_n = y - (fn.ascent() - fn.descent()) / 2
+                    rr = QRectF(xr, mitte_n - rh / 2, rb, rh)
+                    tx = rr.left() + (rb - fm_c.horizontalAdvance(rg[0])) / 2
+                    if raenge.sterne(rg[1]) == 1:        # Stern nur links: Text entsprechend weiter rechts
+                        tx = rr.right() - 6 * s - fm_c.horizontalAdvance(rg[0])
+                    teile.append(("rang", rr, rg, _T(tx, mitte_n + (fm_c.ascent() - fm_c.descent()) / 2, rg[0], f["chip"],
+                                                     raenge.schrift_farbe(rg))))
+                    xr = rr.right() + 8 * s
             if n.get("zeit"):
                 tz = _T(xr, y, n["zeit"], f["zeit"], "AEB6C2")
                 teile.append(("t", tz))
@@ -1748,6 +1771,8 @@ class ChatOverlay(_Zeiger, QWidget):
                 dich_karte_malen(q, t[1], self._s)
             elif t[0] == "strich":
                 q.fillRect(t[1], farbe_a(KARTE_DICH[1], 150))
+            elif t[0] == "rang":
+                raenge.malen(q, t[1], t[2], t[3], s, text_malen)
             elif t[0] == "chip":
                 pille_malen(q, t[1], t[2], hell(t[2], 0.35).name()[1:], 230)
                 tt = t[3]
