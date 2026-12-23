@@ -25,7 +25,7 @@ from .version import VERSION
 from .chatoverlay import CommendMeldung, InfoMeldung, KartenGriff, KartenHalter, ChatEingabe, ChatOverlay, KartenLeiste, Minimap, schluessel as chat_schluessel
 from .protokoll import protokoll
 from .sprache import ue
-from .karten import (CloudKachel, Griff, HubBanner, Karte, Kachel, Knopf, KontoKarte, ListenTafel, Navigation, ProfilKarte, Schalter, Taste,
+from .karten import (KONTO, CloudKachel, Griff, HubBanner, Karte, Kachel, Knopf, KontoKarte, ListenTafel, Navigation, ProfilKarte, Schalter, Taste,
                      TastenKachel, TastenTafel, Titelleiste, beschriften, glyphe, symbol_schrift)
 from .ui import A, MODERN
 from .ui import (F, AKZENT_WAHL, chat_hintergrund, nacht_stil, Balken, Feld, Liste, MonitorAnsicht, StringFeld, Text, auswahl, dunkel, frage, hinweis, schrift,
@@ -2607,7 +2607,7 @@ class HubFenster(QWidget):
         oben, hoch = je(130, 196, 214), je(362, 380, 420)
         lw = je(78, 110)                                   # Spalte der Bezeichnungen
         for i, x in enumerate((X1, X2, X3)):
-            bg = KontoKarte(s, x - s.OX, oben, SP, hoch)      # 1.1.8: Nachtgrün wie die Profil-Karte, mit Avatar
+            bg = KontoKarte(s, x - s.OX, oben, SP, hoch)      # 1.1.8: Farben wie die Profil-Karte, mit Avatar
             name = beschriften(bg, 78, 19, SP - 98, None, "", groesse=15, gewicht=800, fg=F.TEXT, kuerzen=True)
             name.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, False)
             marke = beschriften(bg, 78, 47, SP - 98, None, "", groesse=9, gewicht=700, fg=F.GEDIMMT)
@@ -2625,7 +2625,7 @@ class HubFenster(QWidget):
             name.setToolTip(ue("Klicken: umbenennen"))
             self.ko_karten.append((bg, name, marke, bez, info, haupt, knopf))
         self.ko_leer = s.karte(X1, oben, SP, hoch)          # freier Platz: zeigt, wo das nächste Konto erscheint
-        self.ko_leer.thema = "gruen"
+        self.ko_leer.thema = KONTO["thema"]
         self.ko_leer_text = beschriften(self.ko_leer, 20, 0, SP - 40, hoch, ue("＋\n\nWeitere Steam-Konten erscheinen "
                                         "hier, sobald du dich in Steam damit angemeldet hast"), groesse=9,
                                         fg=F.LEISE, umbruch=True, ausrichtung="mitte", mitte=True)
@@ -2740,7 +2740,7 @@ class HubFenster(QWidget):
             elif not k["gemerkt"]:
                 kt, fg, bgc = ue("Erst in Steam anmelden"), F.GEDIMMT, F.BG
             else:
-                kt, fg, bgc = ue("Wechseln …"), F.WEISS, F.BTN_START
+                kt, fg, bgc = ue("Wechseln …"), F.WEISS, KONTO["knopf"]
             knopf.setzen(kt)
             knopf.farbe(fg, bgc)
 

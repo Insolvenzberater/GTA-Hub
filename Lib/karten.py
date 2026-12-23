@@ -35,6 +35,8 @@ THEMEN = {
     # 1.1.34: Nachtgrün = genau der Look der Konto-Karte (Mint -> Türkis, graphitgrünes Glas) auf allen Kacheln
     "nacht": dict(r1="6EE7A0", r2="22D3EE", f1=(26, 38, 35), f2=(14, 18, 23), knopf1="6EE7A0", knopf2="22D3EE",
                   rahmen=(225, 205, 255, 235), rahmen_breite=1.6),
+    # 1.1.83: Konto-Karten im blauen Thema – Rand wie bei „gruen“ leise, nur das angemeldete Konto leuchtet
+    "konto_blau": dict(r1="22D3EE", r2="3B82F6", f1=(24, 36, 60), f2=(9, 13, 24), knopf1="22D3EE", knopf2="3B82F6"),
 }
 
 
@@ -330,7 +332,7 @@ def glas(p: QPainter, r: QRectF, rund: float, hover: bool = False, aktiv: bool =
     p.setBrush(Qt.BrushStyle.NoBrush)
     if aktiv and akzent is not None:
         p.setPen(QPen(qf(akzent, 220), 1.5))
-    elif feld is not None and MODERN and (name is None or name == "gruen"):
+    elif feld is not None and MODERN and name in (None, "gruen", "konto_blau"):
         ra = thema(name).get("rahmen", (115, 55, 165, 100))
         a = 250 if aktiv else (ra[2] + ra[3]) // 2 if hover else (ra[0] + ra[1]) // 2
         p.setPen(QPen(feld_rahmen(feld[0], feld[1], a, name), 1.6 if (aktiv or name is None) else 1.3))
@@ -1948,6 +1950,15 @@ class CloudKachel(QWidget):
         p.end()
 
 
+# 1.1.83 (Wunsch 23.12.): Konto-Kacheln im blauen Thema blau, sonst unverändert Nachtgrün (vorher immer grün)
+if THEMA == "blau":
+    KONTO = dict(thema="konto_blau", glas1="1C2840", glas2="0D1018", ring1="22D3EE", ring2="3B82F6", innen1="1B3A66",
+                 innen2="0B1A33", schrift="EAF4FF", label="7CC4F5", knopf=F.BTN_BLAU)
+else:
+    KONTO = dict(thema="gruen", glas1="1C2826", glas2="10141A", ring1="6EE7A0", ring2="22D3EE", innen1="1D4A37",
+                 innen2="0E2620", schrift="E9FFF3", label="7FD8B0", knopf=F.BTN_START)
+
+
 class ProfilKarte(Karte):
     """1.1.6: Konto oben in der Seitenleiste als Hingucker – Avatar mit Verlaufsring und Anfangsbuchstaben,
     Status-Punkt, kleines Abzeichen, Name groß, darunter eine Zeile. Klick = Seite Konten."""
@@ -1969,11 +1980,11 @@ class ProfilKarte(Karte):
         p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
         r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
         g = QLinearGradient(r.topLeft(), r.bottomRight())
-        g.setColorAt(0, QColor(28, 40, 38, 250))
-        g.setColorAt(1, QColor(16, 20, 26, 250))
+        g.setColorAt(0, qf(KONTO["glas1"], 250))
+        g.setColorAt(1, qf(KONTO["glas2"], 250))
         rg = QLinearGradient(r.topLeft(), r.bottomRight())
-        rg.setColorAt(0, QColor(110, 231, 160, 170 if (self._hover or self.aktiv) else 120))
-        rg.setColorAt(1, QColor(34, 211, 238, 110 if (self._hover or self.aktiv) else 60))
+        rg.setColorAt(0, qf(KONTO["ring1"], 170 if (self._hover or self.aktiv) else 120))
+        rg.setColorAt(1, qf(KONTO["ring2"], 110 if (self._hover or self.aktiv) else 60))
         p.setBrush(QBrush(g))
         p.setPen(QPen(QBrush(rg), 1.2))
         p.drawRoundedRect(r, self.rund, self.rund)
@@ -1981,20 +1992,20 @@ class ProfilKarte(Karte):
         d = 34.0
         a = QRectF(r.left() + 10, r.center().y() - d / 2, d, d)
         ring = QLinearGradient(a.topLeft(), a.bottomRight())
-        ring.setColorAt(0, QColor("#6EE7A0"))
-        ring.setColorAt(1, QColor("#22D3EE"))
+        ring.setColorAt(0, qf(KONTO["ring1"]))
+        ring.setColorAt(1, qf(KONTO["ring2"]))
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QBrush(ring))
         p.drawEllipse(a)
         innen = a.adjusted(2.2, 2.2, -2.2, -2.2)
         ig = QLinearGradient(innen.topLeft(), innen.bottomRight())
-        ig.setColorAt(0, QColor("#1D4A37"))
-        ig.setColorAt(1, QColor("#0E2620"))
+        ig.setColorAt(0, qf(KONTO["innen1"]))
+        ig.setColorAt(1, qf(KONTO["innen2"]))
         p.setBrush(QBrush(ig))
         p.drawEllipse(innen)
         buchst = next((ch for ch in self.name if ch.isalnum()), "?").upper()
         p.setFont(schrift(13, 800))
-        p.setPen(QColor("#E9FFF3"))
+        p.setPen(qf(KONTO["schrift"]))
         p.drawText(innen, int(Qt.AlignmentFlag.AlignCenter), buchst)
         if self.punkt:                                      # Status-Punkt unten rechts am Avatar
             pk = QRectF(a.right() - 11, a.bottom() - 11, 11, 11)
@@ -2010,7 +2021,7 @@ class ProfilKarte(Karte):
         f0 = schrift(6.8, 800)
         f0.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 0.8)
         p.setFont(f0)
-        p.setPen(QColor("#7FD8B0"))
+        p.setPen(qf(KONTO["label"]))
         lw = QFontMetricsF(f0).horizontalAdvance(lab)
         p.drawText(QRectF(x, r.top() + 8, rb, 12), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), lab)
         if self.haupt:                                      # Hauptkonto: kleiner goldener Stern hinter dem Label
@@ -2047,20 +2058,20 @@ class ProfilKarte(Karte):
 def avatar_malen(p: QPainter, a: QRectF, name: str, punkt=None, schrift_gr: float = 13) -> None:
     """Avatar wie in der Profil-Karte: Verlaufsring Grün → Türkis, dunkelgrüner Kern, Anfangsbuchstabe, Status-Punkt."""
     ring = QLinearGradient(a.topLeft(), a.bottomRight())
-    ring.setColorAt(0, QColor("#6EE7A0"))
-    ring.setColorAt(1, QColor("#22D3EE"))
+    ring.setColorAt(0, qf(KONTO["ring1"]))
+    ring.setColorAt(1, qf(KONTO["ring2"]))
     p.setPen(Qt.PenStyle.NoPen)
     p.setBrush(QBrush(ring))
     p.drawEllipse(a)
     rr = max(2.2, a.width() * 0.065)
     innen = a.adjusted(rr, rr, -rr, -rr)
     ig = QLinearGradient(innen.topLeft(), innen.bottomRight())
-    ig.setColorAt(0, QColor("#1D4A37"))
-    ig.setColorAt(1, QColor("#0E2620"))
+    ig.setColorAt(0, qf(KONTO["innen1"]))
+    ig.setColorAt(1, qf(KONTO["innen2"]))
     p.setBrush(QBrush(ig))
     p.drawEllipse(innen)
     p.setFont(schrift(schrift_gr, 800))
-    p.setPen(QColor("#E9FFF3"))
+    p.setPen(qf(KONTO["schrift"]))
     p.drawText(innen, int(Qt.AlignmentFlag.AlignCenter), next((ch for ch in name if ch.isalnum()), "?").upper())
     if punkt:
         d = a.width() * 0.3
@@ -2073,11 +2084,11 @@ def avatar_malen(p: QPainter, a: QRectF, name: str, punkt=None, schrift_gr: floa
 
 
 class KontoKarte(Karte):
-    """1.1.8: Konto auf der Seite Konten – immer im Nachtgrün der Profil-Karte, mit großem Avatar oben links."""
+    """1.1.8: Konto auf der Seite Konten – in den Farben der Profil-Karte (KONTO), mit großem Avatar oben links."""
 
     def __init__(self, eltern, x, y, w, h):
         super().__init__(eltern, x, y, w, h, rund=16)
-        self.thema = "gruen"
+        self.thema = KONTO["thema"]
         self.name, self.punkt = "", None
 
     def avatar(self, name: str, punkt) -> None:
