@@ -6,7 +6,7 @@ raten wäre schlimmer als nichts. 1.1.90: jeder Rang hat einen Rahmen, ab Public
 1.1.95 (Wünsche 23.12.: „an der Pille sehen, welcher höher ist“, „ab Thug hochzählen“, „subtiler, keine Pfeile“,
 „Stein – veredle die Idee“): Thug bis Facilitator haben dieselbe Pille mit einem Edelstein vor dem Namen, der von Rang
 zu Rang feiner geschliffen ist: Dreieck, Raute, Fünfeck, Sechseck, Smaragdschliff, Diamant. Die Schilder darüber haben
-Streifen und Pfeilspitzen außen. 1.1.96 („mit der Größe arbeiten“): je höher der Rang, desto größer (GROESSE)."""
+Streifen und Pfeilspitzen außen. 1.1.97 („mit der Größe arbeiten“ – der Steine): sie wachsen mit dem Rang (STEIN_R)."""
 import math
 import re
 from typing import NamedTuple
@@ -41,14 +41,7 @@ RAENGE = {"B57171": Rang("THUG", "THUG", 1, "BE7E7E", mehr=1),
           "FF00A0": Rang("STREET BOSS", "BOSS", 5, "FF2BB0", "B44DFF", "banner"),
           "FFA000": Rang("KINGPIN", "KINGPIN", 5, "FFA31A", "FF4D2E", "krone"),
           "FFFA00": Rang("FIB MOST WANTED", "WANTED", 6, "FFF43A", "FF3B3B", "schwingen")}
-# Größe je Rang von Thug bis FIB Most Wanted. Viel mehr geht nicht: sonst ragt es in den Text darunter
-GROESSE = dict(zip((x.farbe for x in RAENGE.values()), (0.89, 0.92, 0.95, 0.98, 1.0, 1.03, 1.07, 1.10, 1.13, 1.16, 1.18, 1.25)))
 SEITE = {"stein": 8, "schraeg": 9, "spitz": 10, "banner": 12, "krone": 11, "schwingen": 16}   # Platz links/rechts vom Text
-
-
-def groesse(r: Rang) -> float:
-    """Faktor für Schrift und alle Maße des Abzeichens."""
-    return GROESSE[r.farbe]
 
 
 def rang(farbe: str):
@@ -90,12 +83,21 @@ def _rand(r: Rang) -> float:
     return 0.0 if r.form == "stein" else 4.2 * r.mehr
 
 
-STEIN_X, STEIN_R = 9.0, 5.1          # Mitte und Halbmesser des Steins
+# Stein je Schliff: Halbmesser (wächst mit dem Rang) und wie breit er im Verhältnis dazu ist
+STEIN_R = {1: 3.5, 2: 4.2, 3: 4.8, 4: 5.3, 5: 5.7, 6: 6.5}
+STEIN_B = {1: 0.87, 2: 0.84, 3: 0.95, 4: 0.87, 5: 0.8, 6: 1.0}
+
+
+def _stein_x(r: Rang) -> float:
+    """Mitte des Steins, vom linken Rand aus."""
+    return 4.6 + STEIN_R[r.mehr] * STEIN_B[r.mehr]
 
 
 def text_links(r: Rang, s: float) -> float:
     """So weit rechts vom Rand des Abzeichens beginnt der Name."""
-    return (17.6 if r.form == "stein" else SEITE[r.form] + _rand(r)) * s
+    if r.form == "stein":
+        return (_stein_x(r) + STEIN_R[r.mehr] * STEIN_B[r.mehr] + 3.6) * s
+    return (SEITE[r.form] + _rand(r)) * s
 
 
 def breite(r: Rang, text: str, fm, s: float) -> float:
@@ -146,9 +148,9 @@ SCHLIFF = {1: ([(x, y + 0.2) for x, y in _regel(3)], 0.36),
            3: ([(x, y + 0.04) for x, y in _regel(5)], 0.48),
            4: (_regel(6), 0.52),
            5: ([(-0.42, -1), (0.42, -1), (0.8, -0.62), (0.8, 0.62), (0.42, 1), (-0.42, 1), (-0.8, 0.62), (-0.8, -0.62)], 0.54)}
-_O = ((-0.6, -0.78), (0.0, -0.78), (0.6, -0.78))         # Diamant von der Seite: Tafel, Gürtel, Spitze
-_G = ((-1.0, -0.2), (-0.4, -0.2), (0.4, -0.2), (1.0, -0.2))
-_S = (0.0, 0.98)
+_O = ((-0.6, -0.86), (0.0, -0.86), (0.6, -0.86))         # Diamant von der Seite: Tafel, Gürtel, Spitze
+_G = ((-1.0, -0.3), (-0.4, -0.3), (0.4, -0.3), (1.0, -0.3))
+_S = (0.0, 0.88)
 DIAMANT = (((_O[0], _G[0], _G[1]), 0.30), ((_O[0], _G[1], _O[1]), 0.62), ((_O[1], _G[1], _G[2]), 0.42), ((_O[1], _G[2], _O[2]), 0.14),
            ((_O[2], _G[2], _G[3]), -0.18), ((_G[0], _G[1], _S), 0.12), ((_G[1], _G[2], _S), -0.12), ((_G[2], _G[3], _S), -0.42))
 
@@ -196,7 +198,7 @@ def _stein_malen(p: QPainter, rg: Rang, pille: QPainterPath, c: QPointF, rad: fl
     for punkte, h in facetten:
         p.fillPath(pfad(punkte), _ton(rg.farbe, h * glanz * (1.0 if h > 0 else 1.05)))
     if rg.mehr >= 5:                                     # Funkeln oben links
-        x, y, l = c.x() - 0.5 * rad, c.y() - (0.62 if rg.mehr == 5 else 0.5) * rad, (0.42 if rg.mehr == 5 else 0.72) * rad
+        x, y, l = c.x() - 0.5 * rad, c.y() - (0.62 if rg.mehr == 5 else 0.5) * rad, (0.42 if rg.mehr == 5 else 0.62) * rad
         d = l * 0.16
         p.fillPath(_vieleck(((x, y - l), (x + d, y - d), (x + l, y), (x + d, y + d), (x, y + l), (x - d, y + d), (x - l, y),
                              (x - d, y - d))), QColor(255, 255, 255, 235))
@@ -289,4 +291,4 @@ def malen(p: QPainter, r: QRectF, rg: Rang, text, s: float, text_malen) -> None:
     p.restore()
     text_malen(p, text, s, 0.75)
     if rg.form == "stein":
-        _stein_malen(p, rg, pfad, QPointF(k.left() + STEIN_X * s, k.center().y()), STEIN_R * s, s)
+        _stein_malen(p, rg, pfad, QPointF(r.left() + _stein_x(rg) * s, k.center().y()), STEIN_R[rg.mehr] * s, s)
