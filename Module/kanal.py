@@ -1091,11 +1091,34 @@ def _c_leeren(r, feld=None) -> None:
 
 def _c_mitglied(m: list, name: str) -> int:
     """Index des Menüeintrags, der zum GTA-Namen passt (Discord zeigt „Anzeigename Benutzername“), sonst -1."""
-    for i, eintrag in enumerate(m):
-        teile = [eintrag] + eintrag.split()
-        if any(crew.gleicher_spieler(t, name) for t in teile):
-            return i
-    return -1
+    import difflib
+    x, bester, wert = crew._norm(name), -1, 0.0
+    for i, eintrag in enumerate(m):                  # der ähnlichste, nicht der erstbeste (1.1.86)
+        for t in [eintrag] + eintrag.split():
+            if crew.gleicher_spieler(t, name):
+                w = difflib.SequenceMatcher(None, x, crew._norm(t)).ratio()
+                if w > wert:
+                    bester, wert = i, w
+    return bester
+
+
+def _c_fest(m: list, gesucht: str) -> int:
+    """Fest zugeordneter Name (1.1.86): nur genau dieser Benutzer- oder Anzeigename zählt, nichts Ähnliches. Heißen
+    mehrere so, -1 – lieber niemanden commenden als den Falschen."""
+    g = gesucht.casefold()
+    konto = [i for i, e in enumerate(m) if e.split() and e.split()[-1].lstrip("@").casefold() == g]
+    if len(konto) == 1:
+        return konto[0]
+    n = [i for i, e in enumerate(m) if g in [t.casefold() for t in e.split()] or e.casefold().startswith(g + " ")
+         or e.casefold() == g]
+    return n[0] if len(n) == 1 else -1
+
+
+def _c_konto(eintrag: str) -> str:
+    """Benutzername aus „Anzeigename Benutzername“ ("" = keiner zu erkennen)."""
+    t = eintrag.split()
+    k = t[-1].lstrip("@") if t else ""
+    return k if re.fullmatch(r"[a-z0-9_.]{2,32}", k) else ""
 
 
 def _c_name(eintrag: str, name: str) -> str:
@@ -1183,12 +1206,21 @@ def _commend_los(namen: list) -> None:
             # 1.1.60: l/I und 0/O verwechselt die Texterkennung -> auch die anderen Schreibweisen suchen. Was einmal
             # gefunden wurde, kommt beim nächsten Mal zuerst dran.
             formen, k = crew.schreibweisen(name), -1
-            if name in _c_gelernt:
+            fest = crew.fester_name(name)
+            if fest:                                     # zugeordnet: Benutzername, sonst der eingetragene Name
+                formen = [fest[2] or fest[1]]
+            elif name in _c_gelernt:
                 formen = [_c_gelernt[name]] + [f for f in formen if f != _c_gelernt[name]]
             for nr, form in enumerate(formen):
                 winapi.zeichen_senden(r, form)
-                m = _c_menue(h, lambda m, n=form: _c_mitglied(m, n) >= 0, C_WEITERE_MAX if nr else C_MENUE_MAX)
-                k = _c_mitglied(m, form) if m else -1
+                finden = _c_fest if fest else _c_mitglied
+                m = _c_menue(h, lambda m, n=form: finden(m, n) >= 0, C_WEITERE_MAX if nr else C_MENUE_MAX)
+                if m and fest:                           # Liste füllt sich noch? Erst wenn sie steht, zählt „nur einer“
+                    zeit.schlafen(400)
+                    m = _c_menue(h, lambda m, n=form: finden(m, n) >= 0, C_WEITERE_MAX)
+                k = finden(m, form) if m else -1
+                if k >= 0 and fest:
+                    break
                 if k >= 0:
                     if form != name:
                         protokoll(f"Crew-Commend: „{name}“ heißt in Discord „{form}“")
@@ -1208,11 +1240,21 @@ def _commend_los(namen: list) -> None:
                         return
                 continue
             echt = _c_name(m[k], name)
+            if fest:
+                konto = _c_konto(m[k])
+                echt = (m[k].rsplit(None, 1)[0] if konto and len(m[k].split()) > 1 else m[k]).strip()
+                fest_neu = (fest[0], echt, konto or fest[2])
             _c_waehlen(r, k)
             if _c_feld().count("@") <= vorher_at:
                 c(ue("{1} ließ sich nicht auswählen – nichts gesendet", name), "warn")
                 return
             gewaehlt.append(echt)
+            if fest and fest_neu != fest:                # neuer Anzeigename / Benutzername gelernt
+                try:
+                    crew.fester_name_setzen(*fest_neu)
+                    protokoll(f"Crew-Commend: „{fest[0]}“ ist in Discord fest „{fest_neu[1]}“ ({fest_neu[2] or '?'})")
+                except OSError as ex:
+                    protokoll(f"Crew-Commend: fester Name nicht gespeichert ({ex!r})")
             if echt != name:
                 protokoll(f"Crew-Commend: „{name}“ gelesen, in Discord „{echt}“ gewählt")
             if platz == 1:                               # Discord springt jetzt in „category“
@@ -1227,6 +1269,7 @@ def _commend_los(namen: list) -> None:
                     c(ue("Kategorie ließ sich nicht wählen – nichts gesendet"), "warn")
                     return
             platz += 1
+        crew.commend_fehlt = list(fehlt)
         if not gewaehlt:
             c(ue("Niemand aus deiner CEO/MC in Discord gefunden – nichts gesendet"), "warn")
             return

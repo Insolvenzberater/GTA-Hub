@@ -1540,8 +1540,11 @@ class HubFenster(QWidget):
                                       "unsichtbar im gespiegelten Crew-Kanal"))
         self.cr_nurlesen = s.knopf(cx2 + P + cw2 + 8, y + KO, nw, ue("Nur lesen"), F.BG2, F.AUS, hb, 9)
         self.cr_nurlesen.geklickt.connect(lambda: self.crew_commend_klick(False))
-        self.cr_c_meldung = s.text(cx2 + P, y + KO + hb + 8, LW - bw2 - 14 - 2 * P, None, "", groesse=9, gewicht=600,
-                                   fg=F.GEDIMMT, kuerzen=True)
+        self.cr_c_meldung = s.text(cx2 + P, y + KO + hb + 8, LW - bw2 - 14 - 2 * P - nw - 8, None, "", groesse=9,
+                                   gewicht=600, fg=F.GEDIMMT, kuerzen=True)
+        self.cr_namen = s.knopf(cx2 + P + cw2 + 8, y + KO + hb + 6, nw, ue("Feste Namen"), F.BG2, F.TEXT, 24, 8)
+        self.cr_namen.geklickt.connect(self.crew_namen)
+        self.cr_namen.setToolTip(ue("Für Leute, die in Discord anders heißen als in GTA"))
         y += hz + 14
 
         # Karten-Overlay: Webseite bei T über GTA, 📌 = Minimap – Schalter im Kopf schaltet das ganze Modul
@@ -1736,6 +1739,11 @@ class HubFenster(QWidget):
                                else ue("Commenden") if GROESSE == "klein" else ue("👏  Crew commenden"))
         self.cr_nurlesen.farbe(F.TEXT if c_geht else F.AUS, F.BTN_NORM if c_geht else F.BG2)
         self.cr_c_meldung.setzen(crew.commend_meldung)
+        offen = [n for n in crew.commend_fehlt if not crew.fester_name(n)]
+        self.cr_namen.setzen(ue("Zuordnen …") if offen else ue("Feste Namen"))
+        self.cr_namen.farbe(F.GELB if offen else F.TEXT, F.BG2)
+        self.cr_namen.setToolTip(ue("{1} wurde in Discord nicht gefunden – hier den Namen dort eintragen", ", ".join(offen))
+                                 if offen else ue("Für Leute, die in Discord anders heißen als in GTA"))
         ka = karte.an()
         self.cr_kt.blockSignals(True)
         self.cr_kt.setzen(ka)
@@ -1963,6 +1971,10 @@ class HubFenster(QWidget):
         if crew.commend(senden) and senden:
             self.hub.commend_laeuft_zeigen()
         self.aktualisieren()
+
+    def crew_namen(self) -> None:
+        from . import festenamen
+        festenamen.zeigen(self, DB_FELD_STIL, self.aktualisieren)
 
     def crew_karte_bereich(self) -> None:
         """Wunsch 19.12.: sichtbaren Bereich + Minimap-Ausschnitt nur noch hier einstellen (nicht im Spiel)."""

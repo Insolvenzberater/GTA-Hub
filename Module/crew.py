@@ -1181,6 +1181,41 @@ def gleicher_spieler(a: str, b: str) -> bool:
     return bool(x and y) and (x == y or difflib.SequenceMatcher(None, x, y).ratio() >= 0.85)
 
 
+# --- Feste Namen (1.1.86, 23.12.): Wer in Discord anders heißt als in GTA, wird einmal zugeordnet. Der Anzeigename darf
+# sich danach ändern: beim ersten Treffer merkt sich der Hub den Benutzernamen und sucht ab dann nur noch nach dem.
+FEST = "CommendNamen"                         # Abschnitt in hub.ini: GTA-Name = Benutzername (oder -)|Name in Discord
+commend_fehlt = []                            # beim letzten Commend nicht in Discord gefunden (für den Knopf „zuordnen“)
+
+
+def feste_namen() -> dict:
+    """{GTA-Name: (eingetragener Discord-Name, gelernter Benutzername oder "")}"""
+    erg = {}
+    for gta, w in ini.abschnitt_lesen(INI, FEST).items():
+        konto, _, dc = w.partition("|")              # Anzeigenamen dürfen selbst ein | enthalten, Benutzernamen nie
+        if dc.strip():
+            erg[gta] = (dc.strip(), "" if konto.strip() == "-" else konto.strip())
+    return erg
+
+
+def fester_name(name: str) -> tuple:
+    """-> (GTA-Name im Eintrag, Discord-Name, Benutzername) oder (). l/I und 0/O zählen als gleich, sonst genau."""
+    for gta, (d, konto) in feste_namen().items():
+        if _norm(gta) and _norm(gta) == _norm(name):
+            return gta, d, konto
+    return ()
+
+
+def fester_name_setzen(gta: str, discord: str, konto: str = "") -> None:
+    """discord leer = Zuordnung löschen."""
+    alt = fester_name(gta)
+    if alt and alt[0] != gta:
+        ini.loeschen(INI, FEST, alt[0])
+    if discord:
+        ini.schreiben(INI, FEST, gta, f"{konto or '-'}|{discord}")
+    else:
+        ini.loeschen(INI, FEST, gta)
+
+
 # Raster der Spielerliste (Anteile der Bildhöhe H, gemessen an Screenshots 12.12. bei 768 … 1440 px)
 ZEILE_Y0, ZEILE_ABST = 0.0667, 0.03467        # Mitte der 1. Zeile, Abstand der Zeilen
 BALKEN_X = (0.0615, 0.0695)                   # schmaler Organisations-Balken

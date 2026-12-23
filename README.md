@@ -47,7 +47,7 @@ text that stays readable on any background.
 
 - **Join (F10):** the hub presses *Join* on the newest open GTA invite in your Discord app and confirms the question in
   GTA. Discord stays in the background and your mouse stays where it is. No open invite? It offers to ask for one.
-- **Commend (F11):** reads the player list in GTA and sends the `/commend` for everyone in your CEO/MC.
+- **Commend (F11):** reads the player list in GTA and sends the `/commend` for everyone in your CEO/MC. Anyone with a different Discord name can be assigned once under "Fixed names".
 - **You always see what happens:** a small card over GTA shows the current step and then the result, with a sound.
 - **Help requests stand out:** “LF3 coke” or “can we sell acid lab?” get an amber “LF HELP” chip and their own sound;
   replies to you are marked too.
