@@ -913,6 +913,7 @@ def _lesen_browser() -> dict:
         d = _unten_halten(h, d)
     _ziel_daten(d)
     webkanal.zaehmen(h)
+    ruhig_machen(h, d)
     profil_schritt(h, d)
     return d
 
@@ -1857,16 +1858,23 @@ def _server() -> str:
 def _feld_klick(h, r, p, ms: int) -> None:
     """In den unsichtbaren Browser klicken, ohne dass sein Fenster dabei nach vorne kommt – das würde die offene
     T-Eingabe schließen."""
-    stil = winapi.ex_style(h)
+    stil, vorne, sprung = winapi.ex_style(h), winapi.vordergrund(), False
     winapi.ex_style_setzen(h, stil | 0x08000000)     # WS_EX_NOACTIVATE
     try:
         winapi.klick_senden(r, *p)
-        zeit.schlafen(ms)
+        ende = zeit.jetzt() + ms
+        while zeit.jetzt() < ende:
+            sprung = sprung or winapi.vordergrund() == h
+            zeit.schlafen(10)
     finally:
         winapi.ex_style_setzen(h, stil)
+        if vorne != h:                               # blieb er hinten, darf profil_schritt auch mitten im Spiel lesen
+            _ruhig[0] = 0 if sprung else h
 
 
 _ruhig = [0]                 # Browserfenster, das beim letzten Klicken ganz hinten blieb (die ersten Klicks springen vor)
+_ruhig_um = -10 ** 9
+RUHIG_TAKT = 5000            # ms zwischen zwei Probeklicks
 
 
 @contextlib.contextmanager
@@ -1898,6 +1906,30 @@ PROFIL_TAKT = 12000          # ms zwischen zwei Profilen
 PROFIL_PAUSE = 3000          # ms ohne Taste und Maus = Pause im Spiel
 _profil_wartet = set()       # steht schon im Protokoll
 _profil_um = -10 ** 9
+PROFIL_NAMEN = 25            # so viele der neuesten Nachrichten nach Namen durchsehen
+
+
+def ruhig_machen(h, d) -> None:
+    """1.2.6 (24.12.: beim Bruder, der durchspielt, kam die Pause nie und die Ränge fehlten): die ersten Klicks, bei denen
+    sich der Browser vordrängeln könnte, schon erledigen, solange GTA nicht vorne ist – ins leere Eingabefeld, wie vor
+    jedem Senden. Danach darf profil_schritt auch mitten im Spiel lesen."""
+    global _ruhig_um
+    if _ruhig[0] == h or quelle() != "browser" or not d or not d.get("feld_frei") or winapi.gta_aktiv() \
+            or zeit.jetzt() - _ruhig_um < RUHIG_TAKT or winapi.leerlauf_ms() < 1000 or _probe_halt_jetzt() \
+            or not _probe.acquire(blocking=False):
+        return
+    _ruhig_um = zeit.jetzt()
+    try:
+        r = winapi.kind_fenster(h, "Chrome_RenderWidgetHostHWND") or h
+        with _leser_lock:
+            p = _leser.feld_mitte()
+            if p:
+                with _browser_hinten(h):
+                    winapi.klick_senden(r, *p)
+    except Exception as e:
+        protokoll(f"Ränge: Browser vorbereiten ging nicht: {e!r}")
+    finally:
+        _probe.release()
 
 
 def profil_schritt(h, d) -> None:
@@ -1909,7 +1941,7 @@ def profil_schritt(h, d) -> None:
             or _verlauf or _probe_halt_jetzt() or not _rang_hier() \
             or d["kanal_id"] != webkanal.kanal_id(crew.link()):
         return
-    wer = next((a for a in (n.get("autor", "") for n in reversed(d["nachrichten"][-15:]) if not n.get("folge"))
+    wer = next((a for a in (n.get("autor", "") for n in reversed(d["nachrichten"][-PROFIL_NAMEN:]) if not n.get("folge"))
                 if a and farbe(a) and not farb_rang(a) and profilrang.faellig(a)), "")
     if not wer:
         return
@@ -1930,6 +1962,8 @@ def profil_schritt(h, d) -> None:
             rollen = _leser.profil_rollen(wer, lambda p: winapi.klick_senden(r, *p),
                                           lambda: winapi.taste_senden(r, 0x1B), _probe_halt)
         if not rollen:
+            if rollen is None:                   # gar nichts geklickt: gleich beim nächsten Lesen der nächste Name
+                _profil_um = -10 ** 9
             if not _probe_halt():
                 profilrang.fehlversuch(wer, rollen is not None)
                 if (wer, rollen is None) not in _profil_wartet:

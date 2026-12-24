@@ -25,7 +25,7 @@ from .version import VERSION
 from .chatoverlay import CommendMeldung, InfoMeldung, KartenGriff, KartenHalter, ChatEingabe, ChatOverlay, KartenLeiste, Minimap, schluessel as chat_schluessel
 from .protokoll import protokoll
 from .sprache import ue
-from .karten import (KONTO, CloudKachel, Griff, HubBanner, Karte, Kachel, Knopf, KontoKarte, ListenTafel, Navigation, ProfilKarte, Schalter, Taste,
+from .karten import (KONTO, CloudKachel, Griff, HubBanner, Karte, Kachel, Knopf, KontoKarte, ListenTafel, Navigation, ProfilKarte, ReiterFeld, Schalter, Taste,
                      TastenKachel, TastenTafel, Titelleiste, beschriften, glyphe, symbol_schrift)
 from .ui import A, MODERN
 from .ui import (F, AKZENT_WAHL, chat_hintergrund, nacht_stil, Balken, Feld, Liste, MonitorAnsicht, StringFeld, Text, auswahl, dunkel, frage, hinweis, schrift,
@@ -602,7 +602,7 @@ def _passend(text: str, breite: float, pt: float, gewicht: int = 700):
 
 class VersionsPlakette(QWidget):
     """Wunsch 20.12.: links in der Leiste – Version mit Ampel-Punkt. Grün = aktuell, gelb = Update da („→ neue Nummer“,
-    darunter schiebt sich der UpdateStreifen auf). Die stündliche Suche läuft unsichtbar: kein „prüft …“ mehr (1.1.70).
+    darüber liegt dann der UpdateStreifen). Die stündliche Suche läuft unsichtbar: kein „prüft …“ mehr (1.1.70).
     1.1.71 (Wunsch 22.12.: „sieht sonst so leer aus“): Solange nach dem Start noch nichts bekannt ist, dreht rechts eine
     kleine Ladeschnecke; „aktuell“ blendet dann an ihrer Stelle weich ein."""
     klick = Signal()
@@ -739,9 +739,9 @@ class VersionsPlakette(QWidget):
 
 
 class UpdateStreifen(QWidget):
-    """1.1.70 (Wunsch 22.12.: „Fenster etwas größer, ‚Neue Version verfügbar‘ statt ‚prüft‘“): volle Breite unter der
-    Versions-Plakette, schiebt sich nur auf, wenn es etwas zu tun gibt. Gold = Klick installiert, Türkis = lädt (füllt
-    sich), Grün = Neustart bzw. „Was ist neu?“, Rot = nochmal. auf(0..1) meldet dem Fenster, wie weit er offen ist."""
+    """1.1.70 / 1.2.6: farbiger Knopf in der Leiste. Als Update-Knopf liegt er über der Versions-Plakette und ist nur da,
+    wenn es etwas zu tun gibt: Gold = Klick installiert, Türkis = lädt (füllt sich), Grün = Neustart, Rot = nochmal.
+    Darunter steht ein zweiter immer grün: „Was ist neu?“. auf(0..1) meldet dem Fenster, wie weit er offen ist."""
     klick = Signal()
     auf = Signal(float)
     FARBEN = {"gold": ("FCD34D", "E0A10E", "1C1408"), "gold_an": ("FDE68A", "F59E0B", "1C1408")}
@@ -1421,8 +1421,13 @@ class HubFenster(QWidget):
         self.version_plakette = VersionsPlakette(self, 12, HOEHE - 106, 124, 30)
         self.cloud = CloudKachel(self, 142, HOEHE - 106, 30, 30)  # 1.1.6: Cloud-Sicherung als Kachel daneben
         self.cloud.geklickt.connect(self.hub.sicherung_zeigen)
-        self.update_streifen = UpdateStreifen(self, 12, HOEHE - 71, 160, 30)
+        # 1.2.6 (Wunsch 24.12.): „Was ist neu?“ ist immer nur der Changelog. Ein Update bekommt seinen eigenen goldenen
+        # Knopf genau dort, wo sonst die Version steht.
+        self.update_streifen = UpdateStreifen(self, 12, HOEHE - 106, 124, 30)
         self.update_streifen.klick.connect(self.hub.update_klick)
+        self.update_streifen.auf.connect(lambda v: self.version_plakette.setVisible(v < 0.5))
+        self.neu_streifen = UpdateStreifen(self, 12, HOEHE - 71, 160, 30)
+        self.neu_streifen.klick.connect(self.hub._was_ist_neu)
         self.version_plakette.klick.connect(self._plakette_klick)   # 1.1.73: sucht nur, wechselt nicht mehr die Seite
         self._suche_bis = 0.0                             # selbst geklickt: so lange dreht die Schnecke mindestens
         self._upd_anzeige = "aus"                         # letzter fertiger Stand (während „sucht“ stehen lassen)
@@ -1434,13 +1439,13 @@ class HubFenster(QWidget):
         self.sprache_en = Knopf(self, 140, HOEHE - 68, 32, 26, "EN", groesse=8, gewicht=700, fg=F.GEDIMMT, bg=F.BG2,
                                 ausrichtung="mitte", mitte=True)
         self._reihe_y = None
-        self.update_streifen.auf.connect(self._streifen_auf)
+        self.neu_streifen.auf.connect(self._streifen_auf)
         # Sync-Kreis – liegen alle Einstellungen aktuell im Drive? (nur da, wenn die Sicherung an ist)
         self.sprache_de.geklickt.connect(lambda: self.hub.sprache_wechseln("de"))
         self.sprache_en.geklickt.connect(lambda: self.hub.sprache_wechseln("en"))
 
     def _streifen_auf(self, v: float) -> None:
-        """Der Update-Streifen geht auf: die unterste Reihe rutscht in den freien Platz darunter."""
+        """„Was ist neu?“ geht auf: die unterste Reihe rutscht in den freien Platz darunter."""
         reihe = (self.oben, self.sprache_de, self.sprache_en)
         if self._reihe_y is None:                        # erst jetzt: beim Bauen lag alles noch ohne Titelleiste
             self._reihe_y = self.oben.y()
@@ -1462,7 +1467,7 @@ class HubFenster(QWidget):
             st = self._upd_anzeige
         art, text, anteil, tipp = "", "", 0.0, ""
         if st == "neu" and not update.git_ordner():
-            art, text = "gold", "↓  " + ue("Neue Version verfügbar")
+            art, text = "gold", "↓  " + ue("Update {1}", update.neueste)
             tipp = ue("{1} installieren – der Hub startet dabei kurz neu, deine Einstellungen bleiben", update.neueste)
         elif st == "laedt":
             art, anteil = "laedt", update.fortschritt
@@ -1474,13 +1479,13 @@ class HubFenster(QWidget):
         elif st == "fehler" and update.fehler_bei == "laden":
             art, text = "rot", ue("Nochmal versuchen")
             tipp = ue("Update ging nicht: {1}. Deine Version ist unverändert.", update.fehler)
-        elif h.neu_hinweis:
-            art, text = "gruen", "✓  " + ue("Aktualisiert · Was ist neu?")
+        self.update_streifen.setzen(art, text, anteil, tipp)
+        if h.neu_hinweis:
+            text = "✓  " + ue("Aktualisiert · Was ist neu?")
             tipp = ue("{1} → {2}", h.neu_hinweis.get("von", ""), h.neu_hinweis.get("auf", ""))
         else:                                            # 1.1.78 (Wunsch 22.12.): immer da – Changelog der letzten Versionen
-            art, text = "gruen", "✦  " + ue("Was ist neu?")
-            tipp = ue("Alle Neuerungen der letzten Versionen")
-        self.update_streifen.setzen(art, text, anteil, tipp)
+            text, tipp = "✦  " + ue("Was ist neu?"), ue("Alle Neuerungen der letzten Versionen")
+        self.neu_streifen.setzen("gruen", text, 0.0, tipp)
 
     def _nacht_zeile(self, s, wer: str) -> None:
         """Lüfter leise / Licht aus – je Skript eigen, direkt über den Start-Knöpfen (Module\\nacht.py)."""
@@ -2173,17 +2178,25 @@ class HubFenster(QWidget):
         self.au_hol.geklickt.connect(self.autos_anfordern_klick)
         y += ch - 16 - kh + 8
         y += 16 + kh + 8
-        self.au_meldung = s.text(CX, y, GW, None, "", groesse=9, gewicht=600, fg=F.GEDIMMT)
-        y += je(22, 30)
+        # 1.2.6 (Wunsch 24.12.): ein Feld mit Reitern statt zweier Umschalter – alles darunter gehört zusammen
+        th, IP = je(30, 38), je(10, 14)
+        self.au_reiter = ReiterFeld(s, CX - s.OX, y, GW, HOEHE - je(34, 46) - y, [
+            ("garagen", ue("Garagen")), ("meine", ue("Meine Autos")), ("alle", ue("Alle Fahrzeuge"))], th, je(9, 10.5))
+        self.au_reiter.gewaehlt.connect(self.au_ansicht_setzen)
+        mx = CX + int(self.au_reiter.breit) + 12
+        self.au_meldung = s.text(mx, y, CX + GW - mx - 4, th - 2, "", groesse=9, gewicht=600, fg=F.GEDIMMT,
+                                 ausrichtung="rechts", mitte=True, kuerzen=True)
+        y += th + je(8, 12)
+        IX, IW = CX + IP, GW - 2 * IP
         # Feste Liste (Wunsch 13.12.): links die normalen Garagen, rechts die Spezialgaragen – einmal aufgebaut,
         # beim Scannen werden nur die Felder gefüllt
-        lw = int(GW * 0.56)
-        rx, rw = CX + lw + GAP, GW - lw - GAP
-        lg = s.label(CX, y, lw, ue("GARAGEN"))
+        lw = int(IW * 0.56)
+        rx, rw = IX + lw + GAP, IW - lw - GAP
+        lg = s.label(IX, y, lw, ue("GARAGEN"))
         ls = s.label(rx, y, rw, ue("SPEZIALGARAGEN"))
         ly = y + 18
-        lh = HOEHE - je(48, 62) - ly
-        self.au_baum = Liste(s, CX - s.OX, ly, lw, lh, [ue("Garage / Platz"), ue("Belegt"), ue("Gescannt")],
+        lh = HOEHE - je(34, 46) - IP - ly
+        self.au_baum = Liste(s, IX - s.OX, ly, lw, lh, [ue("Garage / Platz"), ue("Belegt"), ue("Gescannt")],
                              [lw - je(150, 190), je(56, 70), je(80, 100)])
         self.au_spez = Liste(s, rx - s.OX, ly, rw, lh, [ue("Garage / Etage / Platz"), ue("Belegt")],
                              [rw - je(70, 90), je(60, 80)])
@@ -2195,29 +2208,17 @@ class HubFenster(QWidget):
         self.au_spez.itemSelectionChanged.connect(lambda: self.au_auswahl(self.au_spez, self.au_baum))
         self.au_baum_stand = self.au_bau = None
         self.au_felder = {}
-        self._autos_klassen(s, y, ly, lh, (lg, ls, self.au_baum, self.au_spez))
+        self._autos_klassen(s, IX, IW, y, ly, lh, (lg, ls, self.au_baum, self.au_spez))
 
     # --- 1.1.106 (Wunsch 24.12.): dieselben Autos nach Fahrzeugklasse statt nach Garage, mit Werten zum Sortieren
-    def _autos_klassen(self, s, y, ly, lh, garagen_teile) -> None:
-        bw, bh = je(84, 110), je(28, 32)
-        by = je(84, 118, 126)
-        self.au_ansicht = {}
-        for i, (k, name) in enumerate((("garagen", ue("Garagen")), ("klassen", ue("Klassen")))):
-            kn = self.au_ansicht[k] = s.knopf(CX + GW - (2 - i) * bw - (1 - i) * 6, by, bw, name, F.BG2, F.GEDIMMT, bh, je(9, 10))
-            kn.geklickt.connect(lambda _=None, k=k: self.au_ansicht_setzen(k))
-        kw = je(178, 232)
-        tx, tw = CX + kw + GAP, GW - kw - GAP
-        l1 = s.label(CX, y, kw, ue("KLASSEN"))
+    def _autos_klassen(self, s, IX, IW, y, ly, lh, garagen_teile) -> None:
+        kw = je(166, 232)
+        tx, tw = IX + kw + GAP, IW - kw - GAP
+        l1 = s.label(IX, y, kw, ue("KLASSEN"))
         self.au_titel = s.label(tx, y, tw - je(150, 330), "")
         quelle = s.text(tx + tw - je(148, 328), y, je(148, 328), None, je(ue("voll getunt gemessen"),
                         ue("Voll getunt gemessen von Broughy1322 und metoxys")), groesse=8, fg=F.LEISE, ausrichtung="rechts")
-        hb = (kw - 6) // 2
-        self.au_wer = {}
-        for i, (k, name) in enumerate(((True, ue("Meine")), (False, ue("Alle")))):
-            kn = self.au_wer[k] = s.knopf(CX + i * (hb + 6), ly, hb, name, F.BG2, F.GEDIMMT, bh, je(9, 10))
-            kn.geklickt.connect(lambda _=None, k=k: self.au_wer_setzen(k))
-        oben = ly + bh + 8
-        self.au_klassen = Liste(s, CX - s.OX, oben, kw, lh - bh - 8, ["", ""], [kw - je(44, 56), je(32, 40)])
+        self.au_klassen = Liste(s, IX - s.OX, ly, kw, lh, ["", ""], [kw - je(44, 56), je(32, 40)])
         self.au_klassen.setHeaderHidden(True)
         self.au_spalten = je(["n", "v", "r", "b", "p"], ["n", "v", "r", "b", "w", "g", "o", "s", "p", "ort"])
         rest = tw - 16
@@ -2238,30 +2239,29 @@ class HubFenster(QWidget):
         self.au_tabelle.itemSelectionChanged.connect(self.aktualisieren)
         self.au_tabelle.itemDoubleClicked.connect(lambda *_: self.autos_anfordern_klick())
         self.au_teile = {"garagen": garagen_teile,
-                         "klassen": (l1, self.au_titel, quelle, self.au_klassen, self.au_tabelle, *self.au_wer.values())}
+                         "klassen": (l1, self.au_titel, quelle, self.au_klassen, self.au_tabelle)}
         self.au_sort, self.au_sort_um, self.au_klasse = "v", False, None
-        self.au_nur_meine = ini.lesen(sprache.INI, "Autos", "KlassenAlle", "0") != "1"
+        self.au_nur_meine = True
         self.au_klassen_stand = None
         self.au_sicht = ""
-        self.au_ansicht_setzen("klassen" if ini.lesen(sprache.INI, "Autos", "Ansicht", "") == "klassen" else "garagen", merken=False)
+        k = ini.lesen(sprache.INI, "Autos", "Ansicht", "")
+        if k == "klassen":                               # bis 1.2.5 waren es zwei Umschalter
+            k = "alle" if ini.lesen(sprache.INI, "Autos", "KlassenAlle", "0") == "1" else "meine"
+        self.au_ansicht_setzen(k if k in self.au_reiter.felder else "garagen", merken=False)
 
     def au_ansicht_setzen(self, k: str, merken: bool = True) -> None:
-        if k == self.au_sicht:
-            return
-        self.au_sicht = k
-        for name, teile in self.au_teile.items():
-            for w in teile:
-                w.setVisible(name == k)
-        for name, kn in self.au_ansicht.items():
-            kn.farbe(F.WEISS if name == k else F.GEDIMMT, F.BTN_BLAU if name == k else F.BG2)
+        """k = Reiter: garagen · meine · alle (die letzten beiden zeigen dieselbe Tabelle nach Klassen)."""
+        self.au_reiter.setzen(k)
+        self.au_nur_meine = k != "alle"
+        sicht = "garagen" if k == "garagen" else "klassen"
+        if sicht != self.au_sicht:
+            self.au_sicht = sicht
+            for name, teile in self.au_teile.items():
+                for w in teile:
+                    w.setVisible(name == sicht)
         if merken:
             ini.schreiben(sprache.INI, "Autos", "Ansicht", k)
             self.aktualisieren()
-
-    def au_wer_setzen(self, nur_meine: bool) -> None:
-        self.au_nur_meine = nur_meine
-        ini.schreiben(sprache.INI, "Autos", "KlassenAlle", "0" if nur_meine else "1")
-        self.aktualisieren()
 
     def au_sortieren(self, spalte: int) -> None:
         """Klick auf den Spaltenkopf: Bestes zuerst, nochmal = umgekehrt."""
@@ -2286,8 +2286,6 @@ class HubFenster(QWidget):
             return
         from PySide6.QtWidgets import QTreeWidgetItem
         neu = self.au_klassen_stand is None or stand[:4] != self.au_klassen_stand[:4]
-        for k, kn in self.au_wer.items():
-            kn.farbe(F.WEISS if k == self.au_nur_meine else F.GEDIMMT, F.BTN_BLAU if k == self.au_nur_meine else F.BG2)
         rolle, wert = Qt.ItemDataRole.UserRole, WertBalken.ROLLE
         rechts = int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         grau, gruen, hell = (QBrush(QColor("#" + c)) for c in (F.GEDIMMT, F.GRUEN, F.TEXT))
@@ -5209,8 +5207,6 @@ class Hub(QObject):
                 self._update_suchen(installieren=True)
             else:
                 self.info(ue("Update geht erst, wenn nichts mehr läuft – dann nochmal klicken"), 3500)
-        elif self.sender() is self.fenster.update_streifen:   # steht nichts an, ist der Streifen „Was ist neu?“
-            self._was_ist_neu()
         elif update.stand not in ("sucht", "laedt", "git"):
             self._update_suchen()
         self.fenster.aktualisieren()

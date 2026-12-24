@@ -10,7 +10,7 @@ dunkles Glas, feine Ränder, Verlaufsrahmen Türkis → Blau bei Hover/Aktiv, we
 """
 import math
 
-from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QEasingCurve, QPoint, QPointF, QRectF, Qt, QTimer, QVariantAnimation, Signal
 from PySide6.QtGui import (QBrush, QColor, QFont, QFontMetricsF, QGradient, QLinearGradient, QPainter, QPainterPath,
                            QRadialGradient,
                            QPen)
@@ -812,6 +812,115 @@ class Karte(QWidget):
 
     def malen_inhalt(self, p: QPainter) -> None:
         pass
+
+
+class ReiterFeld(QWidget):
+    """1.2.6 (Wunsch 24.12.: „eine Seite mit mehreren Reitern, zusammenhängend“): Reiter und Inhalt sind eine einzige
+    Fläche mit einem durchgehenden Rand – der gewählte Reiter öffnet sich nach unten in das Feld."""
+    gewaehlt = Signal(str)
+    RUND, KEHLE = 13.0, 8.0
+
+    def __init__(self, eltern, x, y, w, h, reiter, hoch: int = 36, groesse: float = 10):
+        """reiter = [(Kennung, Text)]"""
+        super().__init__(eltern)
+        self.setGeometry(int(x), int(y), int(w), int(h))
+        self.setMouseTracking(True)
+        self.hoch, self.groesse, self.reiter, self.felder = hoch, groesse, list(reiter), {}
+        fm, lx = QFontMetricsF(schrift(groesse, 700)), 1.0
+        for k, name in self.reiter:
+            b = fm.horizontalAdvance(name) + 2 * (14 if hoch < 34 else 20)
+            self.felder[k] = (lx, lx + b)
+            lx += b + 4
+        self.breit = lx                                  # bis hier gehen die Reiter, rechts daneben ist Platz
+        self.wahl, self._hover = self.reiter[0][0], ""
+        self.von, self.bis = self.felder[self.wahl]
+        self._weg = QVariantAnimation(self)
+        self._weg.setDuration(220)
+        self._weg.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._weg.setStartValue(0.0)
+        self._weg.setEndValue(1.0)
+        self._weg.valueChanged.connect(self._gleiten)
+        self._start = (self.von, self.bis)
+
+    def setzen(self, k: str) -> None:
+        if k == self.wahl or k not in self.felder:
+            return
+        self.wahl, self._start = k, (self.von, self.bis)
+        self._weg.stop()
+        if self.isVisible():
+            self._weg.start()
+        else:
+            self._gleiten(1.0)
+
+    def _gleiten(self, v) -> None:
+        ziel, v = self.felder[self.wahl], float(v)
+        self.von, self.bis = (a + (b - a) * v for a, b in zip(self._start, ziel))
+        self.update()
+
+    def _umriss(self) -> QPainterPath:
+        w, h, o, r, k = self.width() - 1.0, self.height() - 1.0, float(self.hoch), self.RUND, self.KEHLE
+        x0, x1 = self.von, self.bis
+        p = QPainterPath()
+        if x0 <= 1.0 + r + k:                            # erster Reiter: linke Kante läuft gerade durch
+            p.moveTo(1, h - r)
+            x0 = 1.0
+        else:
+            p.moveTo(1, h - r)
+            p.lineTo(1, o + r)
+            p.quadTo(1, o, 1 + r, o)
+            p.lineTo(x0 - k, o)
+            p.quadTo(x0, o, x0, o - k)
+        p.lineTo(x0, 1 + r)
+        p.quadTo(x0, 1, x0 + r, 1)
+        p.lineTo(x1 - r, 1)
+        p.quadTo(x1, 1, x1, 1 + r)
+        p.lineTo(x1, o - k)
+        p.quadTo(x1, o, x1 + k, o)
+        p.lineTo(w - r, o)
+        p.quadTo(w, o, w, o + r)
+        p.lineTo(w, h - r)
+        p.quadTo(w, h, w - r, h)
+        p.lineTo(1 + r, h)
+        p.quadTo(1, h, 1, h - r)
+        p.closeSubpath()
+        return p
+
+    def paintEvent(self, e) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        r, pfad = QRectF(self.rect()).adjusted(1, 1, -1, -1), self._umriss()
+        p.fillPath(pfad, glas_flaeche(r, None, 0.0, flach=True))
+        if MODERN:
+            ra, feld = thema(None).get("rahmen", (115, 55, 165, 100)), fenster_lage(self)
+            stift = QPen(feld_rahmen(feld[0], feld[1], (ra[0] + ra[1]) // 2, None), 1.6)
+        else:
+            stift = QPen(verlauf_rahmen(r), 1.3)
+        p.strokePath(pfad, stift)
+        p.setFont(schrift(self.groesse, 700))
+        for k, name in self.reiter:
+            a, b = self.felder[k]
+            p.setPen(QColor("#FFFFFF") if k == self.wahl else QColor("#EEF2F6") if k == self._hover else qf(F.GEDIMMT))
+            p.drawText(QRectF(a, 1, b - a, self.hoch - 1), int(Qt.AlignmentFlag.AlignCenter), name)
+        p.end()
+
+    def _unter(self, pos) -> str:
+        return next((k for k, (a, b) in self.felder.items() if a <= pos.x() <= b and pos.y() <= self.hoch), "")
+
+    def mouseMoveEvent(self, e) -> None:
+        k = self._unter(e.position())
+        if k != self._hover:
+            self._hover = k
+            self.setCursor(Qt.CursorShape.PointingHandCursor if k else Qt.CursorShape.ArrowCursor)
+            self.update()
+
+    def leaveEvent(self, e) -> None:
+        self._hover = ""
+        self.update()
+
+    def mousePressEvent(self, e) -> None:
+        k = self._unter(e.position())
+        if k and e.button() == Qt.MouseButton.LeftButton:
+            self.gewaehlt.emit(k)
 
 
 class Kachel(Karte):

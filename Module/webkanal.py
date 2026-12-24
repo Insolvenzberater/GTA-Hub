@@ -503,6 +503,11 @@ UNTERWEGS = re.compile(r"(?:^|\s)is(?:Sending|Failed)_")    # am Text einer eige
 T_KNOPF, T_LINK, T_BILD, T_TEXT, T_EDIT, T_LISTE, T_DOKUMENT = 50000, 50005, 50006, 50020, 50004, 50008, 50030
 T_LISTENEINTRAG, T_DIALOG, T_GRUPPE = 50007, 50032, 50026
 PROFIL_ABSTAND = 170                         # px: so weit über/unter dem Klick auf einen Namen kein anderer Knopf
+REAKTION_ABSTAND = 80                        # px: bei Reaktionen und Smileys reicht weniger
+REAKTION = re.compile(r"^(reaction|emoji)")
+# 1.2.6 (24.12.: Ränge fehlten beim Bruder): ein versehentlicher Klick hierauf richtet nichts an – fast jeder Name galt
+# sonst als „nicht frei“, weil in der Nähe eine Antwort, eine @Erwähnung oder ein Rollen-Symbol stand
+HARMLOS = re.compile(r"^(username|mention|repliedTextPreview|repliedMessageClickableSpine|clanTagChiplet|chipletContainer|avatar)")
 PROFIL_MAX = 3000                            # ms: so lange auf Profil und Rollen warten
 # Bildlauf senkrecht: Stand in %, sichtbarer Anteil in %, scrollbar? (1.1.76: vorher 30053 = waagerecht, immer -1)
 SCROLL_PROZENT, SCROLL_SICHT, SCROLL_V = 30055, 30056, 30058
@@ -1940,12 +1945,15 @@ class Leser:
             if any(c.startswith("username") for c in str(e.GetCachedPropertyValue(KLASSE) or "").split()):
                 if e.CachedName == name and q.top >= lr.top + 4 and q.bottom <= lr.bottom - 4:
                     namen.append(q)
-            else:
-                andere.append(q)
+                continue
+            kl = str(e.GetCachedPropertyValue(KLASSE) or "").split()
+            if any(HARMLOS.match(c) for c in kl) or not kl and q.right - q.left <= 32 and q.bottom - q.top <= 28:
+                continue                                 # ohne Klasse und so klein: Rollen-Symbol neben einem Namen
+            andere.append((q, min(meiden, REAKTION_ABSTAND) if any(REAKTION.match(c) for c in kl) else meiden))
         for q in reversed(namen):
             y = (q.top + q.bottom) // 2
             for x in ((q.left + q.right) // 2, q.right - 5, q.left + 5):
-                if not any(a.left - 6 <= x <= a.right + 6 and abs((a.top + a.bottom) / 2 - y) < meiden for a in andere):
+                if not any(a.left - 6 <= x <= a.right + 6 and abs((a.top + a.bottom) / 2 - y) < weit for a, weit in andere):
                     return x, y
         return None
 
