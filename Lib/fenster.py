@@ -2154,10 +2154,6 @@ class HubFenster(QWidget):
         s.titel(ue("Autos"), ue("Deine Garagen einlesen und Autos per Mechaniker anfordern"), AKZENT["autos"])
         y = je(86, 122, 130)
         self.au_status = s.text(CX, y, CW, None, ue("● Bereit"), groesse=15, gewicht=700, fg=F.GEDIMMT)
-        hb = je(330, 620)                         # 1.2.8 (Wunsch 24.12.): drinnen gibt es „Fahrzeugstandorte“ nicht
-        self.au_hinweis = s.text(CX + GW - hb, y, hb, je(24, 28), je(ue("Scannen geht nur draußen, nicht in Gebäuden"),
-                                 ue("Scannen geht nur draußen: vorher Garage, Unternehmen oder Villa verlassen")),
-                                 groesse=je(8.5, 9.5), gewicht=600, fg=F.ORANGE, ausrichtung="rechts", mitte=True)
         # 1.1.0: drei Karten nebeneinander (Platz für weitere Funktionen) statt Erklärtext + Knopfreihe
         y = je(124, 170, 190)
         KO, P = je(44, 52), 16
@@ -2172,12 +2168,12 @@ class HubFenster(QWidget):
         self.au_plus = s.knopf(X1 + SP - P - bw, y + KO, bw, "+", F.BG2, F.GRUEN, kh, 12)
         self.au_minus.geklickt.connect(lambda: self.autos_hoch_klick(-1))
         self.au_plus.geklickt.connect(lambda: self.autos_hoch_klick(1))
-        kg = s.karte(X2, y, SP, ch, ue("Garagen"), "🅿️", F.ORANGE)
-        self.au_stand = beschriften(kg, SP - 200 - P - 4, 14, 200, 26, "", groesse=8, fg=F.LEISE, ausrichtung="rechts",
-                                    mitte=True)
-        self.au_stand.setVisible(GROESSE != "klein")    # klein: kein Platz neben dem Titel
+        # 1.2.11 (Wunsch 24.12.): leise wie die Notizen der Nachbarkarten statt orange – das sah nach einem Fehler aus.
+        # Drinnen gibt es „Fahrzeugstandorte“ im Interaktionsmenü nicht
+        s.karte(X2, y, SP, ch, ue("Garagen"), "🅿️", F.ORANGE).setzen(rechts=je(ue("nur draußen"), ue("nur draußen möglich")))
         self.au_scan = s.knopf(X2 + P, y + KO, SP - 2 * P, ue("🔍  Garagen scannen"), F.BG2, F.AUS, kh, je(10, 11))
         self.au_scan.geklickt.connect(self.autos_scan_klick)
+        self.au_scan.setToolTip(ue("Geht nur draußen: vorher Garage, Unternehmen oder Villa verlassen"))
         s.karte(X3, y, SP, ch, ue("Auto holen"), "🚗", F.ORANGE).setzen(rechts=je("", ue("Doppelklick in der Liste")))
         self.au_hol = s.knopf(X3 + P, y + KO, SP - 2 * P, ue("🚗  Anfordern"), F.BG2, F.AUS, kh, je(10, 11))
         self.au_hol.geklickt.connect(self.autos_anfordern_klick)
@@ -2202,7 +2198,8 @@ class HubFenster(QWidget):
         IX, IW = CX + IP, GW - 2 * IP
         # Feste Liste (Wunsch 13.12.), seit 1.2.10 eine für alle Garagen wie in GTA (Wunsch 24.12.: Spezialgaragen sind nur
         # für das Skript etwas Eigenes) – einmal aufgebaut, beim Scannen werden nur die Felder gefüllt
-        lg = s.label(IX, y, IW, ue("GARAGEN"))
+        lg = s.label(IX, y, IW // 2, ue("GARAGEN"))
+        self.au_stand = s.text(IX + IW // 2, y, IW - IW // 2, None, "", groesse=8, fg=F.LEISE, ausrichtung="rechts")
         ly = y + 18
         lh = HOEHE - je(34, 46) - IP - ly
         bb, bg = je(90, 260), je(130, 320)
@@ -2215,7 +2212,7 @@ class HubFenster(QWidget):
         self.au_baum_stand = self.au_bau = None
         self.au_felder = {}
         self.au_leer = s.text(IX, ly + je(60, 90), IW, None, "", groesse=je(10, 11), fg=F.GEDIMMT, ausrichtung="mitte")
-        self._autos_klassen(s, IX, IW, y, ly, lh, (lg, self.au_baum))
+        self._autos_klassen(s, IX, IW, y, ly, lh, (lg, self.au_stand, self.au_baum))
         self.au_leer.raise_()
 
     # --- 1.1.106 (Wunsch 24.12.): dieselben Autos nach Fahrzeugklasse statt nach Garage, mit Werten zum Sortieren
