@@ -17,6 +17,7 @@ Gelesen wird das GTA-Bild im Hintergrund (PrintWindow) mit der Windows-Texterken
 Während des Ablaufs sind Maus und Tastatur gesperrt – Esc 1 s halten bricht ab.
 """
 import difflib
+import functools
 import json
 import os
 import re
@@ -25,6 +26,7 @@ import threading
 from Lib import bild, dateien, eingabe, ini, ocr, pfade, timings, winapi, zeit
 from Lib.protokoll import protokoll
 from Lib.sprache import ue
+from Module import fahrzeuge
 
 KEY = timings.TASTEN
 INI = pfade.daten("hub.ini")
@@ -96,12 +98,22 @@ def _alle() -> dict:
 def laden(name: str = None) -> dict:
     """Abbild des Kontos: {"zeit": "…", "anzahl": N, "garagen": [{"nr", "name", "leer", "autos": [...]}]} oder {}."""
     ab = _alle().get(konto() if name is None else name, {})
-    for g in ab.get("garagen", []):               # bis 1.2.7 gespeicherte Lesefehler („4 Hakuchou Drag“)
-        for d in [g] + list(g.get("etagen", [])):
-            for f in ("autos", "plaetze"):
-                if d.get(f):
-                    d[f] = [auto_name(x) if isinstance(x, str) else x for x in d[f]]
+    for g in ab.get("garagen", []):               # früher gespeicherte Lesefehler („4 Hakuchou Drag“, „Leer&“)
+        for d in list(g.get("etagen", [])) + [g]:
+            if d.get("plaetze"):
+                d["plaetze"] = [_platz_merken(x) for x in d["plaetze"]]
+            if d.get("autos"):
+                d["autos"] = [x for x in map(_platz_merken, d["autos"]) if x]
+                if not d["autos"]:
+                    d["leer"] = True
+        if g.get("etagen") and g.get("gescannt"):
+            g["leer"] = all(e.get("leer") for e in g["etagen"])
     return ab
+
+
+@functools.lru_cache(maxsize=4096)
+def _platz_merken(t) -> str:
+    return platz_text(t)
 
 
 PLAETZE = 10                     # normale Garage: 10 Stellplätze (Wunsch 13.12.)
@@ -245,6 +257,15 @@ def menue(bgra) -> dict:
         y, r = _zeile_y(H, mk), int(ZEILE_ABST * H * 0.42)
         aus = aus.copy()
         aus[y - r:y + r] = ((aus[y - r:y + r].astype("float32") - 150) * (255 / 55)).clip(0, 255).astype("uint8")
+    # 1.2.10: Der Kasten ist durchscheinend – ein helles Fenster dahinter verdarb einzelne Zeilen („urismo“, „Leeæ“, 24.12.).
+    # Text ist in allen Farbkanälen hell (weiß 240, grau 155), der Hintergrund bleibt darunter: abziehen, Rest strecken
+    a, e = _zeile_y(H, -0.5), _zeile_y(H, SICHTBAR - 0.5)
+    mitte = ((aus[a:e].min(2).astype("float32") - 75) * (255 / 115)).clip(0, 255).astype("uint8")[:, :, None]
+    if mk is not None:
+        a2, e2 = max(a, _zeile_y(H, mk - 0.5)) - a, max(a, _zeile_y(H, mk + 0.5)) - a
+        mitte = mitte.repeat(3, 2)
+        mitte[a2:e2] = aus[a + a2:a + e2]        # markierte Zeile: dunkel auf weiß, bleibt wie sie ist
+    aus[a:e] = mitte
     f = max(1.0, 1500 / H)                       # 1500 hoch liest am besten (Test 12.12.)
     kopf, zaehler, stuecke, unten, box_k = [], None, {}, [], None
     for t, x, y, b, h in ocr.zeilen(cv2.resize(aus, None, fx=f, fy=f, interpolation=cv2.INTER_CUBIC)) or []:
@@ -299,6 +320,7 @@ def sicher_leer(m: dict) -> bool:
 def _sauber(t: str) -> str:
     """Rand-Striche weg, die die Texterkennung gern dazuliest („— Toreador“, „Cyclone 11 -“, „- l. Leer“)."""
     t = re.sub(r"^[\s\-—–_|¦!.,:;'`~]+", "", t)
+    t = re.sub(r"[;•·]+$", "", re.sub(r"\s+$", "", t))      # „Ardent;•“
     t = re.sub(r"\bB[lI|]\b", "B1", t)                     # „Arenawerkstatt Bl“ = B1
     return re.sub(r"[\s\-—–_|¦]+$", "", t).strip()
 
@@ -310,7 +332,18 @@ def auto_name(t: str) -> str:
 
 
 def ist_leer_platz(t: str) -> bool:
-    return bool(_LEER_PLATZ.search(t or "")) and len(t) <= 14
+    """„Leer“, auch verlesen: „Leer&“, „Leers.“, „Leeæ“, „Leerx“ (1.2.10; kein Auto heißt auch nur so ähnlich)."""
+    t = t or ""
+    if _LEER_PLATZ.search(t) and len(t) <= 14:
+        return True
+    w = re.sub(r"[^a-z]", "", t.lower().replace("æ", "er").replace("å", "e"))
+    return len(t) <= 9 and 3 <= len(w) <= 6 and any(difflib.SequenceMatcher(None, w, x).ratio() >= 0.75 for x in ("leer", "empty"))
+
+
+def platz_text(t: str) -> str:
+    """Gelesener Stellplatz -> Autoname (Lesefehler verbessert, „(zerstört)“ bleibt dran) oder "" für frei."""
+    t = auto_name(t)
+    return "" if not t or ist_leer_platz(t) else fahrzeuge.richtig(t)
 
 
 def markiert_text(m: dict) -> str:
@@ -591,9 +624,9 @@ def _liste_lesen(g, a) -> list:
     roh = autos_lesen(g, a)
     if roh is None:
         return None
-    roh = [auto_name(x) for x in roh]
+    roh = [auto_name(x) for x in roh]            # „Verlassen“ und die Box erkennt man nur am rohen Text
     verlassen_gesehen = any(_VERLASSEN.match(x) for x in roh)
-    plaetze = ["" if ist_leer_platz(x) else x for x in roh if not _VERLASSEN.match(x) and not _BOX.search(x)]
+    plaetze = [platz_text(x) for x in roh if not _VERLASSEN.match(x) and not _BOX.search(x)]
     if not _folge("autos.zurueck"):
         return None
     return plaetze
@@ -865,7 +898,7 @@ def _anfordern(g, garage_nr: int, etage_nr: int, platz_nr: int) -> None:
     belegt = [x for x in plaetze if x]
     auto_nr = sum(1 for x in plaetze[:platz_nr] if x)          # Position in der Mechaniker-Liste
     wo = gar["name"] + (f" · {et['name']}" if et else "")
-    _setzen(ue("Fordere {1} aus {2} an …", auto, wo))
+    _setzen(ue("Fordere {1} aus {2} an …", fahrzeuge.ohne_zustand(auto), wo))
     fortschritt = ue("Anruf")
     m = anrufen(g)
     if not m:
@@ -900,7 +933,7 @@ def _anfordern(g, garage_nr: int, etage_nr: int, platz_nr: int) -> None:
     if a is None:
         return _abgebrochen(ue("Garage ging nicht auf"))
     a = _stabil(g, a) or a
-    fortschritt = ue("Auto {1}", auto)
+    fortschritt = ue("Auto {1}", fahrzeuge.ohne_zustand(auto))
     if a["zaehler"]:
         if a["zaehler"][1] not in (len(belegt), len(belegt) + 1):     # +1: „Verlassen“ zählt im Zähler mit
             _folge("autos.schliessen")
@@ -912,10 +945,14 @@ def _anfordern(g, garage_nr: int, etage_nr: int, platz_nr: int) -> None:
         return _abgebrochen(ue("Runter in der Autoliste ging nicht"))
     seit = zeit.jetzt()
     a = _stabil(g, a) or a
-    if not gleich(auto_name(markiert_text(a)), auto):
+    dort = platz_text(markiert_text(a))
+    if not gleich(fahrzeuge.ohne_zustand(dort), fahrzeuge.ohne_zustand(auto)):
         _folge("autos.schliessen")
         return _setzen(ue("An Platz {1} steht jetzt „{2}“ statt {3} – bitte neu scannen", auto_nr, markiert_text(a), auto), "warn")
+    if fahrzeuge.zustand(dort) == "zerstört":
+        _folge("autos.schliessen")
+        return _setzen(ue("{1} ist zerstört – erst bei Mors Mutual Insurance zurückholen", fahrzeuge.ohne_zustand(dort)), "warn")
     _vor_enter(seit)
     if not _folge("autos.waehlen"):
         return _abgebrochen(ue("Abgebrochen"))
-    _setzen(ue("{1} angefordert – der Mechaniker bringt es", auto), "ok")
+    _setzen(ue("{1} angefordert – der Mechaniker bringt es", fahrzeuge.ohne_zustand(auto)), "ok")

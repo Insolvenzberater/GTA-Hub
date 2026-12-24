@@ -55,11 +55,60 @@ def alle() -> list:
     return _autos
 
 
+_ZUSTAND = re.compile(r"\s*\(\s*(?:(zers\w*|destr\w*)|(beschlag\w*|impound\w*))\s*\)?\s*$", re.IGNORECASE)
+
+
+def zustand(name: str) -> str:
+    """„MonstroCiti (zerstört)“ -> "zerstört" (muss erst zur Versicherung), sonst "" – GTA hängt das an den Namen."""
+    m = _ZUSTAND.search(name or "")
+    return "" if not m else "zerstört" if m.group(1) else "beschlagnahmt"
+
+
+def ohne_zustand(name: str) -> str:
+    return _ZUSTAND.sub("", name or "")
+
+
+def _ein_fehler(a: str, b: str) -> bool:
+    """Höchstens ein Zeichen anders, zu viel oder zu wenig (andere Ziffern sind ein anderes Auto)."""
+    if abs(len(a) - len(b)) > 1 or re.findall("[2-9]", a) != re.findall("[2-9]", b):
+        return False
+    i = 0
+    while i < min(len(a), len(b)) and a[i] == b[i]:
+        i += 1
+    return a[i + (len(a) >= len(b)):] == b[i + (len(b) >= len(a)):]
+
+
+def _aehnlich(k: str) -> list:
+    """1.2.10: Schlüssel, die mit einem Lesefehler gemeint sein können („Scramje“, „KhanjalE“, „Cerberus (Apokalyp“) –
+    nur, wenn alle dasselbe Auto sind."""
+    if len(k) < 6:
+        return []
+    for passt_so in (lambda n: _ein_fehler(k, n), lambda n: k in n):
+        nah = [n for n in _namen if passt_so(n)]
+        if nah:
+            return nah if len({id(_namen[n][0]) for n in nah}) == 1 else []
+    return []
+
+
+def richtig(name: str) -> str:
+    """Verlesener Name -> richtig geschrieben, wenn eindeutig ist, welches Auto gemeint ist. Sonst unverändert."""
+    alle()
+    rein = ohne_zustand(name)
+    k = schluessel(rein)
+    nah = [] if k in _namen else _aehnlich(k)
+    if not nah:
+        return name
+    e = _namen[nah[0]][0]
+    gut = next(n for n in [e.get("d"), e["n"], *e.get("a", [])] if n and schluessel(n) in nah)
+    return gut + (name or "")[len(rein):]
+
+
 def finde(name: str):
     """Eingelesener Name -> Eintrag oder None (lieber keiner als der falsche)."""
     alle()
+    name = ohne_zustand(name)
     k = schluessel(ANDERS.get(schluessel(name).translate(str.maketrans("10", "lo")), "") or ANDERS.get((name or "").strip().lower(), name))
-    treffer = _namen.get(k)
+    treffer = _namen.get(k) or next((_namen[n] for n in _aehnlich(k)), None)
     if not treffer and len(k) >= 7:                      # ein Buchstabe falsch gelesen – nur, wenn es eindeutig ist
         nah = difflib.get_close_matches(k, _namen, n=2, cutoff=0.92)
         if len(nah) == 1 or nah and _namen[nah[0]][0] is _namen[nah[1]][0]:
@@ -117,8 +166,8 @@ def text(e, wert: str) -> str:
 
 
 def meine(ab: dict) -> list:
-    """Eingelesene Autos -> [{"e": Eintrag oder None, "name", "orte": [((Garage, Etage, Platz), Text)]}], jedes
-    Modell einmal."""
+    """Eingelesene Autos -> [{"e": Eintrag oder None, "name", "orte": [((Garage, Etage, Platz), Text)], "kaputt"}],
+    jedes Modell einmal. kaputt = {Platz: "zerstört"}; heile stehen in orte vorn, damit „Anfordern“ sie nimmt."""
     erg = {}
     for g in ab.get("garagen", []):
         ort = g.get("name") or ue("Garage {1}", g["nr"])
@@ -127,10 +176,14 @@ def meine(ab: dict) -> list:
             for i, a in enumerate(e.get("plaetze") or e.get("autos") or [], start=1):
                 if not a:
                     continue
-                f = finde(a)
-                x = erg.setdefault(a if f is None or f.get("a") else f["n"], {"e": f, "name": a, "orte": []})
+                f, kaputt, a = finde(a), zustand(a), ohne_zustand(a)
+                x = erg.setdefault(a if f is None or f.get("a") else f["n"], {"e": f, "name": a, "orte": [], "kaputt": {}})
+                if kaputt:
+                    x["kaputt"][(g["nr"], enr, i)] = kaputt
                 wo = f"{ort} · {e.get('name') or ue('Etage {1}', enr)}" if enr else ort
                 x["orte"].append(((g["nr"], enr, i), f"{wo} · {ue('Platz {1}', i)}"))
+    for x in erg.values():
+        x["orte"].sort(key=lambda o: o[0] in x["kaputt"])
     return list(erg.values())
 
 
@@ -168,13 +221,15 @@ def zeilen(ab: dict, nur_meine: bool, k=None, suche: str = "") -> list:
     m = meine(ab)
     if not nur_meine:
         # je Eintrag alle Fassungen, die man hat (Arena-Autos gibt es in drei)
-        da = {}
+        da, defekt = {}, {}
         for x in m:
             if x["e"]:
                 da.setdefault(x["e"]["n"], []).extend(x["orte"])
-        m = [{"e": e, "name": name(e), "orte": da.get(e["n"], [])} for e in alle()] + [x for x in m if not x["e"]]
+                defekt.setdefault(x["e"]["n"], {}).update(x["kaputt"])
+        m = [{"e": e, "name": name(e), "orte": da.get(e["n"], []), "kaputt": defekt.get(e["n"], {})} for e in alle()] \
+            + [x for x in m if not x["e"]]
     if sucht(suche):
-        m = [x for x in m if passt(suche, *auto_texte(x["name"], x["e"]), *(o[1].rsplit(" · ", 1)[0] for o in x["orte"]))]
+        m = [x for x in m if passt(suche, *auto_texte(x["name"], x["e"]), *map(ue, set(x["kaputt"].values())), *(o[1].rsplit(" · ", 1)[0] for o in x["orte"]))]
     return [x for x in m if k is None or (x["e"]["k"] if x["e"] else "") == k]
 
 
