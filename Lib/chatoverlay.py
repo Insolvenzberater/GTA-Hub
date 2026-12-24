@@ -521,6 +521,8 @@ class ChatOverlay(_Zeiger, QWidget):
         self._s = 1.0
         self._sig = None
         self._meldung = ("", "", 0.0)
+        self._schub = []                         # 1.2.3: Neues rutscht über der wartenden ein (siehe _einschieben)
+        self._unter = {}                         # eigene Nachricht -> die Nachricht, unter der sie schon stand
         self._warte = []                         # Wunsch 21.12.: gerade abgeschickt, noch nicht im Kanal (blass + Schnecke)
         self._warte_nr = 0
         self._uhr = QTimer(self)
@@ -629,7 +631,10 @@ class ChatOverlay(_Zeiger, QWidget):
         neu_k = {schluessel(x) for x in n}
         weg = {_inhalt(x): self._erst[schluessel(x)] for x in self._n
                if schluessel(x) not in neu_k and schluessel(x) in self._erst}
+        eigene = [w["id"] for w in self._warte]          # 1.2.3: standen bis eben ganz unten
+        hoehe = sum(b["h"] for b in self._bloecke if b["key"] in eigene)
         warte_neu = self._warte_pruefen(n, jetzt)
+        frisch = set()
         ton = ""
         for x in n:
             k = schluessel(x)
@@ -639,6 +644,8 @@ class ChatOverlay(_Zeiger, QWidget):
                     self._erst[k] = weg.pop(_inhalt(x))
                 else:
                     self._erst[k] = alt if nr and nr < self._max_id else jetzt   # nachgeladene ältere blitzen nicht auf
+                    if self._erst[k] == jetzt:
+                        frisch.add(k)
                     if self._erst[k] == jetzt and not kanal.von_mir(x) and not (
                             self.gesendet_um and jetzt - self.gesendet_um < 8000 and not kanal.ich):
                         if kanal.an_mich(x) or ton == "erwaehnt":
@@ -661,6 +668,8 @@ class ChatOverlay(_Zeiger, QWidget):
                 self._lade_bis = 0.0
                 self._info = (ue("Ältere Nachrichten geladen – ↑ weiter"), TUERKIS, jetzt + 2000)
             self._bauen()
+            if eigene and frisch:
+                self._einschieben(frisch, [self._wechsel.get(k, k) for k in eigene], hoehe, jetzt)
         if self._lade_bis and jetzt > self._lade_bis:
             self._lade_bis = 0.0
             self._info = (ue("Keine älteren Nachrichten"), GRAU, jetzt + 2500)
@@ -668,6 +677,32 @@ class ChatOverlay(_Zeiger, QWidget):
         if self.gesendet_um and m[0] and m[:2] != self._meldung[:2] and jetzt - self.gesendet_um < 20000:
             self._meldung = (m[0], m[1], jetzt)
         self._tick(erzwingen=True)
+
+    SCHUB = 300                                  # ms: so lange geht der Platz über der wartenden Nachricht auf
+    SCHUB_VOR = 130                              # ms: erst dann blendet die neue darin ein (sonst läge sie auf der eigenen)
+    _wechsel = {}                                # wartende -> echte Nachricht (letztes _warte_pruefen)
+
+    def _einschieben(self, frisch: set, eigene: list, hoehe: float, jetzt: float) -> None:
+        """1.2.3 (Wunsch 24.12.): Schreibt jemand, während deine Nachricht noch unterwegs ist, bleibt deine ganz unten
+        stehen. Darüber geht weich Platz auf, die älteren gleiten hoch, dann blendet die neue ein."""
+        keys = [b["key"] for b in self._bloecke]
+        letzte = max((keys.index(k) for k in eigene if k in keys), default=-1)
+        neu = [i for i in range(letzte) if keys[i] in frisch]
+        if not neu:
+            return
+        d = sum(b["h"] for b in self._bloecke[neu[0]:letzte + 1]) - hoehe
+        self._schub.append({"key": keys[neu[0]], "d": d, "seit": jetzt})
+        for i in neu:
+            self._erst[keys[i]] = jetzt + self.SCHUB_VOR
+
+    def _schub_rest(self, key: str, jetzt: float) -> float:
+        """So weit liegt alles über dieser Nachricht noch tiefer als am Ende."""
+        rest = 0.0
+        for x in self._schub:
+            if x["key"] == key:
+                a = max(0.0, min(1.0, (jetzt - x["seit"]) / self.SCHUB))
+                rest += x["d"] * (1 - a * a * a * (a * (6 * a - 15) + 10))
+        return rest
 
     _aussehen = 0                                # kanal.aussehen_stand beim letzten Zeichnen
     TON_ABSTAND = 1500                           # ms: der leise „Plopp“ höchstens so oft (Schwall = ein Ton)
@@ -693,8 +728,13 @@ class ChatOverlay(_Zeiger, QWidget):
         """Alle Nachrichten fürs Overlay (alt -> neu); von den reinen Einladungen nur die neueste."""
         n = self._n
         letzte = next((i for i in range(len(n) - 1, -1, -1) if nur_einladung(n[i])), -1)
-        return [x for i, x in enumerate(n) if not nur_einladung(x) or i == letzte] \
-            + self._warte
+        liste = [x for i, x in enumerate(n) if not nur_einladung(x) or i == letzte]
+        for k, ueber in self._unter.items():             # 1.2.3: stand sie schon unter einer anderen, bleibt sie dort
+            i = next((i for i, x in enumerate(liste) if schluessel(x) == k), -1)
+            j = next((j for j, x in enumerate(liste) if schluessel(x) == ueber), -1)
+            if 0 <= i < j:
+                liste.insert(j, liste.pop(i))
+        return liste + self._warte
 
     WARTE_MAX = 25000                            # ms: spätestens dann weg (Senden hat nicht geklappt)
 
@@ -730,6 +770,7 @@ class ChatOverlay(_Zeiger, QWidget):
     def _warte_pruefen(self, n: list, jetzt: float) -> bool:
         """Wartende abhaken: echte eigene Nachricht mit gleichem Text da -> sie übernimmt die Einblendzeit.
         Senden fehlgeschlagen oder zu lange -> weg. True = etwas geändert."""
+        self._wechsel = {}
         if not self._warte:
             return False
         def norm(x):
@@ -753,6 +794,10 @@ class ChatOverlay(_Zeiger, QWidget):
             if treffer is not None:
                 neu.remove(treffer)
                 self._erst[schluessel(treffer)] = self._erst.pop(w["id"], jetzt)
+                self._wechsel[w["id"]] = schluessel(treffer)
+                if self._n:
+                    self._unter = dict(list(self._unter.items())[-20:])
+                    self._unter[schluessel(treffer)] = schluessel(self._n[-1])
                 if self._landung and self._landung["key"] == w["id"]:    # schon im Kanal, fliegt aber noch
                     self._landung["key"] = schluessel(treffer)
                 geaendert = True
@@ -1529,7 +1574,7 @@ class ChatOverlay(_Zeiger, QWidget):
             werte, bewegt = (round(jetzt / 16) if puls else self._neu_anzahl(),), bool(puls)
         oa = 0.0 if zu else self._offen_anteil(jetzt)          # T auf/zu: Größe/Farbe gleiten (Wunsch 18.12.)
         bewegt = bewegt or 0 < oa < 1 or (not zu and self._offen_laeuft(jetzt)) or bool(self._x0_seit) \
-            or bool(self._scroll_seit)
+            or bool(self._scroll_seit) or bool(self._schub)
         sig = (werte, self.offen, self.auswahl, meld, info, bool(self._lade_bis), self._neuere, kanal.sendet,
                round(self._dunkel(jetzt) * 255), round(oa * 2000), self.ausblenden, round(self._x0 or 0, 1),
                round(self._scroll_rest(jetzt), 1), self._scroll_alt is not None,
@@ -1537,12 +1582,14 @@ class ChatOverlay(_Zeiger, QWidget):
         laden = not zu and any(b.get("laedt") and w[0] and emojis.anhang_laedt(b["n"].get("id", ""))
                                for b, w in zip(self._bloecke, werte))   # 1.1.105: Bild kommt noch
         sig += (laden,)
-        if erzwingen or sig != self._sig or self._warte or self._landung or laden:
+        if erzwingen or sig != self._sig or self._warte or self._landung or self._schub or laden:
             self._sig = sig
             self.update()
         dunkel = self._dunkel(jetzt)
         if self._warte and self._warte_pruefen(self._n, jetzt):
             self._bauen()
+        if self._schub:
+            self._schub = [x for x in self._schub if jetzt < x["seit"] + self.SCHUB]
         if self._landung and jetzt > self._landung["an"] + self.EINBLENDEN:
             self._landung = None
             self._sig = None
@@ -1579,7 +1626,7 @@ class ChatOverlay(_Zeiger, QWidget):
             hs = b["h"] * sk if sk < 0.999 else b["h"]   # beim Gleiten nicht auf ganze Pixel runden (sonst ruckelt es)
             hs *= self._landung_platz(b["key"], jetzt)
             y = unten - hs
-            unten = y
+            unten = y + (self._schub_rest(b["key"], jetzt) if self._schub else 0.0)
             b["y"], b["hs"] = y, hs
             # Wunsch 20.12.: oben nicht mehr hart weg – angeschnitten zeigen, die Maske blendet weich aus
             if y + hs < oben_min - 2 * self._s and lagen:

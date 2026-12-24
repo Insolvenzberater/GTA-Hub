@@ -481,6 +481,7 @@ def _automation():
 
 NAME, AUTO_ID, TYP, WERT, FOKUS = 30005, 30011, 30003, 30045, 30008
 KLASSE = 30012                               # DOM-Klassen (z. B. „replyBar_…“)
+UNTERWEGS = re.compile(r"(?:^|\s)is(?:Sending|Failed)_")    # am Text einer eigenen Nachricht, die noch nicht im Kanal steht
 T_KNOPF, T_LINK, T_BILD, T_TEXT, T_EDIT, T_LISTE, T_DOKUMENT = 50000, 50005, 50006, 50020, 50004, 50008, 50030
 T_LISTENEINTRAG, T_DIALOG, T_GRUPPE = 50007, 50032, 50026
 PROFIL_ABSTAND = 170                         # px: so weit über/unter dem Klick auf einen Namen kein anderer Knopf
@@ -508,15 +509,17 @@ def _anfrage(uia, baum: bool):
     for p in (NAME, AUTO_ID, TYP, WERT):
         cr.AddProperty(p)
     if baum:
+        cr.AddProperty(KLASSE)                           # 1.2.3: „isSending_…“ = noch nicht im Kanal
         cr.TreeScope = 7                                 # Element + ganzer Unterbaum
         cr.TreeFilter = uia.RawViewCondition
     return cr
 
 
 class Knoten:
-    __slots__ = ("typ", "name", "aid", "wert", "kinder")
+    __slots__ = ("typ", "name", "aid", "wert", "kinder", "klasse")
 
-    def __init__(self, typ, name, aid, wert, kinder):
+    def __init__(self, typ, name, aid, wert, kinder, klasse=""):
+        self.klasse = klasse or ""
         self.typ, self.name, self.aid, self.wert, self.kinder = typ, name or "", aid or "", wert or "", kinder
 
     def alle(self):
@@ -532,7 +535,9 @@ def _knoten(e) -> Knoten:
     kids = e.GetCachedChildren()
     kinder = [_knoten(kids.GetElement(i)) for i in range(kids.Length)] if kids else []
     wert = e.GetCachedPropertyValue(WERT)
-    return Knoten(e.CachedControlType, e.CachedName, e.CachedAutomationId, wert if isinstance(wert, str) else "", kinder)
+    klasse = e.GetCachedPropertyValue(KLASSE)
+    return Knoten(e.CachedControlType, e.CachedName, e.CachedAutomationId, wert if isinstance(wert, str) else "", kinder,
+                  klasse if isinstance(klasse, str) else "")
 
 
 def _text(k: Knoten) -> str:
@@ -674,6 +679,8 @@ def nachricht(li: Knoten, knopf_arten: dict, texte: dict, vorher: str = "") -> d
            "zeit": _zeit(_text(zeit_k)) if zeit_k else "", "text": text, "antwort": antwort}
     if folge:
         erg["folge"] = True
+    if any(UNTERWEGS.search(k.klasse) for k in inhalt[:1]):
+        erg["unterwegs"] = True                  # 1.2.3: Discord schickt sie noch (vorläufige Nummer) oder es ging schief
     if not zubehoer_einladung:
         erg["fremd"] = True                      # 1.1.30: Spotify & Co. – fertig geladen, nicht darauf warten
     if bearbeitet:

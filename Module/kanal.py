@@ -456,6 +456,10 @@ def _ziel_daten(d: dict) -> None:
     if d["kanal"] and not gleicher_kanal(d["kanal"], kanalname()):
         kanalname_setzen(d["kanal"])
     neu = False
+    # 1.2.3: noch nicht im Kanal – ihre Nummer ist vorläufig, Neues geriete sonst darunter. Bis dahin zeigt das Overlay
+    # die wartende (Ladeschnecke) ganz unten.
+    if any(n.get("unterwegs") for n in d["nachrichten"]):
+        d = dict(d, nachrichten=[n for n in d["nachrichten"] if not n.get("unterwegs")])
     weg = {n["id"] for n in d["nachrichten"] if n.get("weg")}    # 1.1.81: überflüssige Bot-Nachrichten (botfilter)
     if weg:
         d = dict(d, nachrichten=[n for n in d["nachrichten"] if n["id"] not in weg])
