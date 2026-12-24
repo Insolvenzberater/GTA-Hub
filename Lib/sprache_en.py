@@ -1812,7 +1812,7 @@ EN.update({
     'einfügen': 'insert',
     'senden': 'send',
     'schließen': 'close',
-    'NUR MIT NITRO – SONST KOMMT :NAME: AN': 'NITRO ONLY – OTHERWISE SENT AS :NAME:',
+    'Smileys werden geladen …': 'Loading smileys …',
     'Feste Namen': 'Fixed names',
     'Für Leute, die in Discord anders heißen als in GTA. Nach dem ersten Commend merkt sich der Hub ihren Benutzernamen – dann dürfen sie sich umbenennen.': 'For people whose Discord name differs from their GTA name. After the first commend the hub remembers their username, so they can rename themselves.',
     'NAME IN GTA': 'NAME IN GTA',

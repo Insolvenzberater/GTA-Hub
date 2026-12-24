@@ -1,17 +1,25 @@
 """1.1.84 (Wunsch 23.12.): Smileys im Ingame-Chat auswählen und mitschicken.
 
 Die Tafel steht über der T-Eingabe und zeigt alle gesammelten Server-Smileys (Daten\\Smileys). Sie nimmt nie den Fokus –
-geschrieben wird weiter im Feld. Klick oder Tab setzt das Smiley ein, Mausrad blättert, Esc macht sie zu. Was ohne
-Nitro nur als Text ankommt (animiert oder von einem anderen Server), steht blasser ganz unten."""
+geschrieben wird weiter im Feld. Klick oder Tab setzt das Smiley ein, Mausrad blättert, Esc macht sie zu.
+1.1.104 (Wunsch 24.12.): Weiß der Hub noch nicht, was dein Konto verschicken darf, wackeln erst ein paar Smileys mit einer
+Ladeschnecke; danach steht gleich die endgültige Liste da – ohne Nitro-Smileys, außer du hast Nitro."""
+import math
+import random
+
 from PySide6.QtCore import QEasingCurve, QPointF, QPropertyAnimation, QRectF, Qt, QTimer
-from PySide6.QtGui import QBrush, QColor, QCursor, QFontMetricsF, QLinearGradient, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QBrush, QColor, QConicalGradient, QCursor, QFontMetricsF, QLinearGradient, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QWidget
 
-from Lib import emojis
+from Lib import emojis, zeit
 from Lib.chatoverlay import TUERKIS, _T, _Zeiger, farbe_a, gta_schrift, text_malen
 
 from Lib.sprache import ue
 
+LADEN_MAX = 25000                        # ms: dann kommt die Liste auf jeden Fall
+LADEN_MIN = 700                          # ms: kürzer würde es nur aufblitzen
+WACKLER = 6                              # so viele Smileys wackeln
+UEBERGANG = 260                          # ms: Wackel-Smileys blenden aus, die Liste ein
 ZEILEN = 5.4                             # so viele Reihen sind auf einmal zu sehen (die halbe zeigt: es geht weiter)
 
 
@@ -83,7 +91,13 @@ class SmileyTafel(_Zeiger, QWidget):
         self._suche, self._felder, self._koepfe = "", [], []
         self._marke = 0                          # Feld, das Tab einsetzt
         self._drauf = -1                         # Feld unter der Maus
-        self._stand = None
+        self._alle = []                          # Stand beim Öffnen: solange die Tafel offen ist, ändert er sich nicht
+        self._laedt = None                       # () -> liest der Hub noch? None = fertig
+        self._laden_seit = self._fertig_um = 0.0
+        self._wackler = []
+        self._lade_takt = QTimer(self)
+        self._lade_takt.setInterval(16)
+        self._lade_takt.timeout.connect(self._lade_tick)
         self._takt = QTimer(self)                # weiches Blättern
         self._takt.setInterval(15)
         self._takt.timeout.connect(self._gleiten)
@@ -92,12 +106,20 @@ class SmileyTafel(_Zeiger, QWidget):
         self._blende.setEasingCurve(QEasingCurve.Type.OutCubic)
 
     # --- auf / zu -----------------------------------------------------------------------------------------------
-    def auf(self, x: int, unten: int, b: int, s: float, oben_min: int = 0) -> None:
+    def auf(self, x: int, unten: int, b: int, s: float, oben_min: int = 0, laedt=None) -> None:
         self._s = s
         h = round(self._kopf() + ZEILEN * self._zelle() + 8 * s)
         h = max(round(120 * s), min(h, unten - oben_min))
         self.setGeometry(x, unten - h, b, h)
         self._suche, self._ab, self._ziel, self._marke, self._drauf = "", 0.0, 0.0, 0, -1
+        self._fertig_um, self._wackler = 0.0, []
+        if laedt is not None and laedt():
+            self._laedt, self._laden_seit, self._alle = laedt, zeit.jetzt(), []
+            da = [n for n in list(emojis._laden()) if emojis.zeigbar(n)]
+            self._wackler = random.sample(da, min(len(da), WACKLER))
+            self._lade_takt.start()
+        else:
+            self._laedt, self._alle = None, emojis.sendbare()
         self._bauen()
         self._blende.stop()
         self.setWindowOpacity(0.0)
@@ -109,6 +131,8 @@ class SmileyTafel(_Zeiger, QWidget):
 
     def zu(self) -> None:
         self._takt.stop()
+        self._lade_takt.stop()
+        self._laedt = None
         self._blende.stop()
         self.hide()
 
@@ -118,13 +142,9 @@ class SmileyTafel(_Zeiger, QWidget):
             self._bauen()
 
     def auffrischen(self) -> None:
-        """Neues Smiley fotografiert oder geprüft, ob Discord es annimmt: Stelle behalten, Liste neu."""
-        st = (emojis.stand, emojis.sendbar_stand)
-        if st != self._stand:
-            n = self.markiert()
-            self._bauen()
-            namen = [f[0] for f in self._felder]
-            self._marke = namen.index(n) if n in namen else 0
+        """Fertig geladen? (Sonst bleibt die Liste, wie sie beim Öffnen war – nichts springt unter der Maus weg.)"""
+        if self._laedt is not None:
+            self._lade_tick()
 
     # --- Aufbau -------------------------------------------------------------------------------------------------
     def _kopf(self) -> float:
@@ -137,22 +157,20 @@ class SmileyTafel(_Zeiger, QWidget):
         return max(4, int((self.width() - 20 * self._s) / self._zelle()))
 
     def _bauen(self) -> None:
-        """self._felder = [(Name, QRectF im Inhalt, geht)], self._koepfe = [(Text, y)]."""
-        self._stand = (emojis.stand, emojis.sendbar_stand)
+        """self._felder = [(Name, QRectF im Inhalt)], self._koepfe = [(Text, y)]."""
         s, z, n = self._s, self._zelle(), self._spalten()
-        zuletzt, alle, nitro = emojis.auswahl(self._suche, n)
+        zuletzt, alle = emojis.auswahl(self._suche, n, self._alle)
         self._felder, self._koepfe = [], []
         links = (self.width() - 6 * s - n * z) / 2
         y = 0.0
-        for titel, namen in ((ue("ZULETZT"), zuletzt), (ue("ALLE"), alle),
-                             (ue("NUR MIT NITRO – SONST KOMMT :NAME: AN"), nitro)):
+        for titel, namen in ((ue("ZULETZT"), zuletzt), (ue("ALLE"), alle)):
             if not namen:
                 continue
             if titel != ue("ALLE") or zuletzt:
                 self._koepfe.append((titel, y))
                 y += 22 * s
             for i, name in enumerate(namen):
-                self._felder.append((name, QRectF(links + (i % n) * z, y + (i // n) * z, z, z), emojis.geht(name)))
+                self._felder.append((name, QRectF(links + (i % n) * z, y + (i // n) * z, z, z)))
             y += ((len(namen) - 1) // n + 1) * z + 4 * s
         self._hoehe = y
         self._ziel = min(self._ziel, self._max())
@@ -254,6 +272,66 @@ class SmileyTafel(_Zeiger, QWidget):
             self.update()
             self._gewaehlt(self._felder[i][0])
 
+    # --- Ladebild (1.1.104) -------------------------------------------------------------------------------------
+    def _lade_tick(self) -> None:
+        jetzt = zeit.jetzt()
+        if self._laedt is not None:
+            dauer = jetzt - self._laden_seit
+            if dauer >= LADEN_MIN and (dauer >= LADEN_MAX or not self._laedt()):
+                self._laedt, self._fertig_um = None, jetzt
+                self._alle = emojis.sendbare()
+                self._bauen()
+        elif jetzt - self._fertig_um >= UEBERGANG:
+            self._fertig_um = 0.0
+            self._lade_takt.stop()
+        self.update()
+
+    def _laden_malen(self, p: QPainter, stark: float) -> None:
+        """Ein paar deiner Smileys hüpfen und wackeln nacheinander, darunter die Ladeschnecke."""
+        if stark <= 0:
+            return
+        s, t = self._s, zeit.jetzt() - self._laden_seit
+        w, oben, hoch = self.width(), self._kopf(), self._sicht()
+        n, k = len(self._wackler), 44 * s
+        platz = min(66 * s, (w - 40 * s) / max(1, n))
+        mitte = oben + hoch * (0.40 if n else 0.44)
+        dpr = self.devicePixelRatioF()
+        for i, name in enumerate(self._wackler):
+            img = self._bild(name, round(k * dpr))
+            if img is None:
+                continue
+            auf = max(0.0, min(1.0, (t - i * 55) / 260))         # nacheinander aufploppen
+            auf = 1 - (1 - auf) ** 3
+            ph = t / 1000 * 2 * math.pi * 0.95 - i * 0.75
+            huepf = max(0.0, math.sin(ph)) * 13 * s
+            p.save()
+            p.setOpacity(stark * auf)
+            p.translate(w / 2 + (i - (n - 1) / 2) * platz, mitte - huepf)
+            p.rotate(math.sin(ph * 2 + 0.6) * 11)
+            g = 0.6 + 0.4 * auf
+            bb, bh = img.width() / dpr * g, img.height() / dpr * g
+            p.drawImage(QRectF(-bb / 2, -bh / 2, bb, bh), img)
+            p.restore()
+        p.setOpacity(stark)
+        f = gta_schrift(14.5 * s)
+        fm = QFontMetricsF(f)
+        text, d = ue("Smileys werden geladen …"), 18 * s
+        x = (w - d - 10 * s - fm.horizontalAdvance(text)) / 2
+        y = mitte + (62 * s if n else 0)
+        kreis = QRectF(x, y - d / 2, d, d)
+        dreh = -(t * 0.36) % 360
+        g = QConicalGradient(kreis.center(), dreh)
+        g.setColorAt(0, farbe_a(TUERKIS, 255))
+        g.setColorAt(0.6, farbe_a("9D86F0", 170))
+        g.setColorAt(1, farbe_a("E0559F", 0))
+        stift = QPen(QBrush(g), 2.6 * s)
+        stift.setCapStyle(Qt.PenCapStyle.RoundCap)
+        p.setPen(stift)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawArc(kreis, int(dreh * 16), 270 * 16)
+        text_malen(p, _T(x + d + 10 * s, y + (fm.ascent() - fm.descent()) / 2, text, f, "DCE2EA"), s, 0.7)
+        p.setOpacity(1.0)
+
     # --- Malen --------------------------------------------------------------------------------------------------
     def paintEvent(self, e) -> None:
         s = self._s
@@ -273,15 +351,20 @@ class SmileyTafel(_Zeiger, QWidget):
         base = kopf / 2 + 2 * s + (fmk.ascent() - fmk.descent()) / 2
         titel = _T(14 * s, base, ue("SMILEYS"), fk, TUERKIS, verlauf="9D86F0")
         text_malen(p, titel, s, 0.7)
+        blende = 1.0
+        if self._laedt is not None or self._fertig_um:
+            blende = 0.0 if self._laedt is not None else min(1.0, (zeit.jetzt() - self._fertig_um) / UEBERGANG)
+            self._laden_malen(p, 1.0 - blende)
         # rechts: Name unter der Maus, sonst der markierte
         i = self._drauf if self._drauf >= 0 else self._marke
         if 0 <= i < len(self._felder):
             platz = w - 14 * s - (titel.x + titel.breite + 14 * s)
             name = fmn.elidedText(self._felder[i][0], Qt.TextElideMode.ElideRight, platz)
             text_malen(p, _T(w - 14 * s - fmn.horizontalAdvance(name), base, name, fn,
-                             "DCE2EA" if self._felder[i][2] else "8A93A3"), s, 0.7)
+                             "DCE2EA"), s, 0.7)
         p.setClipRect(QRectF(3 * s, kopf, w - 6 * s, self._sicht()))
         p.translate(0, kopf - self._ab)
+        p.setOpacity(blende)
         dpr = self.devicePixelRatioF()
         unten = self._ab + self._sicht()
         fkl = gta_schrift(11 * s, "kopf")
@@ -289,7 +372,7 @@ class SmileyTafel(_Zeiger, QWidget):
         for text, y in self._koepfe:
             if y < unten and y + 22 * s > self._ab:
                 text_malen(p, _T(14 * s, y + 11 * s + (fmkl.ascent() - fmkl.descent()) / 2, text, fkl, "98A2B3"), s, 0.5)
-        for i, (name, f, geht) in enumerate(self._felder):
+        for i, (name, f) in enumerate(self._felder):
             if f.top() > unten or f.bottom() < self._ab:
                 continue
             innen = f.adjusted(2 * s, 2 * s, -2 * s, -2 * s)
@@ -305,12 +388,11 @@ class SmileyTafel(_Zeiger, QWidget):
             img = self._bild(name, round(k * dpr))
             if img is not None:
                 bb, bh = img.width() / dpr, img.height() / dpr
-                p.setOpacity(1.0 if geht or i == self._drauf else 0.5)
                 p.drawImage(QRectF(round(f.center().x() - bb / 2), round(f.center().y() - bh / 2), bb, bh), img)
-                p.setOpacity(1.0)
         p.resetTransform()
         p.setClipping(False)
-        if not self._felder:
+        p.setOpacity(1.0)
+        if not self._felder and self._laedt is None:
             t = ue("Kein Smiley mit diesem Namen") if self._suche else ue("Noch keine Smileys gesammelt")
             text_malen(p, _T((w - fmn.horizontalAdvance(t)) / 2, kopf + self._sicht() / 2, t, fn, "98A2B3"), s, 0.7)
         if self._max() > 0:                                      # schmale Laufleiste

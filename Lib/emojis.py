@@ -90,10 +90,11 @@ def _geprueft_merken(name: str) -> None:
 
 # --- 1.1.84: Smileys selbst verschicken -------------------------------------------------------------------------------
 # Ohne Nitro kommt ein Smiley nur als Bild an, wenn es zum Server der Crew gehört und nicht animiert ist. Alle anderen
-# macht Discord beim Abschicken zu Text (:name:) – verloren geht nichts (Echt-Test 23.12.). Wer zum Server gehört, liest
-# der Hub in Discords eigener Auswahl nach (kanal.smileys_pruefen), ob es animiert ist, weiß Discords Bild-Server.
-SENDBAR_FRISCH = 14 * 86400              # s: danach nochmal nachsehen (Server hat neue Smileys …)
-sendbar_stand = 0                        # zählt hoch, sobald sich etwas geändert hat (Auswahl baut neu)
+# macht Discord beim Abschicken zu Text (:name:) – verloren geht nichts (Echt-Test 23.12.). Was bei diesem Konto geht,
+# liest der Hub in Discords eigener Auswahl nach (kanal.smileys_pruefen): 1.1.104 – Discord hängt an jedes gesperrte
+# Smiley ein Schloss, auch an animierte. Gesperrte zeigt die Auswahl gar nicht (Wunsch 24.12.). Mit Nitro
+# gehen auch animierte und die von allen Servern, auf denen man selbst ist.
+SENDBAR_FRISCH = 86400                   # s: danach nochmal nachsehen (neue Smileys, Nitro gekauft oder abgelaufen)
 _sendbar = None                          # Name -> [geht, Zeitpunkt]
 _benutzt = None                          # Name -> Zeitpunkt, zuletzt selbst verschickt
 
@@ -134,18 +135,16 @@ def sendbar(name: str):
 
 
 def sendbar_merken(ergebnis: dict, server: str = "") -> None:
-    """{Name: gehört zum Server der Crew}"""
+    """{Name: Discord lässt es dieses Konto verschicken}"""
     import time
-    global sendbar_stand
     if not ergebnis:
         return
     with _lock:
         d = _sendbar_laden()
         for n, g in ergebnis.items():
             d[n] = [bool(g), int(time.time())]
-        d["server"] = [server, int(time.time())]
+        d["server"], d["schloss"] = [server, int(time.time())], [True, int(time.time())]
         _json_schreiben("sendbar.json", d)
-    sendbar_stand += 1
 
 
 def sendbar_offen(server: str) -> list:
@@ -154,13 +153,12 @@ def sendbar_offen(server: str) -> list:
     import time
     d, jetzt = _sendbar_laden(), time.time()
     alle = sorted(list(_laden()))
-    if not server or (d.get("server") or [""])[0] != server:
+    if not server or (d.get("server") or [""])[0] != server or "schloss" not in d:     # vor 1.1.104: ohne Schlösser
         return alle
     return [n for n in alle if n not in d or not 0 <= jetzt - d[n][1] < SENDBAR_FRISCH]
 
 
-_animiert = None                         # Discord-Kennung -> bool
-_holt = False
+_animiert = None                         # Discord-Kennung -> bool (bis 1.1.103 gesammelt, zählt nur noch ohne Schlösser)
 
 
 def _animiert_laden() -> dict:
@@ -186,46 +184,18 @@ def _kennungen_gemerkt() -> dict:
     return _kenn[1]
 
 
-def _gif_da(kennung: str):
-    import urllib.error
-    import urllib.request
-    try:
-        anfrage = urllib.request.Request(f"https://cdn.discordapp.com/emojis/{kennung}.gif?size=16",
-                                         headers={"User-Agent": "GTA-Hub"})
-        with urllib.request.urlopen(anfrage, timeout=6) as r:
-            return "gif" in (r.headers.get("Content-Type") or "").lower()
-    except urllib.error.HTTPError as e:
-        return False if e.code == 415 else None
-    except Exception:
-        return None
-
-
-def animierte_holen() -> int:
-    """Im Hintergrund: bei allen Smileys mit bekannter Kennung einmal nachsehen, ob sie animiert sind. -> Anzahl neu."""
-    global _holt, sendbar_stand
-    from concurrent.futures import ThreadPoolExecutor
-    if _holt:
-        return 0
-    _holt = True
-    try:
-        offen = sorted({i for n, i in _kennungen().items() if groesse(n) and i not in _animiert_laden()})
-        if not offen:
-            return 0
-        with ThreadPoolExecutor(6) as p:
-            neu = {i: g for i, g in zip(offen, p.map(_gif_da, offen)) if g is not None}
-        if neu:
-            with _lock:
-                _animiert_laden().update(neu)
-                _json_schreiben("animiert.json", _animiert)
-            sendbar_stand += 1
-        return len(neu)
-    finally:
-        _holt = False
+def bereit(server: str) -> bool:
+    """Weiß der Hub schon, was auf diesem Server geht? Sonst zeigt die Auswahl erst einen Ladebildschirm."""
+    d = _sendbar_laden()
+    return "schloss" in d and (not server or d["server"][0] == server)
 
 
 def geht(name: str) -> bool:
-    """Kommt es auch ohne Nitro als Bild an? (noch nicht nachgesehen: ja)"""
-    return sendbar(name) is not False and not animiert(name)
+    """Kommt es bei diesem Konto als Bild an? Noch nie nachgesehen (Chat aus …): ja, wenn nichts dagegen spricht."""
+    d, g = _sendbar_laden(), sendbar(name)
+    if g is None and "server" in d:              # neu gesammelt: erst zeigen, wenn nachgesehen ist
+        return False
+    return g is not False and ("schloss" in d or not animiert(name))
 
 
 def benutzt_merken(text: str) -> None:
@@ -241,20 +211,22 @@ def benutzt_merken(text: str) -> None:
     _json_schreiben("benutzt.json", _benutzt)
 
 
-def auswahl(suche: str = "", zuletzt_max: int = 9) -> tuple:
-    """-> (zuletzt benutzt, alle, nur mit Nitro) für die Tafel. suche: nur passende, Anfang des Namens zuerst."""
+def sendbare() -> list:
+    """Alle Smileys, die du verschicken kannst (Foto da und sicher das richtige)."""
+    return [n for n in list(_laden()) if zeigbar(n) and geht(n)]
+
+
+def auswahl(suche: str = "", zuletzt_max: int = 9, alle: list | None = None) -> tuple:
+    """-> (zuletzt benutzt, alle) für die Tafel. suche: nur passende, Anfang des Namens zuerst. alle: Stand beim Öffnen
+    der Tafel – solange sie offen ist, kommt und verschwindet nichts."""
     global _benutzt
     if _benutzt is None:
         _benutzt = _json_laden("benutzt.json")
     s = suche.strip(":").lower()
-    alle = sorted((n for n in list(_laden()) if zeigbar(n)), key=lambda n: (not n[1:].lower().startswith(s), n.lower()))
+    alle = sorted(sendbare() if alle is None else alle, key=lambda n: (not n[1:].lower().startswith(s), n.lower()))
     if s:
-        alle = [n for n in alle if s in n.lower()]
-    ja, nitro = [n for n in alle if geht(n)], [n for n in alle if not geht(n)]
-    if s:
-        return [], ja, nitro
-    zuletzt = sorted((n for n in alle if n in _benutzt), key=lambda n: -_benutzt[n])[:zuletzt_max]
-    return zuletzt, ja, nitro
+        return [], [n for n in alle if s in n.lower()]
+    return sorted((n for n in alle if n in _benutzt), key=lambda n: -_benutzt[n])[:zuletzt_max], alle
 
 
 def sichere_groesse(name: str) -> int:

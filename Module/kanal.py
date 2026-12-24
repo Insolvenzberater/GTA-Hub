@@ -1528,6 +1528,12 @@ def mit_erwaehnung(text: str, autor: str) -> str:
     return f"@{autor} {text}"
 
 
+def kann_senden(text: str) -> bool:
+    """Würde senden() die Nachricht annehmen? (dann zeigt der Chat sie schon vorher)"""
+    text = (text or "").strip()
+    return bool(text) and not sendet and not crew.laeuft and not text.startswith("/")
+
+
 def senden(text: str, zurueck: int = 0, antwort: dict | None = None, vorher=None) -> bool:
     """Text in den Crew-Kanal schicken (im Hintergrund). zurueck: dieses Fenster danach wieder nach vorne
     (0 = das, was beim Aufruf vorne war). antwort: {"id", "autor"} = als Discord-Antwort auf diese Nachricht
@@ -1790,14 +1796,23 @@ def profil_schritt(h, d) -> None:
                 daten["stand"] += 1
 
 
+_smileys_liest = False
+
+
 def smileys_pruefen() -> None:
     """Im Hintergrund, sobald du die Smiley-Auswahl öffnest: in Discords eigener Auswahl (unsichtbarer Browser)
-    nachlesen, welche Smileys zum Server der Crew gehören. Getippt oder verschickt wird dabei nichts."""
-    threading.Thread(target=emojis.animierte_holen, daemon=True, name="Smileys-Animiert").start()
-    if not (an() and quelle() == "browser") or sendet or crew.laeuft or _probe.locked() \
-            or not emojis.sendbar_offen(_server()):
+    nachlesen, welche Smileys du verschicken kannst. Getippt oder verschickt wird dabei nichts."""
+    global _smileys_liest
+    if not (an() and quelle() == "browser") or sendet or crew.laeuft or _smileys_liest \
+            or not webkanal.fenster() or not emojis.sendbar_offen(_server()):
         return
+    _smileys_liest = True
     threading.Thread(target=_smileys_pruefen_los, daemon=True, name="Smileys-Liste").start()
+
+
+def smileys_laden() -> bool:
+    """1.1.104: Ladebildschirm nötig? (Der Hub liest gerade und weiß für diesen Server noch nicht, was geht.)"""
+    return _smileys_liest and not emojis.bereit(_server())
 
 
 def nachlesen_vorne(h) -> bool:
@@ -1822,8 +1837,9 @@ def _probe_beenden() -> None:
 
 
 def _smileys_pruefen_los() -> None:
-    global _probe_stopp
-    if not _probe.acquire(blocking=False):
+    global _probe_stopp, _smileys_liest
+    if not _probe.acquire(timeout=6):                # liest gerade ein Profil: kurz warten
+        _smileys_liest = False
         return
     try:
         _probe_stopp = False
@@ -1836,19 +1852,21 @@ def _smileys_pruefen_los() -> None:
             if not d or d["kanal_id"] != webkanal.kanal_id(crew.link()):
                 return
             with _browser_hinten(h):                 # Discord setzt den Fokus selbst ins Suchfeld der Auswahl
-                namen = _leser.server_smileys(lambda q: winapi.klick_senden(r, *q),
-                                              lambda q, n: winapi.rad_senden(r, *q, n),
-                                              lambda: winapi.taste_senden(r, 0x1B), _probe_halt)
+                namen, mit_nitro = _leser.server_smileys(lambda q: winapi.klick_senden(r, *q),
+                                                         lambda q, n: winapi.rad_senden(r, *q, n),
+                                                         lambda: winapi.taste_senden(r, 0x1B), _probe_halt)
         if namen:
             alle = emojis.sendbar_offen("")
-            emojis.sendbar_merken({n: n in namen for n in alle}, server)
-            protokoll(f"Smileys: {sum(n in namen for n in alle)} von {len(alle)} gesammelten gehören zum Crew-Server")
+            emojis.sendbar_merken({n: namen.get(n, False) for n in alle}, server)
+            protokoll(f"Smileys: {sum(namen.get(n, False) for n in alle)} von {len(alle)} gesammelten kannst du verschicken"
+                      + (" (mit Nitro)" if mit_nitro else ""))
         elif not _probe_halt():
             protokoll("Smileys: Discords Smiley-Liste war nicht lesbar")
     except Exception as e:
         protokoll(f"Smileys: Discords Smiley-Liste lesen ging nicht: {e!r}")
     finally:
         _probe.release()
+        _smileys_liest = False
 
 
 def _senden(text: str, zurueck: int, antwort: dict | None = None, vorher=None) -> None:

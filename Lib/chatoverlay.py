@@ -599,6 +599,7 @@ class ChatOverlay(_Zeiger, QWidget):
 
     def hideEvent(self, e) -> None:
         self._uhr.stop()
+        winapi.vorrang(False)
         super().hideEvent(e)
 
     # --- Inhalt -------------------------------------------------------------------------------------------------
@@ -701,10 +702,19 @@ class ChatOverlay(_Zeiger, QWidget):
              "farbe_autor": zuletzt}
         self._warte.append(w)
         # 1.1.66: fliegt sie noch, erst bei der Ankunft einblenden (ihr Platz entsteht schon vorher)
-        self._erst[w["id"]] = self._landung["an"] if self._landung and self._landung["key"] == w["id"] else zeit.jetzt()
+        # 1.1.104: sonst gleich im ersten Bild ganz da, ohne Einblenden – hängt der PC danach kurz, sieht man sie trotzdem
+        self._erst[w["id"]] = self._landung["an"] if self._landung and self._landung["key"] == w["id"] \
+            else zeit.jetzt() - self.EINBLENDEN
         self.ende = None
         self._bauen()
         self._tick(erzwingen=True)
+
+    def ausstehend_weg(self) -> None:
+        """Doch nicht abgeschickt: die zuletzt gezeigte wartende Nachricht wieder weg."""
+        if self._warte:
+            self._erst.pop(self._warte.pop()["id"], None)
+            self._bauen()
+            self._tick(erzwingen=True)
 
     def _warte_pruefen(self, n: list, jetzt: float) -> bool:
         """Wartende abhaken: echte eigene Nachricht mit gleichem Text da -> sie übernimmt die Einblendzeit.
@@ -764,6 +774,8 @@ class ChatOverlay(_Zeiger, QWidget):
     def setzen(self, offen=None, auswahl=None) -> None:
         if offen is not None and offen != self.offen:
             self.offen = offen
+            if offen:
+                winapi.vorrang(True)
             self._klickbar(offen)
             self._dunkel_seit = zeit.jetzt() if offen else 0.0
             self._zu_seit = 0.0 if offen else zeit.jetzt()
@@ -1518,6 +1530,7 @@ class ChatOverlay(_Zeiger, QWidget):
         if self._uhr.isActive() and self._uhr.interval() != soll:
             self._uhr.setInterval(soll)
         if not animiert and not self.offen:
+            winapi.vorrang(False)
             self._vorwaermen()                   # Leerlauf: T-Fassung schon vorbereiten (ruckelfreies Aufgehen)
 
     # --- Malen --------------------------------------------------------------------------------------------------
@@ -2315,7 +2328,7 @@ class ChatEingabe(_Zeiger, QWidget):
             self._wache.stop()
             return
         if self.tafel.isVisible():
-            self.tafel.auffrischen()             # neues Smiley da / Discord nimmt eins nicht an
+            self.tafel.auffrischen()             # Ladebild fertig?
         if kanal.sendet:
             return
         vorne = winapi.vordergrund()
@@ -2350,11 +2363,12 @@ class ChatEingabe(_Zeiger, QWidget):
         else:
             s = self._s
             g = getattr(self, "gta_rechteck", None)
-            self.tafel.auf(self.x(), self.y() - round(1 * s), self.width(), s, (g[1] + round(8 * s)) if g else 0)
+            kanal.smileys_pruefen()                  # was darf dieses Konto verschicken? (beim ersten Mal mit Ladebild)
+            self.tafel.auf(self.x(), self.y() - round(1 * s), self.width(), s, (g[1] + round(8 * s)) if g else 0,
+                           kanal.smileys_laden)
             self.knopf.offen = True
             self.knopf.update()
             self._vorschlaege_neu()
-            kanal.smileys_pruefen()                  # einmal je Konto: was nimmt Discord an?
         self.update()
         self._fokus()
 
@@ -2389,27 +2403,36 @@ class ChatEingabe(_Zeiger, QWidget):
     def abbrechen(self) -> None:
         self._zu()
         if self.gta and winapi.existiert(self.gta):      # 1.1.53: im Hintergrund – das Zugehen läuft sofort weich
-            threading.Thread(target=winapi.aktivieren, args=(self.gta,), daemon=True).start()
+            threading.Thread(target=winapi.zurueckgeben, args=(self.gta,), daemon=True).start()
+
+    RUHE_ZU = 320                                # ms nach Enter: so lange gehört der Prozessor dem Zuklappen
 
     def _enter(self) -> None:
-        """1.1.53 (Bruder: Nachricht erschien erst nach 1–2 s): GTA nach vorne holen kann dauern, bis GTA reagiert –
-        vorher passierte das HIER, und so lange stand die Oberfläche (keine blasse Nachricht, kein Bild). Jetzt
-        zuerst Eingabe zu + blasse Nachricht mit Schnecke sofort zeichnen, GTA holt der Sende-Thread nach vorne."""
-        t = self.feld.text().strip()
-        emojis.benutzt_merken(t)
+        """1.1.104 (Video vom Bruder, 24.12.: 3 s bis zur blassen Nachricht): Sie wird als Allererstes gezeichnet, erst
+        danach geht die Eingabe zu und das Senden los. Sein PC hatte zwischen Enter und dem nächsten Bild 2 s keine
+        Rechenzeit für die Oberfläche – GTA nach vorne holen und Discord lesen liefen genau dann. Beides macht der
+        Sende-Thread, das Lesen erst, wenn der Chat fertig zugeklappt ist."""
+        um, t = zeit.jetzt(), self.feld.text().strip()
+        gezeigt = bool(self.overlay) and kanal.kann_senden(t)
+        if gezeigt:
+            self.overlay.ausstehend(t)
+            self.overlay.repaint()                   # gleich jetzt zeichnen, nicht erst im nächsten Takt
         antwort = {"id": self.antwort.get("id", ""), "autor": self.antwort.get("autor", "")} if self.antwort else None
         gta = self.gta if self.gta and winapi.existiert(self.gta) else 0
         self._zu()
         if t and self.overlay:
             self.overlay.gesendet_um = zeit.jetzt()
         # Antwort: Discord braucht kurz den Fokus und gibt ihn danach selbst an GTA zurück
-        vorher = (lambda: winapi.aktivieren(gta)) if gta and not antwort else None
+        def vorher() -> None:
+            if gta and not antwort:
+                winapi.zurueckgeben(gta)
+            emojis.benutzt_merken(t)                 # schreibt eine Datei
+            zeit.schlafen(max(0.0, self.RUHE_ZU - (zeit.jetzt() - um)))
         geschickt = bool(t) and kanal.senden(t, gta, antwort, vorher=vorher)
-        if geschickt and self.overlay:
-            self.overlay.ausstehend(t)               # Wunsch 21.12.: sofort zeigen, blass + Schnecke, bis sie da ist
-            self.overlay.repaint()                   # gleich jetzt zeichnen, nicht erst im nächsten Takt
+        if gezeigt and not geschickt:
+            self.overlay.ausstehend_weg()
         if not geschickt and gta:
-            threading.Thread(target=winapi.aktivieren, args=(gta,), daemon=True).start()
+            threading.Thread(target=winapi.zurueckgeben, args=(gta,), daemon=True).start()
 
     def changeEvent(self, e) -> None:
         from PySide6.QtCore import QEvent

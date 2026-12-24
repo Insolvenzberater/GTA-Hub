@@ -172,6 +172,9 @@ def main() -> int:
     from PySide6.QtNetwork import QLocalServer, QLocalSocket
     from PySide6.QtWidgets import QApplication
 
+    # 1.1.104: Rechnet ein anderer Thread (Discord lesen …), wartet die Oberfläche bei jedem kleinen Schritt höchstens
+    # 1 ms auf Python statt 5 ms (0,5 ms war schlechter: zu viel Hin und Her) – sonst summierte sich das beim Zeichnen auf 200–300 ms, bei vollem Prozessor auf 1 s.
+    sys.setswitchinterval(0.001)
     app = QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
     app.setApplicationName("GTA Hub")
@@ -360,7 +363,36 @@ def main() -> int:
 
     # 1.1.57: Wächter – hängt die Oberfläche (nichts kann gezeichnet werden), steht im Protokoll wann und wie lange.
     # Für PCs, auf denen Animationen stocken, die hier flüssig laufen (alle 100 ms, höchstens alle 10 s eine Zeile).
-    haenger = {"zuletzt": time.perf_counter(), "gemeldet": 0.0}
+    # 1.1.104: dazu, woran: was die Oberfläche und die anderen Threads gerade taten und wie voll der Prozessor war.
+    haenger = {"zuletzt": time.perf_counter(), "gemeldet": 0.0, "grund": ""}
+    haupt_id = threading.get_ident()
+
+    def haenger_waechter():
+        def last():
+            z = [ctypes.c_ulonglong() for _ in range(3)]
+            ctypes.windll.kernel32.GetSystemTimes(*(ctypes.byref(x) for x in z))
+            return z[0].value, z[1].value + z[2].value           # Leerlauf, alles
+
+        def ort(f, tief):
+            erg = []
+            while f and len(erg) < tief:
+                erg.append(f"{os.path.basename(f.f_code.co_filename)}:{f.f_lineno} {f.f_code.co_name}")
+                f = f.f_back
+            return " < ".join(erg)
+        vor, gesehen = last(), 0.0
+        while True:
+            time.sleep(0.15)
+            seit, neu_ = haenger["zuletzt"], last()
+            if time.perf_counter() - seit > 0.4 and seit != gesehen:
+                gesehen = seit
+                voll = 100 - 100 * (neu_[0] - vor[0]) / max(1, neu_[1] - vor[1])
+                namen = {t.ident: t.name for t in threading.enumerate()}
+                bilder = sys._current_frames()
+                andere = [f"{namen.get(i, i)}: {ort(f, 1)}" for i, f in bilder.items()
+                          if i not in (haupt_id, threading.get_ident()) and f.f_code.co_name not in ("wait", "_wait_for_tstate_lock")]
+                haenger["grund"] = f"Prozessor {voll:.0f} % | {ort(bilder.get(haupt_id), 5)} | daneben: {'; '.join(andere[:8])}"
+            vor = neu_
+    threading.Thread(target=haenger_waechter, daemon=True, name="Wächter").start()
 
     def haenger_pruefen():
         jetzt_ = time.perf_counter()
@@ -368,7 +400,8 @@ def main() -> int:
         haenger["zuletzt"] = jetzt_
         if luecke >= 300 and jetzt_ - haenger["gemeldet"] >= 10:
             haenger["gemeldet"] = jetzt_
-            protokoll(f"Oberfläche hing {luecke:.0f} ms")
+            protokoll(f"Oberfläche hing {luecke:.0f} ms" + (f" – {haenger['grund']}" if haenger["grund"] else ""))
+        haenger["grund"] = ""
 
     timer = []
     # 1.1.35: alle 400 ms die Kürzel-Tabelle für den Eingabe-Helfer (wird nur bei Änderungen geschickt, ~0,2 ms)

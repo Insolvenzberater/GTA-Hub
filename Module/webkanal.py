@@ -1660,9 +1660,16 @@ class Leser:
         except (OSError, COMError, ValueError):
             return None
 
-    def server_smileys(self, klick, rad, esc, halt) -> set:
-        """Auswahl öffnen, zum Server dieses Kanals springen, durchblättern, wieder zu. -> Namen (leer = ging nicht)."""
-        uia, namen = _automation(), set()
+    def server_smileys(self, klick, rad, esc, halt) -> tuple:
+        """Auswahl öffnen, zum Server dieses Kanals springen, durchblättern, wieder zu. -> ({Name: geht ohne Schloss},
+        Nitro ja/nein/None). Leer = ging nicht. 1.1.104: Ohne Nitro trägt jeder fremde Server ein Schloss und jedes
+        Smiley, das dieses Konto nicht verschicken darf (auch animierte des eigenen Servers). Mit Nitro gehen auch die
+        der anderen eigenen Server: dann bis ans Ende blättern."""
+        uia, namen, mit_nitro = _automation(), {}, None
+
+        def schloss(e) -> bool:
+            k = uia.RawViewWalker.GetLastChildElement(e)
+            return bool(k) and "LockIcon" in (k.CurrentClassName or "")
 
         def warte(aid, da=True, ms=2500):
             ende = zeit.jetzt() + ms
@@ -1676,12 +1683,12 @@ class Leser:
         titel = winapi.fenster_titel(fenster()) or ""
         p = self._smiley_knopf()
         if not p or halt() or self._nach_id("emoji-picker-grid"):
-            return namen
+            return namen, None
         klick(p)
         try:
             gitter = warte("emoji-picker-grid")
             if not gitter:
-                return namen
+                return namen, None
             zeit.schlafen(250)
             tafel = self._nach_id("emoji-picker-tab-panel")
             ziel, server = None, ""
@@ -1689,35 +1696,42 @@ class Leser:
             for i in range(li.Length):
                 k = li.GetElement(i)
                 nm = (k.CurrentName or "").strip()
-                if "categoryItemGuild" in (k.CurrentClassName or "") and nm and nm in titel:
+                if "categoryItemGuild" not in (k.CurrentClassName or "") or not nm:
+                    continue
+                if ziel is None and nm in titel:
                     ziel, server = k, nm             # Server dieses Kanals steht im Fenstertitel
-                    break
+                elif mit_nitro is not False:
+                    mit_nitro = not schloss(k)       # ein einziger gesperrter Server = kein Nitro
             if ziel is None or halt():
-                return namen
+                return namen, None
             q = ziel.CurrentBoundingRectangle
             klick(((q.left + q.right) // 2, (q.top + q.bottom) // 2))
             zeit.schlafen(350)
             q = gitter.CurrentBoundingRectangle
             mitte, ohne = ((q.left + q.right) // 2, (q.top + q.bottom) // 2), 0
-            for _ in range(60):
+            for _ in range(100 if mit_nitro else 60):
                 if halt():
-                    return set()                     # halbe Liste zählt nicht
+                    return {}, None                  # halbe Liste zählt nicht
                 g = self._nach_id("emoji-picker-grid")
                 kn = g.FindAll(4, uia.CreatePropertyCondition(TYP, 50000)) if g else None
                 vorher, hier = len(namen), 0
                 for i in range(kn.Length if kn else 0):
-                    m = re.match(r"^(:[^:\s]+:)\s+\S+\s+(.+)$", kn.GetElement(i).CurrentName or "")
-                    if m and m.group(2).startswith(server):
-                        namen.add(m.group(1))
+                    e = kn.GetElement(i)
+                    m = re.match(r"^(:[^:\s]+:)\s+\S+\s+(.+)$", e.CurrentName or "")
+                    if m and (mit_nitro or m.group(2).startswith(server)):
+                        zu = schloss(e)
+                        namen[m.group(1)] = namen.get(m.group(1), True) and not zu
+                        if zu:
+                            mit_nitro = False
                         hier += 1
                 ohne = 0 if len(namen) > vorher else ohne + 1
                 if ohne >= 3 or (namen and not hier):
                     break
-                rad(mitte, -2)
+                rad(mitte, -3 if mit_nitro else -2)
                 zeit.schlafen(220)
-            return namen
+            return namen, mit_nitro
         except (OSError, COMError, AttributeError, ValueError):
-            return set()
+            return {}, None
         finally:
             for versuch in range(3):
                 esc()

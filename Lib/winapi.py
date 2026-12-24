@@ -71,6 +71,8 @@ kernel32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD,
 kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
 kernel32.GetCurrentThreadId.restype = wintypes.DWORD
 kernel32.GetCurrentThread.restype = wintypes.HANDLE
+kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+kernel32.SetPriorityClass.argtypes = [wintypes.HANDLE, wintypes.DWORD]
 kernel32.SetThreadPriority.argtypes = [wintypes.HANDLE, ctypes.c_int]
 dwmapi.DwmGetWindowAttribute.argtypes = [HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD]
 dwmapi.DwmSetWindowAttribute.argtypes = [HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD]
@@ -277,6 +279,35 @@ def aktivieren(hwnd) -> bool:
         user32.keybd_event(0x12, 0, 2, MARKE)
         user32.SetForegroundWindow(hwnd)
     return vordergrund() == hwnd
+
+
+def zurueckgeben(hwnd, ms: int = 400) -> bool:
+    """1.1.104: Nach dem Chatten GTA wieder nach vorne. Der Hub war gerade selbst vorne und darf das direkt – ohne sich wie
+    in aktivieren() an die Eingabe von GTA zu koppeln: das dauerte 1,5–3 s, wenn GTA gerade träge antwortet."""
+    import time as _t
+    if not existiert(hwnd):
+        return False
+    if not minimiert(hwnd):
+        ende = _t.monotonic() + ms / 1000
+        if vordergrund() != hwnd:
+            user32.SetForegroundWindow(hwnd)
+        while _t.monotonic() < ende:
+            if vordergrund() == hwnd:
+                return True
+            _t.sleep(0.005)
+    return aktivieren(hwnd)
+
+
+_vorrang = False
+
+
+def vorrang(an: bool) -> None:
+    """1.1.104: Solange man chattet, kommt der Hub vor GTA an die Reihe. Lastet GTA den Prozessor aus, stand die
+    Oberfläche sonst bis zu 2 s still (Video vom 24.12.). Danach wieder normal."""
+    global _vorrang
+    if an != _vorrang:
+        _vorrang = an
+        kernel32.SetPriorityClass(kernel32.GetCurrentProcess(), 0x8000 if an else 0x20)   # ABOVE_NORMAL / NORMAL
 
 
 def vordergrund_sperren(an: bool) -> bool:
