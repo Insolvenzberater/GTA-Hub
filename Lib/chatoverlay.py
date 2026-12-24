@@ -104,10 +104,15 @@ def autor_farbe(name: str) -> str:
     return GTA_FARBEN[zlib.crc32((name or "?").strip().lower().encode("utf-8")) % len(GTA_FARBEN)]
 
 
+def namensverlauf(name: str) -> tuple:
+    """Farbverlauf des Namens wie in Discord, gut lesbar über GTA – () = einfarbig."""
+    return tuple(lesbar(f) for f in kanal.farbverlauf(name))
+
+
 def _name_sig(name: str) -> tuple:
-    """Farbe und Rang – ändert sich eins davon, wird die Nachricht neu gezeichnet."""
+    """Farbe, Verlauf und Rang – ändert sich eins davon, wird die Nachricht neu gezeichnet."""
     r = kanal.rang(name)
-    return autor_farbe(name), r.name if r else ""
+    return autor_farbe(name), kanal.farbverlauf(name), r.name if r else ""
 
 
 def folgt(a: dict, b: dict) -> bool:
@@ -248,7 +253,12 @@ def text_malen(p: QPainter, t: _T, s: float, kontur: float = 1.0) -> None:
     stift = QPen(QColor(0, 0, 0, 235), max(1.6, 2.1 * s * kontur))
     stift.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
     p.strokePath(t.pfad, stift)                                                 # Kontur
-    if t.verlauf:
+    if isinstance(t.verlauf, tuple):                    # 1.2.2: Namensverlauf wie in Discord
+        g = QLinearGradient(t.x, 0, t.x + max(1.0, t.breite), 0)
+        for i, f in enumerate(t.verlauf):
+            g.setColorAt((i + 0.5) / len(t.verlauf), QColor("#" + f))
+        pinsel = QBrush(g)
+    elif t.verlauf:
         g = QLinearGradient(t.x, 0, t.x + max(1.0, t.breite), 0)
         g.setColorAt(0, QColor("#" + t.farbe))
         g.setColorAt(1, hell(t.verlauf, 0.55 - 0.35 * _pink(t.verlauf)) if len(t.verlauf) == 6 else QColor("#" + t.verlauf))
@@ -1184,7 +1194,8 @@ class ChatOverlay(_Zeiger, QWidget):
             wer = n.get("farbe_autor") or (n.get("autor") or "").strip() or autor
             rg = kanal.rang(wer)
             # Rang: Verlauf fast nur in der eigenen Farbe – sie sagt ja, welcher es ist
-            tn = _T(links, y, name, f["name"], farbe, verlauf="FF" + hell(farbe, 0.15).name()[1:] if kanal.farb_rang(wer) else farbe)
+            tn = _T(links, y, name, f["name"], farbe, verlauf=namensverlauf(wer) or (
+                "FF" + hell(farbe, 0.15).name()[1:] if kanal.farb_rang(wer) else farbe))
             teile.append(("t", tn))
             xr = links + tn.breite + 8 * s
             if rg:
@@ -2695,7 +2706,8 @@ class ChatEingabe(_Zeiger, QWidget):
             schrift(p, ch.left() + 7 * s, mitte + (fmc.ascent() - fmc.descent()) / 2, t, fc, "0B1220")
             x = ch.right() + 8 * s
             fn = gta_schrift(14 * s, "fett")
-            name = _T(x, base_k, self.antwort.get("autor", ""), fn, farbe, verlauf=farbe)
+            name = _T(x, base_k, self.antwort.get("autor", ""), fn, farbe,
+                      verlauf=namensverlauf(self.antwort.get("autor", "")) or farbe)
             text_malen(p, name, s, 0.8)
             x += name.breite + 8 * s
             schnipsel = emojis.ersetzen(" ".join(z for z in (self.antwort.get("text") or []) if not ist_einladung(z)))

@@ -79,6 +79,7 @@ _unten_log = 0.0             # „nicht ganz unten“ höchstens einmal pro Minu
 _leiste_log = False          # Feld-Umgebung nur einmal pro Lauf ins Protokoll
 _archiv = {}                 # Nachrichten-ID -> Nachricht (Browser): Verlauf fürs Overlay
 _archiv_kanal = ""
+_verlaeufe = {}              # Name -> Farben seines Verlaufs von links nach rechts (Nitro/Sonderrollen)
 _farben = {}                 # Name -> Discord-Rollenfarbe "RRGGBB" (Browser; "" = keine)
 ich = ""                     # eigener Discord-Name (Browser, Benutzerbereich unten links) – für den Chat-Ton
 _war_login = False           # der Browser stand auf der Discord-Anmeldeseite (danach einmal neu starten)
@@ -477,8 +478,14 @@ def _ziel_daten(d: dict) -> None:
                 del _archiv[k]
         _farben_laden()
         f = d.get("farben") or {}
-        if any(_farben.get(k) != v for k, v in f.items()):
+        vl = d.get("verlaeufe") or {}
+        if any(_farben.get(k) != v or _verlaeufe.get(k) != vl.get(k) for k, v in f.items()):
             _farben.update(f)
+            for k in f:
+                if k in vl:
+                    _verlaeufe[k] = vl[k]
+                else:
+                    _verlaeufe.pop(k, None)
             neu = True
             _aussehen_neu()
         ich = d.get("ich") or ich
@@ -611,6 +618,12 @@ def farbe(autor: str) -> str:
         return _farben.get((autor or "").strip(), "")
 
 
+def farbverlauf(autor: str) -> tuple:
+    """Farben eines Namens mit Farbverlauf von links nach rechts – () = einfarbig oder unbekannt."""
+    with _lock:
+        return _verlaeufe.get((autor or "").strip(), ())
+
+
 _rang_server = [-1e9, False]
 aussehen_stand = 0           # zählt hoch, wenn Farbe oder Rang von jemandem dazukommt (Overlay zeichnet dann neu)
 
@@ -618,27 +631,34 @@ aussehen_stand = 0           # zählt hoch, wenn Farbe oder Rang von jemandem da
 FARBEN_DATEI = pfade.daten("namensfarben.json")
 FARBEN_TAKT = 20000          # ms: höchstens so oft speichern
 FARBEN_MAX = 400
+FARBEN_STAND = "2:"          # die Farben aus 1.2.1 nicht übernehmen: darunter kann das Blau von Discords Balken sein
 _farben_fuer = [None, {}, 0]     # Server, gespeicherter Stand, wann zuletzt gespeichert
 
 
 def _farben_laden() -> None:
     """1.2.1: Namensfarben über den Neustart merken (je Server) – sonst ist ein Name mit Farbverlauf erst grau, bis er im
-    unsichtbaren Browser wieder zu sehen war. Danach: Neues speichern. (_lock ist gehalten)"""
+    unsichtbaren Browser wieder zu sehen war. Danach: Neues speichern. (_lock ist gehalten)
+    Eintrag: „RRGGBB“, bei einem Verlauf danach seine Farben von links nach rechts."""
     s = _server()
     if _farben_fuer[0] != s:
         try:
             with open(FARBEN_DATEI, encoding="utf-8") as f:
-                alt = {str(k): str(v) for k, v in json.load(f).get(s, {}).items() if re.fullmatch("[0-9A-F]{6}", str(v))}
+                alt = {str(k): str(v) for k, v in json.load(f).get(FARBEN_STAND + s, {}).items()
+                       if re.fullmatch("[0-9A-F]{6}( [0-9A-F]{6})*", str(v))}
         except (OSError, ValueError, AttributeError):
             alt = {}
         _farben_fuer[:] = [s, dict(alt), zeit.jetzt()]
         for k, v in alt.items():
+            v, *teile = v.split()
             _farben.setdefault(k, v)
             _leser.farb_proben.setdefault(k, [v, v])     # zählt wie zwei Messungen
+            if teile:
+                _verlaeufe.setdefault(k, tuple(teile))
+                _leser.verlaeufe.setdefault(k, tuple(teile))
         if alt:
             _aussehen_neu()
         return
-    jetzt = {k: v for k, v in _farben.items() if v}
+    jetzt = {k: " ".join((v, *_verlaeufe.get(k, ()))) for k, v in _farben.items() if v}
     if not s or jetzt == _farben_fuer[1] or zeit.jetzt() - _farben_fuer[2] < FARBEN_TAKT:
         return
     _farben_fuer[1:] = [jetzt, zeit.jetzt()]
@@ -653,8 +673,8 @@ def _farben_speichern(s: str, jetzt: dict) -> None:
                 alles = json.load(f)
         except (OSError, ValueError):
             alles = {}
-        alles = alles if isinstance(alles, dict) else {}
-        alles[s] = dict(list(jetzt.items())[-FARBEN_MAX:])
+        alles = {k: v for k, v in alles.items() if k.startswith(FARBEN_STAND)} if isinstance(alles, dict) else {}
+        alles[FARBEN_STAND + s] = dict(list(jetzt.items())[-FARBEN_MAX:])
         with open(FARBEN_DATEI + ".neu", "w", encoding="utf-8") as f:
             json.dump(alles, f, ensure_ascii=False, indent=1)
         tauschen(FARBEN_DATEI + ".neu", FARBEN_DATEI)
@@ -675,6 +695,8 @@ def _rang_hier() -> bool:
 
 def farb_rang(autor: str):
     """Rang, den die Namensfarbe zeigt (Lib/raenge.py), oder None – nur auf dem Server, dessen Farben das bedeuten."""
+    if farbverlauf(autor):                               # Verläufe gehören nie zu einem Level
+        return None
     f = farbe(autor)
     return raenge.rang(f) if f and _rang_hier() else None
 
@@ -1132,6 +1154,8 @@ crew.browser_einladung = einladung_im_browser
 # nicht, wird das Feld geleert und nichts geschickt.
 C_MENUE_MAX = 3000           # ms: so lange auf Discords Vorschlagsliste warten
 C_WEITERE_MAX = 1500         # ms: dasselbe für die weiteren Schreibweisen eines Namens (l/I, 0/O)
+C_LISTE_VOLL = 10            # so viele Vorschläge: Liste evtl. abgeschnitten, „nur einer passt“ ist dann nicht sicher
+C_KERN_FORMEN = 2            # so viele Schreibweisen des Namenskerns probieren
 C_MENUE_TAKT = 100
 _c_gelernt = {}              # gelesener Name -> Schreibweise, die Discord kennt
 C_NACH_WAHL = 600            # ms: nach Enter im Menü, bis das Feld den Eintrag zeigt
@@ -1210,6 +1234,38 @@ def _c_fest(m: list, gesucht: str) -> int:
     n = [i for i, e in enumerate(m) if g in [t.casefold() for t in e.split()] or e.casefold().startswith(g + " ")
          or e.casefold() == g]
     return n[0] if len(n) == 1 else -1
+
+
+def _c_kern(m: list, name: str) -> int:
+    """Wunsch 24.12.: Heißt jemand in Discord anders, hilft oft der Benutzername – der bleibt, auch wenn der Anzeigename
+    dauernd wechselt. Es zählt nur ein einziger Eintrag mit demselben Namenskern; bei zweien oder einer vollen Liste
+    (da könnten weitere fehlen) -1."""
+    if len(m) >= C_LISTE_VOLL:
+        return -1
+    n = [(i, t) for i, e in enumerate(m) for t in e.split() if crew.gleicher_kern(t, name)]
+    if len({i for i, _t in n}) != 1 or not _c_konto(m[n[0][0]]) or not all(crew.zahl_passt(t, name) for _i, t in n):
+        return -1
+    return n[0][0]
+
+
+def _c_kern_suchen(h, r, name: str) -> tuple:
+    """Nach dem Namenskern suchen -> (Menü, Index) oder ([], -1); das Suchwort ist dann wieder gelöscht."""
+    kern = crew.namenskern(name)[0]
+    if len(kern) < crew.KERN_MIN:
+        return [], -1
+    for form in crew.schreibweisen(kern)[:C_KERN_FORMEN]:
+        winapi.zeichen_senden(r, form)
+        m = _c_menue(h, lambda m: _c_kern(m, name) >= 0, C_WEITERE_MAX)
+        if m:                                            # Liste füllt sich noch? Erst wenn sie steht, zählt „nur einer“
+            zeit.schlafen(400)
+            m = _c_menue(h, lambda m: _c_kern(m, name) >= 0, C_WEITERE_MAX)
+        if m:
+            return m, _c_kern(m, name)
+        for _ in range(len(form)):
+            winapi.taste_senden(r, 0x08)
+            zeit.schlafen(8)
+        zeit.schlafen(200)
+    return [], -1
 
 
 def _c_konto(eintrag: str) -> str:
@@ -1328,6 +1384,11 @@ def _commend_los(namen: list) -> None:
                     winapi.taste_senden(r, 0x08)
                     zeit.schlafen(8)
                 zeit.schlafen(200)
+            if k < 0 and not fest:
+                m, k = _c_kern_suchen(h, r, name)
+                if k >= 0:                               # eindeutig: wie ein fester Name behandeln und merken
+                    protokoll(f"Crew-Commend: „{name}“ nicht gefunden, über den Namenskern: „{m[k]}“")
+                    fest = (name, "", "")
             if k < 0:
                 fehlt.append(name)
                 if platz > 1:

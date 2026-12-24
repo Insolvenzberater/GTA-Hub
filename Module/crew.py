@@ -1413,6 +1413,30 @@ def gleicher_spieler(a: str, b: str) -> bool:
     return bool(x and y) and (x == y or difflib.SequenceMatcher(None, x, y).ratio() >= 0.85)
 
 
+def namenskern(name: str) -> tuple:
+    """-> (Kern wie geschrieben, Ziffern am Ende): „__Rider_77“ -> („Rider“, „77“). Viele heißen in Discord wie in GTA,
+    nur mit anderer Zahl oder ohne."""
+    t = re.sub(r"^[\W_]+|[\W_]+$", "", name or "")
+    m = re.search(r"\d+$", t)
+    zahl = m.group(0) if m else ""
+    return re.sub(r"[\W_]+$", "", t[:len(t) - len(zahl)]), zahl
+
+
+KERN_MIN = 4                                  # kürzere Namenskerne sagen nichts aus
+
+
+def gleicher_kern(a: str, b: str) -> bool:
+    """Gleicher Name bis auf die Zahl am Ende?"""
+    x, y = _norm(namenskern(a)[0]), _norm(namenskern(b)[0])
+    return len(x) >= KERN_MIN and x == y
+
+
+def zahl_passt(a: str, b: str) -> bool:
+    """Haben beide am Ende eine Zahl, muss sie gleich sein – sonst sind es wohl zwei Leute."""
+    m, n = namenskern(a)[1], namenskern(b)[1]
+    return not m or not n or m == n
+
+
 # --- Feste Namen (1.1.86, 23.12.): Wer in Discord anders heißt als in GTA, wird einmal zugeordnet. Der Anzeigename darf
 # sich danach ändern: beim ersten Treffer merkt sich der Hub den Benutzernamen und sucht ab dann nur noch nach dem.
 FEST = "CommendNamen"                         # Abschnitt in hub.ini: GTA-Name = Benutzername (oder -)|Name in Discord

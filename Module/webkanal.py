@@ -806,7 +806,11 @@ def pixel_farbe(bgra, x0: int, y0: int, x1: int, y1: int):
     x0, y0, x1, y1 = max(0, x0), max(0, y0), min(ww, x1), min(hh, y1)
     if x1 - x0 < 6 or y1 - y0 < 6:
         return None
-    z = bgra[y0:y1, x0:x1, :3].reshape(-1, 3).astype(int)
+    feld = bgra[y0:y1, x0:x1, :3].astype(int)
+    satt = feld.max(axis=2) - feld.min(axis=2) >= 40
+    if (satt.mean(axis=1) > 0.85).any():         # 1.2.2 (24.12.: Name blau): Discords Balken „7 neue Nachrichten“ liegt drüber
+        return None
+    z = feld.reshape(-1, 3)
     hell_ = z[z.max(axis=1) > 100]
     if len(hell_) < 12:
         return None
@@ -817,6 +821,48 @@ def pixel_farbe(bgra, x0: int, y0: int, x1: int, y1: int):
     return f"{r_:02X}{g:02X}{b:02X}"
 
 
+SMILEY_BREITE = 22           # px im unsichtbaren Browser (immer 100 %): ein Smiley im Namen
+VERLAUF_TEILE = 6
+FARBE_VERSUCHE = 4           # so viele Nachrichten je Person ansehen, bis ihr Name im Bild steht
+
+
+def _namensteil(name: str, x0: int, x1: int) -> tuple:
+    """Der Teil des Namens ohne Smileys (deren Farben gehören nicht dazu) -> (x0, x1)."""
+    import unicodedata
+    z = ["s" if unicodedata.category(c) == "So" else "t" for c in name.strip() if unicodedata.category(c) not in ("Cf", "Mn")]
+    if "t" not in z:
+        return x0, x0
+    vorn, hinten = z.index("t"), z[::-1].index("t")
+    x0, x1 = x0 + vorn * SMILEY_BREITE, x1 - hinten * SMILEY_BREITE
+    z = z[vorn:len(z) - hinten]
+    if "s" in z:                                 # Smiley mittendrin: nur das Stück davor
+        x1 = x0 + (x1 - x0) * z.index("s") // len(z)
+    return x0, x1
+
+
+def farbverlauf(bgra, x0: int, y0: int, x1: int, y1: int) -> tuple:
+    """Die Farben eines Namens mit Farbverlauf, gleichmäßig von links nach rechts – () = einfarbig."""
+    import numpy as np
+    b = (x1 - x0) / VERLAUF_TEILE
+    if b < 3 or x0 < 0 or y0 < 0:
+        return ()
+    erg = []
+    for i in range(VERLAUF_TEILE):
+        z = bgra[y0:y1, round(x0 + i * b):round(x0 + (i + 1) * b), :3].reshape(-1, 3).astype(int)
+        if not len(z):
+            return ()
+        satt = z.max(axis=1) - z.min(axis=1)
+        gut = z[(satt >= 50) & (z.max(axis=1) > 100) & (satt >= 0.8 * satt.max())]     # ohne die weichen Ränder der Schrift
+        erg.append(tuple(int(v) for v in np.median(gut, axis=0)[::-1]) if len(gut) >= 2 else None)
+    da = [i for i, f in enumerate(erg) if f]
+    if len(da) < 4:
+        return ()
+    erg = [erg[min(da, key=lambda j: abs(j - i))] for i in range(VERLAUF_TEILE)]       # Lücke (z. B. „_“): Nachbar
+    if max(abs(a - c) for f in erg for g in erg for a, c in zip(f, g)) <= 48:
+        return ()
+    return tuple("%02X%02X%02X" % f for f in erg)
+
+
 class Leser:
     """Merkt sich Dokument, Nachrichtenliste und Eingabefeld eines Fensters (Suchen kostet, Nachlesen kaum)."""
 
@@ -825,6 +871,7 @@ class Leser:
         self.doc = self.liste = self.feld = self.scroller = None
         self.tp = None
         self.farben = {}                         # Name -> Rollenfarbe "RRGGBB" ("" = keine)
+        self.verlaeufe = {}                      # Name -> Farben seines Verlaufs von links nach rechts
         self.farb_proben = {}                    # Name -> letzte Messungen aus dem Bild (die Mehrheit gilt)
         self.farbe_um = {}                       # Name -> (Zahl, Zeitpunkt) der ungenauen Lesungen; None = steht fest
         self.ich = ""                            # eigener Discord-Name (Benutzerbereich unten links)
@@ -905,8 +952,7 @@ class Leser:
                             m = nachricht(k, knopf_arten, texte, vorher)
                             erg["nachrichten"].append(m)
                             vorher = m["autor"] or vorher
-                            if m["autor"] and not m.get("folge") and self._farbe_faellig(m["autor"]) \
-                                    and all(a != m["autor"] for _e, a in ohne_farbe):
+                            if m["autor"] and not m.get("folge") and self._farbe_faellig(m["autor"]):
                                 ohne_farbe.append((el, m["autor"]))
                     erg["nachrichten"] = erg["nachrichten"][-max_n:]
                     botfilter.markieren(erg["nachrichten"])
@@ -914,7 +960,7 @@ class Leser:
                         self._farben_lesen(h, ohne_farbe)
                     self._smileys_pruefen(uia, h, erg["nachrichten"])
                     self._anhaenge_pruefen(uia, h, erg["nachrichten"])
-                    erg["farben"] = dict(self.farben)
+                    erg["farben"], erg["verlaeufe"] = dict(self.farben), dict(self.verlaeufe)
                     erg["ich"] = self.ich
                 elif "/channels/" in erg["url"] and versuch == 0:
                     raise LookupError("Liste fehlt")           # vielleicht neu gezeichnet – einmal neu suchen
@@ -1275,16 +1321,22 @@ class Leser:
         z = self.farbe_um.get(autor)
         return z is not None and zeit.jetzt() - z[1] >= (2000 if z[0] < 5 else 60000)
 
-    def _farbe_ungenau(self, autor: str, f: str) -> None:
+    def _farbe_ungenau(self, autor: str, f: str, verlauf: tuple = ()) -> None:
         alt = self.farben.get(autor)
         self.farbe_um[autor] = ((self.farbe_um.get(autor) or (0, 0))[0] + 1, zeit.jetzt())
-        # 1.2.1 (24.12.: roter Name plötzlich blau): Rutscht der Chat genau beim Messen, trifft das Bild etwas anderes,
-        # z. B. die blaue @Erwähnung in der Antwort darüber. Darum gilt, was die meisten Messungen sagen; „keine Farbe“
-        # zählt wenig, denn gleich nach dem Laden sind alle Namen kurz grau.
+        # 1.2.1: Trifft eine Messung etwas anderes, ändert das nichts – es gilt, was die meisten sagen. „Keine Farbe“ zählt
+        # wenig, denn gleich nach dem Laden sind alle Namen kurz grau.
         p = self.farb_proben.setdefault(autor, [])
         p.append(f)
         del p[:-9]
-        f = max(reversed(p), key=lambda x: sum((1.0 if x else 0.3) for y in p if _farbe_nah(x, y, 40)))
+        gemessen = f
+        f = max(reversed(p), key=lambda x: (sum((1.0 if x else 0.3) for y in p if _farbe_nah(x, y, 40)),
+                                            bool(alt) and _farbe_nah(x, alt, 40)))     # Gleichstand: die bisherige
+        v = self.verlaeufe.get(autor)
+        if not f:
+            self.verlaeufe.pop(autor, None)
+        elif verlauf and _farbe_nah(gemessen, f, 40) and not (v and all(_farbe_nah(a, b, 24) for a, b in zip(v, verlauf))):
+            self.verlaeufe[autor] = verlauf
         if alt and f and _farbe_nah(alt, f, 16):
             return                                       # nur Messrauschen: Farbe nicht bei jeder Messung wackeln
         self.farben[autor] = f
@@ -1299,7 +1351,13 @@ class Leser:
             return
         if tp is None:
             return
-        for el, autor in eintraege:
+        # 1.2.2 (24.12.: Name weiß): Die neueste Nachricht zuerst, denn nur die ist sicher zu sehen – bisher wurde die
+        # älteste genommen, und die war längst aus dem Bild gescrollt.
+        fertig, versuche = set(), {}
+        for el, autor in reversed(eintraege):
+            versuche[autor] = versuche.get(autor, 0) + 1
+            if autor in fertig or versuche[autor] > FARBE_VERSUCHE:
+                continue
             knopf = _name_knopf(el)
             if knopf is None:
                 continue
@@ -1310,6 +1368,8 @@ class Leser:
             if isinstance(v, int) and bunt(_hex(v)):
                 self.farben[autor] = _hex(v)
                 self.farbe_um[autor] = None
+                self.verlaeufe.pop(autor, None)
+                fertig.add(autor)
                 continue
             try:
                 r = knopf.CurrentBoundingRectangle
@@ -1328,10 +1388,12 @@ class Leser:
                 continue
             if (r2.left, r2.top, r2.right, r2.bottom) != (r.left, r.top, r.right, r.bottom):
                 continue                                 # beim Fotografieren verrutscht -> später nochmal
-            f = pixel_farbe(aufnahme.bgra, r.left - aufnahme.x, r.top - aufnahme.y,
-                            r.right - aufnahme.x, r.bottom - aufnahme.y)
+            x0, x1 = _namensteil(autor, r.left - aufnahme.x, r.right - aufnahme.x)
+            y0, y1 = r.top - aufnahme.y, r.bottom - aufnahme.y
+            f = pixel_farbe(aufnahme.bgra, x0, y0, x1, y1)
             if f is not None:                       # None = gerade nicht im Bild -> später nochmal
-                self._farbe_ungenau(autor, f)
+                self._farbe_ungenau(autor, f, farbverlauf(aufnahme.bgra, x0, y0, x1, y1) if f else ())
+                fertig.add(autor)
 
     # --- ganz unten bleiben (nur der eigene, unsichtbare Browser – deine Discord-App bleibt, wo du sie hinscrollst)
     def _scroller(self):
