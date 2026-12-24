@@ -634,6 +634,29 @@ def anhang_pfade(nid: str, karte: bool = False, ersatz: bool = False) -> list:
     return erg
 
 
+ANHANG_LADEN = 25000                     # ms: so lange dreht sich neben „📎 Anhang“ höchstens die Ladeschnecke
+ANHANG_LEER = 8000                       # ms: … solange Discord noch gar nicht sagt, was angehängt ist
+_anh_bis = {}                            # (Nachrichten-ID, Dauer) -> bis wann es als „lädt“ gilt
+
+
+def anhang_sucht(nid: str, dauer: int = ANHANG_LADEN) -> bool:
+    """1.1.105 (Wunsch 24.12.): Bild dieser Nachricht wird noch geholt. True = zum ersten Mal gemeldet."""
+    k = (str(nid), dauer)
+    if k in _anh_bis:
+        return False
+    if len(_anh_bis) > 2000:
+        _anh_bis.clear()
+    _anh_bis[k] = zeit.jetzt() + dauer
+    return True
+
+
+def anhang_laedt(nid: str) -> bool:
+    """Ladeschnecke neben „📎 Anhang“ zeigen? Nie endlos: nach der Zeit oder dem letzten Versuch ist Schluss."""
+    nid, jetzt = str(nid), zeit.jetzt()
+    return an() and _anh_fehl.get(nid, (0, 0))[0] < ANHANG_VERSUCHE \
+        and any(_anh_bis.get((nid, d), 0) > jetzt for d in (ANHANG_LADEN, ANHANG_LEER))
+
+
 def anhang_versuchen(nid: str) -> bool:
     """1.1.76: nicht mehr nach 6 Versuchen (~9 s) für immer aufgeben – langsam geladene Bilder kamen so nie. Danach
     in größeren Abständen weiter, insgesamt ANHANG_VERSUCHE-mal."""

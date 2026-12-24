@@ -482,7 +482,7 @@ def _automation():
 NAME, AUTO_ID, TYP, WERT, FOKUS = 30005, 30011, 30003, 30045, 30008
 KLASSE = 30012                               # DOM-Klassen (z. B. „replyBar_…“)
 T_KNOPF, T_LINK, T_BILD, T_TEXT, T_EDIT, T_LISTE, T_DOKUMENT = 50000, 50005, 50006, 50020, 50004, 50008, 50030
-T_LISTENEINTRAG, T_DIALOG = 50007, 50032
+T_LISTENEINTRAG, T_DIALOG, T_GRUPPE = 50007, 50032, 50026
 PROFIL_ABSTAND = 170                         # px: so weit über/unter dem Klick auf einen Namen kein anderer Knopf
 PROFIL_MAX = 3000                            # ms: so lange auf Profil und Rollen warten
 # Bildlauf senkrecht: Stand in %, sichtbarer Anteil in %, scrollbar? (1.1.76: vorher 30053 = waagerecht, immer -1)
@@ -678,7 +678,7 @@ def nachricht(li: Knoten, knopf_arten: dict, texte: dict, vorher: str = "") -> d
     if bearbeitet:
         erg["bearbeitet"] = True
     if zubehoer:                                 # Wunsch 20.12.: angehängte Bilder (Foto davon zeigt das Overlay)
-        n_bild = sum(1 for k in zubehoer.alle() if k.typ == T_BILD and k.name in BILD_NAMEN)
+        n_bild = sum(1 for k in zubehoer.alle() if k.typ == T_BILD and k.name in BILD_NAMEN) + _gifs(zubehoer)
         if n_bild:
             erg["bilder"] = n_bild
         # 1.1.55 (Wunsch 21.12.): Karte eines Bots ohne eigenen Text (z. B. „✅ 2 commendations sent“) – statt
@@ -686,6 +686,8 @@ def nachricht(li: Knoten, knopf_arten: dict, texte: dict, vorher: str = "") -> d
         # GTA-Einladung (die hat oben schon ihre Zeile bekommen) – so wird keine halb geladene Karte zum Bild.
         elif text == [texte["anhang"]] and sum(1 for k in zubehoer.alle() if k.typ == T_TEXT and k.name) >= 2:
             erg["bilder"], erg["karte"] = 1, True
+        elif text == [texte["anhang"]] and zubehoer_einladung:
+            erg["leer"] = True                   # 1.1.105: Discord hat (noch) nicht gesagt, was angehängt ist
     # 1.1.81: Bot-Aushänge erkennen (botfilter entscheidet, was der Chat davon nicht zeigt)
     if zubehoer or inhalt:
         texte_n = [k.name for k in zubehoer.alle() if k.typ == T_TEXT and k.name] if zubehoer else []
@@ -700,6 +702,17 @@ def nachricht(li: Knoten, knopf_arten: dict, texte: dict, vorher: str = "") -> d
 
 KARTE_WARTEN = 2500                          # ms: so lange darf ein Bild in einer Bot-Karte noch nachkommen
 BILD_NAMEN = {"Bild", "Image", "Afbeelding", "Imagen", "Immagine"}
+GIF_NAME = "GIF"                             # heißt in jeder Sprache so
+
+
+def _gifs(k: Knoten) -> int:
+    """1.1.105 (24.12.: GIF blieb „📎 Anhang“): GIFs aus Discords Auswahl sind ein kleines Video – kein „Bild“,
+    sondern ein Knopf „GIF“ mit einer Gruppe „GIF“ darin. Verschachtelte zählen einmal."""
+    if k.name == GIF_NAME and k.typ in (T_KNOPF, T_GRUPPE):
+        return 1
+    return sum(_gifs(c) for c in k.kinder)
+
+
 def _rand_weg(bgra, rand: int = 6):
     """1.1.55: leeren Hintergrund rechts und unten abschneiden (Farbe wie in der Ecke unten rechts)."""
     import numpy as np
@@ -781,6 +794,7 @@ class Leser:
         self.ich = ""                            # eigener Discord-Name (Benutzerbereich unten links)
         self.emoji_zuletzt = -10 ** 9            # wann zuletzt Server-Smileys abfotografiert wurden
         self.anhang_zuletzt = -10 ** 9           # wann zuletzt Bilder in Nachrichten abfotografiert wurden
+        self.anhang_neu = set()                  # Bild gerade erst entdeckt: erst die Nachricht zeigen, dann hinrollen
         self.foto_fertig = {}                    # Nachricht -> (Zahl ihrer Bilder beim Foto, ganze Karte?)
         self.karte_seit = {}                     # Nachricht -> wann zuerst als Karte ohne Bild gelesen
         self.rollen_erlaubt = lambda: not gezeigt   # darf fürs Foto gerade gerollt werden? (kanal.py setzt mehr)
@@ -902,7 +916,17 @@ class Leser:
     # --- Bilder in Nachrichten abfotografieren (Wunsch 20.12.) -----------------------------------------------------
     def _anhaenge_pruefen(self, uia, h, nachrichten) -> None:
         """Nachrichten mit Bild ohne Foto? Höchstens alle 1,5 s die sichtbaren abfotografieren (jedes nur einmal)."""
-        if not emojis.an() or zeit.jetzt() - self.anhang_zuletzt < 1500:
+        if not emojis.an():
+            return
+        # 1.1.105: dem Overlay sagen, wo noch ein Bild kommt (Ladeschnecke neben „📎 Anhang“)
+        for n in nachrichten[-25:]:
+            if n.get("id", "").isdigit() and not n.get("weg") and self.foto_fertig.get(n["id"]) is None:
+                if n.get("bilder"):
+                    if not emojis.anhang_pfade(n["id"], bool(n.get("karte")), True) and emojis.anhang_sucht(n["id"]):
+                        self.anhang_neu.add(n["id"])
+                elif n.get("leer"):
+                    emojis.anhang_sucht(n["id"], emojis.ANHANG_LEER)
+        if zeit.jetzt() - self.anhang_zuletzt < 1500:
             return
         offen = [n for n in nachrichten[-25:] if n.get("bilder") and n.get("id", "").isdigit() and not n.get("weg")
                  and len(emojis.anhang_pfade(n["id"], bool(n.get("karte")))) < min(n["bilder"], emojis.ANHANG_PRO_NACHRICHT)
@@ -977,7 +1001,8 @@ class Leser:
         cr = uia.CreateCacheRequest()
         for p in (KLASSE, 30001):
             cr.AddProperty(p)
-        bilder = el.FindAllBuildCache(4, uia.CreatePropertyCondition(TYP, T_BILD), cr)
+        bilder = el.FindAllBuildCache(4, uia.CreateOrCondition(uia.CreatePropertyCondition(TYP, T_BILD),
+                                                               uia.CreatePropertyCondition(NAME, GIF_NAME)), cr)
         kand = []
         for i in range(bilder.Length if bilder else 0):
             e = bilder.GetElement(i)
@@ -1086,6 +1111,10 @@ class Leser:
                 stuecke = [self._ausschnitt(aufnahme, f, bool(n.get("karte"))) for f in felder]
                 if all(s is not None for s in stuecke) and not self._unverrutscht(uia, el, n, felder):
                     return                               # gleich nochmal mit frischem Foto
+            elif n["id"] in self.anhang_neu:             # Hinrollen dauert: erst mal die Nachricht selbst zeigen
+                self.anhang_neu.discard(n["id"])
+                self.anhang_zuletzt = -10 ** 9           # gleich beim nächsten Lesen
+                continue
             elif self.rollen_erlaubt() and not gerollt:  # je Durchgang nur eine Nachricht
                 gerollt = True
                 stuecke = []

@@ -179,7 +179,8 @@ def _nr(n: dict) -> int:
 
 
 def _inhalt_sig(n: dict) -> tuple:
-    return (n.get("autor", ""), n.get("zeit", ""), tuple(n.get("text") or []), n.get("antwort", ""))
+    return (n.get("autor", ""), n.get("zeit", ""), tuple(n.get("text") or []), n.get("antwort", ""),
+            bool(n.get("bilder")))
 
 
 def _inhalt(n: dict) -> tuple:
@@ -1232,6 +1233,9 @@ class ChatOverlay(_Zeiger, QWidget):
         texte_n = list(n.get("text") or [])
         if foto:                                         # Bild da: der Platzhalter „📎 Anhang“ entfällt
             texte_n = [z for z in texte_n if z != kanal._texte()["anhang"]]
+        elif n.get("bilder") and emojis.an() and kanal._texte()["anhang"] not in texte_n:
+            texte_n.append(kanal._texte()["anhang"])     # 1.1.105: Text schon da, Bild kommt noch
+        laedt = None                                     # Platz der Ladeschnecke hinter „📎 Anhang“
         for z in texte_n:
             if kurz and self.MAX_ZEILEN and zeilen_n >= self.MAX_ZEILEN:
                 break
@@ -1304,6 +1308,8 @@ class ChatOverlay(_Zeiger, QWidget):
                 y += ft.descent() + 1 * s + luft
                 if jumbo:
                     y += ek - ft.height() + 3 * s
+            if z == kanal._texte()["anhang"] and letzte and not foto:
+                laedt = (letzte[0] + 15 * s, letzte[1] - (ft.ascent() - ft.descent()) / 2)
         masse = [(p_, m_) for p_ in fotos for m_ in [self._foto_masse(p_)] if m_]
         if masse:
             # Wunsch 20.12.: Bild als Vorschau unter dem Text – zu: höchstens ~5 Zeilen hoch, mit T größer.
@@ -1349,7 +1355,7 @@ class ChatOverlay(_Zeiger, QWidget):
         if gesuch and not karte:                         # ganz leiser Schimmer hinter der Nachricht (bernstein)
             teile.insert(0, ("gesuch", QRectF(links - 6 * s, oben - 1 * s, breite + 4 * s, max(6 * s, h - oben)), GESUCH))
         return {"key": schluessel(n), "n": n, "h": h, "teile": teile, "farbe": farbe,
-                "waehlbar": bool(autor and n.get("id")), "y": 0, "einladung": False, "folge": folge, "inhalt": inhalt}
+                "waehlbar": bool(autor and n.get("id")), "y": 0, "einladung": False, "folge": folge, "inhalt": inhalt, "laedt": laedt}
 
     # --- Zeit / Ausblenden --------------------------------------------------------------------------------------
     def _alpha(self, b: dict, jetzt: float) -> tuple:
@@ -1515,7 +1521,10 @@ class ChatOverlay(_Zeiger, QWidget):
                round(self._dunkel(jetzt) * 255), round(oa * 2000), self.ausblenden, round(self._x0 or 0, 1),
                round(self._scroll_rest(jetzt), 1), self._scroll_alt is not None,
                kanal.daten["kanal"], kanal.daten["hinweis"])
-        if erzwingen or sig != self._sig or self._warte or self._landung:
+        laden = not zu and any(b.get("laedt") and w[0] and emojis.anhang_laedt(b["n"].get("id", ""))
+                               for b, w in zip(self._bloecke, werte))   # 1.1.105: Bild kommt noch
+        sig += (laden,)
+        if erzwingen or sig != self._sig or self._warte or self._landung or laden:
             self._sig = sig
             self.update()
         dunkel = self._dunkel(jetzt)
@@ -1526,7 +1535,7 @@ class ChatOverlay(_Zeiger, QWidget):
             self._sig = None
         animiert = bewegt or kanal.sendet or bool(self._warte or self._landung) or bool(self._lade_bis) or 0 < meld < 255 \
             or 0 < info < 255 or 0 < dunkel < 1
-        soll = 16 if animiert else 250
+        soll = 16 if animiert else 33 if laden else 250
         if self._uhr.isActive() and self._uhr.interval() != soll:
             self._uhr.setInterval(soll)
         if not animiert and not self.offen:
@@ -1664,6 +1673,8 @@ class ChatOverlay(_Zeiger, QWidget):
                     h0 = pm.height() / pm.devicePixelRatio()
                     p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
                     p.drawPixmap(QRectF(x0, y - b["rand"] * sk, w0 * sk, h0 * sk), pm, QRectF(pm.rect()))
+            if b.get("laedt") and emojis.anhang_laedt(b["n"].get("id", "")):
+                self._schnecke(p, QPointF(x0 + b["laedt"][0] * sk, y + b["laedt"][1] * sk), a, jetzt)
             if wartet:
                 self._schnecke(p, QPointF(x0 + min(b.get("inhalt", 0) * sk, self.width() - 30 * self._s) + 14 * self._s,
                                           y + b["hs"] - 13 * self._s), a, jetzt)
