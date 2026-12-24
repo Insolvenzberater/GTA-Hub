@@ -2219,9 +2219,9 @@ class HubFenster(QWidget):
         oben = ly + bh + 8
         self.au_klassen = Liste(s, CX - s.OX, oben, kw, lh - bh - 8, ["", ""], [kw - je(44, 56), je(32, 40)])
         self.au_klassen.setHeaderHidden(True)
-        self.au_spalten = je(["n", "v", "r", "b", "p"], ["n", "v", "r", "b", "w", "g", "hv", "s", "p", "ort"])
+        self.au_spalten = je(["n", "v", "r", "b", "p"], ["n", "v", "r", "b", "w", "g", "o", "s", "p", "ort"])
         rest = tw - 16
-        breiten = dict(v=je(86, 112), r=je(62, 78), b=je(74, 84), w=80, g=88, hv=90, s=54, p=je(94, 104))
+        breiten = dict(v=je(100, 122), r=je(62, 78), b=je(74, 84), w=80, g=88, o=90, s=54, p=je(94, 104))
         frei = rest - sum(breiten.get(k, 0) for k in self.au_spalten)
         breiten["n"] = frei if GROESSE == "klein" else int(frei * 0.5)
         breiten["ort"] = frei - breiten["n"]
@@ -2325,7 +2325,9 @@ class HubFenster(QWidget):
                                    "ort": orte[0][1] if orte else ""}.get(
                                        k) if k in ("n", "ort") else fahrzeuge.text(e, k) for k in self.au_spalten])
             it.setData(0, rolle, orte[0][0] if orte else None)
-            tipp = "\n".join([" · ".join(x for x in ((e or {}).get("h"), fahrzeuge.klasse(e["k"] if e else "")) if x)] + [o[1] for o in orte])
+            tipp = "\n".join([" · ".join(x for x in ((e or {}).get("h"), fahrzeuge.klasse(e["k"] if e else "")) if x)]
+                             + ([ue("{1} mit HSW-Umbau, {2} ohne", fahrzeuge.text(e, "v").replace(" HSW", ""), fahrzeuge.text(e, "o"))]
+                                if fahrzeuge.hsw(e) else []) + [o[1] for o in orte])
             for i, k in enumerate(self.au_spalten):
                 it.setToolTip(i, tipp)
                 it.setForeground(i, (hell if self.au_nur_meine else gruen if orte else hell) if k == "n" else

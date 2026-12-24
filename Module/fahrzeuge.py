@@ -19,8 +19,10 @@ KLASSEN = {"Supers": "Supersportwagen", "Sports": "Sportwagen", "Sports Classics
            "Commercial": "Lastwagen", "Industrial": "Industrie", "Utility": "Nutzfahrzeuge", "Service": "Service",
            "Cycles": "Fahrräder", "": "Nicht erkannt"}
 # Kennung: (Spalte, groß = gut)
-WERTE = {"v": ("Tempo", True), "r": ("Runde", False), "b": ("0–60 mph", False), "w": ("Bremsweg", False),
-         "g": ("Kurvengrip", True), "hv": ("Mit HSW", True), "s": ("Sitze", True), "p": ("Preis", True)}
+# „v“ ist immer das Schnellste, was das Auto kann: gibt es den HSW-Umbau, zählt der (1.2.5, Wunsch 24.12.: der Reever stand
+# vor dem Banshee GTS, weil HSW nicht mitzählte). „o“ = ohne HSW, bei allen anderen derselbe Wert.
+WERTE = {"v": ("Top-Speed", True), "r": ("Runde", False), "b": ("0–60 mph", False), "w": ("Bremsweg", False),
+         "g": ("Kurvengrip", True), "o": ("Ohne HSW", True), "s": ("Sitze", True), "p": ("Preis", True)}
 # GTA nennt es in der Garage anders als in den Spieldateien
 ANDERS = {"monstertruck": "The Liberator"}
 _autos = _namen = None
@@ -40,6 +42,11 @@ def alle() -> list:
                 _autos = json.load(f)["autos"]
         except (OSError, ValueError, KeyError):
             _autos = []
+        for e in _autos:                                 # in der Datei: v = ohne Umbau, hv = mit HSW
+            if "v" in e:
+                e["o"] = e["v"]
+            if e.get("hv", 0) > e.get("v", 0):
+                e["v"] = e["hv"]
         _namen = {}
         for stufe in ("n", "d", "a"):                    # eigener Name vor deutschem vor Nebennamen
             for e in _autos:
@@ -71,14 +78,19 @@ def klasse(k: str) -> str:
     return ue(KLASSEN.get(k, k)) if sprache.aktiv != "en" or not k else {"Supers": "Super"}.get(k, k)
 
 
+def hsw(e) -> bool:
+    """Gilt der Top-Speed nur mit dem Umbau bei Hao's Special Works?"""
+    return bool(e) and "hv" in e and e["v"] == e["hv"]
+
+
 def text(e, wert: str) -> str:
     """Wert schön geschrieben („223 km/h“, „0:58,8“, „3.090.000 $“) – „–“, wenn niemand ihn gemessen hat."""
     x = (e or {}).get(wert)
     if x is None:
         return "–"
     de = sprache.aktiv != "en"
-    if wert in ("v", "hv"):
-        return f"{x:.0f} km/h" if de else f"{x / MEILE:.0f} mph"
+    if wert in ("v", "o"):
+        return (f"{x:.0f} km/h" if de else f"{x / MEILE:.0f} mph") + (" HSW" if wert == "v" and hsw(e) else "")
     if wert == "r":
         t = f"{int(x // 60)}:{x % 60:04.1f}"
     elif wert == "b":

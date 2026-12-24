@@ -315,16 +315,17 @@ _ergebnis = None                # (ok, titel, text) des letzten Beitreten-Laufs
 # Englisch, weil der Server international ist. Höchstens alle FRAGE_PAUSE, damit es nie nach Spam aussieht.
 # 1.2.4 (Wunsch 24.12.): zehn Fassungen, damit es nicht jedes Mal gleich klingt. FRAGE_TEXT ist immer die, die gerade
 # angeboten, gezeigt und gesendet wird – neu gewählt wird nur in frage_waehlen(), bevor der Hub das Fragen anbietet.
-FRAGEN = ("Can someone post an invite to the current session please?",
-          "Could anyone drop an invite please?",
-          "Hey, can I get an invite to the lobby?",
-          "Anyone up for posting a session invite?",
-          "Is there a crew lobby running? Invite would be great",
-          "Looking to join, could someone send an invite?",
-          "Can I hop in? Need an invite please",
-          "Mind posting an invite for the current lobby?",
-          "Any chance for a fresh invite? Thanks!",
-          "Would love to join you guys, invite please?")
+# In jeder steht „crew lobby“ (Wunsch 24.12.) – „need an invite“ allein könnte auch ein Job sein.
+FRAGEN = ("Can someone post an invite to the crew lobby please?",
+          "Could anyone drop a crew lobby invite please?",
+          "Hey, can I get an invite to the crew lobby?",
+          "Anyone up for posting a crew lobby invite?",
+          "Is the crew lobby up? An invite would be great",
+          "Trying to join the crew lobby, could someone send an invite?",
+          "Can I hop into the crew lobby? Need an invite please",
+          "Mind posting an invite for the current crew lobby?",
+          "Any chance for a fresh crew lobby invite? Thanks!",
+          "Would love to join the crew lobby, invite please?")
 FRAGE_TEXT = FRAGEN[0]
 FRAGE_ZEIT = 10000              # ms: so lange heißt F10 nach „Keine Einladung“ „im Chat fragen“ (Ring auf der Karte)
 FRAGE_PAUSE = 180000            # ms: frühestens dann wieder fragen
