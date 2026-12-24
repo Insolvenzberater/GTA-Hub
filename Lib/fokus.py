@@ -1,0 +1,80 @@
+"""1.2.12 (24.12.: beim Bruder verlor GTA mitten im Spiel den Fokus): Wächter über den Vordergrund.
+
+Windows meldet jeden Wechsel sofort. Drängelt sich einer der unsichtbaren Browser des Hubs (Chat, Karte) vor, bekommt das
+Fenster davor den Fokus gleich zurück – egal, was der Browser gerade tut. Außerdem steht im Protokoll, wer GTA den Fokus
+genommen hat (nur der Programmname)."""
+import ctypes
+import os
+import threading
+from ctypes import wintypes
+
+from . import winapi
+from .protokoll import protokoll
+
+_VORNE = 0x0003                          # EVENT_SYSTEM_FOREGROUND
+_PROC = ctypes.WINFUNCTYPE(None, wintypes.HANDLE, wintypes.DWORD, wintypes.HWND, wintypes.LONG, wintypes.LONG,
+                           wintypes.DWORD, wintypes.DWORD)
+unsichtbar = []                          # Prüfungen: gehört dieses Fenster zu einem Browser, den man gerade nicht sieht?
+_vorher = 0                              # zuletzt vorne, ohne unsichtbare Browser
+_proc = None                             # muss am Leben bleiben, solange Windows ihn aufruft
+
+
+def _ist_unsichtbar(h) -> bool:
+    for p in unsichtbar:
+        try:
+            if p(h):
+                return True
+        except Exception as e:
+            protokoll(f"Fokus: Prüfung ging nicht: {e!r}")
+    return False
+
+
+def wechsel(h) -> None:
+    """Fenster h ist gerade nach vorne gekommen."""
+    global _vorher
+    if not h or h == _vorher:
+        return
+    vorher = _vorher
+    war_gta = bool(vorher) and winapi.prozess_name(winapi.fenster_pid(vorher)) in winapi.GTA_EXE
+    if winapi.gewollt != h and _ist_unsichtbar(h):
+        if vorher and winapi.existiert(vorher):
+            winapi.aktivieren(vorher)
+            protokoll("Fokus: Der unsichtbare Browser wollte nach vorne – " + ("GTA" if war_gta else "das Fenster davor")
+                      + " hat den Fokus gleich zurück")
+        return
+    _vorher = h
+    if war_gta:
+        pid = winapi.fenster_pid(h)
+        if pid != os.getpid():                           # die T-Eingabe und der Hub selbst sind gewollt
+            protokoll(f"Fokus: GTA nicht mehr vorne, jetzt {winapi.prozess_name(pid) or 'unbekannt'}")
+
+
+def _lauf() -> None:
+    global _proc, _vorher
+    u = ctypes.WinDLL("user32")
+    u.SetWinEventHook.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.HMODULE, _PROC, wintypes.DWORD, wintypes.DWORD,
+                                  wintypes.DWORD]
+    u.SetWinEventHook.restype = wintypes.HANDLE
+
+    def ruf(_hook, _ereignis, h, _obj, _kind, _thread, _zeit):
+        try:
+            wechsel(h or 0)
+        except Exception as e:
+            protokoll(f"Fokus: Fehler {e!r}")
+    _vorher = winapi.vordergrund()
+    _proc = _PROC(ruf)
+    if not u.SetWinEventHook(_VORNE, _VORNE, None, _proc, 0, 0, 0):
+        protokoll("Fokus: Wächter ließ sich nicht starten")
+        return
+    sperre = wintypes.DWORD()
+    if u.SystemParametersInfoW(0x2000, 0, ctypes.byref(sperre), 0) and sperre.value < 1000:   # SPI_GETFOREGROUNDLOCKTIMEOUT
+        protokoll(f"Fokus: Windows lässt hier jedes Programm nach vorne (ForegroundLockTimeout {sperre.value} ms)")
+    m = wintypes.MSG()
+    while u.GetMessageW(ctypes.byref(m), None, 0, 0) > 0:
+        u.DispatchMessageW(ctypes.byref(m))
+
+
+def starten() -> None:
+    from Module import karte, webkanal
+    unsichtbar[:] = [webkanal.unsichtbar_vorne, karte.unsichtbar_vorne]
+    threading.Thread(target=_lauf, daemon=True, name="Fokus-Wächter").start()

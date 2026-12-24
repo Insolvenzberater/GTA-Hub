@@ -307,9 +307,23 @@ def _arg(a: str) -> str:
 START_SEITE = "https://discord.com/channels/@me"    # 1.1.67: Einrichten ohne Link – anmelden, dann Kanal anklicken
 
 
+_startet_bis = 0.0                   # so lange nach dem Start auch Fenster prüfen, die noch nicht bekannt sind
+
+
+def unsichtbar_vorne(h) -> bool:
+    """1.2.12: Gehört h zu unserem Browser, während man ihn nicht sehen soll? (Lib/fokus.py gibt den Fokus dann zurück)"""
+    if gezeigt and zeit.jetzt() >= _startet_bis:
+        return False
+    pid = winapi.fenster_pid(h)
+    if _hwnd and pid == winapi.fenster_pid(_hwnd):
+        return True
+    return zeit.jetzt() < _startet_bis and winapi.prozess_name(pid) == os.path.basename(browser()[1]).lower() \
+        and pid in _prozesse()
+
+
 def starten(link: str, einrichten: bool = False) -> int:
     """Browser unsichtbar mit dem Crew-Kanal starten (läuft er schon, nur sein Fenster holen). -> Fenster oder 0."""
-    global gezeigt
+    global gezeigt, _startet_bis
     h = fenster()
     if h:
         return h
@@ -318,6 +332,7 @@ def starten(link: str, einrichten: bool = False) -> int:
     if not exe or not ziel:
         return 0
     vorher = winapi.vordergrund()
+    _startet_bis = zeit.jetzt() + (0 if einrichten else 15000)
     links, oben = _versteck_lage()
     args = [f"--user-data-dir={profil()}", f"--app={ziel}", f"--window-size={BREITE},{HOEHE}",
             f"--window-position={links},{oben}", *OPTIONEN]
@@ -384,6 +399,8 @@ def zeigen(h=0) -> bool:
     h = h or fenster()
     if not h:
         return False
+    global _startet_bis
+    _startet_bis, gezeigt = 0.0, True                    # vor dem Aktivieren: jetzt ist es gewollt
     bw, bh = winapi.hauptbildschirm()
     b, hh = min(BREITE, bw - 80), min(HOEHE, bh - 120)
     winapi.ausblenden(h)

@@ -1184,6 +1184,7 @@ EN.update({
     'Auto suchen …': 'Search cars …',
     'zerstört': 'destroyed',
     'nur draußen': 'outside only',
+    'installiert: {1}': 'installed: {1}',
     'nur draußen möglich': 'only works outside',
     'Geht nur draußen: vorher Garage, Unternehmen oder Villa verlassen': 'Only works outside: leave your garage, business or mansion first',
     'beschlagnahmt': 'impounded',

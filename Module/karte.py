@@ -263,6 +263,13 @@ def gehoert(h) -> bool:
     return h == k or winapi.fenster_pid(h) == winapi.fenster_pid(k)
 
 
+def unsichtbar_vorne(h) -> bool:
+    """1.2.12: Drängelt sich der Karten-Browser vor, während die Karte gar nicht offen ist? (Lib/fokus.py)"""
+    if offen or angemeldet_zeigen or winapi.prozess_name(winapi.fenster_pid(h)) != os.path.basename(webkanal.browser()[1]).lower():
+        return False
+    return gehoert(h) or (_startet and winapi.fenster_pid(h) in _prozesse())
+
+
 def starten() -> int:
     """Karten-Browser unsichtbar starten (läuft er schon: nur sein Fenster). -> Fenster oder 0."""
     global _startet

@@ -750,7 +750,7 @@ class UpdateStreifen(QWidget):
         super().__init__(eltern)
         self.setGeometry(x, y, w, h)
         self.setMouseTracking(True)
-        self.art = self.text = ""
+        self.art = self.text = self.unter = ""
         self.anteil, self.offen, self._hover, self._glanz = 0.0, 0.0, False, -1.0
         self._weg = QVariantAnimation(self)
         self._weg.setDuration(320)
@@ -868,9 +868,14 @@ class UpdateStreifen(QWidget):
                 p.setPen(_qf(farbe))
                 p.drawText(r, int(Qt.AlignmentFlag.AlignCenter), text)
         else:
-            p.setFont(_passend(self.text, w - 14, 9))
             p.setPen(_qf(tf))
-            p.drawText(r, int(Qt.AlignmentFlag.AlignCenter), self.text)
+            o = r
+            if self.unter:                               # 1.2.12 (Wunsch 24.12.): deine Version bleibt immer zu lesen
+                o = QRectF(r.x(), r.y() + 2.5, w - 1, 15)
+                p.setFont(_passend(self.unter, w - 12, 7.5, 500))
+                p.drawText(QRectF(r.x(), r.y() + 15.5, w - 1, 12), int(Qt.AlignmentFlag.AlignCenter), self.unter)
+            p.setFont(_passend(self.text, w - 14, 9))
+            p.drawText(o, int(Qt.AlignmentFlag.AlignCenter), self.text)
         p.end()
 
     def _hover_setzen(self, an: bool) -> None:
@@ -1480,6 +1485,7 @@ class HubFenster(QWidget):
         elif st == "fehler" and update.fehler_bei == "laden":
             art, text = "rot", ue("Nochmal versuchen")
             tipp = ue("Update ging nicht: {1}. Deine Version ist unverändert.", update.fehler)
+        self.update_streifen.unter = ue("installiert: {1}", VERSION) if text else ""
         self.update_streifen.setzen(art, text, anteil, tipp)
         if h.neu_hinweis:
             text = "✓  " + ue("Aktualisiert · Was ist neu?")
@@ -5134,6 +5140,7 @@ class Hub(QObject):
         kanal.pause_wenn = lambda: (cashflow.sequenz_aktiv or arenagrind.laeuft() or arenawar.laeuft() or bool(autos.laeuft)
                                     or bool(gtafenster.laeuft) or gtastart.laeuft or crew.laeuft or crew.commend_laeuft
                                     or self.gta_modus_laeuft or self.db_test_laeuft)
+        kanal.eingabe_offen = lambda: self.chat_eingabe.ist_offen
         if kanal.an():
             kanal.starten()
         if not (kanal.an() and kanal.quelle() == "browser"):

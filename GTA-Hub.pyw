@@ -326,6 +326,8 @@ def main() -> int:
     from Module import karte
     k.rad_frei = karte.unter_maus                          # Maus über der Karte (T): Rad geht an die Karte
     k.starten()
+    from Lib import fokus
+    fokus.starten()                                        # 1.2.12: kein unsichtbarer Browser nimmt GTA den Fokus
 
     # --- Taktgeber (wie im alten Hub) ---------------------------------------------------
     def alle_5s():

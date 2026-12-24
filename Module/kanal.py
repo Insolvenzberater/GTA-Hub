@@ -804,7 +804,7 @@ def _haengt(link: str) -> bool:
         _laedt_seit = 0.0
         return False
     _laedt_seit = _laedt_seit or jetzt
-    if jetzt - _laedt_seit < HAENGT_NACH or jetzt < _neustart_bis:
+    if jetzt - _laedt_seit < HAENGT_NACH or jetzt < _neustart_bis or im_spiel():   # im Spiel nie: der Start holt sich den Fokus
         return False
     _laedt_seit, _neustart_bis = 0.0, jetzt + NEUSTART_PAUSE
     protokoll("Kanal-Browser: lädt nicht fertig (leere Seite) – starte ihn neu")
@@ -816,10 +816,12 @@ def _haengt(link: str) -> bool:
 
 FRISCH_ZEIT = 25000          # ms: 1.1.65: so lange nach dem Browser-Start steht an offenen Einladungen evtl. noch „abgelaufen“
 _frisch_bis = 0.0
+KANAL_TAKT = 10000           # ms zwischen zwei Versuchen, im Spiel in den Crew-Kanal zurückzuwechseln
+_kanal_um = -10 ** 9
 
 
 def _lesen_browser() -> dict:
-    global _anmelde_modus, _neustart_bis, _letzter_link, _uia_aktiv, _start_erlaubt, _war_login, _laedt_seit, _frisch_bis
+    global _anmelde_modus, _neustart_bis, _letzter_link, _uia_aktiv, _start_erlaubt, _war_login, _laedt_seit, _frisch_bis, _kanal_um
     if _beitritt or _commend:                                  # Crew-Lobby beitreten sucht gerade im Browser -> Spiegel steht
         return {}
     if _ruhen():
@@ -838,7 +840,7 @@ def _lesen_browser() -> dict:
         return {}
     h = webkanal.fenster()
     if not h:
-        if winapi.gta_aktiv() and not _start_erlaubt:
+        if im_spiel() and not _start_erlaubt:
             # Der Browser holt sich beim Start kurz den Fokus – nicht mitten im Spiel
             _setzen_daten(hinweis=ue("Der Chat startet, sobald GTA nicht vorne ist"), art="info")
             return {}
@@ -894,6 +896,12 @@ def _lesen_browser() -> dict:
     if d["kanal_id"] != soll:
         if webkanal.gezeigt:
             _setzen_daten(hinweis=ue("Im Discord-Fenster ist gerade ein anderer Kanal offen"), art="warn")
+        elif im_spiel():                              # 1.2.12: mitten im Spiel kein Neustart, nur in der Kanalliste wechseln
+            _setzen_daten(hinweis=ue("Öffne den Crew-Kanal neu …"), art="info")
+            if zeit.jetzt() - _kanal_um > KANAL_TAKT:
+                _kanal_um = zeit.jetzt()
+                with _leser_lock:
+                    _leser.kanal_oeffnen(soll)
         elif zeit.jetzt() >= _neustart_bis:
             _neustart_bis = zeit.jetzt() + NEUSTART_PAUSE
             protokoll("Kanal-Browser: falscher Kanal – öffne den Crew-Kanal neu")
@@ -913,7 +921,6 @@ def _lesen_browser() -> dict:
         d = _unten_halten(h, d)
     _ziel_daten(d)
     webkanal.zaehmen(h)
-    ruhig_machen(h, d)
     profil_schritt(h, d)
     return d
 
@@ -1858,36 +1865,24 @@ def _server() -> str:
 def _feld_klick(h, r, p, ms: int) -> None:
     """In den unsichtbaren Browser klicken, ohne dass sein Fenster dabei nach vorne kommt – das würde die offene
     T-Eingabe schließen."""
-    stil, vorne, sprung = winapi.ex_style(h), winapi.vordergrund(), False
+    stil = winapi.ex_style(h)
     winapi.ex_style_setzen(h, stil | 0x08000000)     # WS_EX_NOACTIVATE
     try:
         winapi.klick_senden(r, *p)
-        ende = zeit.jetzt() + ms
-        while zeit.jetzt() < ende:
-            sprung = sprung or winapi.vordergrund() == h
-            zeit.schlafen(10)
+        zeit.schlafen(ms)
     finally:
         winapi.ex_style_setzen(h, stil)
-        if vorne != h:                               # blieb er hinten, darf profil_schritt auch mitten im Spiel lesen
-            _ruhig[0] = 0 if sprung else h
-
-
-_ruhig = [0]                 # Browserfenster, das beim letzten Klicken ganz hinten blieb (die ersten Klicks springen vor)
-_ruhig_um = -10 ** 9
-RUHIG_TAKT = 5000            # ms zwischen zwei Probeklicks
 
 
 @contextlib.contextmanager
 def _browser_hinten(h):
     """Solange geklickt wird: der unsichtbare Browser kommt nicht nach vorne – und wenn doch, sofort wieder zurück."""
-    stil, vorne, fertig, sprung = winapi.ex_style(h), winapi.vordergrund(), threading.Event(), []
+    stil, vorne, fertig = winapi.ex_style(h), winapi.vordergrund(), threading.Event()
 
     def hinten_halten():
         while not fertig.wait(0.005):
-            if vorne != h and winapi.vordergrund() == h:
-                sprung.append(1)
-                if vorne:
-                    winapi.aktivieren(vorne)
+            if vorne and vorne != h and winapi.vordergrund() == h:
+                winapi.aktivieren(vorne)
     winapi.ex_style_setzen(h, stil | 0x08000000)         # WS_EX_NOACTIVATE
     winapi.vordergrund_sperren(True)
     threading.Thread(target=hinten_halten, daemon=True).start()
@@ -1898,44 +1893,29 @@ def _browser_hinten(h):
         fertig.set()
         winapi.vordergrund_sperren(False)
         winapi.ex_style_setzen(h, stil)
-        _ruhig[0] = 0 if sprung else h
 
 
 # --- 1.1.92: Rang von Leuten mit Sonderfarbe aus dem Discord-Profil --------------------------------------------------
-PROFIL_TAKT = 12000          # ms zwischen zwei Profilen
-PROFIL_PAUSE = 3000          # ms ohne Taste und Maus = Pause im Spiel
+PROFIL_TAKT = 5000           # ms zwischen zwei Profilen
+PROFIL_PAUSE = 1000          # ms ohne Taste und Maus: nicht mitten beim Tippen in einem anderen Fenster
 _profil_wartet = set()       # steht schon im Protokoll
 _profil_um = -10 ** 9
 PROFIL_NAMEN = 25            # so viele der neuesten Nachrichten nach Namen durchsehen
 
 
-def ruhig_machen(h, d) -> None:
-    """1.2.6 (24.12.: beim Bruder, der durchspielt, kam die Pause nie und die Ränge fehlten): die ersten Klicks, bei denen
-    sich der Browser vordrängeln könnte, schon erledigen, solange GTA nicht vorne ist – ins leere Eingabefeld, wie vor
-    jedem Senden. Danach darf profil_schritt auch mitten im Spiel lesen."""
-    global _ruhig_um
-    if _ruhig[0] == h or quelle() != "browser" or not d or not d.get("feld_frei") or winapi.gta_aktiv() \
-            or zeit.jetzt() - _ruhig_um < RUHIG_TAKT or winapi.leerlauf_ms() < 1000 or _probe_halt_jetzt() \
-            or not _probe.acquire(blocking=False):
-        return
-    _ruhig_um = zeit.jetzt()
-    try:
-        r = winapi.kind_fenster(h, "Chrome_RenderWidgetHostHWND") or h
-        with _leser_lock:
-            p = _leser.feld_mitte()
-            if p:
-                with _browser_hinten(h):
-                    winapi.klick_senden(r, *p)
-    except Exception as e:
-        protokoll(f"Ränge: Browser vorbereiten ging nicht: {e!r}")
-    finally:
-        _probe.release()
+eingabe_offen = lambda: False   # Hub-Fenster hängt sich hier ein: Ist die T-Eingabe über GTA offen?
+
+
+def im_spiel() -> bool:
+    """GTA ist vorne (oder du schreibst gerade über GTA). Dann klickt und startet der Hub von sich aus nichts im
+    unsichtbaren Browser: Der könnte sich dabei vordrängeln und GTA den Fokus nehmen (24.12., beim Bruder seit 1.2.6)."""
+    return winapi.gta_aktiv() or bool(eingabe_offen())
 
 
 def profil_schritt(h, d) -> None:
     """Nach jedem Lesen: Steht jemand mit Sonderfarbe im Chat, dessen Rang der Hub noch nicht kennt? Dann im
-    unsichtbaren Browser einmal das Profil öffnen, Rollen lesen, zu – höchstens eins alle 12 s, nie während jemand
-    sendet, blättert, commendet oder beitritt. Getippt oder verschickt wird nichts."""
+    unsichtbaren Browser einmal das Profil öffnen, Rollen lesen, zu – höchstens eins alle 5 s, nie während GTA
+    vorne ist oder jemand sendet, blättert, commendet oder beitritt. Getippt oder verschickt wird nichts."""
     global _profil_um, _probe_stopp
     if quelle() != "browser" or not d or not d.get("liste") or zeit.jetzt() - _profil_um < PROFIL_TAKT \
             or _verlauf or _probe_halt_jetzt() or not _rang_hier() \
@@ -1945,12 +1925,12 @@ def profil_schritt(h, d) -> None:
                 if a and farbe(a) and not farb_rang(a) and profilrang.faellig(a)), "")
     if not wer:
         return
-    # Die ersten Klicks könnten GTA ganz kurz den Fokus nehmen. 1.1.106 (24.12.: Rang fehlte beim Bruder, der durchspielt):
-    # nicht mehr „erst außerhalb vom Spiel“, sondern in einer Pause – 3 s keine Taste und keine Maus.
-    if _ruhig[0] != h and winapi.gta_aktiv() and (winapi.vollbild_exklusiv() or winapi.leerlauf_ms() < PROFIL_PAUSE):
+    if im_spiel():
         if wer not in _profil_wartet:
             _profil_wartet.add(wer)
-            protokoll(f"Ränge: {wer} hat eine Sonderfarbe – Profil wird in der nächsten Spielpause gelesen")
+            protokoll(f"Ränge: {wer} hat eine Sonderfarbe – Profil wird gelesen, sobald GTA nicht vorne ist")
+        return
+    if winapi.leerlauf_ms() < PROFIL_PAUSE:
         return
     if not _probe.acquire(blocking=False):
         return
@@ -1960,11 +1940,11 @@ def profil_schritt(h, d) -> None:
         r = winapi.kind_fenster(h, "Chrome_RenderWidgetHostHWND") or h
         with _leser_lock, _browser_hinten(h):
             rollen = _leser.profil_rollen(wer, lambda p: winapi.klick_senden(r, *p),
-                                          lambda: winapi.taste_senden(r, 0x1B), _probe_halt)
+                                          lambda: winapi.taste_senden(r, 0x1B), lambda: _probe_halt() or im_spiel())
         if not rollen:
             if rollen is None:                   # gar nichts geklickt: gleich beim nächsten Lesen der nächste Name
                 _profil_um = -10 ** 9
-            if not _probe_halt():
+            if not _probe_halt() and not im_spiel():
                 profilrang.fehlversuch(wer, rollen is not None)
                 if (wer, rollen is None) not in _profil_wartet:
                     _profil_wartet.add((wer, rollen is None))

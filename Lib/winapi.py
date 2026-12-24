@@ -254,10 +254,15 @@ def fenster_rechteck(hwnd):
     return r.left, r.top, r.right - r.left, r.bottom - r.top
 
 
+gewollt = 0                      # 1.2.12: Fenster, das der Hub zuletzt mit Absicht nach vorne geholt hat (Lib/fokus.py)
+
+
 def aktivieren(hwnd) -> bool:
     """Wie WinActivate: Fenster sicher nach vorne holen."""
+    global gewollt
     if not existiert(hwnd):
         return False
+    gewollt = hwnd
     if minimiert(hwnd):
         user32.ShowWindow(hwnd, 9)                      # SW_RESTORE
     if vordergrund() == hwnd:
@@ -285,8 +290,10 @@ def zurueckgeben(hwnd, ms: int = 400) -> bool:
     """1.1.104: Nach dem Chatten GTA wieder nach vorne. Der Hub war gerade selbst vorne und darf das direkt – ohne sich wie
     in aktivieren() an die Eingabe von GTA zu koppeln: das dauerte 1,5–3 s, wenn GTA gerade träge antwortet."""
     import time as _t
+    global gewollt
     if not existiert(hwnd):
         return False
+    gewollt = hwnd
     if not minimiert(hwnd):
         ende = _t.monotonic() + ms / 1000
         if vordergrund() != hwnd:
