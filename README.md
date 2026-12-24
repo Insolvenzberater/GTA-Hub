@@ -338,7 +338,8 @@ This project is not affiliated with Rockstar Games or Take-Two Interactive.
   [ViGEmClient](https://github.com/nefarius/ViGEmClient) (MIT) by Nefarius Software Solutions e.U. – virtual controller
 - Vehicle data: [Broughy1322](https://docs.google.com/spreadsheets/d/1nQND3ikiLzS3Ij9kuV-rVkRtoYetb79c52JWyafb4m4) (top speeds, lap times, prices) and
   [metoxys](https://docs.google.com/spreadsheets/d/1Mz0V4opO54dNoOO3aCPI5kI_PqfOfSyauNhtH-aNIeA) (acceleration, braking, cornering);
-  German names from [gta-v-data-dumps](https://github.com/DurtyFree/gta-v-data-dumps)
+  German names and handling values from [gta-v-data-dumps](https://github.com/DurtyFree/gta-v-data-dumps). Values nobody has measured
+  are estimated from those and marked “≈”
 - FindText by FeiYue (AutoHotkey forum) – image search, reproduced in Python
 - [PySide6](https://doc.qt.io/qtforpython-6/), [OpenCV](https://opencv.org/), [NumPy](https://numpy.org/),
   [psutil](https://github.com/giampaolo/psutil), [pycaw](https://github.com/AndreMiras/pycaw),

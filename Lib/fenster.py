@@ -2215,9 +2215,9 @@ class HubFenster(QWidget):
         kw = je(166, 232)
         tx, tw = IX + kw + GAP, IW - kw - GAP
         l1 = s.label(IX, y, kw, ue("KLASSEN"))
-        self.au_titel = s.label(tx, y, tw - je(150, 330), "")
-        quelle = s.text(tx + tw - je(148, 328), y, je(148, 328), None, je(ue("voll getunt gemessen"),
-                        ue("Voll getunt gemessen von Broughy1322 und metoxys")), groesse=8, fg=F.LEISE, ausrichtung="rechts")
+        self.au_titel = s.label(tx, y, tw - je(150, 430), "")
+        quelle = s.text(tx + tw - je(148, 428), y, je(148, 428), None, je(ue("voll getunt · ≈ geschätzt"),
+                        ue("Voll getunt gemessen von Broughy1322 und metoxys · ≈ geschätzt")), groesse=8, fg=F.LEISE, ausrichtung="rechts")
         self.au_klassen = Liste(s, IX - s.OX, ly, kw, lh, ["", ""], [kw - je(44, 56), je(32, 40)])
         self.au_klassen.setHeaderHidden(True)
         self.au_spalten = je(["n", "v", "r", "b", "p"], ["n", "v", "r", "b", "w", "g", "o", "s", "p", "ort"])
@@ -2325,7 +2325,9 @@ class HubFenster(QWidget):
             it.setData(0, rolle, orte[0][0] if orte else None)
             tipp = "\n".join([" · ".join(x for x in ((e or {}).get("h"), fahrzeuge.klasse(e["k"] if e else "")) if x)]
                              + ([ue("{1} mit HSW-Umbau, {2} ohne", fahrzeuge.text(e, "v").replace(" HSW", ""), fahrzeuge.text(e, "o"))]
-                                if fahrzeuge.hsw(e) else []) + [o[1] for o in orte])
+                                if fahrzeuge.hsw(e) else [])
+                             + ([ue("≈ hat noch niemand gemessen: geschätzt aus den Fahrwerten im Spiel")] if e and e.get("~") else [])
+                             + [o[1] for o in orte])
             for i, k in enumerate(self.au_spalten):
                 it.setToolTip(i, tipp)
                 it.setForeground(i, (hell if self.au_nur_meine else gruen if orte else hell) if k == "n" else

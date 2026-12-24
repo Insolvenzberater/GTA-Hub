@@ -344,7 +344,8 @@ Dieses Projekt hat nichts mit Rockstar Games oder Take-Two Interactive zu tun.
   [ViGEmClient](https://github.com/nefarius/ViGEmClient) (MIT) von Nefarius Software Solutions e.U. – virtueller Controller
 - Fahrzeugwerte: [Broughy1322](https://docs.google.com/spreadsheets/d/1nQND3ikiLzS3Ij9kuV-rVkRtoYetb79c52JWyafb4m4) (Höchstgeschwindigkeit, Rundenzeiten, Preise) und
   [metoxys](https://docs.google.com/spreadsheets/d/1Mz0V4opO54dNoOO3aCPI5kI_PqfOfSyauNhtH-aNIeA) (Beschleunigung, Bremsweg, Kurvengrip);
-  deutsche Namen aus [gta-v-data-dumps](https://github.com/DurtyFree/gta-v-data-dumps)
+  deutsche Namen und Fahrwerte aus [gta-v-data-dumps](https://github.com/DurtyFree/gta-v-data-dumps). Was niemand gemessen hat, ist
+  daraus geschätzt und trägt ein „≈“
 - FindText von FeiYue (AutoHotkey-Forum) – Bilderkennung, in Python nachgebaut
 - [PySide6](https://doc.qt.io/qtforpython-6/), [OpenCV](https://opencv.org/), [NumPy](https://numpy.org/),
   [psutil](https://github.com/giampaolo/psutil), [pycaw](https://github.com/AndreMiras/pycaw),

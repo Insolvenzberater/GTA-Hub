@@ -83,12 +83,20 @@ def hsw(e) -> bool:
     return bool(e) and "hv" in e and e["v"] == e["hv"]
 
 
+def geschaetzt(e, wert: str) -> bool:
+    """1.2.7: Hat das niemand gemessen? Dann ist der Wert aus den Fahrwerten des Spiels hochgerechnet („≈“)."""
+    return bool(e) and ("v" if wert == "o" else wert) in e.get("~", "")
+
+
 def text(e, wert: str) -> str:
-    """Wert schön geschrieben („223 km/h“, „0:58,8“, „3.090.000 $“) – „–“, wenn niemand ihn gemessen hat."""
+    """Wert schön geschrieben („223 km/h“, „0:58,8“, „3.090.000 $“), „≈“ = geschätzt, „–“ = gibt es nicht."""
     x = (e or {}).get(wert)
     if x is None:
-        return "–"
+        return ue("nicht käuflich") if e and wert == "p" and "q" in e else \
+            ue("zu langsam") if e and wert in ("b", "w") and "lahm" in e else "–"
     de = sprache.aktiv != "en"
+    if geschaetzt(e, wert):
+        return "≈ " + text({k: w for k, w in e.items() if k != "~"}, wert)
     if wert in ("v", "o"):
         return (f"{x:.0f} km/h" if de else f"{x / MEILE:.0f} mph") + (" HSW" if wert == "v" and hsw(e) else "")
     if wert == "r":
@@ -100,6 +108,8 @@ def text(e, wert: str) -> str:
     elif wert == "g":
         t = f"{x:.2f} g"
     elif wert == "p":
+        if not x:
+            return ue("kostenlos")
         return f"{x:,} $".replace(",", ".") if de else f"${x:,}"
     else:
         return str(x)
