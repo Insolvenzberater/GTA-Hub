@@ -25,7 +25,7 @@ from .version import VERSION
 from .chatoverlay import CommendMeldung, InfoMeldung, KartenGriff, KartenHalter, ChatEingabe, ChatOverlay, KartenLeiste, Minimap, schluessel as chat_schluessel
 from .protokoll import protokoll
 from .sprache import ue
-from .karten import (KONTO, CloudKachel, Griff, HubBanner, Karte, Kachel, Knopf, KontoKarte, ListenTafel, Navigation, ProfilKarte, ReiterFeld, Schalter, Taste,
+from .karten import (KONTO, CloudKachel, Griff, HubBanner, Karte, Kachel, Knopf, KontoKarte, ListenTafel, Navigation, ProfilKarte, ReiterFeld, Schalter, SuchFeld, Taste,
                      TastenKachel, TastenTafel, Titelleiste, beschriften, glyphe, symbol_schrift)
 from .ui import A, MODERN
 from .ui import (F, AKZENT_WAHL, chat_hintergrund, nacht_stil, Balken, Feld, Liste, MonitorAnsicht, StringFeld, Text, auswahl, dunkel, frage, hinweis, schrift,
@@ -1283,6 +1283,7 @@ class TippFilter(QObject):
 class WertBalken(QStyledItemDelegate):
     """Autos → Klassen: hinter dem sortierten Wert ein dezenter Balken, je länger, desto besser."""
     ROLLE = int(Qt.ItemDataRole.UserRole) + 7
+    OHNE = ("w",)                                        # Bremsweg: kurz ist gut, ein voller Balken wirkt da falsch (24.12.)
 
     def paint(self, p, o, index) -> None:
         a = index.data(self.ROLLE)
@@ -2188,7 +2189,14 @@ class HubFenster(QWidget):
             ("garagen", ue("Garagen")), ("meine", ue("Meine Autos")), ("alle", ue("Alle Fahrzeuge"))], th, je(9, 10.5))
         self.au_reiter.gewaehlt.connect(self.au_ansicht_setzen)
         mx = CX + int(self.au_reiter.breit) + 12
-        self.au_meldung = s.text(mx, y, CX + GW - mx - 4, th - 2, "", groesse=9, gewicht=600, fg=F.GEDIMMT,
+        # 1.2.9 (Wunsch 24.12.): ein Suchfeld für alle drei Reiter
+        sb, sh = je(168, 270), th - je(6, 8)
+        self.au_suche = SuchFeld(s, CX + GW - sb - s.OX, y, sb, sh, je(ue("Auto suchen …"), ue("Auto, Marke oder Garage suchen …")),
+                                 je(9, 10))
+        self.au_suche.textChanged.connect(self._au_suche_neu)
+        self.au_suche.returnPressed.connect(self.au_ersten_waehlen)
+        self.au_gesucht, self.au_offen = "", None
+        self.au_meldung = s.text(mx, y, CX + GW - sb - 12 - mx, th - 2, "", groesse=9, gewicht=600, fg=F.GEDIMMT,
                                  ausrichtung="rechts", mitte=True, kuerzen=True)
         y += th + je(8, 12)
         IX, IW = CX + IP, GW - 2 * IP
@@ -2212,7 +2220,9 @@ class HubFenster(QWidget):
         self.au_spez.itemSelectionChanged.connect(lambda: self.au_auswahl(self.au_spez, self.au_baum))
         self.au_baum_stand = self.au_bau = None
         self.au_felder = {}
+        self.au_leer = s.text(IX, ly + je(60, 90), IW, None, "", groesse=je(10, 11), fg=F.GEDIMMT, ausrichtung="mitte")
         self._autos_klassen(s, IX, IW, y, ly, lh, (lg, ls, self.au_baum, self.au_spez))
+        self.au_leer.raise_()
 
     # --- 1.1.106 (Wunsch 24.12.): dieselben Autos nach Fahrzeugklasse statt nach Garage, mit Werten zum Sortieren
     def _autos_klassen(self, s, IX, IW, y, ly, lh, garagen_teile) -> None:
@@ -2267,6 +2277,77 @@ class HubFenster(QWidget):
             ini.schreiben(sprache.INI, "Autos", "Ansicht", k)
             self.aktualisieren()
 
+    # --- 1.2.9 (Wunsch 24.12.): Suche nach Auto, Marke oder Garage
+    def _au_suche_neu(self, text: str) -> None:
+        text = text.strip() if fahrzeuge.sucht(text) else ""
+        if text == self.au_gesucht:
+            return
+        if text and not self.au_gesucht:
+            self.au_klasse = None                        # neue Suche: erst in allen Klassen
+        self.au_gesucht = text
+        self.aktualisieren()
+
+    def au_ersten_waehlen(self) -> None:
+        """Enter im Suchfeld: ersten Treffer auswählen – angefordert wird erst mit dem Knopf oder Doppelklick."""
+        if not self.au_gesucht:
+            return
+        from PySide6.QtWidgets import QTreeWidgetItemIterator
+        for baum in (self.au_tabelle,) if self.au_sicht == "klassen" else (self.au_baum, self.au_spez):
+            lauf = QTreeWidgetItemIterator(baum, QTreeWidgetItemIterator.IteratorFlag.NotHidden)
+            while it := lauf.value():
+                d = it.data(0, Qt.ItemDataRole.UserRole)
+                if baum is self.au_tabelle or d and d[2]:
+                    baum.setCurrentItem(it)
+                    baum.scrollToItem(it)
+                    return
+                lauf += 1
+
+    def _au_baum_filtern(self, ab: dict) -> None:
+        """Garagen-Ansicht: nur passende Garagen und Plätze zeigen, Treffer aufklappen. Leeres Feld: alles wie vorher."""
+        suche = self.au_gesucht
+        koepfe = [k for kopf, _, etagen in self.au_felder.values() for k in (kopf, *(et for et, _ in etagen))]
+        if suche and self.au_offen is None:              # merken, was vor der Suche offen war
+            self.au_offen = {k.data(1, Qt.ItemDataRole.UserRole) for k in koepfe if k.isExpanded()}
+        treffer = 0
+        for baum in (self.au_baum, self.au_spez):
+            baum.setUpdatesEnabled(False)
+        for g in ab.get("garagen", []):
+            if g["nr"] not in self.au_felder:
+                continue
+            kopf, plaetze, etagen = self.au_felder[g["nr"]]
+            ganz = not suche or fahrzeuge.passt(suche, kopf.text(0).strip().split(" ", 1)[-1])
+            offen = 0
+            for et, items, namen in [(None, plaetze, g.get("plaetze") or g.get("autos", []))] + [
+                    (et, items, (e.get("plaetze") or e["autos"])) for (et, items), e in zip(etagen, g.get("etagen", []))]:
+                hier = 0
+                for i, it in enumerate(items):
+                    a = namen[i] if i < len(namen) else ""
+                    ja = bool(suche and a) and fahrzeuge.passt(suche, *fahrzeuge.auto_texte(a, fahrzeuge.finde(a)))
+                    hier += ja
+                    it.setHidden(not (ganz or ja))
+                if et is not None:
+                    et.setHidden(not (ganz or hier))
+                    if suche:
+                        et.setExpanded(hier > 0)
+                offen += hier
+            kopf.setHidden(not (ganz or offen))
+            if suche:
+                kopf.setExpanded(offen > 0)
+            treffer += bool(ganz or offen)
+        if not suche and self.au_offen is not None:
+            for k in koepfe:
+                k.setExpanded(k.data(1, Qt.ItemDataRole.UserRole) in self.au_offen)
+            self.au_offen = None
+        for baum in (self.au_baum, self.au_spez):
+            it = baum.currentItem()
+            if suche and it and (it.isHidden() or it.parent() and it.parent().isHidden()):
+                baum.blockSignals(True)
+                baum.clearSelection()                    # nichts Unsichtbares anfordern
+                baum.setCurrentItem(None)
+                baum.blockSignals(False)
+            baum.setUpdatesEnabled(True)
+        self.au_garagen_treffer = treffer
+
     def au_sortieren(self, spalte: int) -> None:
         """Klick auf den Spaltenkopf: Bestes zuerst, nochmal = umgekehrt."""
         k = self.au_spalten[spalte]
@@ -2285,16 +2366,16 @@ class HubFenster(QWidget):
         """Klassen links, Autos rechts – neu nur, wenn sich Autos, Klasse oder Sortierung geändert haben."""
         ab = autos.laden()
         stand = (autos.konto(), ab.get("zeit"), tuple(g.get("gescannt") for g in ab.get("garagen", [])),
-                 self.au_nur_meine, self.au_klasse, self.au_sort, self.au_sort_um)
+                 self.au_nur_meine, self.au_gesucht, self.au_klasse, self.au_sort, self.au_sort_um)
         if stand == self.au_klassen_stand:
             return
         from PySide6.QtWidgets import QTreeWidgetItem
-        neu = self.au_klassen_stand is None or stand[:4] != self.au_klassen_stand[:4]
+        neu = self.au_klassen_stand is None or stand[:5] != self.au_klassen_stand[:5]
         rolle, wert = Qt.ItemDataRole.UserRole, WertBalken.ROLLE
         rechts = int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         grau, gruen, hell = (QBrush(QColor("#" + c)) for c in (F.GEDIMMT, F.GRUEN, F.TEXT))
         if neu:
-            zahl = fahrzeuge.zaehlen(ab, self.au_nur_meine)
+            zahl = fahrzeuge.zaehlen(ab, self.au_nur_meine, self.au_gesucht)
             if self.au_klasse not in [k for k, _ in zahl]:
                 self.au_klasse = None
             self.au_klassen.blockSignals(True)
@@ -2308,13 +2389,13 @@ class HubFenster(QWidget):
                 if k == self.au_klasse:
                     self.au_klassen.setCurrentItem(it)
             self.au_klassen.blockSignals(False)
-        self.au_klassen_stand = stand[:4] + (self.au_klasse,) + stand[5:]
+        self.au_klassen_stand = stand[:5] + (self.au_klasse,) + stand[6:]
         gewaehlt = self.au_tabelle.currentItem()
         gewaehlt = gewaehlt.text(0) if gewaehlt and gewaehlt.isSelected() else None
         koepfe = {"n": ue("Auto"), "ort": ue("Steht in"), **{k: ue(v[0]) for k, v in fahrzeuge.WERTE.items()}}
         self.au_tabelle.setHeaderLabels([koepfe[k] + ("" if k != self.au_sort else "  ▲" if self.au_sort_um else "  ▼")
                                          for k in self.au_spalten])
-        zeilen = fahrzeuge.sortiert(fahrzeuge.zeilen(ab, self.au_nur_meine, self.au_klasse), self.au_sort, self.au_sort_um)
+        zeilen = fahrzeuge.sortiert(fahrzeuge.zeilen(ab, self.au_nur_meine, self.au_klasse, self.au_gesucht), self.au_sort, self.au_sort_um)
         werte = [z["e"][self.au_sort] for z in zeilen if z["e"] and self.au_sort in fahrzeuge.WERTE and self.au_sort in z["e"]]
         lo, hi = (min(werte), max(werte)) if werte else (0, 0)
         self.au_tabelle.blockSignals(True)
@@ -2336,7 +2417,7 @@ class HubFenster(QWidget):
                 it.setToolTip(i, tipp)
                 it.setForeground(i, (hell if self.au_nur_meine else gruen if orte else hell) if k == "n" else
                                  hell if k == self.au_sort and it.text(i) != "–" else grau)
-                if k == self.au_sort and e and k in e and k in fahrzeuge.WERTE:
+                if k == self.au_sort and e and k in e and k in fahrzeuge.WERTE and k not in WertBalken.OHNE:
                     a = (e[k] - lo) / (hi - lo) if hi > lo else 1.0
                     it.setData(i, wert, 0.12 + 0.88 * (a if fahrzeuge.WERTE[k][1] else 1 - a))
             if gewaehlt is not None and it.text(0) == gewaehlt:
@@ -2350,7 +2431,7 @@ class HubFenster(QWidget):
         self.au_tabelle.setUpdatesEnabled(True)
         self.au_tabelle.blockSignals(False)
         name = ue("Alle Klassen") if self.au_klasse is None else fahrzeuge.klasse(self.au_klasse)
-        self.au_titel.setzen(name.upper() if zeilen else ue("Noch keine Autos – erst „Garagen scannen“"))
+        self.au_titel.setzen(name.upper() if zeilen or self.au_gesucht else ue("Noch keine Autos – erst „Garagen scannen“"))
 
     def au_auswahl(self, von, anderer) -> None:
         """Nur in einer der beiden Listen ist etwas gewählt."""
@@ -2376,9 +2457,12 @@ class HubFenster(QWidget):
         stand = (ab.get("zeit"), tuple((g.get("gescannt"), g.get("name"), g.get("leer"), tuple(g.get("plaetze") or g.get("autos", [])),
                                         tuple((e.get("name"), e.get("leer"), tuple(e.get("plaetze") or e["autos"])) for e in g.get("etagen", [])))
                                        for g in gar))
+        stand += (self.au_gesucht,)
         if stand != self.au_baum_stand:
+            if self.au_baum_stand is None or stand[:-1] != self.au_baum_stand[:-1]:
+                self._au_eintragen(ab)
             self.au_baum_stand = stand
-            self._au_eintragen(ab)
+            self._au_baum_filtern(ab)
 
     def _au_aufbauen(self, ab: dict) -> None:
         from PySide6.QtWidgets import QTreeWidgetItem
@@ -2496,6 +2580,10 @@ class HubFenster(QWidget):
             self.au_klassen_fuellen()
         else:
             self.au_baum_fuellen()
+        nichts = self.au_gesucht and not (self.au_tabelle.topLevelItemCount() if self.au_sicht == "klassen"
+                                          else self.au_garagen_treffer)
+        self.au_leer.setzen(ue("Nichts gefunden zu „{1}“", self.au_gesucht) if nichts else "")
+        self.au_leer.setVisible(bool(nichts))
         self.au_hoch.setzen(str(autos.hoch()))
         frei = not autos.laeuft
         for k in (self.au_minus, self.au_plus):
@@ -2515,6 +2603,7 @@ class HubFenster(QWidget):
             self.au_status.setzen(ue("● Bereit"))
             self.au_status.farbe(F.GEDIMMT)
         self.au_meldung.setzen(autos.meldung)
+        self.au_meldung.setToolTip(autos.meldung)        # in „klein“ passt neben das Suchfeld nicht alles
         self.au_meldung.farbe({"ok": F.GRUEN, "warn": F.GELB, "fehler": F.ROT}.get(autos.meldung_art, F.GEDIMMT))
 
 

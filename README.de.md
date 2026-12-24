@@ -93,6 +93,7 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 - **Reiter „Meine Autos“:** dieselben Autos nach Supersportwagen, Sportwagen, Motorrädern … sortiert, mit Höchstgeschwindigkeit,
   Rundenzeit, Beschleunigung, Bremsweg, Kurvengrip und Preis. Ein Klick auf die Spalte bringt das Beste nach oben,
   „Alle Fahrzeuge“ zeigt auch die, die du noch nicht hast.
+- **Suchfeld:** findet in allen Reitern nach Auto, Marke oder Garage.
 
 <p align="center"><img src="docs/de-klassen.png" width="760" alt="Autos nach Klassen mit Höchstgeschwindigkeit"></p>
 

@@ -134,8 +134,37 @@ def meine(ab: dict) -> list:
     return list(erg.values())
 
 
-def zeilen(ab: dict, nur_meine: bool, k=None) -> list:
-    """Zeilen der Übersicht: [{"e", "name", "orte"}]; k = Klasse oder None für alle."""
+def _schlicht(t: str) -> str:
+    t = unicodedata.normalize("NFKD", (t or "").lower()).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]", "", t)
+
+
+def sucht(suche: str) -> bool:
+    """Steht im Suchfeld etwas, wonach man suchen kann (nicht nur Leerzeichen oder Striche)?"""
+    return bool(_schlicht(suche))
+
+
+def passt(suche: str, *texte) -> bool:
+    """1.2.9 (Wunsch 24.12.): Kommt jedes gesuchte Wort in einem der Texte vor? Akzente, Striche und Leerzeichen sind
+    egal; ab 4 Zeichen auch die Verwechslungen der Texterkennung (0/O, 1/I/l)."""
+    glatt = [_schlicht(t) for t in texte if t]
+    grob = [schluessel(t) for t in texte if t]
+
+    def da(wort: str) -> bool:
+        w = _schlicht(wort)
+        return any(w in t for t in glatt) or len(w) >= 4 and any(schluessel(w) in t for t in grob)
+
+    return da(suche) or all(da(w) for w in suche.split())
+
+
+def auto_texte(name: str, e=None) -> list:
+    """Alles, wonach man ein Auto suchen kann: gelesener Name, deutscher und englischer Name, Marke."""
+    e = e or {}
+    return [name, e.get("n"), e.get("d"), e.get("h"), " ".join(x for x in (e.get("h"), e.get("n")) if x), *e.get("a", [])]
+
+
+def zeilen(ab: dict, nur_meine: bool, k=None, suche: str = "") -> list:
+    """Zeilen der Übersicht: [{"e", "name", "orte"}]; k = Klasse oder None für alle; suche = Auto, Marke oder Garage."""
     m = meine(ab)
     if not nur_meine:
         # je Eintrag alle Fassungen, die man hat (Arena-Autos gibt es in drei)
@@ -144,13 +173,15 @@ def zeilen(ab: dict, nur_meine: bool, k=None) -> list:
             if x["e"]:
                 da.setdefault(x["e"]["n"], []).extend(x["orte"])
         m = [{"e": e, "name": name(e), "orte": da.get(e["n"], [])} for e in alle()] + [x for x in m if not x["e"]]
+    if sucht(suche):
+        m = [x for x in m if passt(suche, *auto_texte(x["name"], x["e"]), *(o[1].rsplit(" · ", 1)[0] for o in x["orte"]))]
     return [x for x in m if k is None or (x["e"]["k"] if x["e"] else "") == k]
 
 
-def zaehlen(ab: dict, nur_meine: bool) -> list:
+def zaehlen(ab: dict, nur_meine: bool, suche: str = "") -> list:
     """[(Klasse, Anzahl)] in Anzeige-Reihenfolge, nur belegte. Meine: jedes Auto zählt (drei Vigilante = 3)."""
     n = {}
-    for x in zeilen(ab, nur_meine):
+    for x in zeilen(ab, nur_meine, None, suche):
         k = x["e"]["k"] if x["e"] else ""
         n[k] = n.get(k, 0) + (len(x["orte"]) if nur_meine else 1)
     return [(k, n[k]) for k in KLASSEN if k in n]

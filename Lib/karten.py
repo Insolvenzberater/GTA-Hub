@@ -14,7 +14,7 @@ from PySide6.QtCore import QEasingCurve, QPoint, QPointF, QRectF, Qt, QTimer, QV
 from PySide6.QtGui import (QBrush, QColor, QFont, QFontMetricsF, QGradient, QLinearGradient, QPainter, QPainterPath,
                            QRadialGradient,
                            QPen)
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QLineEdit, QWidget
 
 from .ui import F, Text, schrift
 from .ui import A, MODERN                         # 1.1.29: Nachtgrün und Blau teilen den modernen Stil
@@ -812,6 +812,59 @@ class Karte(QWidget):
 
     def malen_inhalt(self, p: QPainter) -> None:
         pass
+
+
+class SuchFeld(QLineEdit):
+    """1.2.9: Suchfeld mit Lupe und ✕ (Klick oder Esc leert es). Holt sich nie von selbst den Fokus."""
+
+    def __init__(self, eltern, x, y, w, h, hinweis: str, groesse: float = 10):
+        super().__init__(eltern)
+        self.setGeometry(int(x), int(y), int(w), int(h))
+        self.setFont(schrift(groesse))
+        self.setTextMargins(int(h), 0, int(h) - 2, 0)
+        self.setPlaceholderText(hinweis)
+        self.setMaxLength(40)
+        self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+        self.setMouseTracking(True)
+        self.setStyleSheet(f"QLineEdit {{ background: rgba(0, 0, 0, 90); color: #{F.WEISS}; border: 1px solid rgba(255, 255, 255, 38);"
+                           f" border-radius: {int(h) // 2}px; padding: 0; }}"
+                           f"QLineEdit:hover {{ border: 1px solid rgba(255, 255, 255, 80); }}"
+                           f"QLineEdit:focus {{ border: 1px solid #{F.TUERKIS}; }}")
+
+    def _kreuz(self) -> QRectF:
+        h = self.height()
+        return QRectF(self.width() - h, 0, h, h)
+
+    def paintEvent(self, e) -> None:
+        super().paintEvent(e)
+        h = self.height()
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        an = self.hasFocus() or bool(self.text())
+        symbol_malen(p, QRectF(4, 0, h - 4, h), "🔍", h * 0.46, qf(F.TUERKIS if an else F.GEDIMMT))
+        if self.text():
+            m, a = self._kreuz().center(), h * 0.13
+            p.setPen(QPen(qf(F.GEDIMMT), 1.5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            p.drawLine(QPointF(m.x() - a, m.y() - a), QPointF(m.x() + a, m.y() + a))
+            p.drawLine(QPointF(m.x() - a, m.y() + a), QPointF(m.x() + a, m.y() - a))
+        p.end()
+
+    def mouseMoveEvent(self, e) -> None:
+        weg = self.text() and self._kreuz().contains(e.position())
+        self.setCursor(Qt.CursorShape.PointingHandCursor if weg else Qt.CursorShape.IBeamCursor)
+        super().mouseMoveEvent(e)
+
+    def mousePressEvent(self, e) -> None:
+        if self.text() and e.button() == Qt.MouseButton.LeftButton and self._kreuz().contains(e.position()):
+            self.clear()
+            return
+        super().mousePressEvent(e)
+
+    def keyPressEvent(self, e) -> None:
+        if e.key() == Qt.Key.Key_Escape:
+            self.clear() if self.text() else self.clearFocus()
+            return
+        super().keyPressEvent(e)
 
 
 class ReiterFeld(QWidget):

@@ -90,6 +90,7 @@ text that stays readable on any background.
   mansions …) included. Nothing has to be set up first.
 - **“My cars” tab:** the same cars sorted into super, sports, motorcycles … with top speed, lap time, acceleration, braking,
   cornering and price. Click a column to put the best on top; “All vehicles” also shows the ones you don't own yet.
+- **Search field:** finds cars by name, brand or garage in every tab.
 
 <p align="center"><img src="docs/en-classes.png" width="760" alt="Cars by class with top speeds"></p>
 
