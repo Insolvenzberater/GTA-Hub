@@ -87,7 +87,7 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 
 <p align="center"><img src="docs/de-autos.png" width="760" alt="Seite Autos mit aufgeklappter Garage"></p>
 
-- **Garagen scannen:** der Hub geht über das Interaktionsmenü durch jede Garage und liest alle Stellplätze mit
+- **Garagen scannen** (nur draußen, nicht in Garage, Unternehmen oder Villa): der Hub geht über das Interaktionsmenü durch jede Garage und liest alle Stellplätze mit
   der Windows-Texterkennung ein – auch leere Plätze, Etagen und Spezialgaragen (Firmengaragen, Nachtclub,
   Arenawerkstatt, Villen …). Vorher muss nichts angelegt werden.
 - **Reiter „Meine Autos“:** dieselben Autos nach Supersportwagen, Sportwagen, Motorrädern … sortiert, mit Höchstgeschwindigkeit,

@@ -2153,6 +2153,10 @@ class HubFenster(QWidget):
         s.titel(ue("Autos"), ue("Deine Garagen einlesen und Autos per Mechaniker anfordern"), AKZENT["autos"])
         y = je(86, 122, 130)
         self.au_status = s.text(CX, y, CW, None, ue("● Bereit"), groesse=15, gewicht=700, fg=F.GEDIMMT)
+        hb = je(330, 620)                         # 1.2.8 (Wunsch 24.12.): drinnen gibt es „Fahrzeugstandorte“ nicht
+        self.au_hinweis = s.text(CX + GW - hb, y, hb, je(24, 28), je(ue("Scannen geht nur draußen, nicht in Gebäuden"),
+                                 ue("Scannen geht nur draußen: vorher Garage, Unternehmen oder Villa verlassen")),
+                                 groesse=je(8.5, 9.5), gewicht=600, fg=F.ORANGE, ausrichtung="rechts", mitte=True)
         # 1.1.0: drei Karten nebeneinander (Platz für weitere Funktionen) statt Erklärtext + Knopfreihe
         y = je(124, 170, 190)
         KO, P = je(44, 52), 16

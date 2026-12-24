@@ -59,16 +59,19 @@ def _w(ms):                    # nur warten
 # plus 15,6 ms Tastenpause nach jedem Runter/Hoch). Umgerechnet auf die Dauer, die GTA wirklich bekam,
 # auf 5 ms gerundet; Werte ab 1 s blieben (Unterschied unter 16 ms).
 _H = 65                        # Fenster/Vollbild: Haltezeit je Taste (vorher 50 AHK)
-_NAV, _VOR_OK = 420, 295       # vorher 400 / 300 AHK
-_M, _HG, _L, _A, _SAFE = 1500, 3000, 6000, 2000, 7000      # Cashflow: Menü, Hangar, Lager, Agent, Safe
-_MN = 800                      # Cashflow: Hoch/Runter/Menü-Enter (13.12.: „schneller, nicht ultra langsam“; vorher 1500).
-                               # Handy hochholen und App öffnen bleiben _M (Animation/Laden). Verschluckte Runter/Enter
+# 24.12. in GTA gemessen (120 FPS, 1440p), kürzeste Zeit, die immer ankam -> hier mit Reserve:
+#   nach dem Reintabben 0 ms (auch minimiert) · Handy hoch bis Rechts 460 · Vinewood-App offen nach 620–700
+#   Hoch/Runter bis Enter 50–60 · Pausenmenü: Reiter 150, Einstellungen S 150 (100 verschluckt GTA)
+_NAV, _VOR_OK = 250, 200       # Einstellungen im Pausenmenü (vorher 420 / 295)
+_HANDY, _APP = 700, 1000       # Handy hochholen, App öffnen (vorher 1500)
+_HG, _L, _A, _SAFE = 3000, 6000, 2000, 7000      # Cashflow: Hangar, Lager, Agent, Safe (Obergrenzen)
+_MN = 400                      # Cashflow: Hoch/Runter/Menü-Enter (vorher 800). Verschluckte Runter/Enter
                                # erkennt der Hub per Markierung/Texterkennung und drückt nach.
 _CH = 30                       # Cashflow: Haltezeit je Taste (vorher 20 AHK)
 
 
 def _cashflow_run():
-    s = [["Up", 1, _CH, _M], ["Right", 1, _CH, _MN], ["Enter", 1, _CH, _M], ["Up", 1, _CH, _MN], ["Enter", 1, _CH, _MN],
+    s = [["Up", 1, _CH, _HANDY], ["Right", 1, _CH, _MN], ["Enter", 1, _CH, _APP], ["Up", 1, _CH, _MN], ["Enter", 1, _CH, _MN],
          ["Enter", 1, _CH, _HG],
          ["Down", 1, _CH, _MN], ["w", 1, 65, 115], ["Enter", 1, _CH, _MN], ["Enter", 1, _CH, _L]]
     for _ in range(4):
@@ -80,7 +83,7 @@ def _cashflow_run():
 
 
 def _cashflow_safes():
-    s = [_w(2000), ["Up", 1, _CH, _M], ["Right", 1, _CH, _MN], ["Enter", 1, _CH, _M], ["Enter", 1, _CH, _MN],
+    s = [_w(600), ["Up", 1, _CH, _HANDY], ["Right", 1, _CH, _MN], ["Enter", 1, _CH, _APP], ["Enter", 1, _CH, _MN],
          ["Enter", 1, _CH, _SAFE]]
     for _ in range(6):
         s += [["Down", 1, _CH, _MN], ["w", 1, 65, 115], ["Enter", 1, _CH, _SAFE]]
@@ -95,8 +98,8 @@ _TIPP = 5                        # Runter/Hoch im Mechaniker-Menü nur antippen 
 BEREICHE = {
     "allgemein": [
         ("fenster.anfang", "Vollbild/Fenster: Menü bis Bildschirmtyp", "folge", [
-            ["BackSpace", 5, _H, 125], _w(3000), ["Esc", 1, _H, 2000], ["q", 3, _H, 625], _w(1200),
-            ["Enter", 1, _H, 815], ["s", 6, _H, _NAV], _w(_VOR_OK), ["Enter", 1, _H, 1200], ["s", 3, _H, _NAV]]),
+            ["BackSpace", 5, _H, 125], _w(600), ["Esc", 1, _H, 900], ["q", 3, _H, 300], _w(300),
+            ["Enter", 1, _H, 600], ["s", 6, _H, _NAV], _w(_VOR_OK), ["Enter", 1, _H, 700], ["s", 3, _H, _NAV]]),
         ("fenster.rein", "Fenster: Bildschirmtyp, Auflösung, FPS 120 → 60", "folge", [
             ["d", 2, _H, _NAV], ["s", 1, _H, _NAV], ["d", 1, _H, _NAV], ["s", 1, _H, _NAV], ["d", 5, _H, _NAV],
             _w(_VOR_OK)]),
@@ -104,12 +107,12 @@ BEREICHE = {
             ["a", 2, _H, _NAV], ["s", 1, _H, _NAV], ["a", 5, _H, _NAV], _w(_VOR_OK)]),
         ("fenster.warnung", "Nach der Leertaste bis zum Hinweis „Verbindungsabbrüche“", "wert", 1500),
         ("fenster.nach_umstellen", "Nach dem Umstellen bis „Einstellungen beibehalten?“", "wert", 1500),
-        ("fenster.behalten", "Beibehalten + raus aus dem Menü", "folge", [["Enter", 1, _H, 1200], ["Esc", 3, _H, 720]]),
-        ("fenster.verwerfen", "Nicht umgestellt: raus aus dem Menü", "folge", [["Esc", 3, _H, 720]]),
+        ("fenster.behalten", "Beibehalten + raus aus dem Menü", "folge", [["Enter", 1, _H, 800], ["Esc", 3, _H, 450]]),
+        ("fenster.verwerfen", "Nicht umgestellt: raus aus dem Menü", "folge", [["Esc", 3, _H, 450]]),
         # Systemzeiten (türkis auf der Seite Debug): Fenster-Befehle und Warten, keine Tasten
         ("fenster.sys_aktivieren", "Aktivieren", "wert", 110),
         ("fenster.sys_fokus", "Fokus", "wert", 110),
-        ("fenster.sys_ankommen", "Ankommen", "wert", 500),
+        ("fenster.sys_ankommen", "Ankommen", "wert", 150),
         ("fenster.sys_schieben", "Verschieben", "wert", 500),
         ("fenster.sys_takt", "Prüftakt", "wert", 250),
         ("fenster.sys_limit", "Zeitlimit", "wert", 10000),
@@ -121,8 +124,8 @@ BEREICHE = {
         ("cashflow.safes", "Safes leeren (jeder 5. Run)", "folge", _cashflow_safes()),
         ("cashflow.afk", "Anti-AFK (Tastatur)", "folge", [["BackSpace", 3, _CH, 65], _w(110), ["w", 1, 515, 15],
                                                            ["s", 1, 515, 15]]),
-        ("cashflow.fokus", "Nach dem Holen von GTA bis zur ersten Taste (Run)", "wert", 500),
-        ("cashflow.fokus_minimiert", "… zusätzlich, wenn GTA minimiert war", "wert", 1500),
+        ("cashflow.fokus", "Nach dem Holen von GTA bis zur ersten Taste (Run)", "wert", 150),
+        ("cashflow.fokus_minimiert", "… zusätzlich, wenn GTA minimiert war", "wert", 350),
         ("cashflow.afk_rein", "Nach dem Holen von GTA bis zur ersten Taste (Anti-AFK)", "wert", 110),
         ("cashflow.sys_aktivieren", "Aktivieren", "wert", 110),
         ("cashflow.sys_lesen", "Lesen", "wert", 1500),
@@ -136,23 +139,23 @@ BEREICHE = {
     ],
     "autos": [
         ("autos.anfang", "Menüs zu", "folge", [["BackSpace", 5, _CH, 65]]),
-        ("autos.handy", "Handy auf, zu den Kontakten", "folge", [["Up", 1, _CH, _M], ["Right", 1, _CH, _M],
-                                                                 ["Up", 1, _CH, _M], ["Enter", 1, _CH, _M]]),
-        ("autos.kontakt", "Hoch bis zum Mechaniker (Anzahl = Seite Autos)", "folge", [["Up", 3, _CH, 700]]),
+        ("autos.handy", "Handy auf, zu den Kontakten", "folge", [["Up", 1, _CH, _HANDY], ["Right", 1, _CH, 300],
+                                                                 ["Up", 1, _CH, 300], ["Enter", 1, _CH, 700]]),
+        ("autos.kontakt", "Hoch bis zum Mechaniker (Anzahl = Seite Autos)", "folge", [["Up", 3, _CH, 300]]),
         ("autos.anrufen", "Mechaniker anrufen", "folge", [["Enter", 1, _CH, 0]]),
         # Scan (13.12., live erkundet): M -> 9× Hoch = „Fahrzeuge verwalten“ -> Enter -> 2× Hoch = „Fahrzeugstandorte“
         ("autos.interaktion", "Fahrzeugstandorte öffnen (Interaktionsmenü)", "folge",
-         [["M", 1, _CH, 600], ["Up", 9, _CH, 250], ["Enter", 1, _CH, 1200], ["Up", 2, _CH, 300], ["Enter", 1, _CH, 0]]),
-        ("autos.runter", "Eine Zeile runter (Mechaniker)", "folge", [["Down", 1, _TIPP, 300]]),
-        ("autos.hoch", "Eine Zeile hoch (Mechaniker, kürzerer Weg beim Anfordern)", "folge", [["Up", 1, _TIPP, 300]]),
+         [["M", 1, _CH, 350], ["Up", 9, _CH, 120], ["Enter", 1, _CH, 700], ["Up", 2, _CH, 150], ["Enter", 1, _CH, 0]]),
+        ("autos.runter", "Eine Zeile runter (Mechaniker)", "folge", [["Down", 1, _TIPP, 150]]),
+        ("autos.hoch", "Eine Zeile hoch (Mechaniker, kürzerer Weg beim Anfordern)", "folge", [["Up", 1, _TIPP, 150]]),
         # Fahrzeugstandorte: 30 ms landen genau (13.12. live: 7, 6 und 11× Runter jeweils exakt)
-        ("autos.s_runter", "Eine Zeile runter (Fahrzeugstandorte)", "folge", [["Down", 1, _CH, 300]]),
-        ("autos.s_hoch", "Eine Zeile hoch (Fahrzeugstandorte, Listen über 10)", "folge", [["Up", 1, _CH, 300]]),
-        ("autos.vor_enter", "Nach Runter bis Enter", "wert", 1500),
+        ("autos.s_runter", "Eine Zeile runter (Fahrzeugstandorte)", "folge", [["Down", 1, _CH, 150]]),
+        ("autos.s_hoch", "Eine Zeile hoch (Fahrzeugstandorte, Listen über 10)", "folge", [["Up", 1, _CH, 150]]),
+        ("autos.vor_enter", "Nach Runter bis Enter", "wert", 300),
         ("autos.waehlen", "Garage / Auto wählen", "folge", [["Enter", 1, _CH, 0]]),
         ("autos.zurueck", "Zurück zur Garagenliste", "folge", [["BackSpace", 1, _CH, 0]]),
         ("autos.schliessen", "Menü schließen", "folge", [["BackSpace", 3, _CH, 300]]),
-        ("autos.fokus", "Nach dem Holen von GTA bis zur ersten Taste", "wert", 500),
+        ("autos.fokus", "Nach dem Holen von GTA bis zur ersten Taste", "wert", 150),
         ("autos.sys_aktivieren", "Aktivieren", "wert", 110),
         ("autos.sys_fokus", "Fokus", "wert", 110),
         ("autos.sys_takt", "Prüftakt", "wert", 60),
@@ -160,7 +163,7 @@ BEREICHE = {
         ("autos.sys_menue", "Menü", "wert", 4000),
         ("autos.sys_navi", "Navi", "wert", 1500),
         ("autos.sys_tipp", "Nachtippen", "wert", 500),
-        ("autos.sys_ruhe", "Ruhe", "wert", 700),
+        ("autos.sys_ruhe", "Ruhe", "wert", 250),
     ],
     "makros": [
         ("makro.f1", "F1 Snack-Menü", "folge", [["BackSpace", 2, 30, 30], ["BackSpace", 1, 30, 65], ["M", 1, 125, 30],

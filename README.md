@@ -85,7 +85,7 @@ text that stays readable on any background.
 
 <p align="center"><img src="docs/en-cars.png" width="760" alt="Cars page with a garage expanded"></p>
 
-- **Scan garages:** the hub walks through every garage via the interaction menu and reads all slots with
+- **Scan garages** (only outside, not in a garage, business or mansion): the hub walks through every garage via the interaction menu and reads all slots with
   Windows text recognition – empty slots, floors and special garages (office garages, nightclub, Arena Workshop,
   mansions …) included. Nothing has to be set up first.
 - **“My cars” tab:** the same cars sorted into super, sports, motorcycles … with top speed, lap time, acceleration, braking,

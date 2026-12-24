@@ -262,6 +262,50 @@ def _folge(folge: list, weiter) -> bool:
     return True
 
 
+_BILDSCHIRMTYP = re.compile(r"bildschirmtyp|screen\s*type", re.IGNORECASE)
+_EINSTELLUNGEN = re.compile(r"einstellungen|settings", re.IGNORECASE)
+_GRAFIKSEITE = re.compile(r"grafikspeicher|video memory|ausgabe-?\s*monitor|output monitor|vsync|bildwiederhol|refresh rate",
+                          re.IGNORECASE)
+
+
+def zeile_stimmt(bgra):
+    """Ist im Pausenmenü „Bildschirmtyp“ markiert (weißer Balken)? True / False / None = nicht zu erkennen
+    (kein Bild, keine Texterkennung, andere Spielsprache)."""
+    import numpy as np
+    from Lib import ocr
+    zeilen = ocr.zeilen(bgra[:, :, :3].copy()) if bgra is not None else None
+    if not zeilen:
+        return None
+    for text, x, y, b, h in zeilen:
+        if _BILDSCHIRMTYP.search(text):
+            feld = bgra[max(0, int(y)):int(y + h) + 1, max(0, int(x)):int(x + b) + 1, :3].min(axis=2)
+            return bool(feld.size) and float(np.median(feld)) > 140
+    if any(_GRAFIKSEITE.search(z[0]) for z in zeilen):
+        return None                            # richtige Seite, nur die Zeile selbst ist nicht zu lesen
+    return False if any(_EINSTELLUNGEN.search(z[0]) for z in zeilen) else None
+
+
+def _zum_bildschirmtyp(satz: str, weiter) -> bool:
+    """fenster.anfang drücken und nachsehen, ob wirklich „Bildschirmtyp“ markiert ist – sonst verstellten die
+    nächsten Tasten etwas anderes (1.2.8, seit die Folge doppelt so schnell ist). Steht der Hub woanders (langsamer
+    PC, verschluckte Taste): raus und einmal mit doppelten Pausen. False = abgebrochen oder zweimal daneben."""
+    from Lib import bild
+    folge = timings.folge("fenster.anfang", satz)
+    for langsam in (1, 2):
+        if not _folge([[n, m, h, p * langsam] for n, m, h, p in folge], weiter):
+            return False
+        for _ in range(3):                     # der Balken ist evtl. noch unterwegs
+            a = bild.fenster(winapi.gta_fenster())
+            ok = zeile_stimmt(a.bgra if a is not None else None)
+            if ok is not False:
+                return True
+            zeit.schlafen(150)
+        protokoll("GTA-Fenster: „Bildschirmtyp“ ist nicht markiert – Menü zu" + (", nochmal langsamer" if langsam == 1 else ""))
+        if not _folge(timings.folge("fenster.verwerfen", satz), weiter):
+            return False
+    return False
+
+
 def _warte_art(fertig, satz: str) -> str:
     """Nach der Leertaste: bis GTA umgestellt hat (fertig(art) wahr). -> die Art am Ende."""
     ende = zeit.jetzt() + timings.wert("fenster.sys_limit", satz)
@@ -281,8 +325,9 @@ def umstellen(richtung: str, fertig, weiter) -> str:
     Zeiten: rein = 120-FPS-Satz (startet im Vollbild mit 120), raus = 60-FPS-Satz (startet im Fenster mit 60).
     -> Art am Ende ("" = abgebrochen)."""
     satz = timings.FENSTER_SATZ[richtung]
-    folge = timings.folge("fenster.anfang", satz) + timings.folge("fenster." + richtung, satz)
-    if not _folge(folge + [["Space", 1, HALTEN, 0]], weiter):
+    if not _zum_bildschirmtyp(satz, weiter):
+        return ""
+    if not _folge(timings.folge("fenster." + richtung, satz) + [["Space", 1, HALTEN, 0]], weiter):
         return ""
     zeit.schlafen(timings.wert("fenster.warnung", satz))
     h = winapi.gta_fenster()

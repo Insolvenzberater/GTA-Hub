@@ -36,6 +36,7 @@ SICHTBAR = 10                    # so viele Einträge zeigt ein GTA-Menü auf ei
 KOPF_BIS = 0.05
 MARKIER_X = (0.36, 0.42)         # rechts in der Zeile: weiß = markierte Zeile (Text reicht selten so weit)
 TEXT_X = (0.035, 0.30)
+RAND_X = 0.032                   # Menükasten beginnt bei 0,027, der Text bei 0,036
 GRAU_AB = 110                    # markierte Zeile: graue Schrift ist mindestens ~150 hell, normale fast schwarz
 AUTOS_MAX = 300                  # Sicherung beim Durchblättern einer Garage
 
@@ -94,7 +95,13 @@ def _alle() -> dict:
 
 def laden(name: str = None) -> dict:
     """Abbild des Kontos: {"zeit": "…", "anzahl": N, "garagen": [{"nr", "name", "leer", "autos": [...]}]} oder {}."""
-    return _alle().get(konto() if name is None else name, {})
+    ab = _alle().get(konto() if name is None else name, {})
+    for g in ab.get("garagen", []):               # bis 1.2.7 gespeicherte Lesefehler („4 Hakuchou Drag“)
+        for d in [g] + list(g.get("etagen", [])):
+            for f in ("autos", "plaetze"):
+                if d.get(f):
+                    d[f] = [auto_name(x) if isinstance(x, str) else x for x in d[f]]
+    return ab
 
 
 PLAETZE = 10                     # normale Garage: 10 Stellplätze (Wunsch 13.12.)
@@ -230,7 +237,9 @@ def menue(bgra) -> dict:
     """GTA-Bild -> {"kopf", "zaehler" (i, n) | None, "zeilen" {platz: text}, "unten", "markiert", "grau"}."""
     import cv2
     H, W = bgra.shape[:2]
-    aus = bgra[0:int(H * 0.5), 0:min(W, int(H * 0.45)), :3]
+    aus = bgra[0:int(H * 0.5), 0:min(W, int(H * 0.45)), :3].copy()
+    x0 = int(RAND_X * H)                         # 1.2.8: links neben dem Menü scheint das Spiel durch – daraus las die
+    aus[:, :x0] = aus[:, x0:x0 + 1]              # Texterkennung Zeichen vor dem Namen („4 Hakuchou Drag“)
     mk = markiert(bgra)
     if mk is not None and grau(bgra, mk, True):  # 1.1.79: grau auf weiß („3 Alta St“ -> „3 st“) – Kontrast hoch
         y, r = _zeile_y(H, mk), int(ZEILE_ABST * H * 0.42)
@@ -292,6 +301,12 @@ def _sauber(t: str) -> str:
     t = re.sub(r"^[\s\-—–_|¦!.,:;'`~]+", "", t)
     t = re.sub(r"\bB[lI|]\b", "B1", t)                     # „Arenawerkstatt Bl“ = B1
     return re.sub(r"[\s\-—–_|¦]+$", "", t).strip()
+
+
+def auto_name(t: str) -> str:
+    """Autoname ohne vorangestellte Ziffer („4 Entity MT“ -> „Entity MT“): kein Fahrzeug in GTA fängt mit Ziffer +
+    Leerzeichen an (10F, 190z, 300R, 811, 8F, 9F schreiben sie zusammen). Garagen wie „3 Alta St“ schon."""
+    return re.sub(r"^\d{1,2}\s+(?=\S{2})", "", _sauber(t))
 
 
 def ist_leer_platz(t: str) -> bool:
@@ -441,7 +456,7 @@ def _zum_platz(g, m: dict, ziel: int):
 
 
 def _vor_enter(seit: float) -> None:
-    """GTA nimmt Enter erst eine Weile nach Runter an (≥ 1,5 s, wie in allen Menüs)."""
+    """Kurz warten nach Runter (24.12. gemessen: Enter kommt schon nach 50 ms an, bis 1.2.7 waren es 1,5 s)."""
     rest = timings.wert("autos.vor_enter") - (zeit.jetzt() - seit)
     if rest > 0:
         zeit.schlafen(rest)
@@ -576,7 +591,7 @@ def _liste_lesen(g, a) -> list:
     roh = autos_lesen(g, a)
     if roh is None:
         return None
-    roh = [_sauber(x) for x in roh]
+    roh = [auto_name(x) for x in roh]
     verlassen_gesehen = any(_VERLASSEN.match(x) for x in roh)
     plaetze = ["" if ist_leer_platz(x) else x for x in roh if not _VERLASSEN.match(x) and not _BOX.search(x)]
     if not _folge("autos.zurueck"):
@@ -778,7 +793,7 @@ def _scan_ablauf(g) -> None:
     _setzen(ue("Öffne Interaktionsmenü → Fahrzeugstandorte …"))
     m = standorte(g)
     if not m:
-        return _abgebrochen(ue("„Garage auswählen“ kam nicht – stimmt die Folge „Fahrzeugstandorte öffnen“ unter Debug → Autos-Skript?"))
+        return _abgebrochen(ue("Garagenliste kam nicht – das geht nur draußen: erst Garage, Unternehmen oder Villa verlassen"))
     n = m["zaehler"][1]                           # „1 / 21“ -> 21 Garagen
     ab = vorbereiten(laden(), n)
     speichern(ab)
@@ -897,7 +912,7 @@ def _anfordern(g, garage_nr: int, etage_nr: int, platz_nr: int) -> None:
         return _abgebrochen(ue("Runter in der Autoliste ging nicht"))
     seit = zeit.jetzt()
     a = _stabil(g, a) or a
-    if not gleich(_sauber(markiert_text(a)), auto):
+    if not gleich(auto_name(markiert_text(a)), auto):
         _folge("autos.schliessen")
         return _setzen(ue("An Platz {1} steht jetzt „{2}“ statt {3} – bitte neu scannen", auto_nr, markiert_text(a), auto), "warn")
     _vor_enter(seit)

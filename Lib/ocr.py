@@ -182,22 +182,23 @@ def markierung(bgra):
     x0, x1 = int(0.012 * h), int(0.20 * h)
     if x1 <= x0 or c.shape[1] < x1:
         return None
-    p = c[:, x0:x1, :3].min(axis=2).mean(axis=1)
+    # Median statt Mittelwert (24.12.): die dunkle Schrift im Balken drückte den Mittelwert knapp unter die Grenze
+    p = np.median(c[:, x0:x1, :3].min(axis=2), axis=1)
     ys = np.where(p > 140)[0]
     if len(ys) < 0.015 * h:
         return None
-    best, a, e = (0, -1), ys[0], ys[0]
+    baender, a, e = [], ys[0], ys[0]
     for y in ys[1:]:
-        if y - e <= 2:
-            e = y
-        else:
-            if e - a > best[1] - best[0]:
-                best = (a, e)
-            a = e = y
-    if e - a > best[1] - best[0]:
-        best = (a, e)
-    if best[1] - best[0] < 0.015 * h:
+        if y - e > 2:
+            baender.append((a, e))
+            a = y
+        e = y
+    baender.append((a, e))
+    # Eine Zeile ist 0,035 hoch – höhere helle Flächen sind Spielbild (Schnee am Tag, 24.12.)
+    baender = [x for x in baender if 0.015 * h <= x[1] - x[0] <= 0.05 * h]
+    if not baender:
         return None
+    best = max(baender, key=lambda x: x[1] - x[0])
     return (best[0] + best[1]) / 2 / h
 
 
