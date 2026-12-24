@@ -251,6 +251,13 @@ def _texte() -> dict:
             "laedt": ue("🎮 GTA-Einladung – lädt …"), "anhang": ue("📎 Anhang")}
 
 
+def anhang_text(n: dict) -> str:
+    """Zeile für etwas Angehängtes, das nicht als Bild im Chat steht (1.2.0, 24.12.: „Anhang“ klang zu allgemein)."""
+    return {"gif": "🎬 GIF", "sticker": "✨ Sticker", "bild": ue("🖼 Bild"), "ton": ue("🎤 Sprachnachricht"),
+            "video": ue("🎬 Video"), "datei": ue("📄 Datei"), "link": ue("🔗 Link")}.get(n.get("art", "")) \
+        or (ue("📋 Karte") if n.get("karte") else ue("🖼 Bild") if n.get("bilder") else ue("👀 In Discord ansehen"))
+
+
 EINLADUNG_ARTEN = ("beitreten", "drin", "abgelaufen", "beendet", "laedt")
 
 
@@ -1003,7 +1010,7 @@ def einladung_im_browser():
         # 1.1.28 (21.12.: Sykotiks Einladung „nicht gefunden“): Frisch geweckt füllt Discord die Karten erst nach
         # ein paar Sekunden – vorher sah die Einladung aus wie ein leerer Anhang. Unten erst warten, bis sie da sind.
         ende = zeit.jetzt() + BEITRITT_KARTEN
-        while any(z in (t["anhang"], t["laedt"]) for n in d["nachrichten"][-12:] if not n.get("bilder") and not n.get("fremd")
+        while any(z in (t["anhang"], t["laedt"]) for n in d["nachrichten"][-12:] if not n.get("bilder") and not n.get("fremd") and not n.get("art")
                   for z in n["text"]) \
                 and zeit.jetzt() < ende and not crew._abbruch:
             zeit.schlafen(BEITRITT_TAKT)
@@ -1753,6 +1760,8 @@ def _browser_hinten(h):
 
 # --- 1.1.92: Rang von Leuten mit Sonderfarbe aus dem Discord-Profil --------------------------------------------------
 PROFIL_TAKT = 12000          # ms zwischen zwei Profilen
+PROFIL_PAUSE = 3000          # ms ohne Taste und Maus = Pause im Spiel
+_profil_wartet = set()       # steht schon im Protokoll
 _profil_um = -10 ** 9
 
 
@@ -1765,11 +1774,18 @@ def profil_schritt(h, d) -> None:
             or _verlauf or _probe_halt_jetzt() or not _rang_hier() \
             or d["kanal_id"] != webkanal.kanal_id(crew.link()):
         return
-    if _ruhig[0] != h and winapi.gta_aktiv():            # könnte GTA kurz den Fokus nehmen -> erst außerhalb vom Spiel
-        return
     wer = next((a for a in (n.get("autor", "") for n in reversed(d["nachrichten"][-15:]) if not n.get("folge"))
                 if a and farbe(a) and not farb_rang(a) and profilrang.faellig(a)), "")
-    if not wer or not _probe.acquire(blocking=False):
+    if not wer:
+        return
+    # Die ersten Klicks könnten GTA ganz kurz den Fokus nehmen. 1.1.106 (24.12.: Rang fehlte beim Bruder, der durchspielt):
+    # nicht mehr „erst außerhalb vom Spiel“, sondern in einer Pause – 3 s keine Taste und keine Maus.
+    if _ruhig[0] != h and winapi.gta_aktiv() and (winapi.vollbild_exklusiv() or winapi.leerlauf_ms() < PROFIL_PAUSE):
+        if wer not in _profil_wartet:
+            _profil_wartet.add(wer)
+            protokoll(f"Ränge: {wer} hat eine Sonderfarbe – Profil wird in der nächsten Spielpause gelesen")
+        return
+    if not _probe.acquire(blocking=False):
         return
     neu = False
     try:
@@ -1781,6 +1797,10 @@ def profil_schritt(h, d) -> None:
         if not rollen:
             if not _probe_halt():
                 profilrang.fehlversuch(wer, rollen is not None)
+                if (wer, rollen is None) not in _profil_wartet:
+                    _profil_wartet.add((wer, rollen is None))
+                    protokoll(f"Ränge: {wer} – " + ("Name gerade nicht frei anklickbar" if rollen is None else
+                                                    "Profil blieb zu oder zeigt keine Rollen") + ", später nochmal")
             return
         rg = raenge.aus_rollen(rollen)
         neu = profilrang.merken(wer, rg)

@@ -1,0 +1,144 @@
+"""Fahrzeugwerte und Klassen für „Autos → Klassen“ (Wunsch 24.12.): ordnet die eingelesenen Autos den Messwerten aus
+Lib/fahrzeuge.json zu (gebaut von Lib/fahrzeuge_bauen.py; Werte von Broughy1322 und metoxys)."""
+import difflib
+import json
+import os
+import re
+import unicodedata
+
+from Lib import sprache
+from Lib.sprache import ue
+
+DATEI = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "Lib", "fahrzeuge.json")
+MEILE = 1.609344
+# Klassen in Anzeige-Reihenfolge, wie GTA sie auf Deutsch nennt
+KLASSEN = {"Supers": "Supersportwagen", "Sports": "Sportwagen", "Sports Classics": "Klassische Sportwagen",
+           "Muscle": "Muscle-Cars", "Motorcycles": "Motorräder", "Off-Road": "Geländewagen", "SUVs": "SUVs",
+           "Sedans": "Limousinen", "Coupes": "Coupés", "Compacts": "Kompaktwagen", "Drift": "Drift",
+           "Open Wheel": "Formelwagen", "Vans": "Vans", "Emergency": "Einsatzfahrzeuge", "Military": "Militär",
+           "Commercial": "Lastwagen", "Industrial": "Industrie", "Utility": "Nutzfahrzeuge", "Service": "Service",
+           "Cycles": "Fahrräder", "": "Nicht erkannt"}
+# Kennung: (Spalte, groß = gut)
+WERTE = {"v": ("Tempo", True), "r": ("Runde", False), "b": ("0–60 mph", False), "w": ("Bremsweg", False),
+         "g": ("Kurvengrip", True), "hv": ("Mit HSW", True), "s": ("Sitze", True), "p": ("Preis", True)}
+# GTA nennt es in der Garage anders als in den Spieldateien
+ANDERS = {"monstertruck": "The Liberator"}
+_autos = _namen = None
+
+
+def schluessel(name: str) -> str:
+    """Vergleichsform. Die Texterkennung verwechselt 0/O und 1/I/l („GPI“, „IOF Widebody“, „Cyclone 11“)."""
+    t = unicodedata.normalize("NFKD", (name or "").lower()).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]", "", t).translate(str.maketrans("ilo", "110"))
+
+
+def alle() -> list:
+    global _autos, _namen
+    if _autos is None:
+        try:
+            with open(DATEI, encoding="utf-8") as f:
+                _autos = json.load(f)["autos"]
+        except (OSError, ValueError, KeyError):
+            _autos = []
+        _namen = {}
+        for stufe in ("n", "d", "a"):                    # eigener Name vor deutschem vor Nebennamen
+            for e in _autos:
+                for n in ([e[stufe]] if stufe != "a" else e.get("a", [])) if stufe in e else []:
+                    _namen.setdefault(schluessel(n), []).append(e)
+    return _autos
+
+
+def finde(name: str):
+    """Eingelesener Name -> Eintrag oder None (lieber keiner als der falsche)."""
+    alle()
+    k = schluessel(ANDERS.get(schluessel(name).translate(str.maketrans("10", "lo")), "") or ANDERS.get((name or "").strip().lower(), name))
+    treffer = _namen.get(k)
+    if not treffer and len(k) >= 7:                      # ein Buchstabe falsch gelesen – nur, wenn es eindeutig ist
+        nah = difflib.get_close_matches(k, _namen, n=2, cutoff=0.92)
+        if len(nah) == 1 or nah and _namen[nah[0]][0] is _namen[nah[1]][0]:
+            treffer = _namen[nah[0]]
+    if not treffer:
+        return None
+    # „Remus“ gibt es auch als Drift-Umbau mit gleichem Namen – das normale Auto nehmen
+    return next((e for e in treffer if e["k"] != "Drift"), treffer[0])
+
+
+def name(e: dict) -> str:
+    return e.get("d") or e["n"] if sprache.aktiv != "en" else e["n"]
+
+
+def klasse(k: str) -> str:
+    return ue(KLASSEN.get(k, k)) if sprache.aktiv != "en" or not k else {"Supers": "Super"}.get(k, k)
+
+
+def text(e, wert: str) -> str:
+    """Wert schön geschrieben („223 km/h“, „0:58,8“, „3.090.000 $“) – „–“, wenn niemand ihn gemessen hat."""
+    x = (e or {}).get(wert)
+    if x is None:
+        return "–"
+    de = sprache.aktiv != "en"
+    if wert in ("v", "hv"):
+        return f"{x:.0f} km/h" if de else f"{x / MEILE:.0f} mph"
+    if wert == "r":
+        t = f"{int(x // 60)}:{x % 60:04.1f}"
+    elif wert == "b":
+        t = f"{x:.1f} s"
+    elif wert == "w":
+        t = f"{x:.1f} m"
+    elif wert == "g":
+        t = f"{x:.2f} g"
+    elif wert == "p":
+        return f"{x:,} $".replace(",", ".") if de else f"${x:,}"
+    else:
+        return str(x)
+    return t.replace(".", ",") if de else t
+
+
+def meine(ab: dict) -> list:
+    """Eingelesene Autos -> [{"e": Eintrag oder None, "name", "orte": [((Garage, Etage, Platz), Text)]}], jedes
+    Modell einmal."""
+    erg = {}
+    for g in ab.get("garagen", []):
+        ort = g.get("name") or ue("Garage {1}", g["nr"])
+        etagen = g.get("etagen") or []
+        for enr, e in (enumerate(etagen, start=1) if etagen else [(0, g)]):
+            for i, a in enumerate(e.get("plaetze") or e.get("autos") or [], start=1):
+                if not a:
+                    continue
+                f = finde(a)
+                x = erg.setdefault(a if f is None or f.get("a") else f["n"], {"e": f, "name": a, "orte": []})
+                wo = f"{ort} · {e.get('name') or ue('Etage {1}', enr)}" if enr else ort
+                x["orte"].append(((g["nr"], enr, i), f"{wo} · {ue('Platz {1}', i)}"))
+    return list(erg.values())
+
+
+def zeilen(ab: dict, nur_meine: bool, k=None) -> list:
+    """Zeilen der Übersicht: [{"e", "name", "orte"}]; k = Klasse oder None für alle."""
+    m = meine(ab)
+    if not nur_meine:
+        # je Eintrag alle Fassungen, die man hat (Arena-Autos gibt es in drei)
+        da = {}
+        for x in m:
+            if x["e"]:
+                da.setdefault(x["e"]["n"], []).extend(x["orte"])
+        m = [{"e": e, "name": name(e), "orte": da.get(e["n"], [])} for e in alle()] + [x for x in m if not x["e"]]
+    return [x for x in m if k is None or (x["e"]["k"] if x["e"] else "") == k]
+
+
+def zaehlen(ab: dict, nur_meine: bool) -> list:
+    """[(Klasse, Anzahl)] in Anzeige-Reihenfolge, nur belegte. Meine: jedes Auto zählt (drei Vigilante = 3)."""
+    n = {}
+    for x in zeilen(ab, nur_meine):
+        k = x["e"]["k"] if x["e"] else ""
+        n[k] = n.get(k, 0) + (len(x["orte"]) if nur_meine else 1)
+    return [(k, n[k]) for k in KLASSEN if k in n]
+
+
+def sortiert(z: list, wert: str, umgekehrt: bool = False) -> list:
+    """Bestes zuerst (umgekehrt: schlechtestes); ohne Messwert immer ganz unten. wert „n“ = nach Name."""
+    nach = lambda x: x["name"].lower()
+    if wert == "n":
+        return sorted(z, key=nach, reverse=umgekehrt)
+    mit = sorted((x for x in z if x["e"] and x["e"].get(wert) is not None), key=nach)
+    mit.sort(key=lambda x: x["e"][wert], reverse=WERTE[wert][1] != umgekehrt)
+    return mit + sorted((x for x in z if x not in mit), key=nach)

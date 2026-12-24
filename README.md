@@ -88,6 +88,11 @@ text that stays readable on any background.
 - **Scan garages:** the hub walks through every garage via the interaction menu and reads all slots with
   Windows text recognition – empty slots, floors and special garages (office garages, nightclub, Arena Workshop,
   mansions …) included. Nothing has to be set up first.
+- **By class:** the same cars sorted into super, sports, motorcycles … with top speed, lap time, acceleration, braking,
+  cornering and price. Click a column to put the best on top; “All” also shows the ones you don't own yet.
+
+<p align="center"><img src="docs/en-classes.png" width="760" alt="Cars by class with top speeds"></p>
+
 - **Request:** pick a car and double-click – the hub calls the mechanic on the phone, goes to the right garage
   and orders exactly that car. It checks first that garage and car really match.
 
@@ -331,6 +336,9 @@ This project is not affiliated with Rockstar Games or Take-Two Interactive.
 
 - [ViGEmBus](https://github.com/nefarius/ViGEmBus) (BSD-3-Clause) and
   [ViGEmClient](https://github.com/nefarius/ViGEmClient) (MIT) by Nefarius Software Solutions e.U. – virtual controller
+- Vehicle data: [Broughy1322](https://docs.google.com/spreadsheets/d/1nQND3ikiLzS3Ij9kuV-rVkRtoYetb79c52JWyafb4m4) (top speeds, lap times, prices) and
+  [metoxys](https://docs.google.com/spreadsheets/d/1Mz0V4opO54dNoOO3aCPI5kI_PqfOfSyauNhtH-aNIeA) (acceleration, braking, cornering);
+  German names from [gta-v-data-dumps](https://github.com/DurtyFree/gta-v-data-dumps)
 - FindText by FeiYue (AutoHotkey forum) – image search, reproduced in Python
 - [PySide6](https://doc.qt.io/qtforpython-6/), [OpenCV](https://opencv.org/), [NumPy](https://numpy.org/),
   [psutil](https://github.com/giampaolo/psutil), [pycaw](https://github.com/AndreMiras/pycaw),

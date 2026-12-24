@@ -622,6 +622,7 @@ def nachricht(li: Knoten, knopf_arten: dict, texte: dict, vorher: str = "") -> d
         wer = next((k.name for k in antwort_k.alle() if k.typ == T_KNOPF and k.name.startswith("@")), "")
         was = antwort_k.finde("message-content-")
         antwort = (wer + " " + (BEARBEITET.sub("", _text(was)) if was else "")).strip()
+        antwort = ANTWORT_ANHANG.sub("🖼 …", antwort)     # „Klicken, um Anhang anzusehen“
     autor_k = li.finde("message-username-")
     autor = ""
     if autor_k:
@@ -678,15 +679,21 @@ def nachricht(li: Knoten, knopf_arten: dict, texte: dict, vorher: str = "") -> d
     if bearbeitet:
         erg["bearbeitet"] = True
     if zubehoer:                                 # Wunsch 20.12.: angehängte Bilder (Foto davon zeigt das Overlay)
-        n_bild = sum(1 for k in zubehoer.alle() if k.typ == T_BILD and k.name in BILD_NAMEN) + _gifs(zubehoer)
+        n_bild = sum(1 for k in zubehoer.alle() if k.typ == T_BILD and k.name in BILD_NAMEN)
+        art = "link" if not zubehoer_einladung else anhang_art(zubehoer)
+        if art == "gif" and texte["anhang"] not in text and not n_bild:
+            text.append(texte["anhang"])         # Text und GIF: das GIF nicht verschweigen
+        if texte["anhang"] in text and art:
+            erg["art"] = art
         if n_bild:
             erg["bilder"] = n_bild
         # 1.1.55 (Wunsch 21.12.): Karte eines Bots ohne eigenen Text (z. B. „✅ 2 commendations sent“) – statt
         # „📎 Anhang“ die ganze Karte abfotografieren und als Bild zeigen. Nur mit Inhalt (≥ 2 Texte), nie bei einer
         # GTA-Einladung (die hat oben schon ihre Zeile bekommen) – so wird keine halb geladene Karte zum Bild.
-        elif text == [texte["anhang"]] and sum(1 for k in zubehoer.alle() if k.typ == T_TEXT and k.name) >= 2:
+        elif text == [texte["anhang"]] and erg.get("art") in (None, "link") \
+                and sum(1 for k in zubehoer.alle() if k.typ == T_TEXT and k.name) >= 2:
             erg["bilder"], erg["karte"] = 1, True
-        elif text == [texte["anhang"]] and zubehoer_einladung:
+        elif text == [texte["anhang"]] and zubehoer_einladung and not erg.get("art"):
             erg["leer"] = True                   # 1.1.105: Discord hat (noch) nicht gesagt, was angehängt ist
     # 1.1.81: Bot-Aushänge erkennen (botfilter entscheidet, was der Chat davon nicht zeigt)
     if zubehoer or inhalt:
@@ -705,12 +712,34 @@ BILD_NAMEN = {"Bild", "Image", "Afbeelding", "Imagen", "Immagine"}
 GIF_NAME = "GIF"                             # heißt in jeder Sprache so
 
 
-def _gifs(k: Knoten) -> int:
-    """1.1.105 (24.12.: GIF blieb „📎 Anhang“): GIFs aus Discords Auswahl sind ein kleines Video – kein „Bild“,
-    sondern ein Knopf „GIF“ mit einer Gruppe „GIF“ darin. Verschachtelte zählen einmal."""
-    if k.name == GIF_NAME and k.typ in (T_KNOPF, T_GRUPPE):
-        return 1
-    return sum(_gifs(c) for c in k.kinder)
+VIDEO = re.compile(r"\.(mp4|mov|webm|mkv|avi)\b|\bvideo", re.IGNORECASE)
+TON = re.compile(r"\.(mp3|ogg|wav|m4a|flac)\b|sprachnachricht|voice message", re.IGNORECASE)
+DATEIGROESSE = re.compile(r"^\s*\d+([.,]\d+)?\s*(bytes?|[KMG]i?B)\s*$", re.IGNORECASE)
+STICKER = re.compile(r"^\s*sticker\b", re.IGNORECASE)
+ANTWORT_ANHANG = re.compile(r"\b(klick|click)\w*\b.*\b(anhang|anhänge|attachments?)\b.*", re.IGNORECASE)
+
+
+def _ist_gif(k: Knoten) -> bool:
+    """GIFs aus Discords Auswahl sind ein kleines Video – kein „Bild“, sondern ein Knopf „GIF“ mit einer Gruppe „GIF“
+    darin. 1.2.0 (Wunsch 24.12.): kein Foto mehr davon – ein Standbild sieht nur komisch aus."""
+    return any(x.name == GIF_NAME and x.typ in (T_KNOPF, T_GRUPPE) for x in k.alle())
+
+
+def anhang_art(zubehoer: Knoten) -> str:
+    """Was hängt an der Nachricht? gif / sticker / bild / ton / video / datei – „“ = nicht zu erkennen."""
+    if _ist_gif(zubehoer):
+        return "gif"
+    alle = [k for k in zubehoer.alle() if k.name]
+    if any(STICKER.search(k.name) for k in alle if k.typ in (T_BILD, T_KNOPF, T_GRUPPE)):
+        return "sticker"
+    if any(k.typ == T_BILD and k.name in BILD_NAMEN for k in alle):
+        return "bild"
+    # nur Beschriftungen von Bedienteilen und Dateinamen, keine Sätze aus einer Karte
+    kurz = [k.name for k in alle if len(k.name) < 80]
+    for art, muster in (("ton", TON), ("video", VIDEO), ("datei", DATEIGROESSE)):
+        if any(muster.search(n) for n in kurz):
+            return art
+    return ""
 
 
 def _rand_weg(bgra, rand: int = 6):
@@ -1001,8 +1030,7 @@ class Leser:
         cr = uia.CreateCacheRequest()
         for p in (KLASSE, 30001):
             cr.AddProperty(p)
-        bilder = el.FindAllBuildCache(4, uia.CreateOrCondition(uia.CreatePropertyCondition(TYP, T_BILD),
-                                                               uia.CreatePropertyCondition(NAME, GIF_NAME)), cr)
+        bilder = el.FindAllBuildCache(4, uia.CreatePropertyCondition(TYP, T_BILD), cr)
         kand = []
         for i in range(bilder.Length if bilder else 0):
             e = bilder.GetElement(i)

@@ -18,7 +18,7 @@ from PySide6.QtGui import QAction, QBrush, QColor, QConicalGradient, QFontMetric
 from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QFrame, QInputDialog, QLabel, QLineEdit, QMenu, QProgressBar, QStyledItemDelegate,
                                QStyleOptionViewItem, QSystemTrayIcon, QTextBrowser, QWidget)
 
-from Module import (antisave, arenagrind, arenawar, autos, bot, cashflow, crew, gtaeinstellungen, gtafenster, gtastart, gtaton, kanal, karte,
+from Module import (antisave, arenagrind, arenawar, autos, bot, cashflow, crew, fahrzeuge, gtaeinstellungen, gtafenster, gtastart, gtaton, kanal, karte,
                     konten, makros, nacht, webkanal)
 from . import changelog, gta, ini, klang, pfade, sicherung, signale, sprache, timings, update, winapi, zeit
 from .version import VERSION
@@ -1280,6 +1280,29 @@ class TippFilter(QObject):
         return False
 
 
+class WertBalken(QStyledItemDelegate):
+    """Autos → Klassen: hinter dem sortierten Wert ein dezenter Balken, je länger, desto besser."""
+    ROLLE = int(Qt.ItemDataRole.UserRole) + 7
+
+    def paint(self, p, o, index) -> None:
+        a = index.data(self.ROLLE)
+        if a:
+            p.save()
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            r = QRectF(o.rect).adjusted(1, 3, -6, -3)
+            r.setWidth(max(4.0, r.width() * a))
+            g = QLinearGradient(r.left(), 0, r.right(), 0)
+            for pos, f, d in ((0, A.H1, 35), (1, A.H2, 125)):
+                c = QColor("#" + f)
+                c.setAlpha(d)
+                g.setColorAt(pos, c)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QBrush(g))
+            p.drawRoundedRect(r, 4, 4)
+            p.restore()
+        super().paint(p, o, index)
+
+
 class HubFenster(QWidget):
     def __init__(self, hub: "Hub", seite: str = "", es_tab: str = "start"):
         super().__init__(None, Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint
@@ -2162,8 +2185,8 @@ class HubFenster(QWidget):
         # beim Scannen werden nur die Felder gefüllt
         lw = int(GW * 0.56)
         rx, rw = CX + lw + GAP, GW - lw - GAP
-        s.label(CX, y, lw, ue("GARAGEN"))
-        s.label(rx, y, rw, ue("SPEZIALGARAGEN"))
+        lg = s.label(CX, y, lw, ue("GARAGEN"))
+        ls = s.label(rx, y, rw, ue("SPEZIALGARAGEN"))
         ly = y + 18
         lh = HOEHE - je(48, 62) - ly
         self.au_baum = Liste(s, CX - s.OX, ly, lw, lh, [ue("Garage / Platz"), ue("Belegt"), ue("Gescannt")],
@@ -2178,6 +2201,156 @@ class HubFenster(QWidget):
         self.au_spez.itemSelectionChanged.connect(lambda: self.au_auswahl(self.au_spez, self.au_baum))
         self.au_baum_stand = self.au_bau = None
         self.au_felder = {}
+        self._autos_klassen(s, y, ly, lh, (lg, ls, self.au_baum, self.au_spez))
+
+    # --- 1.1.106 (Wunsch 24.12.): dieselben Autos nach Fahrzeugklasse statt nach Garage, mit Werten zum Sortieren
+    def _autos_klassen(self, s, y, ly, lh, garagen_teile) -> None:
+        bw, bh = je(84, 110), je(28, 32)
+        by = je(84, 118, 126)
+        self.au_ansicht = {}
+        for i, (k, name) in enumerate((("garagen", ue("Garagen")), ("klassen", ue("Klassen")))):
+            kn = self.au_ansicht[k] = s.knopf(CX + GW - (2 - i) * bw - (1 - i) * 6, by, bw, name, F.BG2, F.GEDIMMT, bh, je(9, 10))
+            kn.geklickt.connect(lambda _=None, k=k: self.au_ansicht_setzen(k))
+        kw = je(178, 232)
+        tx, tw = CX + kw + GAP, GW - kw - GAP
+        l1 = s.label(CX, y, kw, ue("KLASSEN"))
+        self.au_titel = s.label(tx, y, tw - je(150, 330), "")
+        quelle = s.text(tx + tw - je(148, 328), y, je(148, 328), None, je(ue("voll getunt gemessen"),
+                        ue("Voll getunt gemessen von Broughy1322 und metoxys")), groesse=8, fg=F.LEISE, ausrichtung="rechts")
+        hb = (kw - 6) // 2
+        self.au_wer = {}
+        for i, (k, name) in enumerate(((True, ue("Meine")), (False, ue("Alle")))):
+            kn = self.au_wer[k] = s.knopf(CX + i * (hb + 6), ly, hb, name, F.BG2, F.GEDIMMT, bh, je(9, 10))
+            kn.geklickt.connect(lambda _=None, k=k: self.au_wer_setzen(k))
+        oben = ly + bh + 8
+        self.au_klassen = Liste(s, CX - s.OX, oben, kw, lh - bh - 8, ["", ""], [kw - je(44, 56), je(32, 40)])
+        self.au_klassen.setHeaderHidden(True)
+        self.au_spalten = je(["n", "v", "r", "b", "p"], ["n", "v", "r", "b", "w", "g", "hv", "s", "p", "ort"])
+        rest = tw - 16
+        breiten = dict(v=je(86, 112), r=je(62, 78), b=je(74, 84), w=80, g=88, hv=90, s=54, p=je(94, 104))
+        frei = rest - sum(breiten.get(k, 0) for k in self.au_spalten)
+        breiten["n"] = frei if GROESSE == "klein" else int(frei * 0.5)
+        breiten["ort"] = frei - breiten["n"]
+        self.au_tabelle = Liste(s, tx - s.OX, ly, tw, lh, [""] * len(self.au_spalten), [breiten[k] for k in self.au_spalten])
+        self.au_tabelle.setItemDelegate(WertBalken(self.au_tabelle))
+        for b in (self.au_klassen, self.au_tabelle):
+            b.setFont(schrift(je(9, 10)))
+            b.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        kopf = self.au_tabelle.header()
+        kopf.setSectionsClickable(True)
+        kopf.setCursor(Qt.CursorShape.PointingHandCursor)
+        kopf.sectionClicked.connect(self.au_sortieren)
+        self.au_klassen.itemSelectionChanged.connect(self._au_klasse_gewaehlt)
+        self.au_tabelle.itemSelectionChanged.connect(self.aktualisieren)
+        self.au_tabelle.itemDoubleClicked.connect(lambda *_: self.autos_anfordern_klick())
+        self.au_teile = {"garagen": garagen_teile,
+                         "klassen": (l1, self.au_titel, quelle, self.au_klassen, self.au_tabelle, *self.au_wer.values())}
+        self.au_sort, self.au_sort_um, self.au_klasse = "v", False, None
+        self.au_nur_meine = ini.lesen(sprache.INI, "Autos", "KlassenAlle", "0") != "1"
+        self.au_klassen_stand = None
+        self.au_sicht = ""
+        self.au_ansicht_setzen("klassen" if ini.lesen(sprache.INI, "Autos", "Ansicht", "") == "klassen" else "garagen", merken=False)
+
+    def au_ansicht_setzen(self, k: str, merken: bool = True) -> None:
+        if k == self.au_sicht:
+            return
+        self.au_sicht = k
+        for name, teile in self.au_teile.items():
+            for w in teile:
+                w.setVisible(name == k)
+        for name, kn in self.au_ansicht.items():
+            kn.farbe(F.WEISS if name == k else F.GEDIMMT, F.BTN_BLAU if name == k else F.BG2)
+        if merken:
+            ini.schreiben(sprache.INI, "Autos", "Ansicht", k)
+            self.aktualisieren()
+
+    def au_wer_setzen(self, nur_meine: bool) -> None:
+        self.au_nur_meine = nur_meine
+        ini.schreiben(sprache.INI, "Autos", "KlassenAlle", "0" if nur_meine else "1")
+        self.aktualisieren()
+
+    def au_sortieren(self, spalte: int) -> None:
+        """Klick auf den Spaltenkopf: Bestes zuerst, nochmal = umgekehrt."""
+        k = self.au_spalten[spalte]
+        if k == "ort":
+            return
+        self.au_sort, self.au_sort_um = k, k == self.au_sort and not self.au_sort_um
+        self.aktualisieren()
+
+    def _au_klasse_gewaehlt(self) -> None:
+        it = self.au_klassen.currentItem()
+        if it and it.isSelected():
+            self.au_klasse = it.data(0, Qt.ItemDataRole.UserRole)
+            self.aktualisieren()
+
+    def au_klassen_fuellen(self) -> None:
+        """Klassen links, Autos rechts – neu nur, wenn sich Autos, Klasse oder Sortierung geändert haben."""
+        ab = autos.laden()
+        stand = (autos.konto(), ab.get("zeit"), tuple(g.get("gescannt") for g in ab.get("garagen", [])),
+                 self.au_nur_meine, self.au_klasse, self.au_sort, self.au_sort_um)
+        if stand == self.au_klassen_stand:
+            return
+        from PySide6.QtWidgets import QTreeWidgetItem
+        neu = self.au_klassen_stand is None or stand[:4] != self.au_klassen_stand[:4]
+        for k, kn in self.au_wer.items():
+            kn.farbe(F.WEISS if k == self.au_nur_meine else F.GEDIMMT, F.BTN_BLAU if k == self.au_nur_meine else F.BG2)
+        rolle, wert = Qt.ItemDataRole.UserRole, WertBalken.ROLLE
+        rechts = int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        grau, gruen, hell = (QBrush(QColor("#" + c)) for c in (F.GEDIMMT, F.GRUEN, F.TEXT))
+        if neu:
+            zahl = fahrzeuge.zaehlen(ab, self.au_nur_meine)
+            if self.au_klasse not in [k for k, _ in zahl]:
+                self.au_klasse = None
+            self.au_klassen.blockSignals(True)
+            self.au_klassen.clear()
+            for k, n in [(None, sum(n for _, n in zahl))] + zahl:
+                it = QTreeWidgetItem([ue("Alle Klassen") if k is None else fahrzeuge.klasse(k), str(n)])
+                it.setData(0, rolle, k)
+                it.setTextAlignment(1, rechts)
+                it.setForeground(1, grau)
+                self.au_klassen.addTopLevelItem(it)
+                if k == self.au_klasse:
+                    self.au_klassen.setCurrentItem(it)
+            self.au_klassen.blockSignals(False)
+        self.au_klassen_stand = stand[:4] + (self.au_klasse,) + stand[5:]
+        gewaehlt = self.au_tabelle.currentItem()
+        gewaehlt = gewaehlt.text(0) if gewaehlt and gewaehlt.isSelected() else None
+        koepfe = {"n": ue("Auto"), "ort": ue("Steht in"), **{k: ue(v[0]) for k, v in fahrzeuge.WERTE.items()}}
+        self.au_tabelle.setHeaderLabels([koepfe[k] + ("" if k != self.au_sort else "  ▲" if self.au_sort_um else "  ▼")
+                                         for k in self.au_spalten])
+        zeilen = fahrzeuge.sortiert(fahrzeuge.zeilen(ab, self.au_nur_meine, self.au_klasse), self.au_sort, self.au_sort_um)
+        werte = [z["e"][self.au_sort] for z in zeilen if z["e"] and self.au_sort in fahrzeuge.WERTE and self.au_sort in z["e"]]
+        lo, hi = (min(werte), max(werte)) if werte else (0, 0)
+        self.au_tabelle.blockSignals(True)
+        self.au_tabelle.setUpdatesEnabled(False)
+        self.au_tabelle.clear()
+        items, wahl = [], None
+        for z in zeilen:
+            e, orte = z["e"], z["orte"]
+            it = QTreeWidgetItem([{"n": z["name"] + (f"  ×{len(orte)}" if len(orte) > 1 else ""),
+                                   "ort": orte[0][1] if orte else ""}.get(
+                                       k) if k in ("n", "ort") else fahrzeuge.text(e, k) for k in self.au_spalten])
+            it.setData(0, rolle, orte[0][0] if orte else None)
+            tipp = "\n".join([" · ".join(x for x in ((e or {}).get("h"), fahrzeuge.klasse(e["k"] if e else "")) if x)] + [o[1] for o in orte])
+            for i, k in enumerate(self.au_spalten):
+                it.setToolTip(i, tipp)
+                it.setForeground(i, (hell if self.au_nur_meine else gruen if orte else hell) if k == "n" else
+                                 hell if k == self.au_sort and it.text(i) != "–" else grau)
+                if k == self.au_sort and e and k in e and k in fahrzeuge.WERTE:
+                    a = (e[k] - lo) / (hi - lo) if hi > lo else 1.0
+                    it.setData(i, wert, 0.12 + 0.88 * (a if fahrzeuge.WERTE[k][1] else 1 - a))
+            if gewaehlt is not None and it.text(0) == gewaehlt:
+                wahl = it
+            items.append(it)
+        self.au_tabelle.addTopLevelItems(items)
+        if wahl:
+            self.au_tabelle.setCurrentItem(wahl)
+        else:
+            self.au_tabelle.scrollToTop()
+        self.au_tabelle.setUpdatesEnabled(True)
+        self.au_tabelle.blockSignals(False)
+        name = ue("Alle Klassen") if self.au_klasse is None else fahrzeuge.klasse(self.au_klasse)
+        self.au_titel.setzen(name.upper() if zeilen else ue("Noch keine Autos – erst „Garagen scannen“"))
 
     def au_auswahl(self, von, anderer) -> None:
         """Nur in einer der beiden Listen ist etwas gewählt."""
@@ -2307,6 +2480,10 @@ class HubFenster(QWidget):
         self.au_stand.setzen(ue("{1} Garagen · {2} gescannt", n, fertig) if n else ue("noch nicht gescannt"))
 
     def au_gewaehlt(self):
+        if self.au_sicht == "klassen":
+            it = self.au_tabelle.currentItem()
+            d = it.data(0, Qt.ItemDataRole.UserRole) if it and it.isSelected() else None
+            return tuple(d) if d else None
         for baum in (self.au_baum, self.au_spez):
             it = baum.currentItem()
             d = it.data(0, Qt.ItemDataRole.UserRole) if it and it.isSelected() else None
@@ -2315,7 +2492,10 @@ class HubFenster(QWidget):
         return None
 
     def _akt_autos(self) -> None:
-        self.au_baum_fuellen()
+        if self.au_sicht == "klassen":
+            self.au_klassen_fuellen()
+        else:
+            self.au_baum_fuellen()
         self.au_hoch.setzen(str(autos.hoch()))
         frei = not autos.laeuft
         for k in (self.au_minus, self.au_plus):
@@ -2369,7 +2549,9 @@ class HubFenster(QWidget):
         g = self.au_gewaehlt()
         if autos.laeuft or g is None:
             if g is None and not autos.laeuft:
-                self.hub.info(ue("Erst ein Auto im Baum wählen"), 2500)
+                it = self.au_tabelle.currentItem() if self.au_sicht == "klassen" else None
+                self.hub.info(ue("Das Auto steht in keiner deiner Garagen") if it and it.isSelected() else
+                              ue("Erst ein Auto in der Liste wählen"), 2500)
             return
         if self._autos_skript_laeuft():
             return

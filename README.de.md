@@ -90,6 +90,12 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 - **Garagen scannen:** der Hub geht über das Interaktionsmenü durch jede Garage und liest alle Stellplätze mit
   der Windows-Texterkennung ein – auch leere Plätze, Etagen und Spezialgaragen (Firmengaragen, Nachtclub,
   Arenawerkstatt, Villen …). Vorher muss nichts angelegt werden.
+- **Nach Klassen:** dieselben Autos nach Supersportwagen, Sportwagen, Motorrädern … sortiert, mit Höchstgeschwindigkeit,
+  Rundenzeit, Beschleunigung, Bremsweg, Kurvengrip und Preis. Ein Klick auf die Spalte bringt das Beste nach oben,
+  „Alle“ zeigt auch die, die du noch nicht hast.
+
+<p align="center"><img src="docs/de-klassen.png" width="760" alt="Autos nach Klassen mit Höchstgeschwindigkeit"></p>
+
 - **Anfordern:** Auto wählen, Doppelklick – der Hub ruft über das Handy den Mechaniker an, geht zur richtigen
   Garage und bestellt genau dieses Auto. Vorher prüft er, dass wirklich Garage und Auto stimmen.
 
@@ -336,6 +342,9 @@ Dieses Projekt hat nichts mit Rockstar Games oder Take-Two Interactive zu tun.
 
 - [ViGEmBus](https://github.com/nefarius/ViGEmBus) (BSD-3-Clause) und
   [ViGEmClient](https://github.com/nefarius/ViGEmClient) (MIT) von Nefarius Software Solutions e.U. – virtueller Controller
+- Fahrzeugwerte: [Broughy1322](https://docs.google.com/spreadsheets/d/1nQND3ikiLzS3Ij9kuV-rVkRtoYetb79c52JWyafb4m4) (Höchstgeschwindigkeit, Rundenzeiten, Preise) und
+  [metoxys](https://docs.google.com/spreadsheets/d/1Mz0V4opO54dNoOO3aCPI5kI_PqfOfSyauNhtH-aNIeA) (Beschleunigung, Bremsweg, Kurvengrip);
+  deutsche Namen aus [gta-v-data-dumps](https://github.com/DurtyFree/gta-v-data-dumps)
 - FindText von FeiYue (AutoHotkey-Forum) – Bilderkennung, in Python nachgebaut
 - [PySide6](https://doc.qt.io/qtforpython-6/), [OpenCV](https://opencv.org/), [NumPy](https://numpy.org/),
   [psutil](https://github.com/giampaolo/psutil), [pycaw](https://github.com/AndreMiras/pycaw),

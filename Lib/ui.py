@@ -132,6 +132,7 @@ QScrollBar::handle:vertical {{ background: #{F.BTN_NORM}; min-height: 24px; bord
 QScrollBar:horizontal {{ background: #{F.BG2}; height: 12px; margin: 0; }}
 QScrollBar::handle:horizontal {{ background: #{F.BTN_NORM}; min-width: 24px; border-radius: 4px; margin: 2px; }}
 QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; }}
+QScrollBar::add-page, QScrollBar::sub-page {{ background: none; }}
 QMenu {{ background: #{F.BG2}; color: #{F.TEXT}; border: 1px solid #{F.BTN_NORM}; padding: 4px; }}
 QMenu::item {{ padding: 5px 24px 5px 14px; }}
 QMenu::item:selected {{ background: #{F.AKTIV}; }}
