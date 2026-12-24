@@ -11,6 +11,7 @@ Hub Discord wie du – seit 19.12. nur noch unsichtbar:
 3. Danach bestätigt er die Beitrittsfrage in GTA. Findet er keinen Knopf, klickt er nichts.
 """
 import os
+import random
 import re
 import threading
 import time
@@ -312,7 +313,19 @@ _ergebnis = None                # (ok, titel, text) des letzten Beitreten-Laufs
 # 1.1.36 (Wunsch 21.12.): Keine Einladung im Kanal -> anbieten, im Chat höflich nach einer zu fragen – die Mods sind
 # fast immer da und posten dann meist eine. In GTA: F10 nochmal = fragen. Per Knopf im Hub: Ja/Nein-Frage.
 # Englisch, weil der Server international ist. Höchstens alle FRAGE_PAUSE, damit es nie nach Spam aussieht.
-FRAGE_TEXT = "Can someone post an invite to the current session please?"   # 1.1.44: ohne „Hi“, klar gefragt
+# 1.2.4 (Wunsch 24.12.): zehn Fassungen, damit es nicht jedes Mal gleich klingt. FRAGE_TEXT ist immer die, die gerade
+# angeboten, gezeigt und gesendet wird – neu gewählt wird nur in frage_waehlen(), bevor der Hub das Fragen anbietet.
+FRAGEN = ("Can someone post an invite to the current session please?",
+          "Could anyone drop an invite please?",
+          "Hey, can I get an invite to the lobby?",
+          "Anyone up for posting a session invite?",
+          "Is there a crew lobby running? Invite would be great",
+          "Looking to join, could someone send an invite?",
+          "Can I hop in? Need an invite please",
+          "Mind posting an invite for the current lobby?",
+          "Any chance for a fresh invite? Thanks!",
+          "Would love to join you guys, invite please?")
+FRAGE_TEXT = FRAGEN[0]
 FRAGE_ZEIT = 10000              # ms: so lange heißt F10 nach „Keine Einladung“ „im Chat fragen“ (Ring auf der Karte)
 FRAGE_PAUSE = 180000            # ms: frühestens dann wieder fragen
 EINLADUNG_WARTEN = 300000       # ms: nach dem Fragen so lange auf eine neue Einladung im Spiegel achten
@@ -381,6 +394,14 @@ def fragen_moeglich() -> bool:
     return not schon_gefragt() and chat_senden is not None and not laeuft and (chat_frei is None or chat_frei())
 
 
+def frage_waehlen() -> str:
+    """Zufällig eine Fassung, nie die zuletzt gesendete (auch nicht nach einem Neustart)."""
+    global FRAGE_TEXT
+    zuletzt = ini.lesen(INI, "Crew", "LetzteFrage", "")
+    FRAGE_TEXT = random.choice([f for f in FRAGEN if f != zuletzt])
+    return FRAGE_TEXT
+
+
 def einladung_erfragen() -> bool:
     """Im Crew-Kanal höflich um eine Einladung zur aktuellen Sitzung bitten. False = schon gefragt / ging nicht."""
     global frage_bis, gefragt_um
@@ -391,7 +412,11 @@ def einladung_erfragen() -> bool:
         protokoll("Crew: im Chat fragen ging gerade nicht (Spiegel sendet schon oder ist aus)")
         return False
     gefragt_um = zeit.jetzt()
-    protokoll("Crew: im Chat höflich nach einer Einladung gefragt")
+    try:
+        ini.schreiben(INI, "Crew", "LetzteFrage", FRAGE_TEXT)
+    except OSError:
+        pass                                     # nur fürs Abwechseln – gefragt ist schon
+    protokoll(f"Crew: im Chat höflich nach einer Einladung gefragt („{FRAGE_TEXT}“)")
     return True
 
 
@@ -694,6 +719,7 @@ def _fragen_anbieten(titel: str) -> str:
     if not chat_an():
         return ""                                # Chat ist aus – dann geht auch kein Fragen
     chat_wecken()
+    frage_waehlen()
     if _aus_gta:
         _ergebnis = (False, titel, ue("F10 nochmal: im Chat nach einer Einladung fragen"))
         return "gta"
@@ -1440,7 +1466,10 @@ def zahl_passt(a: str, b: str) -> bool:
 # --- Feste Namen (1.1.86, 23.12.): Wer in Discord anders heißt als in GTA, wird einmal zugeordnet. Der Anzeigename darf
 # sich danach ändern: beim ersten Treffer merkt sich der Hub den Benutzernamen und sucht ab dann nur noch nach dem.
 FEST = "CommendNamen"                         # Abschnitt in hub.ini: GTA-Name = Benutzername (oder -)|Name in Discord
-commend_fehlt = []                            # beim letzten Commend nicht in Discord gefunden (für den Knopf „zuordnen“)
+commend_fehlt = []                            # beim letzten Commend nicht in Discord gefunden (Liste in der Commend-Kachel)
+commend_fehlt_um = 0.0                        # wann das war
+NACHHOLEN_MAX = 60 * 60000                    # ms: so lange danach lässt sich der Commend noch nachholen
+fest_stand = 0                                # zählt hoch, sobald sich die festen Namen ändern
 
 
 def feste_namen() -> dict:
@@ -1461,8 +1490,28 @@ def fester_name(name: str) -> tuple:
     return ()
 
 
+def offene_namen() -> list:
+    """Beim letzten Commend nicht gefunden und noch nicht zugeordnet."""
+    return [n for n in commend_fehlt if not fester_name(n)]
+
+
+def fehlte(name: str) -> bool:
+    return bool(name) and any(_norm(n) == _norm(name) for n in commend_fehlt)
+
+
+def nachholen_geht() -> bool:
+    return bool(commend_fehlt) and zeit.jetzt() - commend_fehlt_um < NACHHOLEN_MAX
+
+
+def nachholbar() -> tuple:
+    """Feste Namen, die beim letzten Commend noch fehlten."""
+    return tuple(g for g in feste_namen() if fehlte(g)) if nachholen_geht() else ()
+
+
 def fester_name_setzen(gta: str, discord: str, konto: str = "") -> None:
     """discord leer = Zuordnung löschen."""
+    global fest_stand
+    fest_stand += 1
     alt = fester_name(gta)
     if alt and alt[0] != gta:
         ini.loeschen(INI, FEST, alt[0])

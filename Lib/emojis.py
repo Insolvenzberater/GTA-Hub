@@ -601,6 +601,7 @@ _anh_fehl = {}                           # Nachrichten-ID -> Zahl der Fehlversuc
 
 ANHANG_VERSUCHE = 14                     # so oft insgesamt versuchen …
 ANHANG_PAUSE = 12000                     # ms: … ab dem 7. Mal mit so viel Abstand
+ANHANG_STUFEN = (0, 0, 2500, 4000, 6000, 9000)   # 1.2.4: davor mit wachsendem Abstand – jedes Foto bremst GTA kurz
 ANHANG_PRO_NACHRICHT = 4                 # Wunsch 20.12.: mehrere Bilder einer Nachricht (wie Discords Raster)
 
 
@@ -661,7 +662,7 @@ def anhang_versuchen(nid: str) -> bool:
     """1.1.76: nicht mehr nach 6 Versuchen (~9 s) für immer aufgeben – langsam geladene Bilder kamen so nie. Danach
     in größeren Abständen weiter, insgesamt ANHANG_VERSUCHE-mal."""
     n, um = _anh_fehl.get(nid, (0, 0))
-    return n < 6 or (n < ANHANG_VERSUCHE and zeit.jetzt() - um >= ANHANG_PAUSE)
+    return n < ANHANG_VERSUCHE and zeit.jetzt() - um >= (ANHANG_STUFEN[n] if n < len(ANHANG_STUFEN) else ANHANG_PAUSE)
 
 
 def anhang_fehlversuch(nid: str) -> int:

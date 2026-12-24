@@ -912,6 +912,7 @@ def _lesen_browser() -> dict:
     if not webkanal.gezeigt and not _verlauf:     # beim Blättern im Verlauf nicht nach unten holen
         d = _unten_halten(h, d)
     _ziel_daten(d)
+    webkanal.zaehmen(h)
     profil_schritt(h, d)
     return d
 
@@ -1172,7 +1173,8 @@ H_ZEICHEN = 8               # ms je Zeichen beim Tippen im Hintergrund
 
 def _c_menue(h, wie, ms: int = C_MENUE_MAX) -> list:
     """Warten, bis Discords Menü passende Einträge zeigt. wie(liste) -> True = passt."""
-    ende = zeit.jetzt() + ms
+    start = zeit.jetzt()
+    ende = start + ms
     while True:
         with _leser_lock:
             m = _leser.menue()
@@ -1180,7 +1182,8 @@ def _c_menue(h, wie, ms: int = C_MENUE_MAX) -> list:
             return m
         if zeit.jetzt() >= ende:
             return []
-        zeit.schlafen(C_MENUE_TAKT)
+        # 1.2.4: kommt nicht gleich etwas, seltener nachsehen – jeder Blick kostet den Browser Rechenzeit, die GTA fehlt
+        zeit.schlafen(C_MENUE_TAKT if zeit.jetzt() - start < 1000 else 3 * C_MENUE_TAKT)
 
 
 def _c_feld() -> str:
@@ -1296,7 +1299,18 @@ def commend_senden(namen: list) -> None:
     threading.Thread(target=_commend_los, args=(list(namen),), daemon=True, name="Commend-Senden").start()
 
 
-def _commend_los(namen: list) -> None:
+def commend_nachholen(name: str) -> None:
+    """1.2.4 (Wunsch 24.12.): Wer beim letzten Commend in Discord fehlte und jetzt zugeordnet ist, bekommt ihn nachträglich –
+    nur diese Person, mit Meldung über GTA wie bei F11."""
+    if crew.commend_laeuft or crew.laeuft or _commend:
+        crew._c_setzen(ue("Der Chat ist gerade nicht bereit – gleich nochmal"), "warn")
+        return
+    crew._rueckmelden = True
+    crew._c_setzen(ue("Hole den Commend für {1} nach …", name))
+    threading.Thread(target=_commend_los, args=([name], True), daemon=True, name="Commend-Nachholen").start()
+
+
+def _commend_los(namen: list, nachholen: bool = False) -> None:
     global _commend, _runter, sendet
     c = crew.commend_ende                              # jede Meldung hier ist das Ende (Ton + Meldung über GTA)
     ziel = webkanal.kanal_id(crew.link())
@@ -1313,7 +1327,7 @@ def _commend_los(namen: list) -> None:
     r = winapi.kind_fenster(h, "Chrome_RenderWidgetHostHWND") or h
     _commend, sendet = True, True
     _setzen_daten(hinweis=ue("📣 Commend wird gesendet …"), art="info")
-    getippt, gewaehlt, fehlt = False, [], []
+    getippt, gewaehlt, fehlt, nachgeholt = False, [], [], []
     _probe_beenden()
     try:
         # 1. Der Spiegel steht schon im Crew-Kanal – nur prüfen
@@ -1432,7 +1446,11 @@ def _commend_los(namen: list) -> None:
                     c(ue("Kategorie ließ sich nicht wählen – nichts gesendet"), "warn")
                     return
             platz += 1
-        crew.commend_fehlt = list(fehlt)
+        if nachholen:                                    # die anderen, die noch fehlen, bleiben in der Liste
+            if not fehlt:
+                nachgeholt = [n for n in crew.commend_fehlt if any(crew._norm(n) == crew._norm(x) for x in namen)]
+        else:
+            crew.commend_fehlt, crew.commend_fehlt_um = list(fehlt), zeit.jetzt()
         if not gewaehlt:
             c(ue("Niemand aus deiner CEO/MC in Discord gefunden – nichts gesendet"), "warn")
             return
@@ -1445,6 +1463,8 @@ def _commend_los(namen: list) -> None:
             c(ue("Discord hat /commend nicht abgeschickt – nichts gesendet"), "warn")
             return
         getippt = False
+        if nachgeholt:
+            crew.commend_fehlt = [n for n in crew.commend_fehlt if n not in nachgeholt]
         protokoll(f"Crew-Commend: /commend gesendet ({len(gewaehlt)} Spieler, unsichtbar)")
         c(ue("✓ Commend gesendet: {1}", ", ".join(gewaehlt))
           + (ue(" – nicht in Discord gefunden: {1}", ", ".join(fehlt)) if fehlt else ""), "ok",

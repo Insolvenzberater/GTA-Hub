@@ -1,132 +1,155 @@
-"""„Feste Namen“ – wer in Discord anders heißt als in GTA (1.1.86, 23.12.). Eine Zeile je Zuordnung, unten eine neue."""
+"""„Heißt in Discord anders“ – Liste in der Commend-Kachel (Wunsch 24.12., vorher ein eigenes Fenster): links der Name in
+GTA, rechts der in Discord. Unten eintragen, Zeile anklicken = ändern, ✕ = löschen. Wer beim letzten Commend fehlte, steht
+gelb oben; mit „Speichern & commenden“ holt der Hub ihn gleich nach."""
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QDialog
+from PySide6.QtWidgets import QFrame, QScrollArea, QWidget
 
-from Module import crew
+from Module import crew, kanal
 from .karten import Knopf
 from .sprache import ue
-from .ui import A, F, Feld, Text, dunkel
+from .ui import A, F, Feld, Text
 
-B, X, ZEILE, MAX = 560, 24, 38, 8
+KOPF, FELD, LUFT = 18, 28, 6
 
 
-class NamenDialog(QDialog):
-    offen = None
-
-    def __init__(self, fenster, stil: str, fertig=None):
-        super().__init__(fenster)
-        NamenDialog.offen = self
-        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        self.setWindowTitle(ue("Feste Namen"))
-        self.setStyleSheet(f"QDialog {{ background: #{F.BG}; }}")
-        self.stil, self.fertig, self.teile, self.weg = stil, fertig, [], {}
-        w = B - 2 * X
-        Text(self, X, 18, w, None, ue("Feste Namen"), groesse=17, gewicht=700, fg=F.WEISS)
-        t = Text(self, X, 52, w, 38, ue("Für Leute, die in Discord anders heißen als in GTA. Nach dem ersten Commend "
-                                          "merkt sich der Hub ihren Benutzernamen – dann dürfen sie sich umbenennen."),
-                 groesse=9, fg=F.LEISE, umbruch=True)
-        self.y0 = 52 + max(t.height(), 34) + 16
-        self.halb = (w - 10) // 2
-        self.k1 = Text(self, X, 0, self.halb, None, ue("NAME IN GTA"), groesse=8, gewicht=600, fg=F.LEISE)
-        self.k2 = Text(self, X + self.halb + 10, 0, self.halb, None, ue("NAME IN DISCORD"), groesse=8, gewicht=600,
-                       fg=F.LEISE)
-        self.ed_gta = Feld(self, X, 0, self.halb, 34, groesse=10)
-        self.ed_dc = Feld(self, X + self.halb + 10, 0, self.halb, 34, groesse=10)
+class NamenListe(QWidget):
+    def __init__(self, eltern, x: int, y: int, w: int, h: int, stil: str, zeile: int = 26, groesse: int = 9):
+        super().__init__(eltern)
+        self.setGeometry(int(x), int(y), int(w), int(h))
+        self.zeile, self.groesse, self.w = zeile, groesse, int(w)
+        self.aendert, self._sig, self.zeilen = "", None, {}
+        Text(self, 0, 0, w, None, ue("HEISST IN DISCORD ANDERS"), groesse=8, gewicht=600, fg=F.LEISE)
+        y_knopf = int(h) - FELD
+        y_feld = y_knopf - LUFT - FELD
+        self.rolle = QScrollArea(self)
+        self.rolle.setGeometry(0, KOPF, int(w), max(zeile, y_feld - LUFT - KOPF))
+        self.rolle.setFrameShape(QFrame.Shape.NoFrame)
+        self.rolle.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.rolle.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.rolle.setStyleSheet("QScrollArea { background: transparent; }"
+                                 "QScrollBar:vertical { background: transparent; width: 8px; margin: 0; }"
+                                 "QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }"
+                                 "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }"
+                                 f"QScrollBar::handle:vertical {{ background: #{F.LINIE}; border-radius: 3px; min-height: 24px; margin: 1px; }}")
+        self.rolle.viewport().setAutoFillBackground(False)
+        halb = (int(w) - LUFT) // 2
+        self.ed_gta = Feld(self, 0, y_feld, halb, FELD, groesse=groesse)
+        self.ed_dc = Feld(self, halb + LUFT, y_feld, int(w) - halb - LUFT, FELD, groesse=groesse)
+        self.ed_gta.setPlaceholderText(ue("Name in GTA") if w > 260 else "GTA")
+        self.ed_dc.setPlaceholderText(ue("Name in Discord") if w > 260 else "Discord")
+        self.ed_dc.setToolTip(ue("Am besten der Benutzername aus dem Discord-Profil – der bleibt, auch wenn sich jemand umbenennt"))
         for e in (self.ed_gta, self.ed_dc):
             e.setStyleSheet(stil)
             e.returnPressed.connect(self.speichern)
-        self.ed_dc.setPlaceholderText(ue("am besten der Benutzername"))
-        self.info = Text(self, X, 0, w, None, " ", groesse=9, fg=F.GELB, umbruch=True)
-        self.ok = Knopf(self, X, 0, self.halb, 38, ue("Speichern"), groesse=10, gewicht=700, fg=F.WEISS, bg=F.BTN_START,
+            e.textChanged.connect(lambda _t: self._knopf_zeigen())
+        self.ok = Knopf(self, 0, y_knopf, int(w), FELD, "", groesse=groesse, gewicht=700, fg=F.TEXT, bg=F.BTN_NORM,
                         ausrichtung="mitte", mitte=True)
-        self.zu = Knopf(self, X + self.halb + 10, 0, self.halb, 38, ue("Fertig"), groesse=10, gewicht=700, fg=F.TEXT,
-                        bg=F.BTN_NORM, ausrichtung="mitte", mitte=True)
         self.ok.geklickt.connect(self.speichern)
-        self.zu.geklickt.connect(self.close)
-        self.fuellen()
-        offen = [n for n in crew.commend_fehlt if not crew.fester_name(n)]
-        if offen:                                        # zuletzt nicht gefunden: GTA-Name steht schon da
-            self.ed_gta.setText(offen[0])
-            self.ed_dc.setFocus()
+        self.auffrischen()
 
-    def fuellen(self) -> None:
-        for t in self.teile:
-            t.hide()
-            t.deleteLater()
-        self.teile, self.weg, y = [], {}, self.y0
+    # --- Anzeige -------------------------------------------------------------------------------------------------
+    def auffrischen(self) -> None:
+        """Vom Takt der Seite: nur neu aufbauen, wenn sich etwas geändert hat."""
+        sig = (crew.fest_stand, tuple(crew.commend_fehlt), crew.nachholbar())
+        if sig != self._sig:
+            neu_offen = [n for n in crew.offene_namen() if self._sig is None or n not in self._sig[1]]
+            self._sig = sig
+            self._fuellen()
+            if neu_offen and not self.ed_gta.text() and not self.ed_dc.text():
+                self.ed_gta.setText(neu_offen[0])
+                self.ed_gta.setCursorPosition(0)         # Namensanfang zeigen, wenn das Feld schmal ist
+        self._knopf_zeigen()
+
+    def _fuellen(self) -> None:
+        innen, y, self.zeilen = QWidget(), 0, {}
+        innen.setStyleSheet("background: transparent;")
+        b, z = self.w - 10, self.zeile
+        halb = (b - z - LUFT) // 2
         namen = sorted(crew.feste_namen().items(), key=lambda x: x[0].lower())
-        for gta, (dc, konto) in namen[:MAX]:
-            a = Text(self, X, y, self.halb, 30, gta, groesse=10, gewicht=700, fg=F.WEISS, mitte=True, kuerzen=True)
-            b = Text(self, X + self.halb + 10, y, self.halb - 36, 30, dc + (f"  ·  {konto}" if konto else ""), groesse=10,
+        for gta in crew.offene_namen():
+            a = Text(innen, 0, y, halb, z, gta, groesse=self.groesse, gewicht=700, fg=F.GELB, mitte=True, kuerzen=True)
+            d = Text(innen, halb + LUFT, y, b - halb - LUFT, z, ue("nicht gefunden"), groesse=self.groesse, fg=F.GELB,
+                     mitte=True, kuerzen=True)
+            for t in (a, d):
+                t.setToolTip(ue("{1} wurde beim letzten Commend in Discord nicht gefunden – anklicken und den Namen dort eintragen", gta))
+                t.geklickt.connect(lambda g=gta: self.waehlen(g))
+            self.zeilen[gta] = (a, d)
+            y += z
+        for gta, (dc, konto) in namen:
+            holen = gta in crew.nachholbar()
+            rechts = z * (2 if holen else 1)
+            a = Text(innen, 0, y, halb, z, gta, groesse=self.groesse, gewicht=700, fg=F.WEISS, mitte=True, kuerzen=True)
+            d = Text(innen, halb + LUFT, y, b - halb - LUFT - rechts, z, dc, groesse=self.groesse,
                      fg=A.H1 if konto else F.TEXT, mitte=True, kuerzen=True)
-            k = Knopf(self, B - X - 30, y, 30, 30, "✕", groesse=9, gewicht=700, fg=F.GEDIMMT, bg=F.BG2,
+            for t in (a, d):
+                t.setToolTip(f"{gta} → {dc}" + (f"  ·  {konto}" if konto else "") + "\n" + ue("Anklicken zum Ändern"))
+                t.geklickt.connect(lambda g=gta: self.waehlen(g))
+            k = Knopf(innen, b - z, y + 1, z - 2, z - 2, "✕", groesse=8, gewicht=700, fg=F.GEDIMMT, bg=F.BG2,
                       ausrichtung="mitte", mitte=True)
             k.setToolTip(ue("Zuordnung löschen"))
             k.geklickt.connect(lambda g=gta: self.loeschen(g))
-            self.weg[gta] = k
-            self.teile += [a, b, k]
-            for t in (a, b, k):
-                t.show()
-            y += ZEILE
-        if len(namen) > MAX:
-            t = Text(self, X, y, B - 2 * X, None, ue("… und {1} weitere", len(namen) - MAX), groesse=9, fg=F.LEISE)
-            t.show()
-            self.teile.append(t)
-            y += 24
-        y += 10 if namen else 0
-        for t in (self.k1, self.k2):
-            t.move(t.x(), y)
-        y += self.k1.height() + 5
-        for e in (self.ed_gta, self.ed_dc):
-            e.move(e.x(), y)
-        y += 34 + 8
-        self.info.move(self.info.x(), y)
-        y += 24 + 8
-        for k in (self.ok, self.zu):
-            k.move(k.x(), y)
-        self.setFixedSize(B, y + 38 + 20)
+            teile = (a, d, k)
+            if holen:
+                n = Knopf(innen, b - 2 * z, y + 1, z - 2, z - 2, "👏", groesse=8, gewicht=700, fg=F.GELB, bg=F.BG2,
+                          ausrichtung="mitte", mitte=True)
+                n.setToolTip(ue("{1} fehlte beim letzten Commend – jetzt nachholen", gta))
+                n.geklickt.connect(lambda g=gta: self.nachholen(g))
+                teile += (n,)
+            self.zeilen[gta] = teile
+            y += z
+        if not self.zeilen:
+            Text(innen, 0, 2, b, None, ue("Noch niemand – unten eintragen"), groesse=self.groesse, fg=F.LEISE,
+                 kuerzen=True)
+            y = self.rolle.height()
+        innen.resize(b, y)
+        self.rolle.setWidget(innen)                      # die alte Liste räumt Qt dabei weg
 
-    def _sagen(self, text: str, farbe: str = "") -> None:
-        self.info.farbe(farbe or F.GELB)
-        self.info.setzen(text)
+    def _knopf_zeigen(self) -> None:
+        gta = self.ed_gta.text().strip()
+        fertig = bool(gta and self.ed_dc.text().strip())
+        holen = crew.fehlte(gta) and crew.nachholen_geht()
+        self.ok.setzen(ue("👏  Speichern & commenden") if holen else ue("Speichern") if self.aendert else ue("＋  Hinzufügen"))
+        self.ok.farbe(F.WEISS if fertig else F.GEDIMMT, F.BTN_BLAU if fertig else F.BTN_NORM)
+
+    # --- Knöpfe --------------------------------------------------------------------------------------------------
+    def waehlen(self, gta: str) -> None:
+        alt = crew.feste_namen().get(gta)
+        self.aendert = gta if alt else ""
+        self.ed_gta.setText(gta)
+        self.ed_gta.setCursorPosition(0)
+        self.ed_dc.setText(alt[0] if alt else "")
+        self.ed_dc.setFocus()
 
     def speichern(self) -> None:
         gta, dc = self.ed_gta.text().strip(), self.ed_dc.text().strip().lstrip("@").strip()
         if not gta or not dc:
-            return self._sagen(ue("Bitte beide Namen eintragen"))
+            return crew._c_setzen(ue("Bitte beide Namen eintragen"))
         if any(z in gta for z in "=[];"):
-            return self._sagen(ue("Diese Zeichen gehen hier nicht: = [ ] ;"))
+            return crew._c_setzen(ue("Diese Zeichen gehen hier nicht: = [ ] ;"))
+        holen = crew.fehlte(gta) and crew.nachholen_geht()
+        alt = crew.fester_name(gta) or crew.fester_name(self.aendert)
         try:
-            crew.fester_name_setzen(gta, dc)
+            if self.aendert and self.aendert != gta:
+                crew.fester_name_setzen(self.aendert, "")
+            crew.fester_name_setzen(gta, dc, alt[2] if alt and alt[1] == dc else "")
         except OSError as e:
-            return self._sagen(ue("Fehler: {1}", repr(e)), F.ROT)
+            return crew._c_setzen(ue("Fehler: {1}", repr(e)), "fehler")
+        self.aendert = ""
         self.ed_gta.clear()
         self.ed_dc.clear()
-        self.fuellen()
-        self._sagen(ue("Gespeichert – gilt ab dem nächsten Commend"), F.GRUEN)
-        if self.fertig:
-            self.fertig()
+        if holen:
+            self.nachholen(gta)
+        else:
+            crew._c_setzen(ue("Gespeichert – gilt ab dem nächsten Commend"), "ok")
+        self.auffrischen()
+
+    def nachholen(self, gta: str) -> None:
+        kanal.commend_nachholen(gta)
 
     def loeschen(self, gta: str) -> None:
         crew.fester_name_setzen(gta, "")
-        self.fuellen()
-        self._sagen(" ")
-        if self.fertig:
-            self.fertig()
-
-    def showEvent(self, e) -> None:
-        super().showEvent(e)
-        dunkel(self)
-
-    def closeEvent(self, e) -> None:
-        NamenDialog.offen = None
-        super().closeEvent(e)
-
-
-def zeigen(fenster, stil: str, fertig=None) -> None:
-    d = NamenDialog.offen
-    if d is None:
-        d = NamenDialog(fenster, stil, fertig)
-        d.show()
-    d.raise_()
-    d.activateWindow()
+        if self.aendert == gta:
+            self.aendert = ""
+            self.ed_gta.clear()
+            self.ed_dc.clear()
+        self.auffrischen()

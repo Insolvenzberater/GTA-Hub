@@ -223,6 +223,24 @@ def prozesse_mit_profil(ordner: str) -> set:
     return erg
 
 
+_gezaehmt = 0
+
+
+def zaehmen(h) -> None:
+    """1.2.4: Der Grafik-Prozess des Browsers stellt sich selbst über normale Programme – auch über GTA. Beim Fotografieren
+    und Rollen drängelt er sich dann vor. Einmal je Browserfenster zurück auf „normal“ (nur unser eigener Browser)."""
+    global _gezaehmt
+    if not h or h == _gezaehmt:
+        return
+    _gezaehmt = h
+    try:
+        for p in psutil.Process(winapi.fenster_pid(h)).children(recursive=True):
+            if p.nice() == psutil.ABOVE_NORMAL_PRIORITY_CLASS:
+                p.nice(psutil.NORMAL_PRIORITY_CLASS)
+    except (psutil.Error, OSError) as e:
+        protokoll(f"Kanal-Browser: Vorrang ließ sich nicht senken ({e!r})")
+
+
 def fremde_beenden() -> int:
     """1.1.67: Hub-Browser einer anderen Marke schließen (übrig vom früheren Umstellen der Quelle) – nur Fenster mit
     genau dem Hub-Profil, nie dein normaler Browser. -> Anzahl."""
@@ -489,6 +507,8 @@ PROFIL_MAX = 3000                            # ms: so lange auf Profil und Rolle
 # Bildlauf senkrecht: Stand in %, sichtbarer Anteil in %, scrollbar? (1.1.76: vorher 30053 = waagerecht, immer -1)
 SCROLL_PROZENT, SCROLL_SICHT, SCROLL_V = 30055, 30056, 30058
 LAGE_NACHLAUF = 400                          # ms: so lange hinkt die gemeldete Lage dem Bild höchstens hinterher
+HINROLLEN_ROLLEN, HINROLLEN_FOTOS = 2, 2         # so oft je Versuch höchstens
+HINROLLEN_PAUSE = 600                        # ms zwischen zwei Fotos
 HINROLLEN_MAX = 2500                         # ms: so lange darf ein Bild brauchen, bis es in Sicht und geladen ist
 M_INVOKE, M_SCROLL, M_SCROLLITEM = 10000, 10004, 10017            # Muster: Klicken, Bildlauf
 UNTEN_AB = 99.5                              # ab hier gilt die Liste als „ganz unten“
@@ -1154,7 +1174,10 @@ class Leser:
         -> Stück oder None. Vorher ging ein Bild nur, wenn die Nachricht zufällig ganz im Fenster stand – mit höherer
         Windows-Skalierung oder ein paar neuen Nachrichten darunter blieb es für immer bei „📎 Anhang“."""
         from Lib import bild
-        ende = zeit.jetzt() + HINROLLEN_MAX
+        ende, gerollt, fotos = zeit.jetzt() + HINROLLEN_MAX, 0, 0
+        # 1.2.4 (24.12.: GTA ruckelte, solange sich neben „Karte“ die Ladeschnecke drehte): Rollen und Foto müssen über die
+        # Grafikkarte. Vorher ging das bei einer langsam ladenden Karte bis zu 2,5 s am Stück im Kreis, sechsmal fast ohne
+        # Pause. Jetzt höchstens zweimal rollen und zwei Fotos, dann erst beim nächsten Versuch weiter.
         while zeit.jetzt() < ende and self.rollen_erlaubt():
             felder, lr = self._felder(uia, el, n), self._sichtbar(uia)
             if nr >= len(felder):
@@ -1163,6 +1186,9 @@ class Leser:
             if f[3] > lr.bottom - lr.top or f[2] > lr.right - lr.left:
                 return None                              # größer als das Fenster
             if not self._ganz_da(f, lr):
+                if gerollt >= HINROLLEN_ROLLEN:
+                    return None
+                gerollt += 1
                 sc = self._scroller()
                 p, sicht = self.unten_prozent(), sc.GetCurrentPropertyValue(SCROLL_SICHT) if sc is not None else None
                 if p is None or not isinstance(sicht, (int, float)) or not 0 < sicht < 100:
@@ -1172,13 +1198,16 @@ class Leser:
                 strecke = hoch * 100.0 / sicht - hoch
                 self._rollen(min(100.0, max(0.0, p + weg * 100.0 / strecke)))
                 continue
+            if fotos >= HINROLLEN_FOTOS:
+                return None
+            if fotos:
+                zeit.schlafen(HINROLLEN_PAUSE)           # Bild lädt noch
+            fotos += 1
             aufnahme = bild.fenster(self.h)
             st = self._ausschnitt(aufnahme, f, bool(n.get("karte"))) if aufnahme else None
             if st is not None:
                 if self._unverrutscht(uia, el, n, felder):
                     return st
-                continue
-            zeit.schlafen(150)                           # Bild lädt noch
         return None
 
     def _anhaenge_fotografieren(self, uia, h, offen) -> None:

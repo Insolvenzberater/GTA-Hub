@@ -1541,6 +1541,11 @@ class HubFenster(QWidget):
         # Crew-Lobby | Commend nebeneinander
         hb = je(38, 46)
         hz = KO + hb + 8 + 20 + P
+        # 1.2.4 (Wunsch 24.12.): rechts die Commend-Kachel mit der Namensliste, links Crew-Lobby und Karten-Overlay darunter
+        klein = GROESSE == "klein"
+        hk2, hf2 = je(32, 38), je(28, 32)
+        hkk = KO + 2 * hk2 + 6 + 6 + hf2 + P
+        hc = hz + 14 + hkk
         bw2 = (LW - 14) // 2
         kl_ = s.karte(CX, y, bw2, hz, ue("Crew-Lobby"), "🎮", F.BLAU)
         kl_.setzen(rechts="F10")
@@ -1551,7 +1556,7 @@ class HubFenster(QWidget):
         self.cr_meldung = s.text(CX + P, y + KO + hb + 8, bw2 - 2 * P, None, "", groesse=9, gewicht=600,
                                  fg=F.GEDIMMT, kuerzen=True)
         cx2 = CX + bw2 + 14
-        kc_ = s.karte(cx2, y, LW - bw2 - 14, hz, ue("Commend"), "👏", F.GRUEN)
+        kc_ = s.karte(cx2, y, LW - bw2 - 14, hc, ue("Commend"), "👏", F.GRUEN)
         kc_.setzen(rechts="F11")
         nw = je(80, 130)
         cw2 = LW - bw2 - 14 - 2 * P - nw - 8
@@ -1561,31 +1566,31 @@ class HubFenster(QWidget):
                                       "unsichtbar im gespiegelten Crew-Kanal"))
         self.cr_nurlesen = s.knopf(cx2 + P + cw2 + 8, y + KO, nw, ue("Nur lesen"), F.BG2, F.AUS, hb, 9)
         self.cr_nurlesen.geklickt.connect(lambda: self.crew_commend_klick(False))
-        self.cr_c_meldung = s.text(cx2 + P, y + KO + hb + 8, LW - bw2 - 14 - 2 * P - nw - 8, None, "", groesse=9,
+        self.cr_c_meldung = s.text(cx2 + P, y + KO + hb + 8, LW - bw2 - 14 - 2 * P, None, "", groesse=9,
                                    gewicht=600, fg=F.GEDIMMT, kuerzen=True)
-        self.cr_namen = s.knopf(cx2 + P + cw2 + 8, y + KO + hb + 6, nw, ue("Feste Namen"), F.BG2, F.TEXT, 24, 8)
-        self.cr_namen.geklickt.connect(self.crew_namen)
-        self.cr_namen.setToolTip(ue("Für Leute, die in Discord anders heißen als in GTA"))
+        from .festenamen import NamenListe
+        y_namen = y + KO + hb + 8 + 24
+        self.cr_namen = NamenListe(s, cx2 + P - s.OX, y_namen, LW - bw2 - 14 - 2 * P, y + hc - P - y_namen, DB_FELD_STIL,
+                                   je(22, 28), je(8, 10))
         y += hz + 14
 
         # Karten-Overlay: Webseite bei T über GTA, 📌 = Minimap – Schalter im Kopf schaltet das ganze Modul
-        hk2 = je(32, 38)
-        hkk = KO + hk2 + 6 + je(28, 32) + P
-        kk = s.karte(CX, y, LW, hkk, ue("Karten-Overlay"), "🗺️", F.VIOLETT)
-        self.cr_kt = Schalter(kk, LW - P - 44, 14, 44, 24)
+        kk = s.karte(CX, y, bw2, hkk, ue("GTA-Karte") if klein else ue("Karten-Overlay"), "🗺️", F.VIOLETT)
+        self.cr_kt = Schalter(kk, bw2 - P - 44, 14, 44, 24)
         self.cr_kt.umgeschaltet.connect(lambda _w: self.crew_karte_klick())
         self.cr_kt.setToolTip(ue("Schaltet das ganze Karten-Overlay an oder aus: die Webseite bei T, die angeheftete "
                                  "Minimap und den Karten-Browser im Hintergrund"))
-        kw = (iw - 8) // 2
-        self.cr_karte_bereich = s.knopf(ix, y + KO, kw, ue("✂  Bereich einstellen"), F.BG2, F.TEXT, hk2, je(9, 10))
+        ik = bw2 - 2 * P
+        ky2 = y + KO + hk2 + 6
+        self.cr_karte_bereich = s.knopf(ix, y + KO, ik, ue("✂  Bereich einstellen"), F.BG2, F.TEXT, hk2, je(9, 10))
         self.cr_karte_bereich.geklickt.connect(self.crew_karte_bereich)
         self.cr_karte_bereich.setToolTip(ue("Welcher Teil der Webseite bei T zu sehen ist – über einem Bild der ganzen Seite"))
-        self.cr_karte_login = s.knopf(ix + kw + 8, y + KO, iw - kw - 8, ue("🌐  Seite einrichten"), F.BG2, F.TEXT,
+        self.cr_karte_login = s.knopf(ix, ky2, ik, ue("🌐  Seite einrichten"), F.BG2, F.TEXT,
                                       hk2, je(9, 10))
         self.cr_karte_login.geklickt.connect(self.crew_karte_login)
         self.cr_karte_login.setToolTip(ue("Zeigt die Kartenseite als normales Fenster – dort einrichten (z. B. anmelden, "
                                           "Karte wählen), dann „Fertig“. Alles bleibt gespeichert"))
-        self.cr_karte_link = Feld(s, ix - s.OX, y + KO + hk2 + 6, iw, je(28, 32), groesse=je(8, 10))
+        self.cr_karte_link = Feld(s, ix - s.OX, ky2 + hk2 + 6, ik, hf2, groesse=je(8, 10))
         self.cr_karte_link.setStyleSheet(DB_FELD_STIL)
         self.cr_karte_link.setPlaceholderText(ue("Link der Karte (leer = {1})", karte.STANDARD_LINK))
         self.cr_karte_link.setText(ini.lesen(crew.INI, "Karte", "Link", ""))
@@ -1762,11 +1767,8 @@ class HubFenster(QWidget):
                                else ue("Commenden") if GROESSE == "klein" else ue("👏  Crew commenden"))
         self.cr_nurlesen.farbe(F.TEXT if c_geht else F.AUS, F.BTN_NORM if c_geht else F.BG2)
         self.cr_c_meldung.setzen(crew.commend_meldung)
-        offen = [n for n in crew.commend_fehlt if not crew.fester_name(n)]
-        self.cr_namen.setzen(ue("Zuordnen …") if offen else ue("Feste Namen"))
-        self.cr_namen.farbe(F.GELB if offen else F.TEXT, F.BG2)
-        self.cr_namen.setToolTip(ue("{1} wurde in Discord nicht gefunden – hier den Namen dort eintragen", ", ".join(offen))
-                                 if offen else ue("Für Leute, die in Discord anders heißen als in GTA"))
+        self.cr_c_meldung.setToolTip(crew.commend_meldung)
+        self.cr_namen.auffrischen()
         ka = karte.an()
         self.cr_kt.blockSignals(True)
         self.cr_kt.setzen(ka)
@@ -1994,10 +1996,6 @@ class HubFenster(QWidget):
         if crew.commend(senden) and senden:
             self.hub.commend_laeuft_zeigen()
         self.aktualisieren()
-
-    def crew_namen(self) -> None:
-        from . import festenamen
-        festenamen.zeigen(self, DB_FELD_STIL, self.aktualisieren)
 
     def crew_karte_bereich(self) -> None:
         """Wunsch 19.12.: sichtbaren Bereich + Minimap-Ausschnitt nur noch hier einstellen (nicht im Spiel)."""

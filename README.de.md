@@ -50,7 +50,7 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
   bietet er an, im Chat nach einer zu fragen.
 - **Sitzung voll?** Der Hub lehnt die GTA-Warteschlange ab, wartet, bis weniger als 30 Spieler drin sind, und versucht es
   dann mit einem Ton neu. Nochmal F10 bricht das Warten ab.
-- **Commenden (F11):** liest die Spielerliste in GTA und schickt den `/commend` für alle in deiner CEO/MC. Wer in Discord anders heißt, den findet der Hub oft selbst über den Benutzernamen und merkt ihn sich. Sonst ordnest du ihn unter „Feste Namen“ einmal zu.
+- **Commenden (F11):** liest die Spielerliste in GTA und schickt den `/commend` für alle in deiner CEO/MC. Wer in Discord anders heißt, den findet der Hub oft selbst über den Benutzernamen und merkt ihn sich. Sonst trägst du ihn einmal in der Liste in der Commend-Kachel ein, und der Hub holt den Commend gleich nach.
 - **Du siehst immer, was passiert:** eine kleine Karte über GTA zeigt den aktuellen Schritt und danach das Ergebnis, mit
   Ton.
 - **Helfer-Gesuche fallen auf:** „LF3 coke“ oder „can we sell acid lab?“ bekommen einen bernsteinfarbenen Chip „SUCHT
