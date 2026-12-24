@@ -86,7 +86,7 @@ def standards_festschreiben() -> None:
         return
     if os.path.isfile(h):                          # bestehender Hub: bisherige Vorgaben (an) festhalten
         for abschnitt, schluessel in (("Cashflow", "FensterAFK"), ("Nacht", "Luefter"), ("Nacht", "Licht"),
-                                      ("Update", "Automatisch"), ("Makros", "An")):
+                                      ("Makros", "An")):
             if ini.lesen(h, abschnitt, schluessel, "") == "":
                 ini.schreiben(h, abschnitt, schluessel, "1")
     pfade.daten_anlegen()
@@ -181,6 +181,7 @@ def main() -> int:
     app.setWindowIcon(QIcon(os.path.join(HIER, "Lib", "GTA-Hub-Dreieck.ico")))   # auch für Meldungsfenster
 
     # --- nur eine Instanz: die laufende gibt ab, wenn sie gerade nichts tut -----------
+    war_vorne = False
     s = QLocalSocket()
     s.connectToServer(SERVER)
     if s.waitForConnected(500):
@@ -192,6 +193,7 @@ def main() -> int:
             return 0                                     # alte Instanz läuft weiter (zeigt sich)
         try:
             alt_pid = int(antwort.split()[1])
+            war_vorne = b"vorne" in antwort
             import psutil
             p = psutil.Process(alt_pid)
             try:
@@ -246,7 +248,7 @@ def main() -> int:
         subprocess.Popen(args, cwd=HIER, creationflags=0x00000008)          # DETACHED_PROCESS
         return ""
 
-    hub = Hub(app, VERSTECKT, neu_starten)
+    hub = Hub(app, VERSTECKT, neu_starten, war_vorne)
 
     def verknuepfung_pflegen() -> None:
         """Wunsch 15.12.: Startmenü-Verknüpfung zeigt auf diesen Hub, mit Logo + Kennung (sonst weißes Blatt in der Taskleiste)."""
@@ -276,11 +278,13 @@ def main() -> int:
             if beschaeftigt:
                 c.write(b"bleibe")
                 c.flush()
-                if not still:
+                if not still and not winapi.gta_aktiv():
                     hub.zeigen()
                     hub.info(sprache.ue("Der Hub läuft schon – nichts wurde unterbrochen"), 3000)
                 return
-            c.write(f"ok {os.getpid()}".encode())
+            # 1.2.1: War das Hub-Fenster eben noch vorne, darf das neue auch dorthin – sonst nie vor ein laufendes Spiel
+            vorne = winapi.ist_aktiv(int(hub.fenster.winId()))
+            c.write(f"ok {os.getpid()}{' vorne' if vorne else ''}".encode())
             c.flush()
             c.waitForBytesWritten(1000)
             hub.schliessen("neue Instanz")

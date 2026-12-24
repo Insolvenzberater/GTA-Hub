@@ -127,7 +127,7 @@ text that stays readable on any background.
 | **Fullscreen / Window** | One click switches GTA between borderless fullscreen and a 1024 × 768 window (through GTA's own menu). |
 | **Mute / minimize GTA** | Buttons in the sidebar – mute affects only GTA, in the Windows volume mixer. |
 | **Settings** | Everything on one page: on the left GTA graphics and every value of your `settings.xml` (kept safe in the hub and restored after every hub start), on the right the hub (updates, window size, cloud backup) and where the GTA window goes during cashflow. The hub window has its own title bar (drag it, double-click = maximize); drag its edge to any size, or pick 860 × 620, 1600 × 900 or 1920 × 1080. |
-| **Updates** | The hub looks for a new version at start, every hour and when you switch to it (at most every 10 minutes) and downloads it quietly in the background. Then “New version available” appears on the left: one click, a progress bar, a short restart – afterwards “What's new?” shows the changes. If a script is running, the update waits. If something goes wrong, your old version stays. There is also “Automatic” in the settings. |
+| **Updates** | The hub looks for a new version at start, every hour and when you switch to it (at most every 10 minutes) and downloads it quietly in the background. Then “New version available” appears on the left: one click, a progress bar, a short restart – afterwards “What's new?” shows the changes. The hub never installs anything by itself: only when you click or press Shift+F12. If a script is running, that has to wait. If something goes wrong, your old version stays. |
 
 <details>
 <summary><b>Scripts tab: Cashflow, Arena Grind, Bot and Anti-Save</b> (against Rockstar's terms of service)</summary>

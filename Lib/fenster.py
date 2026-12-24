@@ -1462,12 +1462,8 @@ class HubFenster(QWidget):
             st = self._upd_anzeige
         art, text, anteil, tipp = "", "", 0.0, ""
         if st == "neu" and not update.git_ordner():
-            if h.update_gewollt or (update.automatisch() and not h.update_darf()):
-                art, text = "gold", ue("Update wartet kurz …")
-                tipp = ue("{1} wird installiert, sobald nichts mehr läuft", update.neueste)
-            else:
-                art, text = "gold", "↓  " + ue("Neue Version verfügbar")
-                tipp = ue("{1} installieren – der Hub startet dabei kurz neu, deine Einstellungen bleiben", update.neueste)
+            art, text = "gold", "↓  " + ue("Neue Version verfügbar")
+            tipp = ue("{1} installieren – der Hub startet dabei kurz neu, deine Einstellungen bleiben", update.neueste)
         elif st == "laedt":
             art, anteil = "laedt", update.fortschritt
         elif st == "fertig" and not h.neustart_versuche:
@@ -3199,14 +3195,9 @@ class HubFenster(QWidget):
         y = ty + KOPF
         self.es_upd_text = s.text(hx, y, hw2, 18, "", groesse=9, gewicht=600, fg=F.GEDIMMT, mitte=True, kuerzen=True)
         y += 18 + 8
-        bwa = je(118, 150)
-        self.es_upd = s.text(hx, y, hw2 - bwa - 8, 30, "", groesse=9, gewicht=700, fg=F.WEISS, bg=F.BTN_BLAU,
+        self.es_upd = s.text(hx, y, hw2, 30, "", groesse=9, gewicht=700, fg=F.WEISS, bg=F.BTN_BLAU,
                              ausrichtung="mitte", mitte=True)
         self.es_upd.geklickt.connect(self.hub.update_klick)
-        self.es_upd_auto = s.text(hx + hw2 - bwa, y, bwa, 30, "", groesse=9, gewicht=700, fg=F.GEDIMMT, bg=F.BG2,
-                                  ausrichtung="mitte", mitte=True)
-        self.es_upd_auto.geklickt.connect(self.es_update_auto_klick)
-        self.es_upd_auto.setToolTip(ue("Neue Versionen selbst installieren, sobald nichts läuft (auch mit offenem GTA)"))
         y += 30 + sp
         s.label(hx, y, hw2, ue("FENSTERGRÖSSE  ·  ODER AM RAND ZIEHEN"))
         self.es_groesse = []
@@ -4279,9 +4270,7 @@ class HubFenster(QWidget):
             return ue("GTA Hub {1} · {2} ist da – dieser Ordner ist ein Git-Ordner: per git aktualisieren", v,
                       update.neueste), F.GEDIMMT
         if st == "neu":
-            warte = "" if self.hub.update_darf() else ue(" – automatisch, sobald nichts mehr läuft") \
-                if update.automatisch() else ""
-            return ue("GTA Hub {1} · Neue Version {2} verfügbar", v, update.neueste) + warte, F.GELB
+            return ue("GTA Hub {1} · Neue Version {2} verfügbar", v, update.neueste), F.GELB
         if st == "laedt":
             return ue("GTA Hub {1} · Lade {2} …", v, update.neueste), F.TUERKIS
         if st == "fertig":
@@ -4292,10 +4281,6 @@ class HubFenster(QWidget):
         if st == "aktuell":
             return ue("✓ GTA Hub {1} – aktuell", v), F.GRUEN
         return ue("GTA Hub {1}", v), F.GEDIMMT
-
-    def es_update_auto_klick(self) -> None:
-        update.automatisch_setzen(not update.automatisch())
-        self.aktualisieren()
 
     def _akt_sicherung(self) -> None:
         o, an = sicherung.ordner(), sicherung.an()
@@ -4814,9 +4799,6 @@ class HubFenster(QWidget):
             geht = st not in ("laedt", "sucht", "fertig", "git")
             self.es_upd.farbe(F.WEISS if geht else F.AUS, F.BTN_START if st == "neu" else F.BTN_BLAU if geht else F.BG2)
             self._akt_sicherung()
-            auto = update.automatisch()
-            self.es_upd_auto.setzen(ue("●  Automatisch") if auto else ue("○  Automatisch"))
-            self.es_upd_auto.farbe(F.ORANGE_HELL if auto else F.GEDIMMT, F.ORANGE_BG if auto else F.BG2)
         n = len(gtaeinstellungen.eintraege)
         self.es_k_erw.setzen(rechts=ue("{1} Werte", n) if n else "")
         sz = sicherung.zustand()
@@ -4997,7 +4979,7 @@ class AntiSaveOverlay(QWidget):
 # ==============================================================================
 
 class Hub(QObject):
-    def __init__(self, app: QApplication, versteckt: bool, neu_starten):
+    def __init__(self, app: QApplication, versteckt: bool, neu_starten, war_vorne: bool = False):
         super().__init__()
         self.app = app
         self.neu_starten = neu_starten          # Funktion aus GTA-Hub.pyw (Umschalt+F12)
@@ -5016,7 +4998,6 @@ class Hub(QObject):
         self.db_test_marken = []          # Anteile, an denen ein neuer Schritt beginnen sollte
         self.db_test_system = []          # (von, bis) Anteile mit fester Systemzeit (GTA nach vorne holen)
         self._treiber = (0.0, False)
-        self.update_gewollt = False               # geklickt, während etwas lief -> installiert, sobald es geht
         self.neustart_versuche, self._neustart_naechste = 0, float("inf")
         # „Aktualisiert · Was ist neu?“: neuer als die Version, bei der der Changelog zuletzt offen war (neu_von)
         self.neu_von = changelog.gesehen_bis() or update.gerade_aktualisiert().get("von", "")
@@ -5094,7 +5075,8 @@ class Hub(QObject):
         self.tray.show()
         cashflow.erinnerung_laden()               # gestellte „wieder fällig“-Erinnerung wieder aufnehmen
         if not versteckt:
-            self.zeigen()
+            # 1.2.1: Wer gerade spielt, wird nie gestört – dann geht das Fenster still hinter GTA auf
+            self.zeigen(still=not war_vorne and winapi.gta_aktiv())
 
         self.takt = QTimer(self)
         self.takt.timeout.connect(self._takt)
@@ -5118,7 +5100,6 @@ class Hub(QObject):
             self.kanal_overlay()
             self.minimap_takt()
             self.update_takt()
-            self._thema_takt()                   # 1.1.34: gemerkte Farbe, sobald nichts mehr läuft
             sicherung.takt()                     # Wunsch 19.12.: Daten in den Drive-Ordner spiegeln
         except Exception as e:
             protokoll(f"Anzeige: Fehler {e!r}")
@@ -5178,7 +5159,7 @@ class Hub(QObject):
 
     # --- Updates (Wunsch 18.12.) ----------------------------------------------------
     def update_darf(self) -> bool:
-        """Automatisch, sobald nichts läuft (Wunsch 18.12.: auch mit offenem GTA – der Hub startet nur kurz neu)."""
+        """Darf der Hub jetzt kurz neu starten? (auch mit offenem GTA, nur nicht mitten in etwas Laufendem)"""
         return not (cashflow.aktiv() or gtastart.laeuft or makros.laeuft or arenagrind.laeuft()
                     or antisave.aktiv() or gtaeinstellungen.geaendert or crew.laeuft or crew.wartet_auf_platz or kanal.sendet
                     or cashflow.hochfahren or self.chat_eingabe.isVisible())    # 1.1.70: nicht mitten im Tippen (T)
@@ -5188,8 +5169,8 @@ class Hub(QObject):
         if jetzt >= self._upd_naechste and update.stand not in ("sucht", "laedt", "fertig"):
             self._upd_naechste = jetzt + UPDATE_NOCHMAL
             self._update_suchen()
-        elif update.stand == "neu" and (update.automatisch() or self.update_gewollt) and self.update_darf():
-            self._update_starten()
+        # 1.2.1 (Wunsch 24.12.): Eine neue Version wird nur angezeigt. Installiert wird ausschließlich auf Klick oder mit
+        # Umschalt+F12 – „Automatisch“ gibt es nicht mehr, es riss Leute mitten aus dem Spiel.
         elif update.stand == "fertig" and jetzt >= self._neustart_naechste and self.neustart_versuche < NEUSTART_MAX \
                 and self.update_darf():
             # 1.1.70: Der neue Hub fragt den alten, ob er übernehmen darf. War der gerade beschäftigt, ging der neue wieder
@@ -5197,10 +5178,15 @@ class Hub(QObject):
             protokoll("Update: Der neue Hub konnte nicht übernehmen – Neustart nochmal")
             self.update_neustart()
 
-    def _update_suchen(self) -> None:
-        """Im Hintergrund nachsehen; gibt es etwas Neues, gleich still laden – der Klick braucht dann nur Sekunden."""
+    def _update_suchen(self, installieren: bool = False) -> None:
+        """Im Hintergrund nachsehen; gibt es etwas Neues, gleich still laden – der Klick braucht dann nur Sekunden.
+        installieren = auf „Nochmal versuchen“ geklickt: dann auch gleich einspielen."""
         def los():
             if update.pruefen() == "neu":
+                if installieren:
+                    if update.installieren():
+                        self.bote.update_fertig.emit()
+                    return
                 update.vorladen()
             elif update.stand == "fehler":
                 self._upd_naechste = time.monotonic() + UPDATE_FEHLER
@@ -5210,9 +5196,8 @@ class Hub(QObject):
         if update.stand == "neu":
             if self.update_darf():
                 self._update_starten()
-            else:                                        # 1.1.70: merken statt abweisen
-                self.update_gewollt = not self.update_gewollt
-                self.info(ue("Update kommt, sobald nichts mehr läuft") if self.update_gewollt else ue("Update wartet nicht mehr"), 3000)
+            else:
+                self.info(ue("Update geht erst, wenn nichts mehr läuft – dann nochmal klicken"), 3500)
         elif update.stand == "fertig":
             if self.update_darf():
                 self.neustart_versuche = 0
@@ -5220,8 +5205,10 @@ class Hub(QObject):
             else:
                 self.info(ue("Neustart geht erst, wenn nichts mehr läuft"), 3000)
         elif update.stand == "fehler" and update.fehler_bei == "laden":
-            self.update_gewollt = True                   # nachsehen, dann gleich installieren
-            self._update_suchen()
+            if self.update_darf():
+                self._update_suchen(installieren=True)
+            else:
+                self.info(ue("Update geht erst, wenn nichts mehr läuft – dann nochmal klicken"), 3500)
         elif self.sender() is self.fenster.update_streifen:   # steht nichts an, ist der Streifen „Was ist neu?“
             self._was_ist_neu()
         elif update.stand not in ("sucht", "laedt", "git"):
@@ -5237,7 +5224,6 @@ class Hub(QObject):
         changelog.zeigen(self.fenster, self.neu_von)
 
     def _update_starten(self) -> None:
-        self.update_gewollt = False
         def los():
             if update.installieren():
                 self.bote.update_fertig.emit()
@@ -5613,10 +5599,20 @@ class Hub(QObject):
         return "", F.GEDIMMT, ""
 
     # --- Fenster / Tray --------------------------------------------------------
-    def zeigen(self) -> None:
+    def zeigen(self, still: bool = False) -> None:
+        """still = ohne nach vorne zu kommen: hinter allen Fenstern, das Spiel behält den Fokus."""
         f = self.fenster
         if not getattr(f, "_platziert", False):         # Wunsch 20.12.: gemerkte Stelle, sonst Mitte des GTA-Bildschirms
             self._fenster_platzieren(f)
+        if still:
+            f.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
+            winapi.nach_hinten(int(f.winId()))
+            f.show()
+            winapi.nach_hinten(int(f.winId()))
+            f.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, False)
+            dunkel(f, False)
+            f.aktualisieren()
+            return
         f.show()
         f.setWindowState(f.windowState() & ~Qt.WindowState.WindowMinimized)
         dunkel(f, False)                         # normale Fenster sind unter Win 11 schon rund
@@ -5906,17 +5902,15 @@ class Hub(QObject):
         """1.1.29: Farbe Nachtgrün/Blau merken und den Hub neu starten (die Farben werden beim Start geladen).
         1.1.34 (21.12.: „bei ihm geht das Farbe wechseln nicht“): Läuft gerade Cashflow & Co., darf der Hub nicht neu
         starten – vorher stand dann nur kurz ein Hinweis da und es sah aus, als ginge es nicht. Jetzt: gemerkt, der Knopf
-        zeigt „beim Neustart“, und der Hub startet von selbst neu, sobald nichts mehr läuft."""
+        zeigt „beim Neustart“. 1.2.1: Von selbst startet er dafür nicht mehr neu."""
         pfade.daten_anlegen()
         ini.schreiben(pfade.daten("hub.ini"), "Hub", "Akzent", name)
         if name == AKZENT_WAHL:                          # zurück zur laufenden Farbe: nichts zu tun
-            self._thema_neustart = False
             self.fenster.aktualisieren()
             return
         if not self._neustart_frei():
-            self._thema_neustart = True
-            protokoll(f"Farbe gewählt: {name} – Neustart, sobald nichts mehr läuft")
-            self.info(ue("Farbe gemerkt – der Hub startet neu, sobald Cashflow & Co. fertig sind"), 4000)
+            protokoll(f"Farbe gewählt: {name} – gilt ab dem nächsten Neustart")
+            self.info(ue("Farbe gemerkt – sie gilt ab dem nächsten Neustart (Umschalt+F12)"), 4000)
             self.fenster.aktualisieren()
             return
         protokoll(f"Farbe gewechselt: {name} – Hub startet neu")
@@ -5927,13 +5921,6 @@ class Hub(QObject):
         return not (cashflow.aktiv() or gtastart.laeuft or makros.laeuft or arenagrind.laeuft() or antisave.aktiv()
                     or gtaeinstellungen.geaendert or crew.laeuft or crew.wartet_auf_platz
                     or kanal.sendet)
-
-    def _thema_takt(self) -> None:
-        if getattr(self, "_thema_neustart", False) and self._neustart_frei():
-            self._thema_neustart = False
-            if self.thema_gemerkt() != AKZENT_WAHL:
-                protokoll("Farbe: nichts läuft mehr – Hub startet jetzt neu")
-                self.neu_laden(nachgesehen=True)
 
     def groesse_wechseln(self, name: str) -> None:
         """Einstellungen -> Hub: Fenster in der neuen Größe neu aufbauen – Cashflow & Co. laufen weiter."""

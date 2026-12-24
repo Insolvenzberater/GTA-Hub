@@ -55,15 +55,6 @@ def git_ordner() -> bool:
     return os.path.isdir(os.path.join(pfade.HUB, ".git"))
 
 
-def automatisch() -> bool:
-    return ini.lesen(pfade.daten("hub.ini"), "Update", "Automatisch", "0") == "1"   # 19.12.: neu = aus
-
-
-def automatisch_setzen(an: bool) -> None:
-    pfade.daten_anlegen()
-    ini.schreiben(pfade.daten("hub.ini"), "Update", "Automatisch", "1" if an else "0")
-
-
 def zahl(v: str) -> tuple:
     """„v1.0.10“ -> (1, 0, 10) – vergleicht richtig (1.0.10 > 1.0.9)."""
     teile = []

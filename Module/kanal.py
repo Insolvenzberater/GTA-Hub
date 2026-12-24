@@ -18,11 +18,13 @@ Bilderkennung (Rückfall), wie bei „Crew-Lobby beitreten“ ohne Bot und ohne 
 """
 import contextlib
 import html
+import json
 import os
 import re
 import threading
 
 from Lib import bild, emojis, gta, ini, ocr, pfade, profilrang, raenge, winapi, zeit
+from Lib.dateien import tauschen
 from Lib.protokoll import protokoll
 from Lib.sprache import ue
 from Module import crew, webkanal
@@ -473,6 +475,7 @@ def _ziel_daten(d: dict) -> None:
         if len(_archiv) > ARCHIV_MAX:
             for k in sorted(_archiv, key=int)[:len(_archiv) - ARCHIV_MAX]:
                 del _archiv[k]
+        _farben_laden()
         f = d.get("farben") or {}
         if any(_farben.get(k) != v for k, v in f.items()):
             _farben.update(f)
@@ -610,6 +613,53 @@ def farbe(autor: str) -> str:
 
 _rang_server = [-1e9, False]
 aussehen_stand = 0           # zählt hoch, wenn Farbe oder Rang von jemandem dazukommt (Overlay zeichnet dann neu)
+
+
+FARBEN_DATEI = pfade.daten("namensfarben.json")
+FARBEN_TAKT = 20000          # ms: höchstens so oft speichern
+FARBEN_MAX = 400
+_farben_fuer = [None, {}, 0]     # Server, gespeicherter Stand, wann zuletzt gespeichert
+
+
+def _farben_laden() -> None:
+    """1.2.1: Namensfarben über den Neustart merken (je Server) – sonst ist ein Name mit Farbverlauf erst grau, bis er im
+    unsichtbaren Browser wieder zu sehen war. Danach: Neues speichern. (_lock ist gehalten)"""
+    s = _server()
+    if _farben_fuer[0] != s:
+        try:
+            with open(FARBEN_DATEI, encoding="utf-8") as f:
+                alt = {str(k): str(v) for k, v in json.load(f).get(s, {}).items() if re.fullmatch("[0-9A-F]{6}", str(v))}
+        except (OSError, ValueError, AttributeError):
+            alt = {}
+        _farben_fuer[:] = [s, dict(alt), zeit.jetzt()]
+        for k, v in alt.items():
+            _farben.setdefault(k, v)
+            _leser.farb_proben.setdefault(k, [v, v])     # zählt wie zwei Messungen
+        if alt:
+            _aussehen_neu()
+        return
+    jetzt = {k: v for k, v in _farben.items() if v}
+    if not s or jetzt == _farben_fuer[1] or zeit.jetzt() - _farben_fuer[2] < FARBEN_TAKT:
+        return
+    _farben_fuer[1:] = [jetzt, zeit.jetzt()]
+    threading.Thread(target=_farben_speichern, args=(s, jetzt), daemon=True, name="Namensfarben").start()
+
+
+def _farben_speichern(s: str, jetzt: dict) -> None:
+    """Eigener Thread: Wartet das Speichern auf eine gesperrte Datei, darf das Overlay nicht mitwarten."""
+    try:
+        try:
+            with open(FARBEN_DATEI, encoding="utf-8") as f:
+                alles = json.load(f)
+        except (OSError, ValueError):
+            alles = {}
+        alles = alles if isinstance(alles, dict) else {}
+        alles[s] = dict(list(jetzt.items())[-FARBEN_MAX:])
+        with open(FARBEN_DATEI + ".neu", "w", encoding="utf-8") as f:
+            json.dump(alles, f, ensure_ascii=False, indent=1)
+        tauschen(FARBEN_DATEI + ".neu", FARBEN_DATEI)
+    except OSError as e:
+        protokoll(f"Namensfarben: Speichern ging nicht ({e!r})")
 
 
 def _aussehen_neu() -> None:

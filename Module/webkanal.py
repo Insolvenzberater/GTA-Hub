@@ -792,6 +792,12 @@ def _name_knopf(e):
     return None
 
 
+def _farbe_nah(a: str, b: str, grenze: int) -> bool:
+    if not a or not b:
+        return a == b
+    return max(abs(int(a[i:i + 2], 16) - int(b[i:i + 2], 16)) for i in (0, 2, 4)) <= grenze
+
+
 def pixel_farbe(bgra, x0: int, y0: int, x1: int, y1: int):
     """Mittlere kräftige Farbe der Schrift im Rechteck (Nitro-Namen mit Farbverlauf). None = nicht im Bild,
     "" = keine (grau/weiß)."""
@@ -819,6 +825,7 @@ class Leser:
         self.doc = self.liste = self.feld = self.scroller = None
         self.tp = None
         self.farben = {}                         # Name -> Rollenfarbe "RRGGBB" ("" = keine)
+        self.farb_proben = {}                    # Name -> letzte Messungen aus dem Bild (die Mehrheit gilt)
         self.farbe_um = {}                       # Name -> (Zahl, Zeitpunkt) der ungenauen Lesungen; None = steht fest
         self.ich = ""                            # eigener Discord-Name (Benutzerbereich unten links)
         self.emoji_zuletzt = -10 ** 9            # wann zuletzt Server-Smileys abfotografiert wurden
@@ -1271,7 +1278,14 @@ class Leser:
     def _farbe_ungenau(self, autor: str, f: str) -> None:
         alt = self.farben.get(autor)
         self.farbe_um[autor] = ((self.farbe_um.get(autor) or (0, 0))[0] + 1, zeit.jetzt())
-        if alt and f and max(abs(int(alt[i:i + 2], 16) - int(f[i:i + 2], 16)) for i in (0, 2, 4)) <= 16:
+        # 1.2.1 (24.12.: roter Name plötzlich blau): Rutscht der Chat genau beim Messen, trifft das Bild etwas anderes,
+        # z. B. die blaue @Erwähnung in der Antwort darüber. Darum gilt, was die meisten Messungen sagen; „keine Farbe“
+        # zählt wenig, denn gleich nach dem Laden sind alle Namen kurz grau.
+        p = self.farb_proben.setdefault(autor, [])
+        p.append(f)
+        del p[:-9]
+        f = max(reversed(p), key=lambda x: sum((1.0 if x else 0.3) for y in p if _farbe_nah(x, y, 40)))
+        if alt and f and _farbe_nah(alt, f, 16):
             return                                       # nur Messrauschen: Farbe nicht bei jeder Messung wackeln
         self.farben[autor] = f
 
@@ -1285,7 +1299,6 @@ class Leser:
             return
         if tp is None:
             return
-        aufnahme = None
         for el, autor in eintraege:
             knopf = _name_knopf(el)
             if knopf is None:
@@ -1305,11 +1318,16 @@ class Leser:
             lr = self._sichtbar(_automation())
             if r.top < lr.top or r.bottom > lr.bottom:
                 continue                            # 1.1.76: unter Kopf-/Eingabeleiste – das wäre deren Farbe
-            if aufnahme is None:
-                from Lib import bild
-                aufnahme = bild.fenster(h) or False
+            from Lib import bild
+            aufnahme = bild.fenster(h)                   # je Name frisch: dazwischen könnte der Chat gerutscht sein
             if not aufnahme:
                 return
+            try:
+                r2 = knopf.CurrentBoundingRectangle
+            except (OSError, COMError):
+                continue
+            if (r2.left, r2.top, r2.right, r2.bottom) != (r.left, r.top, r.right, r.bottom):
+                continue                                 # beim Fotografieren verrutscht -> später nochmal
             f = pixel_farbe(aufnahme.bgra, r.left - aufnahme.x, r.top - aufnahme.y,
                             r.right - aufnahme.x, r.bottom - aufnahme.y)
             if f is not None:                       # None = gerade nicht im Bild -> später nochmal

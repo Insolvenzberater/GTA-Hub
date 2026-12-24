@@ -130,7 +130,7 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 | **Vollbild / Fenster** | Ein Klick schaltet GTA zwischen randlosem Vollbild und Fenster 1024 × 768 um (über GTAs eigenes Menü). |
 | **GTA stumm / minimieren** | Knöpfe in der Seitenleiste – stumm nur für GTA, im Windows-Lautstärkemixer. |
 | **Einstellungen** | Alles auf einer Seite: links GTA-Grafik und alle Werte der `settings.xml` (sicher im Hub, nach jedem Hub-Start wiederhergestellt), rechts der Hub (Updates, Fenstergröße, Cloud-Sicherung) und der Platz des GTA-Fensters beim Cashflow. Das Hub-Fenster hat eine eigene Titelleiste (ziehen, Doppelklick = maximieren) und lässt sich frei am Rand ziehen oder auf 860 × 620, 1600 × 900 bzw. 1920 × 1080 stellen. |
-| **Updates** | Der Hub sucht beim Start, jede Stunde und beim Wechsel in den Hub (höchstens alle 10 Minuten) nach einer neuen Version und lädt sie still im Hintergrund. Dann steht links „Neue Version verfügbar“: ein Klick, Ladebalken, kurzer Neustart – danach zeigt „Was ist neu?“ die Änderungen. Läuft gerade ein Skript, wartet das Update. Geht etwas schief, bleibt deine alte Version. In den Einstellungen gibt es auch „Automatisch“. |
+| **Updates** | Der Hub sucht beim Start, jede Stunde und beim Wechsel in den Hub (höchstens alle 10 Minuten) nach einer neuen Version und lädt sie still im Hintergrund. Dann steht links „Neue Version verfügbar“: ein Klick, Ladebalken, kurzer Neustart – danach zeigt „Was ist neu?“ die Änderungen. Von selbst installiert der Hub nichts: nur auf Klick oder mit Umschalt+F12. Läuft gerade ein Skript, geht das erst danach. Geht etwas schief, bleibt deine alte Version. |
 
 <details>
 <summary><b>Reiter Skripte: Cashflow, Arena-Grind, Bot und Anti-Save</b> (gegen Rockstars Nutzungsbedingungen)</summary>
