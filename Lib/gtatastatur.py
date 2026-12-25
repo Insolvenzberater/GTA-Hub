@@ -196,7 +196,7 @@ class WertWahl(QWidget):
         w, h = float(self.width()), float(self.height())
         if self.namen:
             n = len(self.namen)
-            b = min(170.0, (w - (n - 1) * 6) / n)
+            b = min(200.0, (w - (n - 1) * 6) / n)
             return [(self.von + i, QRectF(i * (b + 6) + 1, 1, b - 2, h - 2)) for i in range(n)]
         return [("-", QRectF(1, 1, h - 2, h - 2)), ("+", QRectF(w - h - 53, 1, h - 2, h - 2))]
 
@@ -213,10 +213,10 @@ class WertWahl(QWidget):
         g.setColorAt(1, QColor("#" + A.H2))
         for k, r in self._felder():
             an = self.namen and k == self.wert
-            p.setPen(Qt.PenStyle.NoPen if an else QPen(QColor(255, 255, 255, 90 if self._hover == k else 36), 1))
-            p.setBrush(QBrush(g) if an else QColor(255, 255, 255, 24 if self._hover == k else 12))
-            p.drawRoundedRect(r, 8, 8)
-            p.setPen(QColor("#06120E") if an else QColor("#DDE3EA"))
+            p.setPen(QPen(QBrush(g), 1.3) if an else QPen(QColor(255, 255, 255, 90 if self._hover == k else 36), 1))
+            p.setBrush(QColor("#" + F.ORANGE_BG) if an else QColor(255, 255, 255, 24 if self._hover == k else 12))
+            p.drawRoundedRect(r, 8, 8)                     # gewählt wie überall im Hub: dunkel mit Verlaufsrand
+            p.setPen(QColor("#" + F.ORANGE_HELL) if an else QColor("#DDE3EA"))
             s = self.namen[k - self.von] if self.namen else "−" if k == "-" else "+"
             gr = 10.0 if self.namen else 13.0
             while QFontMetricsF(schrift(gr, 700)).horizontalAdvance(s) > r.width() - 8 and gr > 7:

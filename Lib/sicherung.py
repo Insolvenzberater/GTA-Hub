@@ -6,6 +6,7 @@ Sicherung und bietet an, sie zurückzuholen.
 Ablage: <Ordner>\\Daten\\… (gleiche Struktur wie hier). Nicht mit: Protokolle und Test-/OCR-Bilder (ändern sich
 ständig bzw. sind wertlos). Gelöscht wird in der Sicherung nie etwas – nur hinzugefügt und aktualisiert."""
 import fnmatch
+import json
 import os
 import shutil
 import string
@@ -184,6 +185,25 @@ def _vorschlag_suchen() -> str:
     return ""
 
 
+def _gta_werte_gelten() -> None:
+    """Nach dem Zurückholen gelten DEINE GTA-Werte, nicht die von GTA auf diesem PC (25.12.2026): Ohne das hielte der
+    Hub GTAs Standardtasten für eine Änderung von dir, und die frischere settings.xml würde deine Grafik überschreiben."""
+    p = pfade.daten("gta-einstellungen.json")              # Tasten + Menü: alle Profile bekommen den Stand nur
+    try:
+        with open(p, encoding="utf-8") as f:
+            s = json.load(f)
+        s["bekannt_werte"], s["bekannt_tasten"] = [], []
+        s.pop("frisch", None)
+        with open(p + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(s, f)
+        os.replace(p + ".tmp", p)
+    except (OSError, ValueError, TypeError):
+        pass
+    if os.path.exists(pfade.daten("GTA-Einstellungen.xml")):           # Grafik: schreibt gtastart.nach_gta_ende
+        with open(pfade.daten("gta-settings-zurueckschreiben.txt"), "w", encoding="utf-8") as f:
+            f.write("Aus der Sicherung zurückgeholt: " + time.strftime("%Y%m%d%H%M%S"))
+
+
 def wiederherstellen(quelle: str) -> int:
     """<quelle>\\Daten -> Daten (überschreibt). Vorher wird der jetzige Stand nach Daten-vorher\\ gelegt.
     Danach ist die Sicherung eingetragen und an. -> Anzahl Dateien (-1 = Fehler)."""
@@ -199,6 +219,7 @@ def wiederherstellen(quelle: str) -> int:
             shutil.copytree(pfade.DATEN, alt)
         pfade.daten_anlegen()
         n = _spiegeln(q, pfade.DATEN, False)
+        _gta_werte_gelten()
         setzen(quelle, True)
         from Lib.protokoll import protokoll
         protokoll(f"Sicherung: {n} Datei(en) aus dem Cloud-Ordner zurückgeholt")

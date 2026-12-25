@@ -4,10 +4,10 @@ import re
 
 from Lib import sprache
 
-GRUPPEN = [("bild", "Bild und Fenster", "Image and window"), ("qualitaet", "Qualität", "Quality"),
-           ("welt", "Welt und Sichtweite", "World and distance"), ("schatten", "Schatten und Licht", "Shadows and light"),
-           ("schaerfe", "Schärfe, DLSS, FSR", "Sharpness, DLSS, FSR"), ("rt", "Raytracing", "Ray tracing"),
-           ("system", "System und Aufnahme", "System and recording")]
+GRUPPEN = [("bild", "Bild, Fenster", "Image, window"), ("qualitaet", "Qualität", "Quality"),
+           ("welt", "Welt, Weite", "World, distance"), ("schatten", "Schatten, Licht", "Shadows, light"),
+           ("schaerfe", "DLSS, FSR", "DLSS, FSR"), ("rt", "Raytracing", "Ray tracing"),
+           ("system", "Aufnahme", "Recording")]
 _T = """ScreenWidth|bild|Breite|Width|
 ScreenHeight|bild|Höhe|Height|
 RefreshRate|bild|Bildrate (Hz)|Refresh rate (Hz)|

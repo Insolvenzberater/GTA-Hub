@@ -111,7 +111,7 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 - **Testen:** Schritte ankreuzen, „Wie oft“ eintragen, senden. Ein Fortschrittsbalken zeigt mit Strichen und
   Aufleuchten, wann welcher Schritt kommen sollte.
 
-### ⌨️ GTA-Hotkeys und Werte
+### ⌨️ GTA-Hotkeys und Grafik
 
 <p align="center"><img src="docs/de-hotkeys.png" width="760" alt="GTA-Hotkeys mit Tastatur-Bild"></p>
 
@@ -119,7 +119,8 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
   drücken. Das Bild zeigt, was frei ist, was belegt ist und was der Hub selbst braucht.
 - **Keine Doppelbelegung:** ist die Taste vergeben, zeigt der Hub vorher, was sich für die andere Aktion ändert.
 - **F13 bis F24** gibt es auf normalen Tastaturen nicht. Dort kannst du Aktionen ablegen, die nie stören sollen.
-- **Maus, Kamera, Ton und Grafik:** auch Werte, die GTA im Menü nicht zeigt, mit verständlichen Namen und Suche.
+- **Grafik:** Auflösung, FPS-Limit, Anzeigemodus, VSync und Raytracing stehen gleich vorn, darunter alle Werte der `settings.xml`.
+- **Maus, Kamera, Ton:** alle Menü-Einstellungen mit verständlichen Namen und Suche.
 - Alles gilt für alle Profile und kommt in GTA an, sobald GTA zu ist.
 
 ### 👥 Konten und 🖥️ Fensterplatz
@@ -143,7 +144,7 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 | **Makros** | F1 Snacks, F2 Panzerung, F3 Auto einlagern, F5/F6 Sparrow, M3 (mittlere Maustaste) oder am Controller die Home-Taste (Xbox-Taste) = GTA Instant Stop. Nur aktiv, wenn GTA läuft. |
 | **Vollbild / Fenster** | Ein Klick schaltet GTA zwischen randlosem Vollbild und Fenster 1024 × 768 um (über GTAs eigenes Menü). |
 | **GTA stumm / minimieren** | Knöpfe in der Seitenleiste – stumm nur für GTA, im Windows-Lautstärkemixer. |
-| **Einstellungen** | Alles auf einer Seite: links GTA-Grafik (sicher im Hub, nach jedem Hub-Start wiederhergestellt) und der Platz des GTA-Fensters beim Cashflow, rechts der Hub (Updates, Fenstergröße, Cloud-Sicherung) und die Kacheln **GTA-Hotkeys und Werte** und **Erweiterungen**. Das Hub-Fenster hat eine eigene Titelleiste (ziehen, Doppelklick = maximieren) und lässt sich frei am Rand ziehen oder auf 860 × 620, 1600 × 900 bzw. 1920 × 1080 stellen. |
+| **Einstellungen** | Alles auf einer Seite: links der Hub (Updates, Fenstergröße, Farbe, Cloud-Sicherung), rechts die Kacheln **GTA-Hotkeys und Grafik** und **Erweiterungen**, darunter der Platz des GTA-Fensters beim Cashflow. Das Hub-Fenster hat eine eigene Titelleiste (ziehen, Doppelklick = maximieren) und lässt sich frei am Rand ziehen oder auf 860 × 620, 1600 × 900 bzw. 1920 × 1080 stellen. |
 | **Updates** | Der Hub sucht beim Start, jede Stunde und beim Wechsel in den Hub (höchstens alle 10 Minuten) nach einer neuen Version und lädt sie still im Hintergrund. Dann steht links statt der Versionsnummer ein goldener Knopf „Update“: ein Klick, Ladebalken, kurzer Neustart. „Was ist neu?“ darunter zeigt immer die Änderungen. Von selbst installiert der Hub nichts: nur auf Klick oder mit Umschalt+F12. Läuft gerade ein Skript, geht das erst danach. Geht etwas schief, bleibt deine alte Version. |
 
 <details>
@@ -302,7 +303,7 @@ die Steam mit „Angemeldet bleiben“ gespeichert hat.
   (Tasten) ganz, und aus `pc_settings.bin` nur die Werte der echten Menü-Einstellungen – die Datei enthält auch
   Zeitstempel und Kennungen des Kontos, sie ganz zu kopieren führt zu „Dein Spielstand konnte nicht von den
   Rockstar-Cloud-Servern heruntergeladen werden“. Spielstände, `cfg.dat`, Caches usw. bleiben unberührt.
-  Originale beim ersten Mal in `Daten\konten-sicherung`. Änderungen von der Seite „GTA-Hotkeys und Werte“ gehen denselben Weg.
+  Originale beim ersten Mal in `Daten\konten-sicherung`. Änderungen von der Seite „GTA-Hotkeys und Grafik“ gehen denselben Weg.
 - ★ Hauptkonto: Steam Input und Startoptionen für GTA gelten für alle Konten (übertragen, solange Steam zu ist).
 
 </details>

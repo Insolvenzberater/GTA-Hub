@@ -173,10 +173,8 @@ def wuensche() -> dict:
 
 def _schreiben(w: dict) -> None:
     p = pfade.daten(WUNSCH_DATEI)
-    if not w["tasten"] and not w["werte"]:
-        if os.path.exists(p):
-            os.remove(p)
-        return
+    if not w["tasten"] and not w["werte"] and not os.path.exists(p):
+        return                                             # sonst leer schreiben statt löschen: die Cloud-Sicherung löscht nie
     pfade.daten_anlegen()
     with open(p + ".hub-neu", "w", encoding="utf-8") as f:
         json.dump(w, f, indent=1)

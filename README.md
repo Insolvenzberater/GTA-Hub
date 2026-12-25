@@ -109,7 +109,7 @@ text that stays readable on any background.
 - **Test:** tick steps, set *how often*, send. A progress bar marks with ticks and a glow when each step
   should land.
 
-### ⌨️ GTA hotkeys and values
+### ⌨️ GTA hotkeys and graphics
 
 <p align="center"><img src="docs/en-hotkeys.png" width="760" alt="GTA hotkeys with a keyboard picture"></p>
 
@@ -117,7 +117,8 @@ text that stays readable on any background.
   keyboard. The picture shows what is free, what is taken and what the hub needs itself.
 - **No double bindings:** if the key is taken, the hub first shows what changes for the other action.
 - **F13 to F24** don't exist on normal keyboards. Park actions there that should never get in the way.
-- **Mouse, camera, sound and graphics:** including values GTA doesn't show in its menu, with readable names and search.
+- **Graphics:** resolution, FPS limit, display mode, VSync and ray tracing come first, followed by every value of `settings.xml`.
+- **Mouse, camera, sound:** all menu settings with readable names and search.
 - Everything applies to all profiles and reaches GTA as soon as GTA is closed.
 
 ### 👥 Accounts and 🖥️ window spot
@@ -141,7 +142,7 @@ text that stays readable on any background.
 | **Macros** | F1 snacks, F2 armor, F3 store car, F5/F6 Sparrow, M3 (middle mouse button) or the Home button (Xbox button) on the controller = GTA instant stop. Only active while GTA runs. |
 | **Fullscreen / Window** | One click switches GTA between borderless fullscreen and a 1024 × 768 window (through GTA's own menu). |
 | **Mute / minimize GTA** | Buttons in the sidebar – mute affects only GTA, in the Windows volume mixer. |
-| **Settings** | Everything on one page: on the left GTA graphics (kept safe in the hub and restored after every hub start) and where the GTA window goes during cashflow, on the right the hub (updates, window size, cloud backup) and the **GTA hotkeys and values** and **Add-ons** tiles. The hub window has its own title bar (drag it, double-click = maximize); drag its edge to any size, or pick 860 × 620, 1600 × 900 or 1920 × 1080. |
+| **Settings** | Everything on one page: on the left the hub (updates, window size, colour, cloud backup), on the right the **GTA hotkeys and graphics** and **Add-ons** tiles, and below them where the GTA window goes during cashflow. The hub window has its own title bar (drag it, double-click = maximize); drag its edge to any size, or pick 860 × 620, 1600 × 900 or 1920 × 1080. |
 | **Updates** | The hub looks for a new version at start, every hour and when you switch to it (at most every 10 minutes) and downloads it quietly in the background. Then a golden “Update” button appears on the left where the version number usually is: one click, a progress bar, a short restart. “What's new?” below it always shows the changes. The hub never installs anything by itself: only when you click or press Shift+F12. If a script is running, that has to wait. If something goes wrong, your old version stays. |
 
 <details>
@@ -295,7 +296,7 @@ switcher: close Steam, set `AutoLoginUser` (registry) and `AutoLogin` in `config
   bindings) as a whole, and from `pc_settings.bin` only the real menu values – that file also holds the
   account's timestamps and IDs, and copying it whole makes GTA fail with "your save could not be downloaded
   from the Rockstar cloud servers". Save games, `cfg.dat`, caches etc. stay untouched. Originals are backed up
-  in `Daten\konten-sicherung` the first time. Changes from the “GTA hotkeys and values” page take the same route.
+  in `Daten\konten-sicherung` the first time. Changes from the “GTA hotkeys and graphics” page take the same route.
 - ★ Main account: its Steam Input settings and GTA launch options apply to all accounts (copied while Steam is
   closed).
 

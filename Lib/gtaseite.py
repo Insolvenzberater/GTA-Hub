@@ -1,6 +1,7 @@
-"""Seite „GTA-Hotkeys und Werte“ (Wunsch 25.12.): Tasten, Menü-Einstellungen und Grafik von GTA im Hub ändern.
+"""Seite „GTA-Hotkeys und Grafik“ (Wunsch 25.12.): Tasten, Menü-Einstellungen und Grafik von GTA im Hub ändern.
 Aufbau wie „Autos“: ein Feld mit Reitern, links die Gruppen, rechts die Liste, darunter das, was man gerade ändert."""
 import os
+import subprocess
 
 from PySide6.QtCore import QObject, Qt
 from PySide6.QtGui import QBrush, QColor
@@ -15,6 +16,9 @@ from .ui import F, Feld, Liste, auswahl, frage, schrift
 
 ROLLE = Qt.ItemDataRole.UserRole
 ALLE = "alle"
+WICHTIG = "wichtig"                                        # Grafik: Auflösung, FPS, Modus … ohne Suchen
+SORTE = {"tasten": "tasten", "menue": "werte", "grafik": "grafik"}     # Reiter -> Art im Verlauf (Rückgängig)
+MINDEST = {"Breite": 800, "Hoehe": 600, "Hz": 24, "Fps": 0}
 
 
 def hub_tasten() -> dict:
@@ -127,12 +131,83 @@ class GtaSeite(QObject):
         self.k_feld.geklickt.connect(self.feld_setzen)
         self.wname = s.text(ix, uy, iw, 24, "", groesse=12, gewicht=800, fg=F.WEISS, mitte=True, kuerzen=True)
         self.wtipp = s.text(ix, wy + 44, iw, 34, "", groesse=9, fg=F.GEDIMMT, umbruch=True)
+        self.k_datei = s.knopf(ix + bw + 6, unten - ip - 126 - 28, kw - bw - 6, je(ue("Datei"), ue("Datei zeigen")), F.BG2, F.TEXT, 28, 9)
+        self.k_datei.setToolTip(gtaeinstellungen.DATEI)
+        self.k_datei.geklickt.connect(lambda: subprocess.Popen(["explorer.exe", "/select,", gtaeinstellungen.DATEI]))
+        self._form_bauen(s, tx, ly + je(6, 10), min(tw, 760), je(32, 38), je(20, 30))
         self.unten_werte = [self.regler, self.feld, self.k_feld, self.wname, self.wtipp]
         self.art, self.gruppe, self.wahl, self.platz = "", {}, {}, 0
         self.bel, self.werte, self.hub, self.stand, self.verlauf = {}, {}, {}, None, []
-        self._fuellt = False
+        self._fuellt, self.form_an = False, False
         k = ini.lesen(pfade.daten("hub.ini"), "GTA-Hotkeys", "Ansicht", "")
         self.reiter_setzen(k if k in self.reiter.felder else "tasten", merken=False)
+
+    # --- Grafik: das Wichtigste (Wunsch 25.12.: GTA-Grafik gehört mit auf diese Seite) ------------------------------------
+    def _form_bauen(self, s, x, y, w, h, luft) -> None:
+        self.form, self.g_feld, self.g_wahl = [], {}, {}
+        q = (w - 3 * 12 - 20) // 4
+        spalten = [("Breite", x, ue("AUFLÖSUNG")), ("Hoehe", x + q + 20, ""), ("Hz", x + 2 * q + 32, self.je(ue("HZ"), ue("BILDRATE (HZ)"))),
+                   ("Fps", x + 3 * q + 44, ue("FPS-LIMIT"))]
+        for k, fx, name in spalten:
+            if name:
+                self.form.append(s.label(fx, y, q, name))
+            ed = self.g_feld[k] = Feld(s, fx - s.OX, y + 18, q, h, 11, nur_zahlen=True)
+            ed.editingFinished.connect(lambda k=k: self._form_feld(k))
+        self.form.append(s.text(x + q, y + 18, 20, h, "×", groesse=11, fg=F.GEDIMMT, ausrichtung="mitte", mitte=True))
+        y += 18 + h + luft
+        halb = (w - 12) // 2
+        for k, fx, fy, b, name in (("Modus", x, y, w, ue("ANZEIGEMODUS")), ("VSync", x, y + 18 + h + luft, halb, ue("VSYNC")),
+                                   ("RT", x + halb + 12, y + 18 + h + luft, halb, ue("RAYTRACING"))):
+            self.form.append(s.label(fx, fy, b, name))
+            z = self.g_wahl[k] = WertWahl(s, fx - s.OX, fy + 18, b, h)
+            z.neu.connect(lambda v, k=k: self._form_wahl(k, v))
+        y += 2 * (18 + h + luft)
+        self.form.append(s.label(x, y, w, ue("IM HINTERGRUND")))
+        self.form.append(s.text(x, y + 18, w, 20, ue("stumm, Pause aus"), groesse=9.5, fg=F.GEDIMMT, mitte=True))
+        self.form += [*self.g_feld.values(), *self.g_wahl.values()]
+
+    def _form_zeigen(self, an: bool) -> None:
+        for w in self.form:
+            w.setVisible(an)
+        self.liste.setVisible(not an)
+        if an:
+            for w in self.unten_werte:
+                w.setVisible(False)
+            self._form_fuellen()
+
+    def _form_fuellen(self) -> None:
+        wert = lambda k: gtaeinstellungen.wert(*gtaeinstellungen.GRUND[k])      # noqa: E731
+        for k, ed in self.g_feld.items():
+            if not ed.hasFocus():
+                ed.setText(wert(k))
+        voll = wert("Modus") == "0"                        # GTA nimmt die Bildrate nur bei echtem Vollbild
+        self.g_feld["Hz"].setEnabled(voll)
+        self.g_feld["Hz"].setToolTip("" if voll else ue("Nur bei Vollbild änderbar"))
+        m, v = wert("Modus"), wert("VSync")
+        self.g_wahl["Modus"].setzen(0, 3, [ue(x) for x in ("Vollbild", "Fenster", "Randloses Fenster", "Randlos Vollbild")],
+                                    int(m) if m.isdigit() else -1)
+        self.g_wahl["VSync"].setzen(0, 1, [ue("Aus"), ue("An")], int(v) if v.isdigit() else -1)
+        self.g_wahl["RT"].setzen(0, 1, [ue("Aus"), ue("An")], {"false": 0, "true": 1}.get(wert("RT"), -1))
+
+    def _form_feld(self, k: str) -> None:
+        ed, key = self.g_feld[k], gtaeinstellungen.GRUND[k]
+        w, alt = ed.text().strip(), gtaeinstellungen.wert(*key)
+        if w == alt:
+            return
+        if not w or int(w) < MINDEST[k]:
+            ed.setText(alt)
+            if w:
+                self.f.hub.info(ue("Zu klein, mindestens {1}", MINDEST[k]))
+            return
+        self._grafik(key, str(int(w)))
+
+    def _form_wahl(self, k: str, v: int) -> None:
+        key = gtaeinstellungen.GRUND[k]
+        if not gtaeinstellungen.finde(*key):
+            self.f.hub.info(ue("Diesen Wert gibt es in deiner settings.xml nicht"))
+            self._form_fuellen()
+            return
+        self._grafik(key, ("true" if v else "false") if k == "RT" else str(v))
 
     # --- Reiter, Gruppen, Liste ------------------------------------------------------------------------------------------
     def reiter_setzen(self, k: str, merken: bool = True) -> None:
@@ -150,10 +225,11 @@ class GtaSeite(QObject):
         for w in self.unten_werte:
             w.setVisible(not t)
         self.k_standard.setVisible(t)
-        self.k_zurueck.setVisible(k != "grafik")
+        self.k_datei.setVisible(k == "grafik")
+        self._form_zeigen(k == "grafik" and self.gruppe.get(k, WICHTIG) == WICHTIG)
         oben, ende = self.hoehen[t]
         self.liste.resize(self.liste.width(), ende - oben)
-        self.gruppen.resize(self.gruppen.width(), ende - oben - (34 if k != "grafik" else 0))
+        self.gruppen.resize(self.gruppen.width(), ende - oben - 34)
         self.k_zurueck.move(self.k_zurueck.x(), ende - 28)
         self.kopf_links.setzen(ue("LAGE") if t else ue("BEREICHE"))
         tw, je = self.tw - 16, self.je
@@ -196,15 +272,16 @@ class GtaSeite(QObject):
         if such:
             genau = [e for e in alle if self.art == "tasten" and such in [gt.taste_text(t).lower() for t in self.bel[e[0]]]]
             alle = genau if len(such) == 1 or genau and such[0] == "f" and such[1:].isdigit() else [e for e in alle if such in e[3].lower()]
-        g = ALLE if such else self.gruppe.get(self.art, ALLE)
+        grafik = self.art == "grafik"
+        g = ALLE if such else self.gruppe.get(self.art, WICHTIG if grafik else ALLE)
         zahl = {}
         for e in alle:
             zahl[e[1]] = zahl.get(e[1], 0) + 1
         self._fuellt = True
         rechts = int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.gruppen.clear()
-        for k, name in [(ALLE, ue("Alle"))] + [(x[0], gt._de(x[1:])) for x in self._gruppen_liste() if x[0] in zahl]:
-            it = QTreeWidgetItem([name, str(len(alle) if k == ALLE else zahl[k])])
+        for k, name in [(WICHTIG, ue("Das Wichtigste"))] * grafik + [(ALLE, ue("Alle"))] + [(x[0], gt._de(x[1:])) for x in self._gruppen_liste() if x[0] in zahl]:
+            it = QTreeWidgetItem([name, str(len(alle) if k == ALLE else zahl.get(k, ""))])
             it.setData(0, ROLLE, k)
             it.setTextAlignment(1, rechts)
             it.setForeground(1, QBrush(QColor("#" + F.GEDIMMT)))
@@ -233,7 +310,13 @@ class GtaSeite(QObject):
         if gewaehlt:
             self.liste.scrollToItem(gewaehlt)
         self._fuellt = False
-        self.unten_fuellen()
+        self.form_an = grafik and g == WICHTIG
+        self._form_zeigen(self.form_an)
+        if not self.form_an:
+            if self.art != "tasten":
+                self.wname.setVisible(True)
+                self.wtipp.setVisible(True)
+            self.unten_fuellen()
 
     def _zeile_malen(self, it, k) -> None:
         hell, gruen, orange, violett = (QBrush(QColor("#" + c)) for c in (F.TEXT, F.GRUEN, F.ORANGE_HELL, F.VIOLETT))
@@ -437,8 +520,11 @@ class GtaSeite(QObject):
 
     def rueckgaengig(self) -> None:
         for i in range(len(self.verlauf) - 1, -1, -1):
-            if (self.verlauf[i][0] == "tasten") == (self.art == "tasten"):
+            if self.verlauf[i][0] == SORTE[self.art]:
                 art, alt = self.verlauf.pop(i)
+                if art == "grafik":
+                    self._grafik(*alt, merken=False)
+                    return
                 gt.merken(**{art: alt})
                 self.aktualisieren()
                 return
@@ -469,10 +555,12 @@ class GtaSeite(QObject):
         self.feld.clearFocus()
         self.unten_fuellen()
 
-    def _grafik(self, k: tuple, w: str) -> None:
+    def _grafik(self, k: tuple, w: str, merken: bool = True) -> None:
+        alt = gtaeinstellungen.wert(*k)
         if gtaeinstellungen.setzen(*k, w):
             gtaeinstellungen.speichern()
-            self.f.es_formular_fuellen()
+            if merken:
+                self.verlauf.append(("grafik", (k, alt)))
             self.stand = None
         self.aktualisieren()
 
@@ -505,7 +593,9 @@ class GtaSeite(QObject):
             t, f = self.je(ue("GTA läuft"), ue("GTA läuft – Änderungen gelten ab dem nächsten Start")), F.GEDIMMT
         else:
             t, f = self.je(ue("gespeichert"), ue("Gespeichert – genau so steht es in GTA")), F.GRUEN
+        if self.art == "grafik" and not os.path.exists(gtaeinstellungen.DATEI):
+            t, f = self.je(ue("GTA einmal starten"), ue("Keine settings.xml gefunden – GTA einmal starten, dann ist sie da")), F.ROT
         self.status.setzen(t)
         self.status.farbe(f)
-        geht = any((v[0] == "tasten") == (self.art == "tasten") for v in self.verlauf)
+        geht = any(v[0] == SORTE[self.art] for v in self.verlauf)
         self.k_zurueck.farbe(F.TEXT if geht else F.AUS, F.BG2)

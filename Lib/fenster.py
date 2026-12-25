@@ -1333,7 +1333,6 @@ class HubFenster(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.seite = ""
         self.es_tab = es_tab
-        self.es_fuellt = False
         self.aw_sicht_key = ""
         self.stufen_sicht = None
         self.seiten = {}
@@ -3173,99 +3172,25 @@ class HubFenster(QWidget):
     # SEITE: GTA-Einstellungen
     # --------------------------------------------------------------------------
     def _seite_einstellungen(self) -> None:
-        """1.1.3: eine Seite, nichts versteckt – links GTA, rechts der Hub. 25.12.: Hotkeys
-        und alle GTA-Werte liegen hinter einer Kachel auf einer eigenen Seite."""
+        """1.1.3: eine Seite, nichts versteckt. 25.12.: alles von GTA (Hotkeys, Maus, Ton,
+        Grafik) liegt hinter einer Kachel; hier bleiben links der Hub, rechts die Kacheln und der Cashflow-Platz."""
         s = self.seiten["einstellungen"] = Seite(self)
-        s.titel(ue("Einstellungen"), ue("GTA und der Hub selbst"), AKZENT["einstellungen"])
-        self.es_grund, self.es_erw, self.es_hub, self.es_seg, self.es_feld = [], [], [], [], {}
+        s.titel(ue("Einstellungen"), ue("Der Hub und alles, was dazugehört"), AKZENT["einstellungen"])
         klein = GROESSE == "klein"
         ty = je(66, 100, 108)
-        unten = HOEHE - je(18, 30)
         luecke = je(12, 16)
-        LW = (CW - luecke) // 2 if klein else int((CW - luecke) * 0.56)
+        LW = (CW - luecke) // 2
         RW = CW - LW - luecke
         LX, RX = CX, CX + LW + luecke
         P, KOPF = je(14, 18), 44
-        lab = je(15, 17)                                   # Abstand Beschriftung -> Feld
+        lab, seg_h = je(17, 19), 32                        # Abstand Beschriftung -> Feld
+        gesamt = je(364, 404)                              # beide Spalten enden auf gleicher Höhe
+        # Luft zwischen den drei Blöcken der Hub-Kachel: was nach den festen Zeilen übrig ist
+        sp = (gesamt - KOPF - 56 - 2 * (lab + seg_h) - lab - 54 - P) // 3
 
-        # --- links oben: GTA-Grafik ---------------------------------------------------------------------------
-        iw = LW - 2 * P
-        sp = je(10, 14)
-        y = ty + KOPF
-        r1 = y
-        y += lab + 28 + sp
-        r2 = y
-        seg_h = 32
-        modus_zeilen = 2 if klein else 1
-        y += lab + modus_zeilen * seg_h + (modus_zeilen - 1) * 6 + sp
-        r3 = y
-        y += lab + seg_h + sp
-        rs = y
-        y += 18 + je(8, 10)
-        rb = y
-        bh = je(32, 36)
-        y += bh + P
-        self.es_k_grafik = s.karte(LX, ty, LW, y - ty, ue("GTA-Grafik"), "🖥️", F.ORANGE)
-        self.es_k_grafik.lower()
-        gh = y - ty
-
-        def es_feld(x, yy, w, key):
-            ed = Feld(s, x - s.OX, yy, w, 28, nur_zahlen=True)
-            ed.textChanged.connect(lambda txt, k=key: self.es_feld_aenderung(k, txt))
-            self.es_feld[key] = ed
-
-        def es_segment(x, yy, w, key, wert, text):
-            sc = s.text(x, yy, w, seg_h, ue(text), groesse=9, gewicht=600, fg=F.GEDIMMT, bg=F.BG2,
-                        ausrichtung="mitte", mitte=True)
-            sc.geklickt.connect(lambda: self.es_segment_klick(key, wert))
-            self.es_seg.append((sc, key, wert))
-
-        x0 = LX + P
-        q = (iw - 2 * sp) // 4                             # Auflösung = 2 Viertel, Hz und FPS je eins
-        s.label(x0, r1, 2 * q, ue("AUFLÖSUNG"))
-        s.label(x0 + 2 * q + sp, r1, q, ue("HZ") if klein else ue("BILDRATE (HZ)"))
-        s.label(x0 + 3 * q + 2 * sp, r1, q + sp, ue("FPS-LIMIT"))
-        fw = (2 * q - 18) // 2
-        es_feld(x0, r1 + lab, fw, "Breite")
-        s.text(x0 + fw, r1 + lab + 5, 18, None, "×", groesse=10, fg=F.GEDIMMT, ausrichtung="mitte")
-        es_feld(x0 + fw + 18, r1 + lab, fw, "Hoehe")
-        es_feld(x0 + 2 * q + sp, r1 + lab, q, "Hz")
-        es_feld(x0 + 3 * q + 2 * sp, r1 + lab, iw - 3 * q - 2 * sp, "Fps")
-        s.label(x0, r2, iw, ue("ANZEIGEMODUS"))
-        modi = ["Vollbild", "Fenster", "Randloses Fenster", "Randlos Vollbild"]
-        if klein:
-            mw = (iw - 6) // 2
-            for i, tx in enumerate(modi):
-                es_segment(x0 + (i % 2) * (mw + 6), r2 + lab + (i // 2) * (seg_h + 6), mw, "Modus", str(i), tx)
-        else:
-            mw = (iw - 18) // 4
-            for i, tx in enumerate(modi):
-                es_segment(x0 + i * (mw + 6), r2 + lab, mw, "Modus", str(i), tx)
-        hw = (iw - sp) // 2 if klein else (iw - 2 * sp) // 3
-        paar = (hw - 6) // 2
-        s.label(x0, r3, hw, ue("VSYNC"))
-        s.label(x0 + hw + sp, r3, hw, ue("RAYTRACING"))
-        if not klein:
-            s.label(x0 + 2 * (hw + sp), r3, hw, ue("IM HINTERGRUND"))
-        es_segment(x0, r3 + lab, paar, "VSync", "0", "Aus")
-        es_segment(x0 + paar + 6, r3 + lab, paar, "VSync", "1", "An")
-        es_segment(x0 + hw + sp, r3 + lab, paar, "RT", "false", "Aus")
-        es_segment(x0 + hw + sp + paar + 6, r3 + lab, paar, "RT", "true", "An")
-        if not klein:
-            s.text(x0 + 2 * (hw + sp), r3 + lab, hw, seg_h, ue("stumm, Pause aus"), groesse=9, fg=F.GEDIMMT, mitte=True)
-        self.es_status = s.text(x0, rs, iw, 18, "", groesse=9, gewicht=600, fg=F.GEDIMMT, mitte=True, kuerzen=True)
-        kw = (iw - 2 * 8) // 3
-        self.es_speichern = s.knopf(x0, rb, kw, ue("Speichern"), F.BTN_START, hoch=bh, groesse=9)
-        self.es_verwerfen = s.knopf(x0 + kw + 8, rb, kw, ue("Verwerfen"), F.BTN_NORM, F.TEXT, bh, 9)
-        es_ordner = s.knopf(x0 + 2 * (kw + 8), rb, iw - 2 * (kw + 8),
-                             ue("📁  Datei") if klein else ue("📁  Datei zeigen"), F.BTN_NORM, F.TEXT, bh, 9)
-        self.es_speichern.geklickt.connect(self.es_speichern_klick)
-        self.es_verwerfen.geklickt.connect(self.es_verwerfen_klick)
-        es_ordner.geklickt.connect(lambda: subprocess.Popen(["explorer.exe", "/select,", gtaeinstellungen.DATEI]))
-
-        # --- rechts oben: Hub ----------------------------------------------------------------------------------
-        hx = RX + P
-        hw2 = RW - 2 * P
+        # --- links: Hub ----------------------------------------------------------------------------------
+        hx = LX + P
+        hw2 = LW - 2 * P
         y = ty + KOPF
         self.es_upd_text = s.text(hx, y, hw2, 18, "", groesse=9, gewicht=600, fg=F.GEDIMMT, mitte=True, kuerzen=True)
         y += 18 + 8
@@ -3306,41 +3231,36 @@ class HubFenster(QWidget):
                                  fg=F.GEDIMMT, bg=F.BG2, ausrichtung="mitte", mitte=True)
         self.es_sich_an.geklickt.connect(self.hub.sicherung_an_klick)
         y += 30 + P
-        self.es_k_hub = s.karte(RX, ty, RW, y - ty, "Hub", "🧩", F.TUERKIS)
+        self.es_k_hub = s.karte(LX, ty, LW, gesamt, "Hub", "🧩", F.TUERKIS)
         self.es_k_hub.lower()
 
-        # --- Kacheln mit Pfeil: GTA-Hotkeys (Wunsch 25.12.) und Erweiterungen (24.12.) – teilen sich den Rest rechts
-        y += luecke
-        kh = min(130, (unten - y - luecke) // 2)
-        self.es_tasten = MenueKachel(s, RX - s.OX, y, RW, kh, ue("GTA-Hotkeys und Werte"), "⌨️", F.ORANGE)
+        # --- rechts: Kacheln mit Pfeil (GTA 25.12., Erweiterungen 24.12.), darunter klein der Cashflow-Platz
+        y, kh = ty, je(60, 74)
+        self.es_tasten = MenueKachel(s, RX - s.OX, y, RW, kh, ue("GTA-Hotkeys und Grafik"), "⌨️", F.ORANGE)
         self.es_tasten.geklickt.connect(lambda: self.seite_zeigen("gtatasten"))
         y += kh + luecke
         self.es_erweiterung = MenueKachel(s, RX - s.OX, y, RW, kh, ue("Erweiterungen"), "🧩", F.TUERKIS)
         self.es_erweiterung.geklickt.connect(lambda: self.seite_zeigen("erweiterungen"))
 
-        # --- links unten: GTA-Fenster beim Cashflow -----------------------------------------------------------
-        my = ty + gh + luecke
-        lx, lw = LX + P, LW - 2 * P
-        self.es_k_mon = s.karte(LX, my, LW, unten - my, ue("Cashflow-Fenster") if klein
+        my, unten = y + kh + luecke, ty + gesamt
+        self.es_k_mon = s.karte(RX, my, RW, unten - my, ue("Cashflow-Fenster") if klein
                                 else ue("GTA-Fenster beim Cashflow"), "💸", F.GRUEN)
         self.es_k_mon.lower()
         rw_ = je(34, 120)
-        self.es_mon_reset = s.text(LX + LW - P - rw_, my + 10, rw_, 26, "↺" if klein else ue("Zurücksetzen"), groesse=8, gewicht=700,
+        self.es_mon_reset = s.text(RX + RW - P - rw_, my + 10, rw_, 26, "↺" if klein else ue("Zurücksetzen"), groesse=8, gewicht=700,
                                    fg=F.GEDIMMT, bg=F.BG2, ausrichtung="mitte", mitte=True)
         self.es_mon_reset.geklickt.connect(self.hub.gta_platz_zuruecksetzen)
-        th = je(44, 34)
-        mh = unten - my - KOPF - P - th
-        self.es_mon = MonitorAnsicht(s, lx - s.OX, my + KOPF, lw, max(60, mh), gtafenster.FENSTER_B,
-                                     gtafenster.FENSTER_H)
+        mh = unten - my - KOPF - 34
+        self.es_mon = MonitorAnsicht(s, RX + P - s.OX, my + KOPF, RW - 2 * P, mh, gtafenster.FENSTER_B, gtafenster.FENSTER_H)
         self.es_mon.verschoben.connect(self.hub.gta_platz_setzen)
-        self.es_mon_text = s.text(lx, my + KOPF + max(60, mh) + 4, lw, th, "", groesse=8, fg=F.LEISE, umbruch=True)
+        self.es_mon_text = s.text(RX + P, my + KOPF + mh + 4, RW - 2 * P, 20, "", groesse=8.5, fg=F.LEISE, mitte=True, kuerzen=True)
 
     # --------------------------------------------------------------------------
-    # SEITE: GTA-Hotkeys und Werte (Wunsch 25.12.)
+    # SEITE: GTA-Hotkeys und Grafik (Wunsch 25.12.)
     # --------------------------------------------------------------------------
     def _seite_gtatasten(self) -> None:
         s = self.seiten["gtatasten"] = Seite(self)
-        s.titel(ue("GTA-Hotkeys und Werte"), ue("Tasten, Maus, Kamera, Ton und Grafik ändern, ohne ins Spiel zu müssen"),
+        s.titel(ue("GTA-Hotkeys und Grafik"), ue("Tasten, Maus, Kamera, Ton und Grafik ändern, ohne ins Spiel zu müssen"),
                 AKZENT["gtatasten"], (ue("Einstellungen"), "einstellungen"))
         self.gt = GtaSeite(self, s, CX, je(70, 104, 112), GW, HOEHE - je(16, 30), je)
 
@@ -4439,10 +4359,6 @@ class HubFenster(QWidget):
         if name == "autos":
             self.au_baum_fuellen()
         if name == "einstellungen":
-            if not gtaeinstellungen.geaendert:          # frisch aus der Datei (evtl. im Spiel geändert)
-                gtaeinstellungen.abgleichen()
-                gtaeinstellungen.laden()
-            self.es_formular_fuellen()
             self.es_tab_wechsel(self.es_tab)
         if name == "gtatasten":
             self.gt.zeigen()
@@ -4501,56 +4417,10 @@ class HubFenster(QWidget):
         mons = gtafenster.monitore()
         pos = gtafenster.ziel() or ((mons[0][0], mons[0][1]) if mons else None)
         self.es_mon.setzen(mons, pos)
-        if gtafenster.gespeichert() and gtafenster.ziel() == gtafenster.gespeichert():
-            t = ue("Hierhin schiebt der Hub GTA beim Cashflow-Start (Fenster 1024×768). Ziehen = neuer Platz, "
-                   "wird sofort gespeichert.")
-        elif gtafenster.ziel():
-            t = ue("Standard: oben links auf dem 2. Monitor. Zieh das Fenster dahin, wo du es haben willst – "
-                   "wird sofort gespeichert.")
-        else:
-            t = ue("Nur ein Monitor: ohne eingestellten Platz bleibt GTA beim Cashflow, wie es ist. Zieh das "
-                   "Fenster dahin, wo du es haben willst – wird sofort gespeichert.")
+        t = (ue("Zieh GTA dahin, wo es beim Cashflow stehen soll") if gtafenster.ziel() else
+             ue("Ohne eigenen Platz bleibt GTA, wo es ist. Zum Festlegen ziehen"))
         self.es_mon_text.setzen(t)
         self.es_mon_reset.farbe(F.TEXT if gtafenster.gespeichert() else F.AUS, F.BTN_NORM if gtafenster.gespeichert() else F.BG2)
-
-    def es_formular_fuellen(self) -> None:
-        self.es_fuellt = True
-        for key, ed in self.es_feld.items():
-            b, n = gtaeinstellungen.GRUND[key]
-            ed.setText(gtaeinstellungen.wert(b, n))
-        self.es_fuellt = False
-
-    def es_feld_aenderung(self, key: str, text: str) -> None:
-        if self.es_fuellt or not text.strip():
-            return
-        b, n = gtaeinstellungen.GRUND[key]
-        gtaeinstellungen.setzen(b, n, text.strip())
-
-    def es_segment_klick(self, key: str, wert: str) -> None:
-        b, n = gtaeinstellungen.GRUND[key]
-        if not gtaeinstellungen.finde(b, n):
-            self.hub.info(ue("Diesen Wert gibt es in deiner settings.xml nicht"))
-            return
-        gtaeinstellungen.setzen(b, n, wert)
-        self.aktualisieren()
-
-    def es_speichern_klick(self) -> None:
-        if not gtaeinstellungen.geaendert:
-            self.hub.info(ue("Nichts geändert"))
-            return
-        if gtaeinstellungen.speichern() == "geschrieben":
-            self.hub.info(ue("Gespeichert – steht jetzt in GTAs settings.xml"), 3000)
-        else:
-            self.hub.info(ue("Gespeichert – GTA läuft, wird geschrieben sobald GTA zu ist"), 3500)
-        self.aktualisieren()
-
-    def es_verwerfen_klick(self) -> None:
-        if not gtaeinstellungen.geaendert:
-            return
-        gtaeinstellungen.verwerfen()
-        self.es_formular_fuellen()
-        self.hub.info(ue("Änderungen verworfen"))
-        self.aktualisieren()
 
     def arena_liste_fuellen(self) -> None:
         f = arenagrind.form
@@ -4941,31 +4811,17 @@ class HubFenster(QWidget):
         self.es_erweiterung.stand_setzen(
             [(f, erweiterungen.NAMEN[was] + ("" if f == F.GRUEN or GROESSE == "klein" else "  " + text)) for was, text, f in st],
             "" if all(f == F.GRUEN for _w, _t, f in st) else ue("Einrichten"))
-        if not os.path.exists(gtaeinstellungen.DATEI):
-            t, f = ue("✕ Keine settings.xml gefunden – GTA einmal starten, dann ist sie da"), F.ROT
-        elif gtaeinstellungen.geaendert:
-            t, f = ue("✎ Ungespeicherte Änderungen"), F.ORANGE
-        elif gta.gta_da():
-            t, f = ue("● GTA läuft – Änderungen gelten ab dem nächsten GTA-Start"), F.GEDIMMT
-        elif os.path.exists(gtastart.MARKER):
-            t, f = ue("● Wird in GTA geschrieben, sobald der Hub merkt, dass GTA zu ist"), F.GEDIMMT
-        else:
-            t, f = ue("✓ Gespeichert – genau so steht es auch in GTAs settings.xml"), F.GRUEN
-        if True:
-            ut, uf = self._update_text()
-            self.es_upd_text.setzen(ut)
-            self.es_upd_text.farbe(uf)
-            self.es_upd_text.setToolTip(ut)
-        self.es_status.farbe(f)
-        self.es_status.setzen(t)
-        if True:
-            st = update.stand
-            self.es_upd.setzen({"neu": ue("⬇  Update {1} installieren", update.neueste),
-                                "laedt": ue("Lädt …"), "sucht": ue("Sucht …"),
-                                "fertig": ue("Startet neu …")}.get(st, ue("↻  Nach Updates suchen")))
-            geht = st not in ("laedt", "sucht", "fertig", "git")
-            self.es_upd.farbe(F.WEISS if geht else F.AUS, F.BTN_START if st == "neu" else F.BTN_BLAU if geht else F.BG2)
-            self._akt_sicherung()
+        ut, uf = self._update_text()
+        self.es_upd_text.setzen(ut)
+        self.es_upd_text.farbe(uf)
+        self.es_upd_text.setToolTip(ut)
+        st = update.stand
+        self.es_upd.setzen({"neu": ue("⬇  Update {1} installieren", update.neueste),
+                            "laedt": ue("Lädt …"), "sucht": ue("Sucht …"),
+                            "fertig": ue("Startet neu …")}.get(st, ue("↻  Nach Updates suchen")))
+        geht = st not in ("laedt", "sucht", "fertig", "git")
+        self.es_upd.farbe(F.WEISS if geht else F.AUS, F.BTN_START if st == "neu" else F.BTN_BLAU if geht else F.BG2)
+        self._akt_sicherung()
         n = gtatasten.offen()
         self.es_tasten.stand_setzen([(F.ORANGE_HELL, ue("{1} Änderungen warten, bis GTA zu ist", n)) if n and gta.gta_da() else
                                      (F.GRUEN, ue("Tasten, Maus, Kamera, Ton, Grafik"))])
@@ -4984,20 +4840,6 @@ class HubFenster(QWidget):
         for k, name in self.es_groesse:
             an = GROESSEN[name] == (BREITE, HOEHE)
             k.farbe(F.ORANGE_HELL if an else F.LEISE if groesse_passt(name) else F.AUS, F.ORANGE_BG if an else F.BG2)
-        hz = self.es_feld.get("Hz")                   # 1.1.15: Bildrate nur bei echtem Vollbild änderbar
-        if hz is not None:
-            b, n = gtaeinstellungen.GRUND["Modus"]
-            voll = gtaeinstellungen.wert(b, n) == "0"
-            if hz.isEnabled() != voll:
-                hz.setEnabled(voll)
-                hz.setToolTip("" if voll else ue("Nur bei Vollbild änderbar"))
-        for sc, key, wert in self.es_seg:
-            b, n = gtaeinstellungen.GRUND[key]
-            aktiv = gtaeinstellungen.wert(b, n) == wert
-            sc.farbe(F.ORANGE_HELL if aktiv else F.LEISE, F.ORANGE_BG if aktiv else F.BG2)
-        g = gtaeinstellungen.geaendert
-        self.es_speichern.farbe(F.WEISS if g else F.AUS, F.BTN_START if g else F.BG2)
-        self.es_verwerfen.farbe(F.TEXT if g else F.AUS, F.BTN_NORM if g else F.BG2)
 
 
 # ==============================================================================
