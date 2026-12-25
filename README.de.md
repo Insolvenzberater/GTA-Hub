@@ -151,6 +151,8 @@ Der Controller-Modus (Cashflow über einen virtuellen Xbox-Controller statt der 
 - **GTA-Start von selbst:** Ist GTA zu, startet Cashflow es mit und geht in eine Einladungssitzung – im Hintergrund,
   auf Wunsch gleich als kleines Fenster mit 60 FPS. Klappt mit jeder Auflösung. Stürzt GTA ab oder fliegst du aus GTA
   Online, bringt Cashflow dich zurück und macht weiter.
+- **Chat-Pause:** Solange AFK-Cashflow, Arena-Grind oder der Bot läuft, pausiert der Chat und spart Leistung. Danach ist er
+  von selbst wieder da.
 - **Arena-Grind:** Arena War mit 2–3 Konten, läuft im Hub mit, gespeicherte Spielerliste.
 - **Bot:** für Zweit-Konten – nimmt Rockstar-Einladungen an, macht sich in Job-Lobbys bereit, belebt schneller wieder
   und verhindert den AFK-Kick.

@@ -1814,7 +1814,8 @@ class HubFenster(QWidget):
         if not sp:
             k_text, k_farbe = ue("Aus – „Spiegeln“ einschalten"), F.LEISE
         elif pause:
-            k_text, k_farbe = ue("⏸  Pausiert – startet von selbst mit GTA"), F.GEDIMMT
+            k_text, k_farbe = (ue("⏸  Pausiert, solange du AFK bist") if kanal.afk_ruht()
+                               else ue("⏸  Pausiert – startet von selbst mit GTA")), F.GEDIMMT
         elif self._exklusiv_hinweis:
             k_text, k_farbe = ue("⚠ Exklusives Vollbild: kein Overlay möglich – Klick: auf „Randloses Fenster“ umstellen "
                                  "(sieht gleich aus, gilt ab dem nächsten GTA-Start)"), F.GELB
@@ -1850,7 +1851,9 @@ class HubFenster(QWidget):
             self.cr_karte.setzen("💬", ue("Kanal-Spiegel ist aus"), ue("„Spiegeln“ oben einschalten – dann zeigt der Hub hier deinen Crew-Kanal"),
                                  F.GEDIMMT, False)
         elif pause:                                      # 19.12.: ruhig, ohne Ladebalken – es lädt ja nichts
-            self.cr_karte.setzen("⏸", ue("Spiegel pausiert"),
+            self.cr_karte.setzen("⏸", ue("Chat pausiert"),
+                                 ue("Ein AFK-Skript läuft – der Chat ruht und spart Leistung. Danach ist er von selbst wieder da.")
+                                 if kanal.afk_ruht() else
                                  ue("GTA läuft nicht – der Chat ruht und spart Strom. Sobald GTA startet, ist er von selbst wieder da."), F.GEDIMMT, False)
         elif d.get("anmelden"):
             self.cr_karte.setzen("🔑", ue("Bei Discord anmelden"),
@@ -5252,6 +5255,8 @@ class Hub(QObject):
                                     or bool(gtafenster.laeuft) or gtastart.laeuft or (crew.laeuft and not crew.sucht_im_chat) or crew.commend_laeuft
                                     or self.gta_modus_laeuft or self.db_test_laeuft)
         kanal.eingabe_offen = lambda: self.chat_eingabe.ist_offen
+        kanal.afk = lambda: cashflow.afk_laeuft() or arenagrind.laeuft() or bot.an   # Chat pausiert (Wunsch 25.12.)
+        cashflow.vor_rueckweg = kanal.nach_afk_warten
         if kanal.an():
             kanal.starten()
         if not (kanal.an() and kanal.quelle() == "browser"):

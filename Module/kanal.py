@@ -95,6 +95,10 @@ _ruht = False                # Browser zu, weil GTA nicht läuft – startet wie
 _wach_bis = 0.0              # bis dahin keine Pause: nach „Crew-Lobby beitreten“ startet GTA über die Einladung
 BEITRITT_WACH = 300000       # ms: so lange nach dem Beitreten wach bleiben, auch wenn GTA noch nicht da ist
 _gta_weg_seit = 0.0
+afk = lambda: False          # vom Hub gesetzt: läuft gerade etwas, bei dem niemand am PC sitzt (AFK-Cashflow, Arena-Grind, Bot)?
+AFK_RUHE_NACH = 15000        # ms: so lange nach dem Start eines AFK-Skripts geht der Browser zu (Wunsch 25.12.)
+_afk_ruht = False            # Browser zu, weil ein AFK-Skript läuft
+_afk_seit = 0.0
 NEUSTART_PAUSE = 60000
 NACH_EINGABE_MAX = 600       # getippt -> so lange darauf warten, dass genau der Text im Eingabefeld steht
 ABGESCHICKT_MAX = 1500       # Enter -> so lange darauf warten, dass das Eingabefeld wieder leer ist
@@ -405,7 +409,7 @@ def _schleife() -> None:
         if not an() or sendet:
             continue
         try:
-            if pause_wenn():
+            if _afk_ruhen() or pause_wenn():
                 continue
             lesen()
         except Exception as e:                    # nie den Hub mitreißen
@@ -763,7 +767,9 @@ def _ruhen() -> bool:
     global _ruht, _gta_weg_seit, _start_erlaubt, _wach_bis
     jetzt = zeit.jetzt()
     if gta.gta_da():
-        _gta_weg_seit = _wach_bis = 0.0            # GTA ist da: das Wachbleiben nach „Beitreten“ hat sich erledigt
+        _gta_weg_seit = 0.0
+        if not afk():
+            _wach_bis = 0.0                        # GTA ist da: das Wachbleiben nach „Beitreten“ hat sich erledigt
         if _ruht:
             _ruht, _start_erlaubt = False, True    # GTA startet gerade (Ladebildschirm) – Browser darf jetzt starten
             protokoll("Kanal-Browser: GTA läuft – starte ihn wieder")
@@ -785,6 +791,58 @@ def _ruhen() -> bool:
     _ruht = True
     _setzen_daten(hinweis=ue("💤 Spiegel ruht, solange GTA zu ist – spart Leistung"), art="info")
     return True
+
+
+def _afk_ruhen() -> bool:
+    """Wunsch 25.12.: Bei AFK-Cashflow, Arena-Grind und Bot liest niemand mit – Browser zu, danach startet er von selbst.
+    F10, eine offene T-Eingabe und ein gezeigtes Discord-Fenster halten ihn wach. True = ruht, nichts lesen."""
+    global _ruht, _afk_ruht, _afk_seit, _start_erlaubt, _wach_bis, _gta_weg_seit
+    if quelle() != "browser":
+        return False
+    jetzt = zeit.jetzt()
+    if not afk():
+        _afk_seit = 0.0
+        if _afk_ruht:
+            _afk_ruht = False
+            if gta.gta_da():                       # sonst entscheidet _ruhen(): Pause, bis GTA wieder läuft
+                _ruht, _start_erlaubt, _gta_weg_seit = False, True, 0.0
+                protokoll("Kanal-Browser: AFK ist vorbei – starte ihn wieder")
+        return False
+    if eingabe_offen():
+        _wach_bis = max(_wach_bis, jetzt + BEITRITT_WACH)
+    if jetzt < _wach_bis or _beitritt or _commend or crew.laeuft or crew.commend_laeuft or webkanal.gezeigt \
+            or _anmelde_modus or daten["anmelden"] or _war_login:
+        _afk_seit = jetzt
+        if _afk_ruht:
+            _afk_ruht = _ruht = False
+        return False
+    _afk_seit = _afk_seit or jetzt
+    if _afk_ruht:
+        return True
+    if webkanal.fenster():
+        if jetzt - _afk_seit < AFK_RUHE_NACH:
+            return False
+        protokoll("Kanal-Browser: AFK-Skript läuft – schließe ihn (spart Leistung)")
+        webkanal.beenden()
+    _afk_ruht = _ruht = True
+    _setzen_daten(hinweis=ue("💤 Chat pausiert, solange du AFK bist"), art="info")
+    return True
+
+
+def afk_ruht() -> bool:
+    return _afk_ruht
+
+
+def nach_afk_warten(ms: float = 8000) -> None:
+    """Cashflow gestoppt: erst den Chat-Browser starten lassen, dann geht GTA zurück ins Vollbild – beim Start holt er
+    sich kurz den Fokus, das darf nicht mitten in den Tasten oder im Spiel passieren."""
+    if not (_afk_ruht and an() and gta.gta_da()):
+        return
+    ende = zeit.jetzt() + ms
+    _wecken.set()
+    while zeit.jetzt() < ende and not afk() and (_afk_ruht or not webkanal.fenster() or webkanal.gezeigt):
+        zeit.schlafen(100)
+    zeit.schlafen(400)                             # Fokus ist zurückgegeben
 
 
 def ruht() -> bool:

@@ -126,6 +126,11 @@ def aktiv() -> bool:
     return gestartet or hochfahren
 
 
+def afk_laeuft() -> bool:
+    """AFK-Cashflow – nicht „Einmal einsammeln“, die Knöpfe von Hand oder eine Pause (da sitzt du ja am PC)."""
+    return aktiv() and not einmal and not pausiert
+
+
 def _gta() -> int:
     return winapi.gta_fenster()
 
@@ -472,6 +477,9 @@ def _fenster_rein() -> None:
         _nach_eingaben()
 
 
+vor_rueckweg = lambda: None                  # vom Hub gesetzt: kanal.nach_afk_warten
+
+
 def _fenster_zurueck() -> None:
     """Cashflow gestoppt: GTA zurück an seinen Platz bzw. ins randlose Vollbild. Wartet, bis ein
     laufender Run/Anti-AFK/Fenster-Einrichten fertig ist. Eigene Sperre (Esc 1 s = abbrechen)."""
@@ -486,6 +494,8 @@ def _fenster_zurueck() -> None:
         while not aktiv() and gtafenster.verschoben() and not gtafenster.haupt_da():
             zeit.schlafen(2000)
         zeit.schlafen(3000)                  # Windows ordnet die Fenster danach noch neu an
+    if not aktiv() and gtafenster.verschoben():
+        vor_rueckweg()                       # Chat startet zuerst, sonst nähme er GTA gleich danach den Fokus
     if aktiv() or not gtafenster.verschoben():
         return                               # schon wieder gestartet / GTA weg
     tasten.kuerzel.sperren("gtafenster", lambda: setattr(gtafenster, "abbruch", True))

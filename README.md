@@ -148,6 +148,8 @@ can cost you your account – use at your own risk. Arena Grind, Bot and Anti-Sa
 - **Starts GTA for you:** if GTA is closed, Cashflow starts it and enters an invite-only session – in the background, and
   if you like right away as a small 60 FPS window. Works at any resolution. If GTA crashes or you drop out of GTA Online,
   Cashflow takes you back and carries on.
+- **Chat pause:** while AFK Cashflow, Arena Grind or the Bot is running, the chat pauses to save performance. It comes back
+  by itself afterwards.
 - **Arena Grind:** Arena War with 2–3 accounts, runs inside the hub, saved player list.
 - **Bot:** for second accounts – accepts Rockstar invites, readies up in job lobbies, respawns faster and prevents the
   AFK kick.
