@@ -831,7 +831,7 @@ class MenueKachel(Karte):
     def malen_kopf(self, p: QPainter) -> float:
         w, h = float(self.width()), float(self.height())
         d = min(34.0, h - 16)
-        k = QRectF((h - d) / 2 + 2, (h - d) / 2, d, d)
+        k = QRectF(min(22.0, (h - d) / 2) + 2, (h - d) / 2, d, d)
         p.setPen(QPen(paar_verlauf(k, 130, 70, self.thema), 1))
         p.setBrush(paar_verlauf(k, 60 if self._hover else 38, 14, self.thema))
         p.drawRoundedRect(k, 9, 9)

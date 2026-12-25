@@ -18,11 +18,12 @@ from PySide6.QtGui import QAction, QBrush, QColor, QConicalGradient, QFontMetric
 from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QFrame, QInputDialog, QLabel, QLineEdit, QMenu, QProgressBar, QStyledItemDelegate,
                                QStyleOptionViewItem, QSystemTrayIcon, QTextBrowser, QWidget)
 
-from Module import (antisave, arenagrind, arenawar, autos, bot, cashflow, crew, erweiterungen, fahrzeuge, gtaeinstellungen, gtafenster, gtastart, gtaton, kanal, karte,
+from Module import (antisave, arenagrind, arenawar, autos, bot, cashflow, crew, erweiterungen, fahrzeuge, gtaeinstellungen, gtafenster, gtastart, gtatasten, gtaton, kanal, karte,
                     konten, makros, nacht, webkanal)
 from . import changelog, gta, ini, klang, pfade, sicherung, signale, sprache, timings, update, winapi, zeit
 from .version import VERSION
 from .chatoverlay import CommendMeldung, InfoMeldung, KartenGriff, KartenHalter, ChatEingabe, ChatOverlay, KartenLeiste, Minimap, schluessel as chat_schluessel
+from .gtaseite import GtaSeite
 from .protokoll import protokoll
 from .sprache import ue
 from .karten import (KONTO, CloudKachel, Griff, HubBanner, Karte, Kachel, Knopf, KontoKarte, ListenTafel, MenueKachel, Navigation, ProfilKarte, ReiterFeld, Schalter, SuchFeld, Taste,
@@ -118,7 +119,7 @@ def groesse_laden() -> None:
 masse_setzen("mittel")
 AKZENT = {"crew": F.TUERKIS, "cashflow": F.GRUEN, "arena": F.VIOLETT, "makros": F.BLAU, "autos": F.ORANGE_HELL,
           "antisave": F.ROT, "konten": F.GELB, "bot": F.TUERKIS,
-          "debug": F.GRAU, "einstellungen": F.ORANGE, "erweiterungen": F.ORANGE}
+          "debug": F.GRAU, "einstellungen": F.ORANGE, "erweiterungen": F.ORANGE, "gtatasten": F.ORANGE}
 
 
 UPDATE_ERSTE = 2            # s nach dem Start: erste Suche (bis 1.1.69: 30 – so lange stand „prüft …“ da)
@@ -1349,6 +1350,7 @@ class HubFenster(QWidget):
         self._seite_konten()
         self._seite_einstellungen()
         self._seite_erweiterungen()
+        self._seite_gtatasten()
         self._seite_debug()
         self._titel_bauen()
         # Wunsch 14.12.: beim allerersten Start die Konten-Übersicht, danach die zuletzt offene Seite
@@ -1362,7 +1364,7 @@ class HubFenster(QWidget):
     NAV = (("crew", "Overlay", "💬"), ("makros", "Hotkeys", "⌨️"), ("autos", "Autos", "🚗"), ("skripte", "Skripte", "⚡"),
            None, ("debug", "Debug", "🛠️"), ("einstellungen", "Einstellungen", "⚙️"))
     NAV_ZU = {"cashflow": "skripte", "arena": "skripte", "antisave": "skripte", "bot": "skripte",
-              "erweiterungen": "einstellungen"}   # Unterseiten -> Eintrag
+              "erweiterungen": "einstellungen", "gtatasten": "einstellungen"}   # Unterseiten -> Eintrag
 
     def _rahmen_stil(self) -> None:
         """Ohne Windows-Rahmen: trotzdem Minimieren über die Taskleiste, Win+Pfeiltasten und runde Ecken (Win 11)."""
@@ -3171,9 +3173,10 @@ class HubFenster(QWidget):
     # SEITE: GTA-Einstellungen
     # --------------------------------------------------------------------------
     def _seite_einstellungen(self) -> None:
-        """1.1.3: eine Seite, nichts versteckt – links GTA (Grafik + alle Werte), rechts der Hub."""
+        """1.1.3: eine Seite, nichts versteckt – links GTA, rechts der Hub. 25.12.: Hotkeys
+        und alle GTA-Werte liegen hinter einer Kachel auf einer eigenen Seite."""
         s = self.seiten["einstellungen"] = Seite(self)
-        s.titel(ue("Einstellungen"), ue("GTA-Grafik, alle GTA-Werte und der Hub selbst"), AKZENT["einstellungen"])
+        s.titel(ue("Einstellungen"), ue("GTA und der Hub selbst"), AKZENT["einstellungen"])
         self.es_grund, self.es_erw, self.es_hub, self.es_seg, self.es_feld = [], [], [], [], {}
         klein = GROESSE == "klein"
         ty = je(66, 100, 108)
@@ -3260,21 +3263,6 @@ class HubFenster(QWidget):
         self.es_verwerfen.geklickt.connect(self.es_verwerfen_klick)
         es_ordner.geklickt.connect(lambda: subprocess.Popen(["explorer.exe", "/select,", gtaeinstellungen.DATEI]))
 
-        # --- links unten: alle GTA-Werte -----------------------------------------------------------------------
-        wy = ty + gh + luecke
-        self.es_k_erw = s.karte(LX, wy, LW, unten - wy, ue("Alle GTA-Werte"), "🧾", F.ORANGE)
-        self.es_k_erw.lower()
-        ey = unten - P - 28
-        ly = wy + KOPF
-        self.es_liste = Liste(s, x0 - s.OX, ly, iw, max(40, ey - 10 - ly),
-                              [ue("Bereich"), ue("Einstellung"), ue("Wert")],
-                              je([80, 150, 60], [150, int(iw * 0.48), 120]))
-        self.es_liste.itemSelectionChanged.connect(self.es_liste_auswahl)
-        self.es_wert = Feld(s, x0 - s.OX, ey, iw - 132, 28)
-        self.es_wert.setPlaceholderText(ue("Zeile wählen, Wert eintippen …"))
-        self.es_setzen = s.knopf(x0 + iw - 124, ey, 124, ue("Wert setzen"), F.BTN_NORM, F.TEXT, 28, 9)
-        self.es_setzen.geklickt.connect(self.es_setzen_klick)
-
         # --- rechts oben: Hub ----------------------------------------------------------------------------------
         hx = RX + P
         hw2 = RW - 2 * P
@@ -3321,30 +3309,40 @@ class HubFenster(QWidget):
         self.es_k_hub = s.karte(RX, ty, RW, y - ty, "Hub", "🧩", F.TUERKIS)
         self.es_k_hub.lower()
 
-        # --- Erweiterungen (Wunsch 24.12.): eine Kachel mit Pfeil – klein oben neben dem Titel, sonst unter „Hub“
-        if klein:
-            self.es_erweiterung = MenueKachel(s, CX + CW - 292 - s.OX, OBEN - 2, 292, 44, ue("Erweiterungen"), "🧩", F.TUERKIS)
-        else:
-            y += luecke
-            self.es_erweiterung = MenueKachel(s, RX - s.OX, y, RW, 68, ue("Erweiterungen"), "🧩", F.TUERKIS)
-            y += 68
+        # --- Kacheln mit Pfeil: GTA-Hotkeys (Wunsch 25.12.) und Erweiterungen (24.12.) – teilen sich den Rest rechts
+        y += luecke
+        kh = min(130, (unten - y - luecke) // 2)
+        self.es_tasten = MenueKachel(s, RX - s.OX, y, RW, kh, ue("GTA-Hotkeys und Werte"), "⌨️", F.ORANGE)
+        self.es_tasten.geklickt.connect(lambda: self.seite_zeigen("gtatasten"))
+        y += kh + luecke
+        self.es_erweiterung = MenueKachel(s, RX - s.OX, y, RW, kh, ue("Erweiterungen"), "🧩", F.TUERKIS)
         self.es_erweiterung.geklickt.connect(lambda: self.seite_zeigen("erweiterungen"))
 
-        # --- rechts unten: GTA-Fenster beim Cashflow -----------------------------------------------------------
-        my = y + luecke
-        self.es_k_mon = s.karte(RX, my, RW, unten - my, ue("Cashflow-Fenster") if klein
+        # --- links unten: GTA-Fenster beim Cashflow -----------------------------------------------------------
+        my = ty + gh + luecke
+        lx, lw = LX + P, LW - 2 * P
+        self.es_k_mon = s.karte(LX, my, LW, unten - my, ue("Cashflow-Fenster") if klein
                                 else ue("GTA-Fenster beim Cashflow"), "💸", F.GRUEN)
         self.es_k_mon.lower()
         rw_ = je(34, 120)
-        self.es_mon_reset = s.text(RX + RW - P - rw_, my + 10, rw_, 26, "↺" if klein else ue("Zurücksetzen"), groesse=8, gewicht=700,
+        self.es_mon_reset = s.text(LX + LW - P - rw_, my + 10, rw_, 26, "↺" if klein else ue("Zurücksetzen"), groesse=8, gewicht=700,
                                    fg=F.GEDIMMT, bg=F.BG2, ausrichtung="mitte", mitte=True)
         self.es_mon_reset.geklickt.connect(self.hub.gta_platz_zuruecksetzen)
         th = je(44, 34)
         mh = unten - my - KOPF - P - th
-        self.es_mon = MonitorAnsicht(s, hx - s.OX, my + KOPF, hw2, max(60, mh), gtafenster.FENSTER_B,
+        self.es_mon = MonitorAnsicht(s, lx - s.OX, my + KOPF, lw, max(60, mh), gtafenster.FENSTER_B,
                                      gtafenster.FENSTER_H)
         self.es_mon.verschoben.connect(self.hub.gta_platz_setzen)
-        self.es_mon_text = s.text(hx, my + KOPF + max(60, mh) + 4, hw2, th, "", groesse=8, fg=F.LEISE, umbruch=True)
+        self.es_mon_text = s.text(lx, my + KOPF + max(60, mh) + 4, lw, th, "", groesse=8, fg=F.LEISE, umbruch=True)
+
+    # --------------------------------------------------------------------------
+    # SEITE: GTA-Hotkeys und Werte (Wunsch 25.12.)
+    # --------------------------------------------------------------------------
+    def _seite_gtatasten(self) -> None:
+        s = self.seiten["gtatasten"] = Seite(self)
+        s.titel(ue("GTA-Hotkeys und Werte"), ue("Tasten, Maus, Kamera, Ton und Grafik ändern, ohne ins Spiel zu müssen"),
+                AKZENT["gtatasten"], (ue("Einstellungen"), "einstellungen"))
+        self.gt = GtaSeite(self, s, CX, je(70, 104, 112), GW, HOEHE - je(16, 30), je)
 
     # --------------------------------------------------------------------------
     # SEITE: Erweiterungen (Wunsch 24.12.) – FanControl + SignalRGB: was fehlt noch, Schritt für Schritt
@@ -4445,8 +4443,9 @@ class HubFenster(QWidget):
                 gtaeinstellungen.abgleichen()
                 gtaeinstellungen.laden()
             self.es_formular_fuellen()
-            self.es_liste_fuellen()
             self.es_tab_wechsel(self.es_tab)
+        if name == "gtatasten":
+            self.gt.zeigen()
         self.aktualisieren()
 
     def _update_text(self) -> tuple:
@@ -4495,7 +4494,6 @@ class HubFenster(QWidget):
         self.es_tab = "alle"
         if self.seite != "einstellungen":
             return
-        self.es_liste_fuellen()
         self.es_mon_fuellen()
         self.aktualisieren()
 
@@ -4522,10 +4520,6 @@ class HubFenster(QWidget):
             ed.setText(gtaeinstellungen.wert(b, n))
         self.es_fuellt = False
 
-    def es_liste_fuellen(self) -> None:
-        self.es_liste.fuellen((e.bereich, e.name, e.wert) for e in gtaeinstellungen.eintraege)
-        self.es_wert.setText("")
-
     def es_feld_aenderung(self, key: str, text: str) -> None:
         if self.es_fuellt or not text.strip():
             return
@@ -4538,25 +4532,6 @@ class HubFenster(QWidget):
             self.hub.info(ue("Diesen Wert gibt es in deiner settings.xml nicht"))
             return
         gtaeinstellungen.setzen(b, n, wert)
-        self.aktualisieren()
-
-    def es_liste_auswahl(self) -> None:
-        it = self.es_liste.currentItem()
-        if it and it.isSelected():
-            self.es_wert.setText(it.text(2))
-
-    def es_setzen_klick(self) -> None:
-        it = self.es_liste.currentItem()
-        if not it or not it.isSelected():
-            self.hub.info(ue("Erst oben eine Einstellung anklicken"))
-            return
-        w = self.es_wert.text().strip()
-        if not gtaeinstellungen.gueltig(w):
-            self.hub.info(ue("Nur Zahlen, Punkt, Minus oder true/false erlaubt"))
-            return
-        if gtaeinstellungen.setzen(it.text(0), it.text(1), w):
-            it.setText(2, w)
-            self.es_formular_fuellen()
         self.aktualisieren()
 
     def es_speichern_klick(self) -> None:
@@ -4574,7 +4549,6 @@ class HubFenster(QWidget):
             return
         gtaeinstellungen.verwerfen()
         self.es_formular_fuellen()
-        self.es_liste_fuellen()
         self.hub.info(ue("Änderungen verworfen"))
         self.aktualisieren()
 
@@ -4664,7 +4638,8 @@ class HubFenster(QWidget):
         {"crew": self._akt_crew, "skripte": self._akt_skripte, "cashflow": self._akt_cashflow, "makros": self._akt_makros, "arena": self._akt_arena,
          "autos": self._akt_autos,
          "antisave": self._akt_antisave, "bot": self._akt_bot, "konten": self._akt_konten,
-         "einstellungen": self._akt_einstellungen, "erweiterungen": self._akt_erweiterungen, "debug": self._akt_debug}[self.seite]()
+         "einstellungen": self._akt_einstellungen, "erweiterungen": self._akt_erweiterungen,
+         "gtatasten": self.gt.aktualisieren, "debug": self._akt_debug}[self.seite]()
 
         laeuft = gta.gta_da()
         self.gta_status.setzen(("●  " + ue("läuft")) if laeuft else ue("aus"))
@@ -4991,8 +4966,9 @@ class HubFenster(QWidget):
             geht = st not in ("laedt", "sucht", "fertig", "git")
             self.es_upd.farbe(F.WEISS if geht else F.AUS, F.BTN_START if st == "neu" else F.BTN_BLAU if geht else F.BG2)
             self._akt_sicherung()
-        n = len(gtaeinstellungen.eintraege)
-        self.es_k_erw.setzen(rechts=ue("{1} Werte", n) if n else "")
+        n = gtatasten.offen()
+        self.es_tasten.stand_setzen([(F.ORANGE_HELL, ue("{1} Änderungen warten, bis GTA zu ist", n)) if n and gta.gta_da() else
+                                     (F.GRUEN, ue("Tasten, Maus, Kamera, Ton, Grafik"))])
         sz = sicherung.zustand()
         self.es_k_hub.setzen(rechts=f"v{VERSION}  ·  {BREITE} × {HOEHE}")
         gemerkt = self.hub.thema_gemerkt()                # 1.1.34: gewählt, aber der Neustart wartet noch

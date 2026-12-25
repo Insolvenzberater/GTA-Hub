@@ -61,6 +61,7 @@ STEAM_ID_BASIS = 76561197960265728
 GTA_APP = "3240220"
 TASTEN_DATEI = os.path.join("control", "user.xml")
 STAND_DATEI = "gta-einstellungen.json"    # gemeinsamer Stand aller Profile (Daten\\)
+_abgleich_sperre = threading.Lock()
 # Echte Menü-Einstellungen in pc_settings.bin = die benannten Nummern der FiveM-Liste der Profil-
 # Einstellungen (docs.fivem.net/docs/game-references/profile-settings, 11.12. gelesen): Steuerung,
 # Anzeige, Kamera, Audio, Voice-Chat, Maus. Alles andere gehört dem Konto und wird nie angefasst.
@@ -692,7 +693,33 @@ def _stand_schreiben(s: dict) -> None:
     os.replace(p + ".hub-neu", p)
 
 
+def _neueste(datei: str) -> str:
+    """Die Datei des zuletzt benutzten GTA-Profils ("" = keine)."""
+    try:
+        w = _profile_ordner()
+        da = [p for p in (os.path.join(w, n, datei) for n in os.listdir(w)) if os.path.isfile(p)]
+        return max(da, key=os.path.getmtime) if da else ""
+    except OSError:
+        return ""
+
+
+def tasten_jetzt():
+    """Aktuelle Tastenbelegung (user.xml als Bytes) für die Seite „GTA-Hotkeys“; None = GTA-Standard."""
+    p = _neueste(TASTEN_DATEI)
+    return _tasten(p) if p else None
+
+
+def werte_jetzt() -> dict:
+    p = _neueste("pc_settings.bin")
+    return (_werte(p) if p else None) or {}
+
+
 def gta_einstellungen_abgleichen() -> list:
+    with _abgleich_sperre:                             # Takt und Seite „GTA-Hotkeys“ nie gleichzeitig
+        return _abgleichen()
+
+
+def _abgleichen() -> list:
     """GTA zu: was du in irgendeinem GTA-Profil an Menü-Einstellungen oder Tasten geändert hast, gilt
     danach für alle Profile. Der Hub merkt sich den gemeinsamen Stand (Daten\\gta-einstellungen.json);
     ein Profil, das schon abgeglichen war und jetzt anders ist, hat der Spieler geändert -> neuer Stand.
@@ -743,6 +770,16 @@ def gta_einstellungen_abgleichen() -> list:
         if n in bek_t and n not in frisch and tasten_jetzt[n] is not None and tasten_jetzt[n] != alt_tasten:
             tasten = tasten_jetzt[n]
             quellen.append(n)
+    # 1b) Wünsche von der Seite „GTA-Hotkeys“ (25.12.) kommen obendrauf
+    from Module import gtatasten
+    wunsch = gtatasten.wuensche()
+    werte.update({n: w for n, w in wunsch["werte"].items() if n in EINSTELLUNGEN})
+    if wunsch["tasten"]:
+        neu = gtatasten.aendern(tasten, wunsch["tasten"])
+        if neu is None:
+            protokoll("GTA-Hotkeys: Format von user.xml unbekannt – Tasten nicht geändert")
+        else:
+            tasten = neu
     if tasten != alt_tasten and alt_tasten is not None:    # vorige Belegung aufheben, falls die neue ein Versehen war
         pfade.daten_anlegen()
         os.makedirs(pfade.daten("konten-sicherung"), exist_ok=True)
@@ -785,6 +822,8 @@ def gta_einstellungen_abgleichen() -> list:
         stand["frisch"] = frisch
     if stand != alt:
         _stand_schreiben(stand)
+    if wunsch["tasten"] or wunsch["werte"]:
+        gtatasten.erledigt(wunsch)
     return geaendert
 
 
