@@ -22,6 +22,7 @@ import json
 import os
 import re
 import threading
+import time
 
 from Lib import bild, emojis, gta, ini, ocr, pfade, profilrang, raenge, winapi, zeit
 from Lib.dateien import tauschen
@@ -759,10 +760,10 @@ def _ruhen() -> bool:
     """Wunsch 18.12.: Ohne GTA braucht niemand den unsichtbaren Browser – er kostet nur Leistung. Eine Minute nach
     GTA-Ende geht er zu, mit GTA startet er wieder. Ausnahmen: du meldest dich gerade an, er ist gezeigt, oder du hast
     „Spiegeln“ gerade eingeschaltet (dann läuft er noch eine Minute). True = ruht, nichts lesen."""
-    global _ruht, _gta_weg_seit, _start_erlaubt
+    global _ruht, _gta_weg_seit, _start_erlaubt, _wach_bis
     jetzt = zeit.jetzt()
     if gta.gta_da():
-        _gta_weg_seit = 0.0
+        _gta_weg_seit = _wach_bis = 0.0            # GTA ist da: das Wachbleiben nach „Beitreten“ hat sich erledigt
         if _ruht:
             _ruht, _start_erlaubt = False, True    # GTA startet gerade (Ladebildschirm) – Browser darf jetzt starten
             protokoll("Kanal-Browser: GTA läuft – starte ihn wieder")
@@ -851,6 +852,8 @@ def _lesen_browser() -> dict:
         if not h:
             _setzen_daten(hinweis=ue("Der Chat startet nicht – Hub neu starten"), art="fehler")
             return {}
+    _start_erlaubt = False                           # 25.12.: Browser ist da – blieb sonst nach F10 stehen, und der Chat
+    #                                                  pausierte nach dem Ende von GTA nie mehr
     if not webkanal.gezeigt and not webkanal.versteckt(h):
         webkanal.verstecken(h)                       # z. B. nach einem Monitorwechsel wieder rausschieben
     if webkanal.gezeigt and _anmelde_modus:
@@ -1065,7 +1068,7 @@ def einladung_im_browser():
                 d = _leser.lesen(h, crew.KNOPF_ARTEN, _texte(), LESEN_MAX)
         if d and d["kanal_id"] == soll and d["liste"]:
             break
-        if zeit.jetzt() >= ende or crew._abbruch:
+        if zeit.jetzt() >= ende or crew._abbruch or daten["anmelden"]:
             if geweckt:
                 protokoll("Crew: Spiegel nicht rechtzeitig bereit – suche in Discord")
             return None
@@ -1074,9 +1077,11 @@ def einladung_im_browser():
             _ruht, _start_erlaubt, _gta_weg_seit = False, True, 0.0   # Browser darf jetzt starten, auch mit GTA vorne
             _wecken.set()
             protokoll("Crew: Spiegel schläft bzw. lädt noch – wecke ihn und warte")
-            crew._setzen(ue("Spiegel startet – warte auf den unsichtbaren Browser …"))
+            crew._setzen(ue("Chat startet – suche gleich nach einer Einladung …"))
         zeit.schlafen(BEITRITT_TAKT)
     _beitritt = True
+    if geweckt:
+        crew._setzen(ue("Suche die neueste Einladung im Chat …"))
     _setzen_daten(hinweis=ue("🎮 Crew-Lobby wird beigetreten …"), art="info")
     t = _texte()
     gesehen, ruhig = {}, 0
@@ -1140,6 +1145,9 @@ def einladung_im_browser():
                     break
         e = einladungen()
         if not e:
+            leer = sum(1 for n in gesehen.values() if t["anhang"] in n["text"])
+            protokoll(f"Crew: im Chat keine Einladung erkannt – {len(gesehen)} Nachrichten auf {seite + 1} Seite(n) "
+                      f"gelesen, {leer} davon mit leerer Karte")
             return "", "", d["kanal_id"], []
         protokoll(f"Crew: {len(e)} Einladung(en) im Spiegel – neueste {e[0][1].get('zeit', '')} (Browser sagt "
                   f"„{e[0][0]}“), {seite} Seite(n) gelesen")
@@ -1158,6 +1166,18 @@ def einladung_im_browser():
 
 
 crew.browser_einladung = einladung_im_browser
+
+
+def bekannte_einladungen() -> list:
+    """Nummern aller GTA-Einladungen, die der Spiegel gesehen hat (egal, was der Browser über sie sagt)."""
+    t = _texte()
+    with _lock:
+        alle = list(_archiv.values())
+    return [n["id"] for n in alle if any(einladung_art(z, t) for z in n.get("text") or ())]
+
+
+crew.bekannte_einladungen = bekannte_einladungen
+crew.einladung_alt = lambda nid: nid.isdigit() and time.time() * 1000 - ((int(nid) >> 22) + DISCORD_ANFANG) > EINLADUNG_ALT
 
 
 # --- /commend unsichtbar (Wunsch 18.12.) -----------------------------------------------------------------------
@@ -1621,6 +1641,7 @@ def chat_wecken() -> None:
 
 crew.chat_wecken = chat_wecken
 crew.chat_an = lambda: an()
+crew.chat_ruht = ruht
 
 
 # --- Kanal öffnen (lernt den Namen) --------------------------------------------------------------------------------

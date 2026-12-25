@@ -335,16 +335,21 @@ chat_frei = None                # vom Kanal-Spiegel gesetzt: () -> bool (sendet 
 standbild_zeigen = None         # vom Hub gesetzt: (Aufnahme, Fenster darüber) -> True, sobald das Standbild zu sehen ist (1.1.68)
 standbild_weg = lambda: None
 STANDBILD_NACH = 120            # ms
+chat_ruht = lambda: False       # vom Kanal-Spiegel gesetzt: Chat pausiert, weil GTA zu ist
 chat_an = lambda: True          # vom Kanal-Spiegel gesetzt: ist der Chat eingeschaltet?
 chat_wecken = lambda: None      # vom Kanal-Spiegel gesetzt: ruhenden Chat aufwecken (zum Fragen nach einer Einladung)
 app_leser = None                # vom Kanal-Spiegel gesetzt: eigener Leser (Bedienungshilfen) für die Discord-App (1.1.67)
 app_texte = None                # … () -> Textbausteine der Nachrichten-Zeilen
 app_art = None                  # … (zeile) -> Art der GTA-Einladung oder ""
-APP_NACHRICHTEN = 60            # so viele Nachrichten liest er in der App
+APP_NACHRICHTEN = 200           # so viele Nachrichten liest er in der App
+APP_SPRUENGE = 3                # an so vielen gemerkten Einladungen sieht er in der App nach, wenn unten keine offene steht
 APP_TAKT = 200                  # ms zwischen zwei Blicken in die App
 APP_WECHSEL = 2000              # ms: so lange darf der Wechsel über die Seitenleiste dauern, sonst über den Link
 APP_RUHE = 2500                 # ms: keine offene Einladung zu sehen -> so lange darf Discord noch laden
 APP_NACH_KLICK = 1500           # ms: so lange schaut er nach dem Druck, ob der Knopf weg ist
+sucht_im_chat = False           # GTA ist zu: der Chat wacht gerade auf und wird durchsucht
+bekannte_einladungen = lambda: []   # vom Kanal-Spiegel gesetzt: Nummern aller Einladungen im gemerkten Chat-Verlauf
+einladung_alt = lambda nid: False   # vom Kanal-Spiegel gesetzt: so alt, dass sie sicher abgelaufen ist
 browser_beitreten = None        # vom Kanal-Spiegel gesetzt: (nachricht_id) -> "geklickt"/"drin"/… (1.1.44)
 beitreten_stand = None          # vom Kanal-Spiegel gesetzt: (nachricht_id) -> steht der Knopf noch da? (1.1.65)
 knopf_warten = None             # vom Kanal-Spiegel gesetzt: ([nachricht_id], ms) -> nachricht_id mit Knopf oder "" (1.1.66)
@@ -358,11 +363,15 @@ PLATZ_PAUSEN = (15000, 30000, 60000)   # … sonst (GTA sagt „voll“, Discord
 PLATZ_FEHLVERSUCHE = 3          # so oft darf ein neuer Versuch anders scheitern, dann wird es gemeldet
 PLATZ_GTA_WEG = 10000           # ms ohne GTA-Fenster -> aufhören (sonst würde Discord GTA neu starten)
 PLATZ_DRIN = 20000              # ms: so lange „Beigetreten“ an der Einladung -> du bist schon drin
+HAENGT_MAX = 120000             # ms: so lange auf Discord warten, wenn es dich noch für „Beigetreten“ hält (25.12.)
 SCHLANGE_ESC_MAX = 3
 lobby_stand = None              # vom Kanal-Spiegel gesetzt: () -> (offen/drin, Spieler, höchstens) der neuesten Einladung oder None
 platz_wartet = None             # vom Hub gesetzt: () -> Karte mit Ladeschnecke zeigen
 platz_frei = None               # vom Hub gesetzt: () -> Ton + neuer Versuch (nur, wenn gerade nichts anderes läuft)
 wartet_auf_platz = False
+platz_titel = platz_status = ""   # Überschrift der Karte / Stand auf der Crew-Seite
+_haengt, _haengt_bis = False, 0.0  # Discord sagt „Beigetreten“, GTA zeigt eine andere Sitzung -> warten bis dahin
+_drin_stand = None              # (art, Spieler, höchstens) der Einladung, an der „Beigetreten“ steht
 platz_text = ""                 # zweite Zeile der Karte
 _platz_nr = _ablehnungen = _fehlversuche = 0
 _voll = _auto = False           # dieser Lauf: Warteschlange abgelehnt / vom Hub selbst gestartet
@@ -439,7 +448,7 @@ def beitreten(aus_gta: bool = False, auto: bool = False) -> bool:
     """Im Hintergrund starten. False = läuft schon / geht gerade nicht (Grund in meldung).
     aus_gta: über F10 in GTA (dann heißt „Keine Einladung“: F10 nochmal = im Chat fragen).
     auto (1.1.103): neuer Versuch, weil in der vollen Lobby ein Platz frei ist."""
-    global laeuft, _abbruch, _aus_gta, frage_bis, wartet_auf_platz, _platz_nr, _ablehnungen, _fehlversuche, _voll, _auto
+    global laeuft, _abbruch, _aus_gta, frage_bis, wartet_auf_platz, _platz_nr, _ablehnungen, _fehlversuche, _voll, _auto, _haengt, _haengt_bis
     with _lock:
         if laeuft:
             return False
@@ -447,7 +456,9 @@ def beitreten(aus_gta: bool = False, auto: bool = False) -> bool:
             return False                         # gerade abgebrochen
         laeuft, _abbruch, _aus_gta, frage_bis = True, False, bool(aus_gta), 0.0
         wartet_auf_platz, _platz_nr, _voll, _auto = False, _platz_nr + 1, False, bool(auto)
+        _haengt = False
         if not auto:
+            _haengt_bis = 0.0
             _ablehnungen = _fehlversuche = 0
     ocr.nochmal()
     threading.Thread(target=ocr.starten, daemon=True).start()    # startet, während er die Einladung sucht
@@ -491,6 +502,19 @@ def _platz_lesen():
         return None
 
 
+def _haengt_lesen():
+    """Stand der neuesten Einladung, wenn Discord hinterherhängt: die App zählt; zeigt sie den Kanal gerade nicht, der Spiegel."""
+    try:
+        h = discord_fenster()
+        if h and not winapi.minimiert(h) and app_leser is not None:
+            d = _app_lesen(h)
+            if d and d.get("kanal_id") == _kid(link()):
+                return stand_aus(d["nachrichten"], app_art)
+    except Exception as e:
+        protokoll(f"Crew: Stand in Discord lesen ging nicht ({e!r})")
+    return _platz_lesen()
+
+
 def stand_aus(nachrichten: list, art_von):
     """Neueste offene (oder schon beigetretene) GTA-Einladung -> (art, spieler, höchstens); ohne Zahl (art, None, None)."""
     for n in sorted(nachrichten, key=lambda n: int(n["id"]) if str(n["id"]).isdigit() else 0, reverse=True):
@@ -506,14 +530,22 @@ def _auf_platz_warten() -> None:
     """1.1.103: Warteschlange ist abgelehnt -> auf die Spielerzahl der Einladung achten, bis weniger als PLATZ_UNTER drin
     sind, dann über den Hub (Ton) neu beitreten. Läuft, bis es klappt oder F10 / „Abbrechen“ kommt. Der Hub bleibt
     solange frei (Chat, Commend …), denn „laeuft“ ist dabei aus."""
-    global wartet_auf_platz, _platz_nr, platz_text, _ablehnungen
+    global wartet_auf_platz, _platz_nr, platz_text, platz_titel, platz_status, _ablehnungen, _haengt_bis
+    haengt = _haengt                             # 25.12.: nicht voll – Discord gibt den Knopf noch nicht frei
     with _lock:
         _platz_nr += 1
         nr, wartet_auf_platz = _platz_nr, True
-        _ablehnungen += 1
-    pause = PLATZ_PAUSEN[min(_ablehnungen, len(PLATZ_PAUSEN)) - 1]
-    platz_text = ue("Warte auf einen Platz – F10 bricht ab")
-    _setzen(ue("Sitzung ist voll – warte, bis weniger als {1} Spieler drin sind", PLATZ_UNTER))
+        _ablehnungen += 0 if haengt else 1
+    pause = PLATZ_PAUSEN[max(1, min(_ablehnungen, len(PLATZ_PAUSEN))) - 1]
+    if haengt:
+        platz_titel, platz_status = ue("Discord hängt noch"), ue("● Wartet auf Discord …")
+        platz_text = ue("Warte, bis „Beitreten“ frei wird – F10 bricht ab")
+        _setzen(ue("Discord hält dich noch für beigetreten – warte, bis „Beitreten“ frei wird"))
+    else:
+        _haengt_bis = 0.0
+        platz_titel, platz_status = ue("Sitzung ist voll"), ue("● Wartet auf einen Platz …")
+        platz_text = ue("Warte auf einen Platz – F10 bricht ab")
+        _setzen(ue("Sitzung ist voll – warte, bis weniger als {1} Spieler drin sind", PLATZ_UNTER))
 
     def fertig(titel: str, text: str, art: str) -> None:
         global wartet_auf_platz, _platz_nr
@@ -536,11 +568,20 @@ def _auf_platz_warten() -> None:
             elif jetzt - da > PLATZ_GTA_WEG:
                 fertig(ue("Warten beendet"), ue("GTA ist zu"), "warn")
                 return
-            st = _platz_lesen()
+            st = _haengt_lesen() if haengt else _platz_lesen()
             art, n, hoch = st or ("", None, None)
             if st != letzte:
                 letzte = st
-                protokoll("Crew: warte auf Platz – " + (f"{n}/{hoch} Spieler" if n is not None else "Spielerzahl nicht zu sehen"))
+                protokoll("Crew: warte auf Platz – " + (f"{n}/{hoch} Spieler" if n is not None else "Spielerzahl nicht zu sehen")
+                          + (f", Discord sagt {art or 'nichts'}" if haengt else ""))
+            if haengt:
+                if jetzt >= _haengt_bis:
+                    fertig(ue("Discord zeigt weiter „Beigetreten“"), ue("Lass dich in GTA einladen oder drück später nochmal F10"), "warn")
+                    return
+                if art == "beitreten" and platz_frei is not None and nr == _platz_nr:
+                    platz_frei()
+                zeit.schlafen(PLATZ_TAKT)
+                continue
             drin_seit = (drin_seit or jetzt) if art == "drin" else 0.0
             if drin_seit and jetzt - drin_seit >= PLATZ_DRIN:
                 fertig(ue("Schon in der Lobby"), ue("„Beigetreten“ – du bist schon drin"), "ok")
@@ -594,7 +635,7 @@ def _im_browser_beitreten(vorher) -> str:
         _setzen(ue("Kanal-Spiegel fehlt – Crew-Lobby beitreten geht nur über den Spiegel"), "fehler",
                 (ue("Nicht beigetreten"), ue("Kanal-Spiegel fehlt")))
         return ""
-    _setzen(ue("Suche die neueste Einladung im Spiegel …"))
+    _setzen(ue("Suche die neueste Einladung im Chat …"))
     b = browser_einladung()
     if _abbruch:
         _setzen(ue("Abgebrochen"), "warn", (ue("Abgebrochen"), ue("Beitreten abgebrochen")))
@@ -669,9 +710,33 @@ def _im_browser_beitreten(vorher) -> str:
     return fragen
 
 
+def _im_chat_suchen():
+    """Wunsch 25.12.: GTA ist zu -> der Chat ruht. Erst ihn aufwecken, dann darin suchen. Der Browser sagt nur, WO
+    Einladungen stehen – ob eine offen ist, weiß allein die Discord-App (er zeigt oft „abgelaufen“, wo sie „Beitreten“
+    zeigt, und hat ältere nicht geladen). -> Nachrichten-Nummern, neueste zuerst; None = abgebrochen."""
+    global sucht_im_chat
+    ziele = []
+    if not gta.gta_da() and browser_einladung is not None and chat_an():
+        sucht_im_chat = True                     # der Chat darf starten, obwohl das Beitreten läuft
+        try:
+            _setzen(ue("Chat ist pausiert – schalte ihn erst ein …") if chat_ruht() else ue("Suche die neueste Einladung im Chat …"))
+            b = browser_einladung()
+        finally:
+            sucht_im_chat = False
+        if _abbruch:
+            _setzen(ue("Abgebrochen"), "warn", (ue("Abgebrochen"), ue("Beitreten abgebrochen")))
+            return None
+        ziele = [n for _a, n, _k in b[3]] if b else []
+    try:
+        ziele += bekannte_einladungen()
+    except Exception as e:
+        protokoll(f"Crew: gemerkte Einladungen lesen ging nicht ({e!r})")
+    return sorted({n for n in ziele if n.isdigit()}, key=int, reverse=True)
+
+
 def _beitreten() -> None:
     """1.1.67 (Wunsch 22.12.): immer über die Discord-App (_in_der_app). Keine offene Einladung -> fragen anbieten."""
-    global laeuft, _ergebnis, _nachsehen_nr, frage_bis, _fehlversuche
+    global laeuft, _ergebnis, _nachsehen_nr, frage_bis, _fehlversuche, _haengt
     vorher = winapi.vordergrund()
     _ergebnis = None
     fragen = ""                                  # 1.1.36: "gta" / "hub" = keine Einladung -> fragen anbieten
@@ -680,7 +745,10 @@ def _beitreten() -> None:
         if not protokoll_link(link()):
             _setzen(ue("Erst den Link zum Discord-Kanal eintragen"), "warn", (ue("Nicht beigetreten"), ue("Erst den Kanal-Link eintragen")))
             return
-        r = _in_der_app(vorher)
+        ziele = _im_chat_suchen()
+        r = "abbruch" if ziele is None else _in_der_app(vorher, 1, ziele)
+        if r == "drin" and not _abbruch:
+            _haengt = _drin_klaeren()
         if r in ("beendet", "abgelaufen", "keine") and not _abbruch and not _auto:
             if schon_gefragt():
                 _ergebnis = (False, _ergebnis[1], ue("Schon im Chat gefragt – kommt eine, meldet sich der Hub"))
@@ -691,10 +759,11 @@ def _beitreten() -> None:
     finally:
         erg = _ergebnis or (meldung_art == "ok", ue("Lobby beigetreten") if meldung_art == "ok"
                             else ue("Nicht beigetreten"), meldung)
-        weiter = _voll and not _abbruch
-        if _auto and not _voll and not _abbruch and not erg[0]:      # neuer Versuch ging anders schief: weiter warten
+        weiter = (_voll or _haengt) and not _abbruch
+        if _auto and not _voll and not _haengt and not _abbruch and not erg[0]:      # neuer Versuch ging anders schief: weiter warten
             _fehlversuche += 1
             weiter = _fehlversuche < PLATZ_FEHLVERSUCHE
+            _haengt = bool(_haengt_bis)          # weiter mit derselben Karte
         if weiter:                               # vor laeuft = False: F10 heißt ohne Lücke „abbrechen“
             _auf_platz_warten()
             laeuft = False
@@ -712,6 +781,76 @@ def _beitreten() -> None:
                 einladung_fragen()
             except Exception as e:
                 protokoll(f"Crew: Frage im Hub ging nicht ({e!r})")
+
+
+def sitzung_zahl(kopf: str):
+    """„GTA Online (Crew, 17) (1/2)“ über der Spielerliste -> 17; 0 = Kopf da, Zahl nicht lesbar; None = keine Liste."""
+    if "online" not in (kopf or "").lower():
+        return None
+    for innen in reversed(re.findall(r"\(([^()]*)", kopf)):
+        if re.fullmatch(r"\s*\d\s*/\s*\d\s*", innen):
+            continue                             # Seitenzahl
+        m = re.search(r"(?:^|[^\w])(\d{1,2}|[lI|])\s*$", innen)
+        if m:
+            return int(m.group(1)) if m.group(1).isdigit() else 1
+    return 0
+
+
+def _spieler_in_sitzung():
+    """Spielerzahl deiner GTA-Sitzung aus der Spielerliste (Z) oder None. Nur, wenn GTA ohnehin vorne ist."""
+    import cv2
+    g = winapi.gta_fenster()
+    if not g or winapi.vordergrund() != g or not ocr.geht():
+        return None
+
+    def lesen():
+        a = bild.fenster(g)
+        if a is None:
+            return None, ""
+        H = a.bgra.shape[0]
+        k = a.bgra[int(0.008 * H):int(0.056 * H), int(0.01 * H):int(0.47 * H), :3]
+        f = 2000 / H
+        t = ocr.text(cv2.resize(k.copy(), None, fx=f, fy=f, interpolation=cv2.INTER_CUBIC)) or ""
+        n = sitzung_zahl(t)
+        return (None if n is None else max(n, sum(1 for x in listen_profil(a.bgra) if x is not None))), t
+
+    n, t = lesen()
+    if n is None and not _z_druecken(g):
+        return None
+    letzte, ende = None, zeit.jetzt() + LISTE_MAX
+    while zeit.jetzt() < ende and not _abbruch:
+        n, t = lesen()
+        if n and n == letzte:                    # zweimal dasselbe: die Liste ist fertig aufgebaut
+            protokoll(f"Crew: GTA-Spielerliste: {n} Spieler in deiner Sitzung ({re.sub(chr(10), ' ', t)[:80]})")
+            return n
+        letzte = n
+        zeit.schlafen(120)
+    protokoll("Crew: GTA-Spielerliste nicht erkannt")
+    return None
+
+
+def _drin_klaeren() -> bool:
+    """25.12.: An der Einladung steht „Beigetreten“ und der Knopf ist gesperrt. Discord hängt dabei manchmal hinterher (du
+    bist längst in einer eigenen Sitzung) – GTA weiß es. -> True = hängt, auf die Freigabe warten; sonst steht die Meldung."""
+    global _haengt_bis
+    if _auto and _haengt_bis:                    # neuer Versuch aus dem Warten: Discord war noch nicht so weit
+        return True
+    _setzen(ue("Discord zeigt „Beigetreten“ – vergleiche mit GTA …"))
+    n = _spieler_in_sitzung()
+    if _abbruch:
+        _setzen(ue("Abgebrochen"), "warn", (ue("Abgebrochen"), ue("Beitreten abgebrochen")))
+        return False
+    m = _drin_stand[1] if _drin_stand else None
+    if n is None:
+        _setzen(ue("Discord zeigt „Beigetreten“ und sperrt den Knopf"), "warn",
+                (ue("Discord zeigt „Beigetreten“"), ue("Nicht in der Lobby? Dann gleich nochmal F10")))
+        return False
+    if (n == 1 and m != 1) or (m and n * 2 < m):
+        _haengt_bis = zeit.jetzt() + HAENGT_MAX
+        return True
+    _setzen(ue("Du bist schon in dieser Lobby („Beigetreten“)"), "ok",
+            (ue("Schon in der Lobby"), ue("{1} Spieler in deiner Sitzung", n)))
+    return False
 
 
 def _fragen_anbieten(titel: str) -> str:
@@ -865,7 +1004,12 @@ class _AppAnnahme:
 def _app_lesen(h):
     """Nachrichten der Discord-App über die Bedienungshilfen (kein Bild, kein Fokus) oder None."""
     try:
-        return app_leser.lesen(h, KNOPF_ARTEN, app_texte(), APP_NACHRICHTEN)
+        d = app_leser.lesen(h, KNOPF_ARTEN, app_texte(), APP_NACHRICHTEN)
+        # 25.12.: Discords Adresse hinkt manchmal hinterher – der Kanal steht verlässlich an den Nachrichten selbst
+        k = next((n["kanal_id"] for n in reversed(d["nachrichten"]) if n.get("kanal_id")), "") if d else ""
+        if k and k != d["kanal_id"]:
+            d["kanal_id"], d["adresse_alt"] = k, True
+        return d
     except Exception as e:
         protokoll(f"Crew: Discord-App lesen ging nicht ({e!r})")
         return None
@@ -890,11 +1034,12 @@ def _link_oeffnen(ziel: str) -> bool:
         return False
 
 
-def _in_der_app(vorher, versuch: int = 1) -> str:
+def _in_der_app(vorher, versuch: int = 1, ziele=()) -> str:
     """1.1.67 (Wunsch 22.12.: „sehr clean“): „Beitreten“ in der Discord-App über die Bedienungshilfe drücken.
     · App zeigt den Crew-Kanal -> nur drücken, kein Fenster rührt sich, kein Fokuswechsel
     · App zeigt einen anderen Kanal desselben Servers -> in der Seitenleiste wechseln (kein Fokus), danach zurück
     · sonst (anderer Server, nur im Tray, aus) -> Link öffnen; solange ist Discord durchsichtig (minimiert: immer)
+    ziele (25.12.): Nummern bekannter Einladungen – steht unten keine offene, springt er unsichtbar dorthin.
     versuch 2: als Mausnachricht an den Knopf. -> "geklickt" / "drin" / "keine" / "beendet" / "abgelaufen" / "fehler" / "abbruch"."""
     if app_leser is None or app_art is None:
         return _gezielt(protokoll_link(link()), vorher, versuch)
@@ -906,7 +1051,7 @@ def _in_der_app(vorher, versuch: int = 1) -> str:
     war_vorne = bool(h) and vorher == h
     ueber = winapi.darueber(h) if h and not war_min else 0
     _setzen(ue("Suche die neueste Einladung in Discord …"))
-    r, d, da, per_link, gewechselt = None, None, False, False, False
+    r, d, da, per_link, gewechselt, gesprungen = None, None, False, False, False, False
     # Durchsichtig nur, wenn Discord sich beim Link nach vorne holt – ein sichtbares Fenster kurz verschwinden zu
     # lassen, wäre selbst das Flackern
     with _Waechter(h, vorher, war_vorne, sichtbar=lief and not war_min) as w:
@@ -946,6 +1091,11 @@ def _in_der_app(vorher, versuch: int = 1) -> str:
             if _abbruch:
                 _setzen(ue("Abgebrochen"), "warn", (ue("Abgebrochen"), ue("Beitreten abgebrochen")))
                 return "abbruch"
+            if im_kanal and not any(a in ("beitreten", "drin") for a, _n, _z in liste[:VERSUCHE_MAX]):
+                liste, gesprungen = _app_nachsehen(h, liste, ziele, w)
+                if _abbruch:
+                    _setzen(ue("Abgebrochen"), "warn", (ue("Abgebrochen"), ue("Beitreten abgebrochen")))
+                    return "abbruch"
             if im_kanal:
                 r = _app_druecken(h, liste, versuch)
             elif app_leser.doc is not None:
@@ -954,14 +1104,19 @@ def _in_der_app(vorher, versuch: int = 1) -> str:
                 return "fehler"
         finally:
             if h and (per_link or gewechselt) and d and d["url"] and d["kanal_id"] != kid and zurueck_nach_beitritt():
-                _app_zurueck(h, d["url"], w)
-            if h and (per_link or gewechselt or war_min):
+                _app_zurueck(h, d, w)
+            elif h and gesprungen:
+                try:
+                    app_leser.unten_halten()     # der Crew-Kanal war schon offen: wieder zur neuesten Nachricht
+                except Exception as e:
+                    protokoll(f"Crew: Discord wieder nach unten ging nicht ({e!r})")
+            if h and (per_link or gewechselt or gesprungen or war_min):
                 zeit.schlafen(150)
                 if war_min or not lief:
                     winapi.minimieren(h)         # war minimiert bzw. lief nur im Tray -> wieder weg
                 elif not war_vorne and ueber:
                     winapi.unter_setzen(h, ueber)    # zurück in seine Ebene
-                if per_link or gewechselt:
+                if per_link or gewechselt or gesprungen:
                     zeit.schlafen(WAECHTER_NACH)     # Discord holt sich gern noch einmal nach vorne
     if not war_vorne and vorher and vorher != h and winapi.existiert(vorher) and winapi.vordergrund() == h:
         winapi.aktivieren(vorher)
@@ -974,17 +1129,20 @@ def _in_der_app(vorher, versuch: int = 1) -> str:
               f"Knopf danach {'weg' if r == 'weg' else 'noch da'})")
     _setzen(ue("„Beitreten“ geklickt – warte auf GTA …"), "ok")
     ok = r == "weg" or not gta.gta_da()
-    _gta_bestaetigen(vorher, h, (lambda: _in_der_app(vorher, 2)) if versuch == 1 and not ok else None, _AppAnnahme(ok))
+    _gta_bestaetigen(vorher, h, (lambda: _in_der_app(vorher, 2, ziele)) if versuch == 1 and not ok else None, _AppAnnahme(ok))
     return "geklickt"
 
 
-def _app_zurueck(h, url: str, w) -> None:
+def _app_zurueck(h, vor: dict, w) -> None:
     """Discord wieder in den Kanal stellen, der vorher offen war. Über die Seitenleiste, sonst über seinen Link –
     Alt+← kam ohne Fokus nicht an (gemessen 22.12.)."""
-    m = re.search(r"/channels/(\d+|@me)(?:/(\d+))?", url)
+    m = re.search(r"/channels/(\d+|@me)(?:/(\d+))?", vor["url"])
     if not m:
         return
     try:
+        if vor.get("adresse_alt"):               # Adresse war veraltet: nur der Kanal an den Nachrichten zählt
+            app_leser.kanal_oeffnen(vor["kanal_id"])
+            return
         if not (m.group(2) and app_leser.kanal_oeffnen(m.group(2))):
             w.durchsichtig()
             _link_oeffnen("discord://-" + m.group(0))
@@ -1043,6 +1201,45 @@ def _app_warten(h, kid: str, ms: float) -> tuple:
     return liste, bool(ab)
 
 
+def _app_springen(h, nid: str, w) -> str:
+    """25.12. (Wunsch: „merken, wo die Einladung war, und im Discord versteckt dorthin springen“): Discord unsichtbar an
+    diese Nachricht springen lassen und dort nachsehen. -> Art der Einladung oder "" (nicht zu sehen)."""
+    m = LINK_MUSTER.search(link())
+    w.durchsichtig()                             # der Link holt Discord nach vorne – man sieht nichts davon
+    if not m or not _link_oeffnen(f"discord://-/channels/{m.group(1)}/{m.group(2)}/{nid}"):
+        return ""
+    art, ab, ende = "", 0.0, zeit.jetzt() + GEZIELT_SUCHEN
+    while zeit.jetzt() < ende and _warte(APP_TAKT):
+        art = next((a for a, n, _z in _app_einladungen(_app_lesen(h)) if n == nid), "")
+        if art in ("beitreten", "drin"):
+            break
+        if art:
+            ab = ab or zeit.jetzt()
+            if zeit.jetzt() - ab >= APP_RUHE:    # Discord kennt den Stand frisch geladener Karten erst nach 1–2 s
+                break
+    protokoll(f"Crew: in Discord an der Einladung nachgesehen – {art or 'nicht zu sehen'}")
+    return art
+
+
+def _app_nachsehen(h, liste: list, ziele, w) -> tuple:
+    """Unten in der App steht keine offene -> an den gemerkten Einladungen nachsehen, die dort nicht geladen sind.
+    -> (Einladungen, ist gesprungen)."""
+    da = {n for _a, n, _z in liste}
+    fehlen = [n for n in ziele if n not in da]
+    # Nach zwei Stunden schließt Discord jede Einladung – die neueste sieht er sich trotzdem immer an
+    fehlen = [n for n in fehlen if n == ziele[0] or not einladung_alt(n)][:APP_SPRUENGE]
+    for nid in fehlen:
+        if _abbruch:
+            break
+        _setzen(ue("Sehe in Discord an der Einladung nach …"))
+        art = _app_springen(h, nid, w)
+        if art:
+            liste = sorted(liste + [(art, nid, "")], key=lambda x: int(x[1]) if x[1].isdigit() else 0, reverse=True)
+        if art in ("beitreten", "drin"):
+            return [(art, nid, "")], True        # nur sie ist jetzt sicher geladen
+    return liste, bool(fehlen)
+
+
 def _app_druecken(h, liste: list, versuch: int) -> str:
     """Neueste offene Einladung drücken. -> "weg" (gedrückt, Knopf danach weg), "geklickt" (gedrückt, noch da) oder
     "drin" / "beendet" / "abgelaufen" / "keine" – dann steht die Meldung schon."""
@@ -1052,6 +1249,8 @@ def _app_druecken(h, liste: list, versuch: int) -> str:
             _setzen(ue("Einladung gefunden – „Beitreten“ in Discord …"))
             r = app_leser.einladung_druecken(h, nid, KNOPF_ARTEN, klick=versuch > 1)
             protokoll(f"Crew: Einladung von {wann or '?'} ({i + 1}. neueste): {r or 'kein Knopf'}")
+            if r == "drin":
+                liste = [(r, nid, wann)]
         if r == "geklickt":
             ende = zeit.jetzt() + APP_NACH_KLICK
             while zeit.jetzt() < ende:
@@ -1059,9 +1258,11 @@ def _app_druecken(h, liste: list, versuch: int) -> str:
                 if app_leser.einladung_druecken(h, nid, KNOPF_ARTEN, nur_sehen=True) not in ("beitreten", "weg", "fehler"):
                     return "weg"
             return "geklickt"
-        if r == "drin":
-            _setzen(ue("Du bist schon in dieser Lobby („Beigetreten“)"), "ok",
-                    (ue("Schon in der Lobby"), ue("„Beigetreten“ – du bist schon drin")))
+        if r == "drin":                          # ob das stimmt, klärt _drin_klaeren in GTA
+            global _drin_stand
+            _drin_stand = stand_aus([n for n in (_app_lesen(h) or {}).get("nachrichten") or [] if n["id"] == nid], app_art)
+            protokoll(f"Crew: an der Einladung von {wann or '?'} steht „Beigetreten“ – Discord zählt "
+                      + (f"{_drin_stand[1]}/{_drin_stand[2]} Spieler" if _drin_stand and _drin_stand[1] else "keine Spieler"))
             return "drin"
     if not liste:
         _setzen(ue("Keine Einladung im Kanal – warte, bis jemand eine postet"), "warn",

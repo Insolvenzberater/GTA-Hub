@@ -738,6 +738,21 @@ def kind_fenster(hwnd, klasse: str) -> int:
     return gefunden[0] if gefunden else 0
 
 
+def kinder_text(hwnd) -> str:
+    """Texte aller Unterfenster (z. B. die Meldung in einem Fehlerfenster eines anderen Programms)."""
+    teile = []
+
+    def cb(h, _):
+        puffer = ctypes.create_unicode_buffer(1024)
+        erg = ctypes.c_size_t()
+        # WM_GETTEXT mit Zeitlimit (SMTO_ABORTIFHUNG): das Programm ist gerade abgestürzt und antwortet evtl. nicht
+        if user32.SendMessageTimeoutW(HWND(h), 0x000D, ctypes.c_size_t(1024), puffer, 2, 200, ctypes.byref(erg)) and puffer.value:
+            teile.append(puffer.value)
+        return True
+    user32.EnumChildWindows(hwnd, WNDENUMPROC(cb), 0)
+    return " · ".join(teile)
+
+
 def _lparam_xy(x: int, y: int) -> int:
     return ((int(y) & 0xFFFF) << 16) | (int(x) & 0xFFFF)
 

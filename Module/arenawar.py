@@ -54,15 +54,6 @@ PC = os.environ.get("COMPUTERNAME", "")
 INI = pfade.daten(f"ARENA_AFK_{PC}.ini")
 SETTINGS = pfade.SETTINGS
 SETTINGS_BACKUP = os.path.join(pfade.GTA_ORDNER, "settings_backup.xml")
-EPIC_GTA = ("com.epicgames.launcher://apps/b0cd075465c44f87be3b505ac04a2e46%3A122e5e90b7b8424d930be8bc1a7e05fb"
-            "%3A8769e24080ea413b8ebca3f1b8c50951?action=launch&silent=true")
-SIGNALRGB_EXE = "SignalRgb.exe"
-SIGNALRGB_PFAD = os.path.join(os.environ.get("LOCALAPPDATA", ""), "VortxEngine", "SignalRgbLauncher.exe")
-FC_DIR = r"C:\Program Files (x86)\FanControl"
-FC_EXE = FC_DIR + r"\FanControl.exe"
-FC_DEFAULT = FC_DIR + r"\Configurations\Default.json"
-FC_NIGHT = FC_DIR + r"\Configurations\NACHTMODUS.json"
-FC_USER = FC_DIR + r"\Configurations\userConfig.json"
 
 STANDARD_STRING_1 = ("|<Your Rockstar FindText String>*122$40.y09U00300a000AAzwtuzkn9YqBbvAaFMWQAmNxW9kn9Y68b3Aa"
                      "HMWQAmNBW9kTAna8a")
@@ -71,7 +62,7 @@ STANDARD_STRING_2 = ("|<Your second Rockstar FindText String>*122$40.y09U00300a0
 
 # Tasten (wie im Original)
 ENTER, UP, DOWN, LEFT, RIGHT = "vk0Dsc1C", "vk26sc148", "vk28sc150", "vk25sc14B", "vk27sc14D"
-SPACE, W, CTRL, HOME, ESC, D, E = "vk20sc39", "vk57sc11", "vkA2sc1D", "vk24sc147", "vk1Bsc01", "vk44sc020", "vk45sc12"
+SPACE, W, CTRL, HOME, ESC = "vk20sc39", "vk57sc11", "vkA2sc1D", "vk24sc147", "vk1Bsc01"
 
 # --- Zustand ---
 _thread = None
@@ -129,6 +120,12 @@ def beenden() -> None:
         return
     _stopp = True
     _thread.join(5)
+
+
+def beenden_im_hintergrund() -> None:
+    """Esc 1 s, während der GTA-Start Tasten drückt: nur Bescheid geben – der eigene Thread räumt auf."""
+    global _stopp
+    _stopp = True
 
 
 def panik() -> None:
@@ -407,48 +404,22 @@ def _hauptstart() -> None:
 # ==============================================================================
 
 def restart_gta(is_winner: int) -> int:
-    """Timings: RSleep(60) Tasten runter, 300 nach Tasten, 500 nach Enter im Tab, 700 Kacheln im
-    Hauptmenü, 800 Online-Tabs, 1000 nach Esc, 3000 nach Ladebildschirm."""
-    block(True)                                       # 1. keine manuellen Klicks
-    _sleep(500)
-    _fenster_schliessen("Rockstar Games Launcher")    # 2. GTA schließen
-    _fenster_schliessen("UnrealWindow", "EpicGamesLauncher.exe")
-    for n in ("LauncherLauncher.exe", "Launcher.exe", "PlayGTAV.exe", "RockstarService.exe",
-              "RockstarErrorHandler.exe", "SocialClubHelper.exe", "GTA5_Enhanced.exe"):
-        _prozess_schliessen(n)
-    rsleep(20000)                                     # 3. Sicherheitspause
-    apply_required_gta_settings()
-    rsleep(5000)
+    """GTA schließen, starten und bis ins Hauptmenü (Helper, Winner Variante 2) bzw. in eine Einladungssitzung (Winner) –
+    das macht seit 25.12. der gemeinsame GTA-Start (Module\\gtastart.py): kein festes Warten mehr (vorher 25 s nach dem
+    Schließen, 15 s nach der Story), jeder Menüpunkt wird vor dem Enter geprüft, bei einem Absturz fängt er neu an.
+    GTA bleibt dabei vorne. Danach wie im Original: RSleep(60) Tasten runter, 300 nach Tasten, 500 nach Enter."""
+    from Module import gtastart
+    allein = bool(is_winner) and winner_variant != 2           # lädt selbst, die anderen warten im Hauptmenü auf ihn
     _pruefen()
-    if launcher_mode != 1:                            # Steam-Konto (nur wenn im Hub vorgemerkt)
-        from Module import konten
-        if not konten.vor_gta_start():
-            protokoll("Arena War: Steam-Konto – " + konten.fehler)
-    os.startfile(EPIC_GTA if launcher_mode == 1 else "steam://rungameid/3240220")    # 4. starten
-    start_time = zeit.jetzt()
-    max_waiting_time = 300000
-
-    # 5. Warten, bis das Hauptmenü da ist
-    if not _win_wait_gta(120):
+    winapi.eingaben_sperren(False)
+    ok = gtastart.ausfuehren(launcher_mode, None, im_hintergrund=False, bis="online" if allein else "menue",
+                             halt=lambda: _stopp, bei_esc=beenden_im_hintergrund, vor_start=apply_required_gta_settings)
+    _pruefen()
+    if not ok:
+        protokoll("Arena War: GTA-Start ging nicht – " + gtastart.fehler)
         return 0
+    block(True)                                       # keine manuellen Klicks
     win_activate_gta()
-    park_mouse()
-    while True:
-        mm = finde(M.GTA_MAINMENU) or finde(M.GTA_MAINMENU_ALT)
-        skip = finde_lang(M.SKIP_Button, M.SKIP_BUTTON_DE)
-        if zeit.jetzt() - start_time > max_waiting_time:
-            return 0
-        _sleep(100)
-        if mm or skip:
-            break
-    _sleep(500)
-    if skip:
-        win_activate_gta()
-        druck(ENTER, 60, 1000)
-        while True:
-            if finde(M.GTA_MAINMENU) or finde(M.GTA_MAINMENU_ALT):
-                break
-            _sleep(100)
 
     if not is_winner:                                 # Helper: Social Club öffnen, Einladung annehmen
         win_activate_gta()
@@ -464,44 +435,6 @@ def restart_gta(is_winner: int) -> int:
             park_mouse()
             _social_club_einladung_annehmen()
         else:
-            park_mouse()
-            while True:
-                druck(E, 60, 700)
-                if finde(M.MAINMENU_Story):
-                    break
-            _sleep(1500)
-            druck(ENTER, 60, 1000)
-            park_mouse()
-            while not finde(M.GTA_StoryModeLoadingScreen):
-                _sleep(100)
-            while finde(M.GTA_StoryModeLoadingScreen):
-                _sleep(1000)
-            _sleep(15000)
-
-            druck(ESC, 60, 1000)
-            for _ in range(5):
-                druck(RIGHT, 60, 300)
-            rsleep(800)
-            druck(ENTER, 60, 800)
-            druck(UP, 60, 300)
-            druck(ENTER, 60, 500)
-            druck(DOWN, 60, 300)
-            druck(ENTER, 60, 500)
-            druck(ENTER, 60, 3000)
-            park_mouse()
-            start_time = zeit.jetzt()
-            while True:
-                online = finde(M.GTAOnlineReached)
-                weiter = finde(M.continueOnline)
-                if weiter:
-                    druck(ENTER, 60, 1000)
-                if online:
-                    break
-                _sleep(100)
-                druck(D, 70, 500)
-                if zeit.jetzt() - start_time > max_waiting_time:
-                    return 0
-
             rsleep(500)
             druck(ESC, 60, 1000)
             druck(RIGHT, 60, 1000)
@@ -636,35 +569,16 @@ def apply_required_gta_settings() -> None:
 
 
 def restore_original_gta_settings() -> bool:
-    if os.path.exists(SETTINGS_BACKUP):
-        try:
-            shutil.copyfile(SETTINGS_BACKUP, SETTINGS)
-            return True
-        except OSError:
-            pass
+    """Deine Einstellungen zurück: die Kopie im Hub (immer aktuell), sonst die alte settings_backup.xml."""
+    from Module import gtaeinstellungen, gtafenster
+    for quelle in (gtaeinstellungen.DATEI, SETTINGS_BACKUP):
+        if os.path.exists(quelle) and not gtafenster.hub_werte(gtafenster.xml_werte(quelle)):
+            try:
+                shutil.copyfile(quelle, SETTINGS)
+                return True
+            except OSError:
+                pass
     return False
-
-
-def set_fan_control_profile(profil: str, frei: bool = False) -> None:
-    """FanControl beenden, Profil als Default.json einsetzen, FanControl versteckt starten.
-    frei=True: Wartezeiten ohne Stopp-Prüfung (für F2)."""
-    if not os.path.exists(profil):
-        protokoll(f"Arena War: FanControl-Profil nicht gefunden: {profil}")
-        return
-    if not os.path.exists(FC_DEFAULT):
-        protokoll(f"Arena War: FanControl-Default nicht gefunden: {FC_DEFAULT}")
-        return
-    _prozess_schliessen("FanControl.exe")
-    bis = zeit.jetzt() + 5000                         # WinWaitClose ahk_exe FanControl.exe,, 5
-    while winapi.finde_fenster(("fancontrol.exe",)) and zeit.jetzt() < bis:
-        _sleep(50, pruefen=not frei)
-    _sleep(500, pruefen=not frei)
-    try:
-        shutil.copyfile(profil, FC_DEFAULT)
-    except OSError as e:
-        protokoll(f"Arena War: FanControl-Profil nicht kopiert: {e}")
-    _starten(FC_EXE, FC_DIR, 0)                       # versteckt
-    _sleep(1500, pruefen=not frei)
 
 
 # ==============================================================================
@@ -728,16 +642,6 @@ def gta_passiv() -> None:
     """Gerade keine Eingaben: GTA nicht mehr vorne (Desktop) – läuft sichtbar und stumm weiter."""
     _pruefen()
     winapi.gta_passiv()
-
-
-def _win_wait_gta(sekunden: float) -> bool:
-    bis = zeit.jetzt() + sekunden * 1000
-    while not winapi.finde_fenster(winapi.GTA_ENHANCED):
-        if zeit.jetzt() > bis:
-            return False
-        _sleep(50)
-    zeit.schlafen(eingabe.WIN_DELAY)
-    return True
 
 
 def finde(text: str):

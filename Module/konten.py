@@ -1033,10 +1033,9 @@ def jetzt_neu_starten(melden=None) -> bool:
     """„Jetzt neu starten“ beim Kontowechsel: alles von GTA zu (wie die Restart-Routine), Steam auf
     das vorgemerkte Konto umstellen, GTA über Steam starten – sonst nichts: keine Tasten, keine
     Sperre, keine Hub-Einstellungen. Danach steuerst du selbst. So schnell wie möglich: es wird nur
-    gewartet, bis etwas wirklich zu ist (alle 0,5 s nachsehen; Grenzen 30 s / 60 s 1:1 wie
-    gtastart.alles_zu). -> False mit Grund in fehler."""
+    gewartet, bis etwas wirklich zu ist (gtastart.zu_machen, normal 3 s). -> False mit Grund in fehler."""
     global status, fehler
-    from Module import gtastart, gtaton
+    from Module import gtastart
 
     def schritt(text: str) -> None:                    # Anzeige; ins Protokoll schreibt _melden
         global status
@@ -1044,21 +1043,12 @@ def jetzt_neu_starten(melden=None) -> bool:
         if melden:
             melden(text)
     try:
-        if gtastart.gta_prozesse() or gta.gta_da():
+        if gtastart.offen() or gta.gta_da():
             _melden(schritt, ue("GTA wird geschlossen …"))
-            gtaton.laut()                              # Windows merkt sich "stumm" sonst fürs nächste GTA
-            gtastart.schliessen()
-            bis = time.monotonic() + 30
-            while gtastart.gta_prozesse() and time.monotonic() < bis:
-                _schlafen(0.5)
-                gtastart.schliessen()
-            bis = time.monotonic() + 60
-            while gtastart.steam_gta_laeuft():
-                if time.monotonic() > bis:
-                    fehler = ue("Steam führt GTA nach 60 s noch als laufend")
-                    return False
-                _schlafen(0.5)
-            gta.frisch()
+            grund = gtastart.zu_machen(False, lambda ms: _schlafen(ms / 1000))
+            if grund:
+                fehler = grund
+                return False
             gtastart.nach_gta_ende()                   # vom Hub gesetzte AFK-Grafik zurück – du spielst selbst
         if not vor_gta_start(melden=schritt):
             return False

@@ -46,9 +46,12 @@ text that stays readable on any background.
 <p align="center"><img src="docs/en-crew.png" width="760" alt="Overlay page with the crew chat"></p>
 
 - **Join (F10):** the hub presses *Join* on the newest open GTA invite in your Discord app and confirms the question in
-  GTA. Discord stays in the background and your mouse stays where it is. No open invite? It offers to ask for one.
+  GTA. Discord stays in the background and your mouse stays where it is. No open invite? It offers to ask for one. If
+  GTA is closed, the button in the hub turns the chat on first and looks there.
 - **Session full?** The hub declines GTA's queue, waits until fewer than 30 players are in, then plays a sound and tries
   again. Press F10 again to stop waiting.
+- **Discord still shows *Joined*?** The hub compares it with the player list in GTA. If you are somewhere else by now, it
+  waits up to two minutes for Discord to unlock the button and then joins.
 - **Commend (F11):** reads the player list in GTA and sends the `/commend` for everyone in your CEO/MC. If someone has a different Discord name, the hub often finds them by username and remembers it. Otherwise you add them once to the list in the Commend tile, and the hub catches up on the commend right away.
 - **You always see what happens:** a small card over GTA shows the current step and then the result, with a sound.
 - **Help requests stand out:** “LF3 coke” or “can we sell acid lab?” get an amber “LF HELP” chip and their own sound;
@@ -141,8 +144,10 @@ can cost you your account – use at your own risk. Arena Grind, Bot and Anti-Sa
 - **Cashflow** (needs GTA+): every 50 minutes it sends out your staff, empties the safes and prevents the AFK
   kick. Empty safes and busy staff are spotted with text recognition and skipped. GTA only comes to the front
   for a run and is minimized and muted in between – with *Window while AFK* it only shows up small on your
-  second monitor. *Collect once* does one run and reminds you when it's due again. Starts GTA when needed and restarts
-  it after a crash.
+  second monitor. *Collect once* does one run and reminds you when it's due again.
+- **Starts GTA for you:** if GTA is closed, Cashflow starts it and enters an invite-only session – in the background, and
+  if you like right away as a small 60 FPS window. Works at any resolution. If GTA crashes or you drop out of GTA Online,
+  Cashflow takes you back and carries on.
 - **Arena Grind:** Arena War with 2–3 accounts, runs inside the hub, saved player list.
 - **Bot:** for second accounts – accepts Rockstar invites, readies up in job lobbies, respawns faster and prevents the
   AFK kick.
@@ -284,12 +289,14 @@ switcher: close Steam, set `AutoLoginUser` (registry) and `AutoLogin` in `config
 </details>
 
 <details>
-<summary><b>Night extras</b> (on the Cashflow and Arena Grind pages)</summary>
+<summary><b>Night mode</b> with FanControl and SignalRGB (optional)</summary>
 
 | Checkbox | When a script starts | When it stops |
 |---|---|---|
-| Quiet fans | FanControl switches to the night profile `NACHTMODUS` | back to `userConfig` |
-| Lights off | closes Wallpaper Engine, opens SignalRGB with an all-off profile | closes SignalRGB |
+| FanControl: quiet fans | starts FanControl with your quiet profile | closes FanControl (if it was already open: your previous profile) |
+| SignalRGB: lights off | closes Wallpaper Engine, opens SignalRGB (your effect there is black) | closes SignalRGB |
+
+The checkboxes are on the Cashflow and Arena Grind pages. You can tick them once the program is set up. The hub shows what is still missing, step by step, under **Settings → Add-ons**.
 
 Only what was actually changed is reset – and only once no running script still has it ticked.
 

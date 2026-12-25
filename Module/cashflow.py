@@ -25,7 +25,7 @@ import threading
 import time
 from datetime import datetime, timezone
 
-from Lib import sprache, bild, eingabe, gta, ini, ocr, pfade, tasten, timer, timings, vigem, winapi, zeit
+from Lib import sprache, bild, eingabe, gta, gtabild, ini, ocr, pfade, tasten, timer, timings, vigem, winapi, zeit
 from Lib.protokoll import protokoll
 from Lib.sprache import ue
 
@@ -57,7 +57,7 @@ NEUSTARTS_MAX = 3                # GTA weg -> so oft hintereinander neu starten,
 #   Hangar 3 s, Lager 6 s, Agent 2 s (05.12. von dir gemessen), Safe 7 s (12.12.: 6 s waren zu kurz),
 #   GTA geholt -> 0,5 s bis zur ersten Taste (+1,5 s, wenn minimiert), Anti-AFK nur 0,1 s
 PAD_HALTEN = 100                 # Controller-Tasten mind. so lange halten
-NACH_LADEN = 10000               # nach dem GTA-Start: erster Run erst 10 s nach "online"
+NACH_LADEN = 3000                # nach dem GTA-Start: erster Run 3 s nach "online" (25.12. gemessen: Handy geht nach 1 s auf)
 
 KEY = timings.TASTEN               # gleiche Codes wie bisher, dazu alle Tasten der Seite Debug
 # Anti-AFK (Tastatur): Folge "cashflow.afk" in Lib\timings.py – erst 3x Rücktaste (ein offenes Esc-/
@@ -329,6 +329,9 @@ def loslegen(mindestens: float) -> bool:
         if fenster_beim_afk:
             _fenster_rein_starten()          # GTA ins Fenster auf den 2. Monitor (der erste Run wartet)
         plan_anti_afk()
+        if mit_gta_start and skip_wartet and modus == "tastatur" and not fenster_aktiv and not vorne_bleiben() \
+                and not winapi.gta_aktiv():
+            winapi.gta_wegpacken()           # bis zum ersten Run nicht im Weg (steht sonst offen da)
     naechster_lauf = zeit.jetzt() + erster_run_in
     warte_dauer = erster_run_in
     timer.starten("Cashflow-Run", erster_run_in, durchgang)
@@ -446,8 +449,8 @@ def einmal_fertig() -> None:
 def _fenster_rein_starten() -> None:
     global fenster_aktiv
     from Module import gtafenster
-    if modus != "tastatur" or not gtafenster.ziel():
-        return
+    if modus != "tastatur" or not gtafenster.ziel() or gtafenster.verschoben():
+        return                               # verschoben: kam beim GTA-Start schon klein an seinen Platz
     fenster_aktiv = True                     # sofort: ein Run/Anti-AFK wartet, bis das Fenster steht
     threading.Thread(target=_fenster_rein, name="GTA-Fenster", daemon=True).start()
 
@@ -507,7 +510,7 @@ def signale_aktualisieren() -> None:
         pass
 
 
-def kaltstart() -> bool:
+def kaltstart(laeuft_schon: bool = False) -> bool:
     global hochfahren, start_beginn, start_fehler, status
     from Module import gtastart
     if gtastart.laeuft:                  # alter Start wird gerade noch beendet
@@ -516,16 +519,15 @@ def kaltstart() -> bool:
     start_beginn = zeit.jetzt()
     start_fehler = ""
     gtastart.stufen_reset()
-    status = "gta_start"
-    _sperren()
-    threading.Thread(target=_gta_hochfahren, name="GTA-Start", daemon=True).start()
+    status = "gta_start"                 # keine Dauersperre mehr: gtastart sperrt nur, solange es Tasten drückt
+    threading.Thread(target=_gta_hochfahren, args=(laeuft_schon,), name="GTA-Start", daemon=True).start()
     return True
 
 
-def _gta_hochfahren() -> None:
-    """Eigener Thread: blockiert, bis GTA online ist (oder aufgibt).
-    Controller-Modus: Controller VOR dem GTA-Start einstecken, dann läuft der ganze Start
-    im Hintergrund. Tastatur-Modus: alter Weg mit BlockInput."""
+def _gta_hochfahren(laeuft_schon: bool = False) -> None:
+    """Eigener Thread: blockiert, bis GTA online ist (oder aufgibt). GTA lädt im Hintergrund; im Tastatur-Modus kommt
+    es nur für die Tasten kurz nach vorne. Controller: VOR dem GTA-Start einstecken.
+    laeuft_schon: GTA ist offen, nur nicht mehr online -> erst ohne Neustart versuchen."""
     global hochfahren, start_fehler, status
     from Module import arenagrind, gtastart
     _nacht_pruefen()
@@ -538,7 +540,9 @@ def _gta_hochfahren() -> None:
             _beendet()
             return
         p = pad
-    ok = gtastart.ausfuehren(arenagrind.launcher(), p)       # Steam/Epic wie bei Arena-Grind
+    # 25.12.: GTA lädt im Hintergrund, bei „Fenster“ gleich klein mit 60 FPS an deinem Platz (kein Umstellen danach)
+    ok = gtastart.ausfuehren(arenagrind.launcher(), p, als_fenster=fenster_beim_afk and modus == "tastatur",
+                             bei_esc=esc_abbruch, laeuft_schon=laeuft_schon)
     if not hochfahren:                   # zwischendurch gestoppt
         if not gestartet:
             pad_trennen()
@@ -557,8 +561,9 @@ def _gta_hochfahren() -> None:
     loslegen(NACH_LADEN)                 # Controller steckt schon -> wird weiterbenutzt
 
 
-def _gta_neu_starten(nochmal: bool = False) -> None:
-    """GTA ist unterwegs weg (abgestürzt, geschlossen) -> neu hochfahren, dann normal weiter.
+def _gta_neu_starten(nochmal: bool = False, laeuft_schon: bool = False) -> None:
+    """GTA ist unterwegs weg (abgestürzt, geschlossen) -> neu hochfahren, dann normal weiter. laeuft_schon: GTA ist noch
+    offen, aber aus GTA Online geflogen -> zurück in eine Einladungssitzung.
     Nach NEUSTARTS_MAX Versuchen hintereinander ohne Run dazwischen: aufgeben."""
     global gestartet, mit_gta_start, neustarts, hochfahren
     if (hochfahren and not nochmal) or not aktiv():
@@ -568,13 +573,14 @@ def _gta_neu_starten(nochmal: bool = False) -> None:
         stopp()
         return
     neustarts += 1
-    protokoll(f"Cashflow: GTA ist weg -> neu starten ({neustarts}/{NEUSTARTS_MAX})")
+    protokoll(f"Cashflow: {'nicht mehr in GTA Online -> zurück' if laeuft_schon else 'GTA ist weg -> neu starten'} "
+              f"({neustarts}/{NEUSTARTS_MAX})")
     timer.stoppen("Cashflow-Run")
     timer.stoppen("Cashflow-AFK")
     gestartet = False
     hochfahren = False
     mit_gta_start = True
-    if not kaltstart():                  # alter Start hängt noch -> nichts mehr offen lassen
+    if not kaltstart(laeuft_schon):      # alter Start hängt noch -> nichts mehr offen lassen
         stopp()
 
 
@@ -1020,6 +1026,58 @@ def _safes_abspielen(schritte: list) -> None:
                      erledigt=ocr.keine_einkuenfte, erledigt_text="Keine Einkünfte abzuholen")
 
 
+def _noch_online() -> bool:
+    """Vor jedem AFK-Run (GTA vorne, Menüs zu): Steht GTA wirklich noch in GTA Online? Nachts kann die Verbindung weg
+    sein – dann tippte der Run sonst im Story-Modus oder Hauptmenü herum. Esc auf, Titel lesen, Esc zu (~1,5 s).
+    Nicht zu erkennen = ja (weiter wie bisher)."""
+    def sicht():
+        b = bild.fenster(_gta())
+        return gtabild.Sicht(b.bgra if b is not None else None)
+
+    def leiste(ms):
+        bis = zeit.jetzt() + ms
+        while not abbruch:
+            b = bild.fenster(_gta())
+            if b is not None and gtabild.leiste(b.bgra):
+                return True
+            if zeit.jetzt() >= bis:
+                break
+            zeit.schlafen(100)
+        return False
+
+    def esc():
+        eingabe.send(KEY["Esc"], False)
+        zeit.schlafen(60)
+        eingabe.send(KEY["Esc"], True)
+    if not leiste(3000):
+        s = sicht()
+        return not (gtabild.hauptmenue(s) or gtabild.hinweisseite(s))
+    esc()
+    wo, bis = "", zeit.jetzt() + 2500
+    while not wo and not abbruch and zeit.jetzt() < bis:
+        zeit.schlafen(150)
+        wo = gtabild.pausenmenue(sicht())
+    if wo or not leiste(0):
+        esc()
+        leiste(2000)
+    return wo != "story"
+
+
+_draussen = 0                    # so oft hintereinander stand GTA beim Anti-AFK im Hauptmenü / auf einer Hinweisseite
+
+
+def _draussen_pruefen() -> bool:
+    """Nach der Anti-AFK-Bewegung (GTA ist eh gerade vorne): zweimal hintereinander sicher nicht in der Spielwelt?"""
+    global _draussen
+    b = bild.fenster(_gta())
+    if b is None or gtabild.leiste(b.bgra):
+        _draussen = 0
+        return False
+    s = gtabild.Sicht(b.bgra)
+    _draussen = _draussen + 1 if gtabild.hauptmenue(s) or gtabild.hinweisseite(s) else 0
+    return _draussen >= 2
+
+
 def durchgang() -> None:
     global _blind, _fokus_fehl
     global naechster_lauf, warte_dauer, skip_wartet, status, sequenz_aktiv, abbruch
@@ -1069,7 +1127,7 @@ def durchgang() -> None:
     lauf_start, lauf_gespart, schritt_taste = zeit.jetzt(), 0.0, None
     globals()["schritt_hinweis"] = ("", 0.0)
     _phase(ue("GTA nach vorne holen"))
-    safe_geleert = False
+    safe_geleert = rausgeflogen = False
     protokoll(f"Cashflow: Run startet{' (mit Safes)' if safe_dran else ''}  "
               f"[GTA {'hat Fokus' if winapi.gta_aktiv() else 'im Hintergrund'}]")
     try:
@@ -1088,6 +1146,9 @@ def durchgang() -> None:
             _blind = True
             protokoll("Cashflow: GTA liefert kein lebendes Bild (Monitore aus?) – Run ohne Texterkennung, volle Wartezeiten")
         _abspielen(anfang, ue("Offene Menüs schließen"))   # offene Menüs zu
+        if tastatur and not einmal and not _blind and not abbruch and not _noch_online():
+            rausgeflogen = abbruch = True
+            protokoll("Cashflow: GTA ist nicht mehr in GTA Online")
         _personal_abspielen(schritte)
         # --- SAFES LEEREN (jeder 5. Durchgang) ---
         # 7 Safes: Nachtclub, Spielhalle, Agentur, Schrotthandel, Kautionsbüro, Textilfabrik, Waschanlage.
@@ -1131,6 +1192,8 @@ def durchgang() -> None:
         protokoll("Cashflow: Run " + ende)
         if not gestartet:
             pad_trennen()
+        elif rausgeflogen:
+            _gta_neu_starten(laeuft_schon=True)
         elif einmal and status == "fertig":
             einmal_fertig()
         elif status == "abgebrochen" and 0 < _fokus_fehl <= FOKUS_VERSUCHE and not einmal and not pausiert:
@@ -1249,6 +1312,7 @@ def anti_afk() -> None:
         return
     # Tastatur: gesperrt + GTA nach vorne, W/S wie oben (BlockInput), danach wieder frei + minimiert
     protokoll("Cashflow: Anti-AFK-Bewegung")
+    draussen = False
     try:
         _sperren(leise=True)
         if not focus_gta(schnell=True):
@@ -1273,10 +1337,13 @@ def anti_afk() -> None:
                 eingabe.send(KEY[name], True)
             if pause:
                 zeit.schlafen(pause)
+        draussen = gestartet and not pausiert and _draussen_pruefen()
     finally:
         winapi.eingaben_sperren(False)
         _nach_eingaben()
         afk_aktiv = False
+    if draussen:
+        _gta_neu_starten(laeuft_schon=True)
 
 
 # ==============================================================================

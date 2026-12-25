@@ -117,19 +117,9 @@ EN = {'Deine GTA-Skripte': 'Your GTA scripts',
  'Hauptmenü gefunden': 'Main menu found',
  "'Überspringen' gefunden": "'Skip' found",
  'Story-Modus lädt': 'Story mode loading',
- 'Story-Kachel steht noch da -> A nochmal': 'Story tile still there -> A again',
- 'Story-Ladebildschirm da': 'Story loading screen up',
- 'Story-Ladebildschirm weg': 'Story loading screen gone',
  'Story erreicht (Lebensleiste)': 'Story reached (health bar)',
- 'Story: 15 s gewartet (keine Leiste gesehen)': 'Story: waited 15 s (no health bar seen)',
  'Wechsel zu GTA Online': 'Switching to GTA Online',
- 'Pause-Menü -> Online gewählt': 'Pause menu -> Online selected',
- "'Weiter' gefunden -> Enter/A": "'Continue' found -> Enter/A",
- 'E-Prompt am Bett gefunden': 'E prompt at the bed found',
- 'SICHTBAR': 'VISIBLE',
  'weg': 'gone',
- 'Leiste lange genug weg (Laden erkannt)': 'Health bar gone long enough (loading detected)',
- 'A gedrückt (Leiste fehlt)': 'A pressed (health bar missing)',
  'ONLINE erreicht': 'ONLINE reached',
  'Du bist wieder raus aus GTA': 'You left GTA again',
  'Du schaust in GTA rein – Start läuft weiter, bitte nichts drücken': "You're looking into GTA – start continues, "
@@ -137,18 +127,9 @@ EN = {'Deine GTA-Skripte': 'Your GTA scripts',
  'Pause im Hintergrund bleibt aus, bis GTA zu ist': 'Pause in background stays off until GTA is closed',
  'Schaue, ob noch etwas von GTA läuft': 'Checking whether anything of GTA is still running',
  'Fenster': 'Windowed',
- 'GTA-Prozesse zu': 'GTA processes closed',
  'Warte, bis Steam GTA als beendet erkennt': 'Waiting until Steam sees GTA as closed',
- 'Steam: GTA beendet': 'Steam: GTA closed',
- 'Story startet nicht (5x A ohne Wirkung) – Steam Input für GTA an?': "Story won't start (5x A without effect) – Steam "
-                                                                      'Input on for GTA?',
  'Gestoppt': 'Stopped',
- 'Steam führt GTA nach 60 s noch als laufend – GTA-Start abgebrochen': 'Steam still lists GTA as running after 60 s – '
-                                                                       'GTA start cancelled',
  'GTA nicht gefunden': 'GTA not found',
- 'GTA startet im Hintergrund – reinschauen geht, aber bitte nichts drücken': 'GTA is starting in the background – you '
-                                                                             "can look in, but please don't press "
-                                                                             'anything',
  'ViGEmBus-Treiber nicht gefunden (nicht installiert?)': 'ViGEmBus driver not found (not installed?)',
  'Kein freier Controller-Slot mehr': 'No free controller slot left',
  'Virtueller Controller ist (noch) nicht eingesteckt': "Virtual controller isn't plugged in (yet)",
@@ -438,27 +419,16 @@ EN.update({
 
 # Neu: Tastatur wieder Hauptweg, Eingabe-Sperre, Nacht-Extras
 EN.update({
-    "BEIM START": "ON START",
-    "Lüfter leise": "Quiet fans",
-    "Licht aus": "Lights off",
     "Controller-Modus": "Controller mode",
     "Controller: DLL fehlt": "Controller: DLL missing",
     "Treiber fehlt – klicken": "Driver missing – click",
     "Controller verbunden": "Controller connected",
     "Controller-Fehler": "Controller error",
-    "Maus und Tastatur sind gesperrt – Esc 1 Sekunde halten = Stopp.":
-        "Mouse and keyboard are locked – hold Esc for 1 second = stop.",
     "GTA ist zu: „GTA + Cashflow“ startet GTA, geht bis in eine Lobby und legt dann los. "
     "Stürzt GTA später ab, startet der Hub es neu.":
         "GTA is closed: “GTA + Cashflow” starts GTA, goes into a lobby and then gets going. "
         "If GTA crashes later, the hub restarts it.",
     "● Läuft seit {1}   ·   Esc 1 s halten = Beenden": "● Running since {1}   ·   hold Esc 1 s = stop",
-    "Lüfter leise: an – beim Skript-Start FanControl auf NACHTMODUS, beim Stoppen zurück":
-        "Quiet fans: on – FanControl switches to NACHTMODUS on script start, back on stop",
-    "Lüfter leise: aus – FanControl bleibt, wie es ist": "Quiet fans: off – FanControl stays as it is",
-    "Licht aus: an – beim Skript-Start SignalRGB an (alles aus), beim Stoppen wieder zu":
-        "Lights off: on – SignalRGB starts on script start (all off), closes again on stop",
-    "Licht aus: aus – SignalRGB bleibt, wie es ist": "Lights off: off – SignalRGB stays as it is",
     "Erst Cashflow stoppen": "Stop Cashflow first",
     "Cashflow nutzt wieder die Tastatur – für Run und Anti-AFK kommt GTA nach vorne, Eingaben solange gesperrt":
         "Cashflow uses the keyboard again – GTA comes to the front for runs and anti-AFK, input locked meanwhile",
@@ -931,7 +901,6 @@ EN.update({
     'deinem Hauptkonto': 'your main account',
     'GTA-Profil von {1} geleert – nur deine Einstellungen': 'GTA profile of {1} cleared – only your settings',
     'GTA-Profil nicht geleert: {1}': 'GTA profile not cleared: {1}',
-    'Steam führt GTA nach 60 s noch als laufend – nicht neu gestartet': 'Steam still lists GTA as running after 60 s – not restarted',
     'kein Steam-Konto angemeldet': 'no Steam account signed in',
     '{1} ist das ★ Hauptkonto – sein Profil bleibt': '{1} is the ★ main account – its profile stays',
     'GTA-Profilordner von {1} noch unbekannt': 'GTA profile folder of {1} not known yet',
@@ -1320,7 +1289,7 @@ EN.update({
     'Beim ersten Mal kann das bis zu einer Minute dauern – bitte warten': 'The first time this can take up to a minute – please wait',
     'Angemeldet – öffne den Crew-Kanal …': 'Logged in – opening the crew channel …',
     'Angemeldet – der Browser läuft gleich unsichtbar weiter': 'Logged in – the browser keeps running invisibly in a moment',
-    'Suche die neueste Einladung im Spiegel …': 'Looking for the newest invite in the mirror …',
+    'Suche die neueste Einladung im Chat …': 'Looking for the newest invite in the chat …',
     'Keine Einladung im Kanal – warte, bis jemand eine postet': 'No invite in the channel – wait until someone posts one',
     'Einladung gefunden – „Beitreten“ in Discord …': 'Invite found – “Join” in Discord …',
     '„Beitreten“ in Discord nicht gefunden – bitte selbst klicken': '“Join” not found in Discord – please click it yourself',
@@ -1459,7 +1428,9 @@ EN.update({
     'Die Tasten greifen nur, wenn GTA läuft bzw. vorne ist – sonst bleiben sie für andere Programme frei. Makros pausieren bei Arena-Grind und werden übersprungen, während Cashflow kassiert. Im Arena War ist F2 der Notaus.': 'The keys only work while GTA is running or in front – otherwise they stay free for other programs. Macros pause during Arena Grind and are skipped while Cashflow collects. In Arena War, F2 is the emergency stop.',
     '⬇  Update {1}': '⬇  Update {1}',
     'Lädt {1} …': 'Loading {1} …',
-    'Spiegel startet – warte auf den unsichtbaren Browser …': 'Mirror is starting – waiting for the hidden browser …',
+    'Sehe in Discord an der Einladung nach …': 'Checking the invite in Discord …',
+    'Chat ist pausiert – schalte ihn erst ein …': 'The chat is paused – turning it on first …',
+    'Chat startet – suche gleich nach einer Einladung …': 'Chat is starting – looking for an invite in a moment …',
     'CLOUD-SICHERUNG  ·  DEINE DATEN IM DRIVE-ORDNER': 'CLOUD BACKUP  ·  YOUR DATA IN THE DRIVE FOLDER',
     '📁  Ordner': '📁  Folder',
     '↺  Zurückholen': '↺  Restore',
@@ -1633,6 +1604,18 @@ EN.update({
     'Unerwarteter Fehler – siehe Protokoll': 'Unexpected error – see the log',
     'Discord-App nicht gefunden': 'Discord app not found',
     'Schon in der Lobby': 'Already in the lobby',
+    'Discord hängt noch': 'Discord is lagging behind',
+    '● Wartet auf Discord …': '● Waiting for Discord …',
+    'Warte, bis „Beitreten“ frei wird – F10 bricht ab': 'Waiting for “Join” to unlock – F10 cancels',
+    'Discord hält dich noch für beigetreten – warte, bis „Beitreten“ frei wird': 'Discord still thinks you joined – waiting for “Join” to unlock',
+    'Discord zeigt weiter „Beigetreten“': 'Discord still shows “Joined”',
+    'Lass dich in GTA einladen oder drück später nochmal F10': 'Get an invite in GTA or press F10 again later',
+    'Discord zeigt „Beigetreten“ – vergleiche mit GTA …': 'Discord shows “Joined” – comparing with GTA …',
+    'Discord zeigt „Beigetreten“ und sperrt den Knopf': 'Discord shows “Joined” and locks the button',
+    'Discord zeigt „Beigetreten“': 'Discord shows “Joined”',
+    'Nicht in der Lobby? Dann gleich nochmal F10': 'Not in the lobby? Press F10 again in a moment',
+    '{1} Spieler in deiner Sitzung': '{1} players in your session',
+    '„Beitreten“ ist frei': '“Join” is unlocked',
     '„Beigetreten“ – du bist schon drin': "“Joined” – you're already in",
     'Einladung ist beendet – warte auf eine neue': 'Invite has ended – wait for a new one',
     'Einladung ist abgelaufen': 'Invite has expired',
@@ -1884,4 +1867,104 @@ EN.update({
     'Meine Autos': 'My cars',
     'Alle Fahrzeuge': 'All vehicles',
     'Update {1}': 'Update {1}',
+})
+
+# 1.3.0: Erweiterungen (FanControl + SignalRGB)
+EN.update({
+    "NACHTMODUS": "NIGHT MODE",
+    "FanControl: Lüfter leise": "FanControl: quiet fans",
+    "SignalRGB: Licht aus": "SignalRGB: lights off",
+    "{1}  ·  einrichten": "{1}  ·  set up",
+    "Erweiterungen": "Add-ons",
+    "Kostenlose Programme, die der Hub mitbenutzen kann. Du brauchst sie nicht.":
+        "Free programs the hub can use. You don't need them.",
+    "Testen": "Test",
+    "Test läuft …": "Testing …",
+    "Bereit": "Ready",
+    "Nicht installiert": "Not installed",
+    "Noch 1 Schritt": "1 step left",
+    "Noch {1} Schritte": "{1} steps left",
+    "Einrichten": "Set up",
+    "Dafür brauchst du das kostenlose Programm {1}. Die Schritte stehen unter Einstellungen → Erweiterungen.":
+        "This needs the free program {1}. You'll find the steps under Settings → Add-ons.",
+    "Beim Skript-Start werden die Lüfter leise, beim Stoppen ist alles wie vorher":
+        "The fans go quiet when the script starts, everything is as before when it stops",
+    "FanControl bleibt, wie es ist": "FanControl stays as it is",
+    "Beim Skript-Start geht das RGB-Licht aus, beim Stoppen wieder an":
+        "The RGB lights go off when the script starts and come back when it stops",
+    "Das RGB-Licht bleibt, wie es ist": "The RGB lights stay as they are",
+    "Die Lüfter werden für 20 Sekunden leise": "The fans go quiet for 20 seconds",
+    "Gleich geht das Licht aus und nach etwa 25 Sekunden wieder an":
+        "The lights go off in a moment and come back after about 25 seconds",
+    "Ging nicht auf: {1}": "Could not open: {1}",
+    "Gerade ist schon umgestellt – erst das Skript stoppen": "Already switched – stop the script first",
+    "Erst alle Schritte erledigen": "Finish all steps first",
+    "Das Programm ist noch offen – beende es zuerst über das Symbol neben der Uhr":
+        "The program is still open – quit it first via its icon next to the clock",
+    "Macht deine Lüfter leise, solange Cashflow oder Arena-Grind läuft. Danach schließt der Hub FanControl und alles "
+    "ist wie vorher.":
+        "Keeps your fans quiet while Cashflow or Arena Grind is running. Then the hub closes FanControl and everything "
+        "is as before.",
+    "Schaltet dein RGB-Licht aus, solange Cashflow oder Arena-Grind läuft. Danach schließt der Hub SignalRGB und alles "
+    "ist wie vorher.":
+        "Turns your RGB lights off while Cashflow or Arena Grind is running. Then the hub closes SignalRGB and "
+        "everything is as before.",
+    "FanControl installieren": "Install FanControl",
+    "Im vorgeschlagenen Ordner lassen.": "Keep the suggested folder.",
+    ".NET 10 installieren": "Install .NET 10",
+    "Die „Desktop Runtime“ von Microsoft. Ohne sie startet FanControl nicht.":
+        "The “Desktop Runtime” from Microsoft. FanControl does not start without it.",
+    "Lüfter leise einstellen": "Make your fans quiet",
+    "Grob: Pumpe und Gehäuse 20 %, Radiator 50 %, Grafikkarte nach Gefühl. Schau auf die Temperaturen, manche Pumpen "
+    "brauchen mehr.":
+        "Roughly: pump and case 20%, radiator 50%, graphics card as you like. Watch the temperatures, some pumps need "
+        "more.",
+    "Speichern und hier auswählen": "Save it and pick it here",
+    "Zum Beispiel als „Leise“.": "For example as “Quiet”.",
+    "Profil wählen": "Pick a profile",
+    "Noch kein Profil mit eingeschalteten Lüftern": "No profile with fans switched on yet",
+    "SignalRGB installieren": "Install SignalRGB",
+    "Bedingungen annehmen und als Gast weiter, ein Konto brauchst du nicht.":
+        "Accept the terms and continue as a guest, you don't need an account.",
+    "Lüfter dort ausgeschaltet lassen": "Leave the fans off there",
+    "Einstellungen → Lüfter. Die macht FanControl besser.": "Settings → Fans. FanControl does that better.",
+    "Alles auf Schwarz stellen": "Set everything to black",
+    "In der Bibliothek „Solid Color“ wählen und die Farbe auf #000000 stellen. SignalRGB merkt sich das.":
+        "Pick “Solid Color” in the library and set the color to #000000. SignalRGB remembers it.",
+    "Zurück: {1}": "Back: {1}",
+    "Autostart ausschalten": "Turn off autostart",
+    "Einstellungen → Windows. Den Rest macht der Hub: Er startet und schließt SignalRGB.":
+        "Settings → Windows. The hub does the rest: it starts and closes SignalRGB.",
+    "FanControl herunterladen": "Download FanControl",
+    ".NET 10 herunterladen": "Download .NET 10",
+    "FanControl öffnen": "Open FanControl",
+    "SignalRGB herunterladen": "Download SignalRGB",
+    "SignalRGB öffnen": "Open SignalRGB",
+    'Hauptmenü erreicht': 'Main menu reached',
+    'Story lädt': 'Story loading',
+    'Hauptmenü steht noch da -> Enter nochmal': 'Main menu still there -> Enter again',
+    'Einladungssitzung gewählt': 'Invite-only session selected',
+    'Schaue, wo GTA gerade steht': 'Checking where GTA currently is',
+    'Pausenmenü reagiert anders als erwartet – Menü zu und nochmal': 'Pause menu reacts differently than expected – closing it and trying again',
+    'Kontrolle: GTA Online': 'Check: GTA Online',
+    'Kontrolle: Story-Modus': 'Check: story mode',
+    'Kontrolle: Pausenmenü nicht zu lesen': 'Check: pause menu not readable',
+    'Noch im Story-Modus': 'Still in story mode',
+    'Noch im Story-Modus – nochmal': 'Still in story mode – trying again',
+    'Kein GTA-Fenster gekommen': 'No GTA window appeared',
+    'Das Hauptmenü kommt nicht': "The main menu doesn't appear",
+    'Der Story-Modus lädt nicht': "Story mode doesn't load",
+    'GTA Online lädt nicht': "GTA Online doesn't load",
+    'Der Story-Modus startet nicht': "Story mode doesn't start",
+    'Die Story-Kachel lässt sich nicht markieren': "The story tile can't be selected",
+    'Die Einladungssitzung lässt sich nicht auswählen': "The invite-only session can't be selected",
+    'GTA Online lässt sich nicht betreten (zurück im Story-Modus)': "Can't enter GTA Online (back in story mode)",
+    'GTA ist zurück im Hauptmenü': 'GTA is back in the main menu',
+    'GTA ist weg': 'GTA is gone',
+    'GTA kommt nicht nach vorne': "GTA doesn't come to the front",
+    'GTA ist abgestürzt (Fenster und Spiel sind weg)': 'GTA crashed (window and game are gone)',
+    'Nicht zu erkennen, wo GTA steht': "Can't tell where GTA currently is",
+    'Windows-Texterkennung fehlt (Einstellungen → Zeit und Sprache → Sprache)': 'Windows text recognition is missing (Settings → Time & language → Language)',
+    'GTA ließ sich nicht ganz schließen': "GTA couldn't be closed completely",
+    'GTA lädt im Hintergrund – du kannst solange weiter am PC arbeiten. Für die Tasten kommt es dreimal kurz nach vorne (zusammen ~10 s).': 'GTA is loading in the background – you can keep using your PC. It comes to the front briefly three times for the key presses (~10 s in total).',
 })

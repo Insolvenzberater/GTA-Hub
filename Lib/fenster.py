@@ -18,14 +18,14 @@ from PySide6.QtGui import QAction, QBrush, QColor, QConicalGradient, QFontMetric
 from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QFrame, QInputDialog, QLabel, QLineEdit, QMenu, QProgressBar, QStyledItemDelegate,
                                QStyleOptionViewItem, QSystemTrayIcon, QTextBrowser, QWidget)
 
-from Module import (antisave, arenagrind, arenawar, autos, bot, cashflow, crew, fahrzeuge, gtaeinstellungen, gtafenster, gtastart, gtaton, kanal, karte,
+from Module import (antisave, arenagrind, arenawar, autos, bot, cashflow, crew, erweiterungen, fahrzeuge, gtaeinstellungen, gtafenster, gtastart, gtaton, kanal, karte,
                     konten, makros, nacht, webkanal)
 from . import changelog, gta, ini, klang, pfade, sicherung, signale, sprache, timings, update, winapi, zeit
 from .version import VERSION
 from .chatoverlay import CommendMeldung, InfoMeldung, KartenGriff, KartenHalter, ChatEingabe, ChatOverlay, KartenLeiste, Minimap, schluessel as chat_schluessel
 from .protokoll import protokoll
 from .sprache import ue
-from .karten import (KONTO, CloudKachel, Griff, HubBanner, Karte, Kachel, Knopf, KontoKarte, ListenTafel, Navigation, ProfilKarte, ReiterFeld, Schalter, SuchFeld, Taste,
+from .karten import (KONTO, CloudKachel, Griff, HubBanner, Karte, Kachel, Knopf, KontoKarte, ListenTafel, MenueKachel, Navigation, ProfilKarte, ReiterFeld, Schalter, SuchFeld, Taste,
                      TastenKachel, TastenTafel, Titelleiste, beschriften, glyphe, symbol_schrift)
 from .ui import A, MODERN
 from .ui import (F, AKZENT_WAHL, chat_hintergrund, nacht_stil, Balken, Feld, Liste, MonitorAnsicht, StringFeld, Text, auswahl, dunkel, frage, hinweis, schrift,
@@ -118,7 +118,7 @@ def groesse_laden() -> None:
 masse_setzen("mittel")
 AKZENT = {"crew": F.TUERKIS, "cashflow": F.GRUEN, "arena": F.VIOLETT, "makros": F.BLAU, "autos": F.ORANGE_HELL,
           "antisave": F.ROT, "konten": F.GELB, "bot": F.TUERKIS,
-          "debug": F.GRAU, "einstellungen": F.ORANGE}
+          "debug": F.GRAU, "einstellungen": F.ORANGE, "erweiterungen": F.ORANGE}
 
 
 UPDATE_ERSTE = 2            # s nach dem Start: erste Suche (bis 1.1.69: 30 – so lange stand „prüft …“ da)
@@ -563,18 +563,21 @@ class Seite(QWidget):
         return Text(self, x - self.OX, y, w, None, text, groesse=8, gewicht=600, fg=F.LEISE)
 
     def titel(self, text, unter, akzent, zurueck=None) -> None:
-        """Seitenkopf: Akzentstrich, Titel, eine Zeile darunter. zurueck = (Text, Seite) -> „‹ Text“ rechts oben."""
+        """Seitenkopf: Akzentstrich, Titel, eine Zeile darunter. zurueck = (Text, Seite) -> Pfeil links
+        neben dem Titel (Wunsch 24.12.: nicht mehr rechts oben)."""
         strich = Text(self, CX - 14 - self.OX, OBEN + 6, 4, 38, "")
         if MODERN:                                       # 1.1.34: auf jeder Seite derselbe Strich im Farbverlauf
             strich.setStyleSheet(f"background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #{A.H1}, "
                                  f"stop:1 #{A.H2}); border-radius: 2px;")
         else:
             strich.setStyleSheet(f"background: #{akzent}; border-radius: 2px;")
-        t = self.text(CX, OBEN, CW, None, text, groesse=18, gewicht=800, fg=F.TEXT)
-        self.text(CX, OBEN + t.height(), CW - 180, None, unter, groesse=9, fg=F.GEDIMMT)
+        x = CX + 52 if zurueck else CX
+        t = self.text(x, OBEN, CW - (x - CX), None, text, groesse=18, gewicht=800, fg=F.TEXT)
+        self.text(x, OBEN + t.height(), CW - (x - CX), None, unter, groesse=9, fg=F.GEDIMMT)
         if zurueck:
-            k = Knopf(self, CX + CW - 150 - self.OX, OBEN + 8, 150, 32, "‹   " + zurueck[0], groesse=9, gewicht=700,
+            k = Knopf(self, CX - self.OX, OBEN + 5, 40, 40, "⬅", groesse=13, gewicht=700,
                       fg=F.TEXT, bg=F.BG2, ausrichtung="mitte", mitte=True)
+            k.setToolTip(ue("Zurück: {1}", zurueck[0]))
             k.geklickt.connect(lambda: self.parent().seite_zeigen(zurueck[1]))
 
     def fuss(self, text) -> Text:
@@ -1345,6 +1348,7 @@ class HubFenster(QWidget):
         self._seite_bot()
         self._seite_konten()
         self._seite_einstellungen()
+        self._seite_erweiterungen()
         self._seite_debug()
         self._titel_bauen()
         # Wunsch 14.12.: beim allerersten Start die Konten-Übersicht, danach die zuletzt offene Seite
@@ -1357,7 +1361,8 @@ class HubFenster(QWidget):
     # --------------------------------------------------------------------------
     NAV = (("crew", "Overlay", "💬"), ("makros", "Hotkeys", "⌨️"), ("autos", "Autos", "🚗"), ("skripte", "Skripte", "⚡"),
            None, ("debug", "Debug", "🛠️"), ("einstellungen", "Einstellungen", "⚙️"))
-    NAV_ZU = {"cashflow": "skripte", "arena": "skripte", "antisave": "skripte", "bot": "skripte"}   # Unterseiten -> Eintrag
+    NAV_ZU = {"cashflow": "skripte", "arena": "skripte", "antisave": "skripte", "bot": "skripte",
+              "erweiterungen": "einstellungen"}   # Unterseiten -> Eintrag
 
     def _rahmen_stil(self) -> None:
         """Ohne Windows-Rahmen: trotzdem Minimieren über die Taskleiste, Win+Pfeiltasten und runde Ecken (Win 11)."""
@@ -1495,11 +1500,11 @@ class HubFenster(QWidget):
         self.neu_streifen.setzen("gruen", text, 0.0, tipp)
 
     def _nacht_zeile(self, s, wer: str) -> None:
-        """Lüfter leise / Licht aus – je Skript eigen, direkt über den Start-Knöpfen (Module\\nacht.py)."""
+        """FanControl / SignalRGB – je Skript eigen, direkt über den Start-Knöpfen (Module\\nacht.py)."""
         y = BY - je(28, 36)
-        s.label(CX, y + 2, 90, ue("BEIM START"))
-        for x, was in ((CX + 90, "luefter"), (CX + 230, "licht")):
-            feld = s.text(x, y, 130, None, "", groesse=9, fg=F.GEDIMMT)
+        s.label(CX, y + 2, 96, ue("NACHTMODUS"))
+        for x, was in ((CX + 100, "luefter"), (CX + 100 + 250, "licht")):
+            feld = s.text(x, y, 246, None, "", groesse=9, fg=F.GEDIMMT)
             feld.geklickt.connect(lambda w=was: self.hub.nacht_klick(wer, w))
             self.nacht_felder.append((wer, was, feld))
 
@@ -1766,7 +1771,7 @@ class HubFenster(QWidget):
         farbe = {"ok": F.GRUEN, "warn": F.GELB, "fehler": F.ROT}.get(crew.meldung_art, F.GEDIMMT)
         self.cr_meldung.setzen(crew.meldung)
         self.cr_meldung.farbe(farbe)
-        self.cr_status.setzen(ue("● Tritt bei …") if crew.laeuft else ue("● Wartet auf einen Platz …")
+        self.cr_status.setzen(ue("● Tritt bei …") if crew.laeuft else crew.platz_status
                               if crew.wartet_auf_platz and not crew.commend_laeuft else ue("● Liest die Spielerliste …")
                               if crew.commend_laeuft else ue("● Bereit"))
         self.cr_status.farbe(F.TUERKIS if beitritt or crew.commend_laeuft else F.GEDIMMT)
@@ -3313,6 +3318,15 @@ class HubFenster(QWidget):
         self.es_k_hub = s.karte(RX, ty, RW, y - ty, "Hub", "🧩", F.TUERKIS)
         self.es_k_hub.lower()
 
+        # --- Erweiterungen (Wunsch 24.12.): eine Kachel mit Pfeil – klein oben neben dem Titel, sonst unter „Hub“
+        if klein:
+            self.es_erweiterung = MenueKachel(s, CX + CW - 292 - s.OX, OBEN - 2, 292, 44, ue("Erweiterungen"), "🧩", F.TUERKIS)
+        else:
+            y += luecke
+            self.es_erweiterung = MenueKachel(s, RX - s.OX, y, RW, 68, ue("Erweiterungen"), "🧩", F.TUERKIS)
+            y += 68
+        self.es_erweiterung.geklickt.connect(lambda: self.seite_zeigen("erweiterungen"))
+
         # --- rechts unten: GTA-Fenster beim Cashflow -----------------------------------------------------------
         my = y + luecke
         self.es_k_mon = s.karte(RX, my, RW, unten - my, ue("Cashflow-Fenster") if klein
@@ -3328,6 +3342,96 @@ class HubFenster(QWidget):
                                      gtafenster.FENSTER_H)
         self.es_mon.verschoben.connect(self.hub.gta_platz_setzen)
         self.es_mon_text = s.text(hx, my + KOPF + max(60, mh) + 4, hw2, th, "", groesse=8, fg=F.LEISE, umbruch=True)
+
+    # --------------------------------------------------------------------------
+    # SEITE: Erweiterungen (Wunsch 24.12.) – FanControl + SignalRGB: was fehlt noch, Schritt für Schritt
+    # --------------------------------------------------------------------------
+    def _seite_erweiterungen(self) -> None:
+        s = self.seiten["erweiterungen"] = Seite(self)
+        s.titel(ue("Erweiterungen"), ue("Kostenlose Programme, die der Hub mitbenutzen kann. Du brauchst sie nicht."),
+                AKZENT["erweiterungen"], (ue("Einstellungen"), "einstellungen"))
+        self.ew = {}
+        y0, luecke, zh = je(84, 124, 134), je(12, 16), je(78, 74, 82)     # zh: Höhe eines Schritts
+        unten = min(HOEHE - je(18, 30), y0 + 44 + je(24, 32) + je(56, 58) + 4 * zh + je(32, 38) + 2 * je(14, 22))
+        b, P = (CW - luecke) // 2, je(14, 22)
+        for i, was in enumerate(("luefter", "licht")):
+            x = CX + i * (b + luecke)
+            innen = b - 2 * P
+            s.karte(x, y0, b, unten - y0, erweiterungen.NAMEN[was], "💡" if was == "licht" else "❄", F.TUERKIS).lower()
+            y = y0 + 44
+            st = s.text(x + P, y, innen, 20, "", groesse=10, gewicht=700, fg=F.GEDIMMT, mitte=True)
+            y += je(24, 32)
+            s.text(x + P, y, innen, je(48, 40), ue(erweiterungen.WOFUER[was]), groesse=je(8, 9), fg=F.GEDIMMT, umbruch=True)
+            y += je(56, 58)
+            bh = je(32, 38)
+            ky = unten - P - bh
+            schritte = erweiterungen.SCHRITTE[was]
+            hoch = min(zh, (ky - y - 6) // len(schritte))
+            zeilen = []
+            for n, (kennung, titel, hilfe) in enumerate(schritte):
+                z = s.text(x + P, y, 22, 20, str(n + 1), groesse=10, gewicht=700, fg=F.GEDIMMT, mitte=True)
+                t = s.text(x + P + 24, y, innen - 24, 20, ue(titel), groesse=9, gewicht=700, fg=F.TEXT, mitte=True)
+                h = s.text(x + P + 24, y + 20, innen - 24, hoch - 24, ue(hilfe), groesse=je(8, 9), fg=F.GEDIMMT, umbruch=True)
+                if kennung == "profil":                  # Auswahlfeld unter dem Text
+                    self.ew_profil = s.knopf(x + P + 24, y + je(38, 40), min(innen - 24, 260), "", F.BG2, F.TEXT,
+                                             je(28, 30), 9)
+                    self.ew_profil.pfeil = True
+                    self.ew_profil.geklickt.connect(self.erweiterung_profil_menue)
+                    h.setFixedHeight(18)
+                zeilen.append((kennung, n + 1, z, t, h))
+                y += hoch
+            kb = (innen - 8) // 2
+            auf = s.knopf(x + P, ky, kb, "", F.BTN_NORM, F.TEXT, bh, 9)
+            test = s.knopf(x + P + kb + 8, ky, innen - kb - 8, ue("Testen"), F.BG2, F.AUS, bh, 9)
+            auf.geklickt.connect(lambda w=was: self.hub.erweiterung_knopf(w, "auf"))
+            test.geklickt.connect(lambda w=was: self.hub.erweiterung_knopf(w, "testen"))
+            self.ew[was] = (st, zeilen, auf, test)
+
+    def _akt_erweiterungen(self) -> None:
+        for was, (st, zeilen, auf, test) in self.ew.items():
+            stand, laeuft = erweiterungen.stand(was), nacht.test == was
+            text, farbe = self._erweiterung_text(was)
+            st.setzen(("●  " if farbe == F.GRUEN else "○  ") + (ue("Test läuft …") if laeuft else text))
+            st.farbe(farbe)
+            for kennung, nr, z, t, h in zeilen:
+                ok = stand[kennung]
+                z.setzen("✓" if ok else str(nr))
+                z.farbe(F.GRUEN if ok else F.TUERKIS)
+                t.farbe(F.GEDIMMT if ok else F.TEXT)
+                h.farbe(F.LEISE if ok else F.GEDIMMT)
+            name, ziel = erweiterungen.naechster(was)
+            laden = ziel.startswith("https")
+            auf.setzen(ue(name))
+            geht = not nacht.test and all(stand.values())
+            auf.farbe(F.WEISS if laden else F.TEXT, F.BTN_START if laden else F.BTN_NORM)
+            test.farbe(F.WEISS if geht else F.AUS, F.BTN_START if geht else F.BG2)
+
+        profil = erweiterungen.fc_profil()
+        self.ew_profil.setzen(erweiterungen.profil_name(profil) if profil else ue("Profil wählen"))
+        self.ew_profil.farbe(F.TEXT if profil else F.GEDIMMT)
+
+    def erweiterung_profil_menue(self) -> None:
+        """Dropdown: welches FanControl-Profil ist das leise? – ein zweiter Klick aufs Feld schließt es."""
+        if dropdown_zu_gerade("ew_profil"):
+            return
+        m = QMenu(self)
+        m.setMinimumWidth(self.ew_profil.width())
+        alle, jetzt = erweiterungen.profile(), erweiterungen.fc_profil()
+        for n in alle:
+            m.addAction(("●" if n == jetzt else "   ") + "   " + erweiterungen.profil_name(n)).triggered.connect(
+                lambda _=False, n=n: (erweiterungen.profil_waehlen(n), self.aktualisieren()))
+        if not alle:
+            m.addAction(ue("Noch kein Profil mit eingeschalteten Lüftern")).setEnabled(False)
+        dropdown_zeigen("ew_profil", m, self.ew_profil)
+
+    @staticmethod
+    def _erweiterung_text(was: str) -> tuple:
+        if erweiterungen.bereit(was):
+            return ue("Bereit"), F.GRUEN
+        if not erweiterungen.installiert(was):
+            return ue("Nicht installiert"), F.GEDIMMT
+        n = erweiterungen.offen(was)
+        return (ue("Noch 1 Schritt") if n == 1 else ue("Noch {1} Schritte", n)), F.TUERKIS
 
     # --------------------------------------------------------------------------
     # SEITE: Debug – Tastenfolgen + Timings (Wunsch 12.12.)
@@ -4557,7 +4661,7 @@ class HubFenster(QWidget):
         {"crew": self._akt_crew, "skripte": self._akt_skripte, "cashflow": self._akt_cashflow, "makros": self._akt_makros, "arena": self._akt_arena,
          "autos": self._akt_autos,
          "antisave": self._akt_antisave, "bot": self._akt_bot, "konten": self._akt_konten,
-         "einstellungen": self._akt_einstellungen, "debug": self._akt_debug}[self.seite]()
+         "einstellungen": self._akt_einstellungen, "erweiterungen": self._akt_erweiterungen, "debug": self._akt_debug}[self.seite]()
 
         laeuft = gta.gta_da()
         self.gta_status.setzen(("●  " + ue("läuft")) if laeuft else ue("aus"))
@@ -4604,9 +4708,11 @@ class HubFenster(QWidget):
         self.sk_pad.vorschau([], abzeichen=t.replace("○  ", "").replace("●  ", "") if an else ue("aus"))
         self.sk_pad.setzen(rechts=("●  " + ue("an")) if an else "", rechts_farbe=f)
         for wer, was, feld in self.nacht_felder:
-            an = nacht.angehakt(wer, was)
-            feld.farbe(F.TEXT if an else F.GEDIMMT)
-            feld.setzen(("●" if an else "○") + "  " + ue("Lüfter leise" if was == "luefter" else "Licht aus"))
+            geht = erweiterungen.bereit(was)
+            an = geht and nacht.angehakt(wer, was)
+            feld.farbe(F.TEXT if an else F.GEDIMMT if geht else F.AUS)
+            name = ue("FanControl: Lüfter leise" if was == "luefter" else "SignalRGB: Licht aus")
+            feld.setzen(("●" if an else "○") + "  " + (name if geht else ue("{1}  ·  einrichten", name)))
         oben = winapi.ist_immer_oben(int(self.winId()))
         self.oben.farbe(F.TUERKIS if oben else F.GEDIMMT, F.TUERKIS_BG if oben else F.BG2)
         self.oben.setzen("📌  " + ue("Oben"))
@@ -4724,7 +4830,8 @@ class HubFenster(QWidget):
             h, hf = ue("Pausiert – Maus und Tastatur sind frei.  „Fortsetzen“ macht weiter, "
                        "„Stoppen“ beendet Cashflow."), F.GELB
         elif hoch and tastatur:
-            h, hf = ue("Maus und Tastatur sind gesperrt – Esc 1 Sekunde halten = Stopp."), F.GELB
+            h, hf = ue("GTA lädt im Hintergrund – du kannst solange weiter am PC arbeiten. Für die Tasten kommt es "
+                       "dreimal kurz nach vorne (zusammen ~10 s)."), F.GELB
         elif lauf and tastatur and (cashflow.sequenz_aktiv or cashflow.afk_aktiv or cashflow.fenster_aktiv):
             h, hf = ue("Maus und Tastatur sind gesperrt – Esc 1 Sekunde halten = Abbrechen."), F.GELB
         elif gtafenster.laeuft == "raus":
@@ -4852,6 +4959,10 @@ class HubFenster(QWidget):
         self.aw_speichern.setzen(ue("Speichern") + "  •" if arenagrind.geaendert else ue("Speichern"))
 
     def _akt_einstellungen(self) -> None:
+        st = [(was, *self._erweiterung_text(was)) for was in ("luefter", "licht")]
+        self.es_erweiterung.stand_setzen(
+            [(f, erweiterungen.NAMEN[was] + ("" if f == F.GRUEN or GROESSE == "klein" else "  " + text)) for was, text, f in st],
+            "" if all(f == F.GRUEN for _w, _t, f in st) else ue("Einrichten"))
         if not os.path.exists(gtaeinstellungen.DATEI):
             t, f = ue("✕ Keine settings.xml gefunden – GTA einmal starten, dann ist sie da"), F.ROT
         elif gtaeinstellungen.geaendert:
@@ -5138,7 +5249,7 @@ class Hub(QObject):
         self.bote.minimap_neu.connect(lambda: self.minimap.laden(karte.minimap_datei()))
         gtaton.auch_vorne = lambda: self.chat_eingabe.ist_offen   # 1.1.57: beim Chatten GTA nicht stumm schalten
         kanal.pause_wenn = lambda: (cashflow.sequenz_aktiv or arenagrind.laeuft() or arenawar.laeuft() or bool(autos.laeuft)
-                                    or bool(gtafenster.laeuft) or gtastart.laeuft or crew.laeuft or crew.commend_laeuft
+                                    or bool(gtafenster.laeuft) or gtastart.laeuft or (crew.laeuft and not crew.sucht_im_chat) or crew.commend_laeuft
                                     or self.gta_modus_laeuft or self.db_test_laeuft)
         kanal.eingabe_offen = lambda: self.chat_eingabe.ist_offen
         if kanal.an():
@@ -5772,7 +5883,7 @@ class Hub(QObject):
         return crew.wartet_auf_platz
 
     def _platz_karte(self) -> None:
-        self.karte_laden(ue("Sitzung ist voll"), crew.platz_text, lambda: crew.platz_text, self._platz_laeuft, ohne_ende=True)
+        self.karte_laden(crew.platz_titel, crew.platz_text, lambda: crew.platz_text, self._platz_laeuft, ohne_ende=True)
 
     def _platz_tick(self) -> None:
         """Karte nur, solange GTA vorne ist (es kann Minuten dauern); nach einer anderen Karte (Commend …) kommt sie wieder."""
@@ -5792,10 +5903,11 @@ class Hub(QObject):
         if not crew.wartet_auf_platz or crew.laeuft or crew.commend_laeuft or kanal.sendet or kanal._commend \
                 or self.chat_eingabe.isVisible() or self.skript_grund():
             return
+        haengt = crew._haengt
         if crew.beitreten(True, auto=True):
-            protokoll("Crew: Platz ist frei – neuer Versuch")
+            protokoll("Crew: " + ("Discord gibt „Beitreten“ frei" if haengt else "Platz ist frei") + " – neuer Versuch")
             klang.beitreten(True)
-            self.karte_laden(ue("Platz ist frei"), ue("Trete der Lobby bei …"), lambda: crew.meldung, lambda: crew.laeuft)
+            self.karte_laden(ue("„Beitreten“ ist frei") if haengt else ue("Platz ist frei"), ue("Trete der Lobby bei …"), lambda: crew.meldung, lambda: crew.laeuft)
         self.fenster.aktualisieren()
 
     def karte_laden(self, titel: str, text: str, quelle, laeuft, ohne_ende: bool = False) -> None:
@@ -6154,9 +6266,9 @@ class Hub(QObject):
 
     def bildschirm_wird_gelesen(self) -> bool:
         """Wunsch 20.12.: Der Chat stört den Cashflow nicht – dessen Texterkennung fotografiert das GTA-Fenster selbst
-        (PrintWindow), nicht den Bildschirm. Weg muss der Chat nur, wenn wirklich der Bildschirm gelesen wird:
-        beim GTA-Start und im Arena War."""
-        return bool(self.vorher) and (cashflow.hochfahren or gtastart.laeuft or arenagrind.laeuft())
+        (PrintWindow), nicht den Bildschirm; der GTA-Start seit 25.12. auch. Weg muss der Chat nur, wenn wirklich der
+        Bildschirm gelesen wird: im Arena War."""
+        return bool(self.vorher) and arenagrind.laeuft()
 
     def platz_zurueck(self) -> None:
         if not self.vorher or cashflow.aktiv() or arenagrind.laeuft():
@@ -6292,6 +6404,11 @@ class Hub(QObject):
             signale.info(ue("GTA nicht gestartet – {1}", konten.fehler), 6000)
             protokoll(f"GTA-Start ({wer}) abgebrochen: " + konten.fehler)
             return
+        if "PlayGTAV.exe" in gtastart.offen():        # Reste nach einem Absturz: Steam meint sonst, GTA läuft noch
+            grund = gtastart.zu_machen(epic)
+            if grund:
+                signale.info(ue("GTA nicht gestartet – {1}", grund), 6000)
+                return
         try:
             os.startfile(gtastart.EPIC_URL if epic else f"steam://rungameid/{gtastart.STEAM_APP}")
         except OSError as e:
@@ -6709,14 +6826,8 @@ class Hub(QObject):
     def _antisave_ende(self, k, neu: bool) -> None:
         """Thread: GTA mit allem zu (wie „GTA schließen“), dann Anti-Save aus, Profil leeren, ggf. GTA starten."""
         try:
-            gtaton.laut()                              # Windows merkt sich "stumm" sonst fürs nächste GTA
-            gtastart.schliessen()
-            bis = time.monotonic() + 30
-            while gtastart.gta_prozesse() and time.monotonic() < bis:
-                zeit.schlafen(500)
-                gtastart.schliessen()
-            gta.frisch()
-            zu = not gtastart.gta_prozesse() and not gta.gta_da()
+            grund = gtastart.zu_machen(True)           # auf Steam wartet er erst vor dem Neustart
+            zu = not grund and not gta.gta_da()
             if zu:
                 ok = antisave.aus("GTA geschlossen")
                 antisave._ton("aus" if ok else "fehler")
@@ -6732,12 +6843,10 @@ class Hub(QObject):
             if not neu:
                 return
             epic = arenagrind.form["launcher"] == 1
-            bis = time.monotonic() + 60
-            while not epic and gtastart.steam_gta_laeuft():     # sonst „läuft bereits“
-                if time.monotonic() > bis:
-                    signale.info(ue("Steam führt GTA nach 60 s noch als laufend – nicht neu gestartet"), 6000)
-                    return
-                zeit.schlafen(500)
+            grund = gtastart.zu_machen(epic)                    # sonst „läuft bereits“
+            if grund:
+                signale.info(ue("GTA nicht gestartet – {1}", grund), 6000)
+                return
             self.letzter_gta_start = time.monotonic()
             signale.info(ue("GTA startet über {1} …", "Epic" if epic else "Steam"), 3000)
             self._gta_starten_los(epic, "nach Anti-Save")
@@ -6769,15 +6878,35 @@ class Hub(QObject):
 
     # --- Nacht-Extras + Controller-Schalter ------------------------------------
     def nacht_klick(self, wer: str, was: str) -> None:
+        name = erweiterungen.NAMEN[was]
+        if not erweiterungen.bereit(was):                # Wunsch 24.12.: erst erklären, dann einrichten
+            if auswahl(self.fenster, name, ue(erweiterungen.WOFUER[was]) + "\n\n"
+                       + ue("Dafür brauchst du das kostenlose Programm {1}. Die Schritte stehen unter "
+                            "Einstellungen → Erweiterungen.", name),
+                       [ue("Einrichten"), ue("Abbrechen")]) == 0:
+                self.fenster.seite_zeigen("erweiterungen")
+            return
         an = not nacht.angehakt(wer, was)
         nacht.setzen(wer, was, an)
         if was == "luefter":
-            t = (ue("Lüfter leise: an – beim Skript-Start FanControl auf NACHTMODUS, beim Stoppen zurück")
-                 if an else ue("Lüfter leise: aus – FanControl bleibt, wie es ist"))
+            t = (ue("Beim Skript-Start werden die Lüfter leise, beim Stoppen ist alles wie vorher")
+                 if an else ue("FanControl bleibt, wie es ist"))
         else:
-            t = (ue("Licht aus: an – beim Skript-Start SignalRGB an (alles aus), beim Stoppen wieder zu")
-                 if an else ue("Licht aus: aus – SignalRGB bleibt, wie es ist"))
+            t = (ue("Beim Skript-Start geht das RGB-Licht aus, beim Stoppen wieder an")
+                 if an else ue("Das RGB-Licht bleibt, wie es ist"))
         self.info(t, 3500)
+        self.fenster.aktualisieren()
+
+    def erweiterung_knopf(self, was: str, knopf: str) -> None:
+        if knopf == "testen":
+            grund = nacht.testen(was)
+            self.info(ue(grund) if grund else ue("Die Lüfter werden für 20 Sekunden leise") if was == "luefter"
+                      else ue("Gleich geht das Licht aus und nach etwa 25 Sekunden wieder an"), 4000)
+        else:
+            try:
+                os.startfile(erweiterungen.naechster(was)[1])
+            except OSError as e:
+                self.info(ue("Ging nicht auf: {1}", e), 4000)
         self.fenster.aktualisieren()
 
     def controller_klick(self) -> None:

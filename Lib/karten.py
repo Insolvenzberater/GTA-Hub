@@ -94,6 +94,7 @@ def fenster_lage(w: QWidget):
 # 1.1.34: klare Windows-Symbole (Segoe Fluent Icons, auf Windows 10 Segoe MDL2 Assets) statt bunter Emojis –
 # einheitlich in einer Farbe, wirken nicht mehr wie „KI-Blasen“. Fehlt ein Zeichen, bleibt das Emoji.
 SYMBOLE = {
+    "⬅": "\uE72B",
     "💬": "\uE8BD", "⌨️": "\uE765", "⌨": "\uE765", "🚗": "\uE804", "⚡": "\uE945", "🛠️": "\uEC7A", "🛠": "\uEC7A",
     "⚙️": "\uE713", "⚙": "\uE713", "🎮": "\uE7FC", "👏": "\uE8E1", "👍": "\uE8E1", "🗺️": "\uE81E", "🗺": "\uE81E",
     "📞": "\uE717", "🅿️": "\uE80F", "🅿": "\uE80F", "💸": "\uE825", "💰": "\uE719", "🧑‍💼": "\uE716",
@@ -106,6 +107,7 @@ SYMBOLE = {
     "📱": "\uE8EA", "⏹️": "\uE71A", "⏹": "\uE71A", "🌐": "\uE774", "🔥": "\uECAD", "▶": "\uE768", "▸": "\uE768",
     "■": "\uE71A", "⏸": "\uE769", "✕": "\uE711", "✓": "\uE73E", "＋": "\uE710", "+": "\uE710", "☁": "\uE753",
     "🎵": "\uE8D6", "🖼️": "\uEB9F", "🖼": "\uEB9F", "📋": "\uF0E3", "🔗": "\uE71B", "👤": "\uE77B", "👥": "\uE716",
+    "💡": "\uEA80", "❄": "\uE9CA",
 }
 _SYM_SCHLUESSEL = sorted(SYMBOLE, key=len, reverse=True)
 _SYM_FAMILIE = None
@@ -812,6 +814,57 @@ class Karte(QWidget):
 
     def malen_inhalt(self, p: QPainter) -> None:
         pass
+
+
+class MenueKachel(Karte):
+    """Kachel, hinter der eine Seite liegt: Symbol, Titel, darunter Stand mit farbigen Punkten, rechts der Pfeil."""
+
+    def __init__(self, eltern, x, y, w, h, titel: str, symbol: str, akzent=None):
+        super().__init__(eltern, x, y, w, h, titel, symbol, akzent, klickbar=True, rund=13)
+        self.stand = ()                                    # ((Farbe, Text), …)
+
+    def stand_setzen(self, stand, rechts: str = "") -> None:
+        if (tuple(stand), rechts) != (self.stand, self.rechts):
+            self.stand, self.rechts = tuple(stand), rechts
+            self.update()
+
+    def malen_kopf(self, p: QPainter) -> float:
+        w, h = float(self.width()), float(self.height())
+        d = min(34.0, h - 16)
+        k = QRectF((h - d) / 2 + 2, (h - d) / 2, d, d)
+        p.setPen(QPen(paar_verlauf(k, 130, 70, self.thema), 1))
+        p.setBrush(paar_verlauf(k, 60 if self._hover else 38, 14, self.thema))
+        p.drawRoundedRect(k, 9, 9)
+        symbol_malen(p, k, self.symbol, d * 0.5, paar_verlauf(k.adjusted(6, 6, -6, -6), name=self.thema))
+        x, xr = k.right() + 11, w - 18
+        pfeil_rechts(p, QPointF(xr, h / 2), 8, QColor(255, 255, 255, 235 if self._hover else 170), 1.9)
+        xr -= 12
+        if self.rechts:
+            f = schrift(9, 700)
+            p.setFont(f)
+            p.setPen(qf(F.TUERKIS))
+            b = QFontMetricsF(f).horizontalAdvance(self.rechts) + 2
+            p.drawText(QRectF(xr - b, 0, b, h), int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter), self.rechts)
+            xr -= b + 10
+        f1, f2 = schrift(10 if h < 48 else 10.5, 700), schrift(7.8 if h < 48 else 8.5, 500)
+        h1, h2 = QFontMetricsF(f1).height(), QFontMetricsF(f2).height()
+        y = (h - h1 - h2) / 2
+        p.setFont(f1)
+        p.setPen(QColor("#FFFFFF"))
+        p.drawText(QRectF(x, y, xr - x, h1), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), self.titel)
+        p.setFont(f2)
+        fm = QFontMetricsF(f2)
+        for farbe, text in self.stand:
+            if x + 10 >= xr:
+                break
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(qf(farbe))
+            p.drawEllipse(QPointF(x + 3, y + h1 + h2 / 2 + 0.5), 2.6, 2.6)
+            text = fm.elidedText(text, Qt.TextElideMode.ElideRight, xr - x - 10)
+            p.setPen(qf(F.GEDIMMT))
+            p.drawText(QRectF(x + 10, y + h1, xr - x - 10, h2), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), text)
+            x += 10 + fm.horizontalAdvance(text) + 14
+        return h
 
 
 class SuchFeld(QLineEdit):

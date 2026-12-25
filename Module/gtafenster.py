@@ -199,6 +199,17 @@ def afk_fenster(werte: dict) -> bool:
     return (werte.get("Windowed"), werte.get("ScreenWidth"), werte.get("ScreenHeight")) == ("1", "1024", "768")
 
 
+def arena_werte(werte: dict) -> bool:
+    """Stehen da die Werte von Arena War (1920×1080, randlos, 30 FPS)?"""
+    return (werte.get("Windowed"), werte.get("ScreenWidth"), werte.get("ScreenHeight"), werte.get("FrameLimit")) \
+        == ("2", "1920", "1080", "30")
+
+
+def hub_werte(werte: dict) -> bool:
+    """Werte, die nur der Hub für ein Skript setzt – nie als deine Einstellung übernehmen."""
+    return afk_fenster(werte) or arena_werte(werte)
+
+
 def aufraeumen() -> None:
     """Alle 5 s im Hub: GTA ist zu, in settings.xml steht aber noch der AFK-Fenstermodus (z. B. von Hand
     umgestellt oder der Hub war zwischendurch weg) -> Bildschirmtyp, Auflösung und FPS aus deiner
@@ -207,14 +218,18 @@ def aufraeumen() -> None:
     if gta.gta_da() or gtastart.laeuft or os.path.exists(gtastart.MARKER):
         return
     jetzt = xml_werte()
-    if not afk_fenster(jetzt):
+    if not hub_werte(jetzt):
+        return
+    from Module import arenawar
+    if arena_werte(jetzt) and arenawar.laeuft():         # startet GTA gerade selbst neu
         return
     kopie = xml_werte(gtaeinstellungen.DATEI)
-    if afk_fenster(kopie) or not all(kopie.get(w) for w in WERTE):
+    if hub_werte(kopie) or not all(kopie.get(w) for w in WERTE):
         return
     for w in WERTE:
         gtastart.xml_wert(w, kopie[w])
-    protokoll(f"GTA-Fenster: GTA ist zu, settings.xml stand noch auf Fenster 1024x768 -> deine Werte zurück "
+    protokoll(f"GTA-Fenster: GTA ist zu, settings.xml stand noch auf {'Arena War' if arena_werte(jetzt) else 'Fenster 1024x768'} "
+              f"-> deine Werte zurück "
               f"({kopie['ScreenWidth']}x{kopie['ScreenHeight']}, Bildschirmtyp {kopie['Windowed']}, "
               f"{kopie['FrameLimit']} FPS)")
 
@@ -400,6 +415,36 @@ def einrichten(weiter=lambda: True) -> bool:
     hm = haupt_monitor()
     _haupt = (hm[2], hm[3]) if hm else None
     protokoll(f"GTA-Fenster: an deinen Platz ({zp[0]}, {zp[1]})")
+    return True
+
+
+def vom_start(h) -> None:
+    """GTA-Start (AFK): GTA kam gleich als Fenster 1024×768 hoch -> an deinen Platz, kein Umstellen über das Menü.
+    Der Zustand ist derselbe wie nach einrichten(): Beim Stopp geht es zurück ins randlose Vollbild, wenn du sonst
+    so spielst (nur von dort aus stimmen die Tastenfolgen)."""
+    global hwnd, alt_pos, umgestellt, abbruch, _haupt
+    from Module import gtastart
+    k = xml_werte(gtastart.quelle())
+    hm = haupt_monitor()
+    hwnd, alt_pos, abbruch = h, None, False
+    umgestellt = bool(hm) and k.get("Windowed") == "3" and k.get("FrameLimit") == "120" \
+        and (k.get("ScreenWidth"), k.get("ScreenHeight")) == (str(hm[2]), str(hm[3]))
+    _haupt = (hm[2], hm[3]) if hm else None
+    if an_platz(h):
+        zp = ziel()
+        protokoll(f"GTA-Fenster: an deinen Platz ({zp[0]}, {zp[1]})")
+
+
+def an_platz(h) -> bool:
+    """Fenster an deinen Platz, falls es dort nicht liegt (GTA rückt es beim Hochfahren evtl. selbst). True = geschoben."""
+    zp = ziel()
+    r = winapi.fenster_rechteck(h)
+    if not zp or not r or winapi.minimiert(h) or art(h) == "vollbild":
+        return False
+    dx, dy = _sichtbarer_rand(h)
+    if abs(r[0] + dx - zp[0]) <= 2 and abs(r[1] + dy - zp[1]) <= 2:
+        return False
+    schieben(h, zp[0] - dx, zp[1] - dy)
     return True
 
 

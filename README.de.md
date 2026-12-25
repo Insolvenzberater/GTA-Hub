@@ -47,9 +47,11 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 
 - **Beitreten (F10):** der Hub drückt „Beitreten“ an der neuesten offenen GTA-Einladung in deiner Discord-App und
   bestätigt die Frage in GTA. Discord bleibt im Hintergrund, deine Maus bleibt, wo sie ist. Keine Einladung offen? Dann
-  bietet er an, im Chat nach einer zu fragen.
+  bietet er an, im Chat nach einer zu fragen. Ist GTA zu, schaltet der Knopf im Hub erst den Chat ein und sucht dort.
 - **Sitzung voll?** Der Hub lehnt die GTA-Warteschlange ab, wartet, bis weniger als 30 Spieler drin sind, und versucht es
   dann mit einem Ton neu. Nochmal F10 bricht das Warten ab.
+- **Discord zeigt noch „Beigetreten“?** Der Hub vergleicht mit der Spielerliste in GTA. Bist du längst woanders, wartet er
+  bis zu zwei Minuten, bis Discord den Knopf freigibt, und tritt dann bei.
 - **Commenden (F11):** liest die Spielerliste in GTA und schickt den `/commend` für alle in deiner CEO/MC. Wer in Discord anders heißt, den findet der Hub oft selbst über den Benutzernamen und merkt ihn sich. Sonst trägst du ihn einmal in der Liste in der Commend-Kachel ein, und der Hub holt den Commend gleich nach.
 - **Du siehst immer, was passiert:** eine kleine Karte über GTA zeigt den aktuellen Schritt und danach das Ergebnis, mit
   Ton.
@@ -145,7 +147,10 @@ Der Controller-Modus (Cashflow über einen virtuellen Xbox-Controller statt der 
   Leere Safes und beschäftigtes Personal erkennt der Hub per Texterkennung und überspringt sie. GTA kommt nur
   für einen Durchgang nach vorne und ist dazwischen minimiert und stumm – mit „Fenster beim AFK“ erscheint es
   dabei nur klein auf dem zweiten Monitor. „Einmal einsammeln“ macht einen Durchgang und erinnert, wenn es wieder fällig
-  ist. Startet GTA bei Bedarf selbst und nach einem Absturz neu.
+  ist.
+- **GTA-Start von selbst:** Ist GTA zu, startet Cashflow es mit und geht in eine Einladungssitzung – im Hintergrund,
+  auf Wunsch gleich als kleines Fenster mit 60 FPS. Klappt mit jeder Auflösung. Stürzt GTA ab oder fliegst du aus GTA
+  Online, bringt Cashflow dich zurück und macht weiter.
 - **Arena-Grind:** Arena War mit 2–3 Konten, läuft im Hub mit, gespeicherte Spielerliste.
 - **Bot:** für Zweit-Konten – nimmt Rockstar-Einladungen an, macht sich in Job-Lobbys bereit, belebt schneller wieder
   und verhindert den AFK-Kick.
@@ -290,12 +295,14 @@ die Steam mit „Angemeldet bleiben“ gespeichert hat.
 </details>
 
 <details>
-<summary><b>Nacht-Extras</b> (auf den Seiten Cashflow und Arena-Grind)</summary>
+<summary><b>Nachtmodus</b> mit FanControl und SignalRGB (freiwillig)</summary>
 
 | Häkchen | Beim Skript-Start | Beim Stoppen |
 |---|---|---|
-| Lüfter leise | FanControl auf Profil `NACHTMODUS` | zurück auf `userConfig` |
-| Licht aus | Wallpaper Engine zu, SignalRGB an (Profil „alles aus“) | SignalRGB wieder zu |
+| FanControl: Lüfter leise | startet FanControl mit deinem leisen Profil | FanControl wieder zu (war es schon offen: dein Profil von vorher) |
+| SignalRGB: Licht aus | Wallpaper Engine zu, SignalRGB an (dein Effekt dort ist schwarz) | SignalRGB wieder zu |
+
+Die Häkchen sind auf den Seiten Cashflow und Arena-Grind. Anwählen kannst du sie, sobald das Programm eingerichtet ist. Was noch fehlt, zeigt der Hub Schritt für Schritt unter **Einstellungen → Erweiterungen**.
 
 Zurückgestellt wird nur, was wirklich umgestellt wurde – und erst, wenn kein laufendes Skript es mehr angehakt hat.
 
