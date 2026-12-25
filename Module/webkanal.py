@@ -1974,9 +1974,42 @@ class Leser:
                     return x, y
         return None
 
-    def profil_rollen(self, name: str, klick, esc, halt):
+    def _name_holen(self, name: str, ids, halt):
+        """1.3.4: Der Name steht gerade nicht frei im Bild -> eine andere Nachricht der Person in Sicht scrollen (ohne
+        Fokus, ohne Maus). -> Klickpunkt oder None."""
+        uia = _automation()
+        for nid in ids:
+            if halt():
+                return None
+            e, sc = self._eintrag(nid), self._scroller()
+            p, sicht = self.unten_prozent(), sc.GetCurrentPropertyValue(SCROLL_SICHT) if sc is not None else None
+            if e is None or p is None or not isinstance(sicht, (int, float)) or not 0 < sicht < 100:
+                continue
+            lr = self._sichtbar(uia)
+            hoch = lr.bottom - lr.top                    # Weg in px -> Prozent des Bildlaufs (wie _hinrollen)
+            weg = e.CurrentBoundingRectangle.top - (lr.top + hoch / 3)
+            self._rollen(min(100.0, max(0.0, p + weg * 100.0 / (hoch * 100.0 / sicht - hoch))))
+            zeit.schlafen(LAGE_NACHLAUF)
+            punkt = self._name_punkt(name, PROFIL_ABSTAND)
+            if punkt is not None:
+                return punkt
+        return None
+
+    def profil_rollen(self, name: str, klick, esc, halt, ids=()):
         """Profil öffnen, Rollen lesen, wieder zu. -> Liste der Rollen ([] = ließ sich nicht lesen); None = Name
-        gerade nicht gut anklickbar oder abgebrochen – es wurde nichts angeklickt."""
+        gerade nicht gut anklickbar oder abgebrochen – es wurde nichts angeklickt. ids: Nachrichten der Person, zu denen
+        gescrollt werden darf; danach steht der Chat wieder ganz unten."""
+        gerollt = [False]
+        try:
+            return self._profil_rollen(name, klick, esc, halt, ids, gerollt)
+        finally:
+            if gerollt[0]:
+                try:
+                    self._rollen(100.0)
+                except (OSError, COMError, AttributeError, ValueError):
+                    self.scroller = None                 # beim nächsten Lesen holt unten_halten ihn zurück
+
+    def _profil_rollen(self, name: str, klick, esc, halt, ids, gerollt):
         from comtypes.gen import UIAutomationClient as U
         uia = _automation()
 
@@ -1998,6 +2031,9 @@ class Leser:
                 esc()
                 return None
             p = self._name_punkt(name, PROFIL_ABSTAND)
+            if p is None and ids:
+                gerollt[0] = True
+                p = self._name_holen(name, ids, halt)
             if p is None:
                 return None
             zeit.schlafen(LAGE_NACHLAUF)                 # die Lage hinkt hinterher: nur klicken, wenn sie gleich bleibt
