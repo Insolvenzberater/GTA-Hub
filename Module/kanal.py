@@ -1958,9 +1958,13 @@ def _browser_hinten(h):
     stil, vorne, fertig = winapi.ex_style(h), winapi.vordergrund(), threading.Event()
 
     def hinten_halten():
+        zuletzt = vorne if vorne != h else 0
         while not fertig.wait(0.005):
-            if vorne and vorne != h and winapi.vordergrund() == h:
-                winapi.aktivieren(vorne)
+            v = winapi.vordergrund()
+            if v == h and zuletzt:
+                winapi.aktivieren(zuletzt)
+            elif v and v != h:
+                zuletzt = v                              # inzwischen woanders (z. B. wieder T gedrückt): dorthin zurück
     winapi.ex_style_setzen(h, stil | 0x08000000)         # WS_EX_NOACTIVATE
     winapi.vordergrund_sperren(True)
     threading.Thread(target=hinten_halten, daemon=True).start()
@@ -2137,10 +2141,10 @@ def _senden(text: str, zurueck: int, antwort: dict | None = None, vorher=None) -
             if not h:
                 _meldung(ue("Der Browser läuft nicht – nichts gesendet"), "fehler")
                 return
-            if not antwort:
-                _senden_hintergrund(h, text)         # Wunsch 18.12.: ohne Fokus – Overlay bleibt stehen, GTA vorne
-            else:
-                _senden_uia(h, text, antwort)        # „Antworten“ braucht Discord kurz vorne (Knopf nur beim Drüberfahren)
+            # Wunsch 18.12.: ohne Fokus – Overlay bleibt stehen, GTA vorne. 1.3.5: auch als Antwort. Vorher kam der Browser
+            # dafür kurz nach vorne: Musik weg, Maus und Tastatur gesperrt, ein gehaltenes W war weg (Bericht 25.12.)
+            with _browser_hinten(h):
+                _senden_hintergrund(h, text, antwort)
             return
         h = crew.discord_fenster()
         if not h:
@@ -2168,35 +2172,62 @@ def _senden(text: str, zurueck: int, antwort: dict | None = None, vorher=None) -
         _wecken.set()
 
 
-def _senden_hintergrund(h, text: str) -> None:
+def _senden_hintergrund(h, text: str, antwort: dict | None = None) -> None:
     """Nachricht im unsichtbaren Browser schicken, ohne ihn nach vorne zu holen: Feld per Nachricht anklicken,
-    Zeichen als Nachrichten tippen, prüfen, Enter, prüfen. GTA behält den Fokus, das Overlay bleibt einfach stehen."""
+    Zeichen als Nachrichten tippen, prüfen, Enter, prüfen. GTA behält den Fokus, das Overlay bleibt einfach stehen.
+    Bricht es nach „Antworten“ ab, wird die Antwort verworfen (Esc) – sonst ginge die nächste Nachricht als Antwort raus."""
     r = winapi.kind_fenster(h, "Chrome_RenderWidgetHostHWND") or h
+    if not _senden_hinten_los(h, r, text, antwort) and antwort:
+        winapi.taste_senden(r, 0x1B)
+
+
+def _senden_hinten_los(h, r, text: str, antwort: dict | None) -> bool:
+    """-> abgeschickt?"""
+    global _leiste_log
     with _leser_lock:
         d = _leser.lesen(h, crew.KNOPF_ARTEN, _texte(), 5)
         if d is None or not d["liste"] or d["kanal_id"] != webkanal.kanal_id(crew.link()):
             _meldung(ue("Nicht im Crew-Kanal – nichts gesendet"), "warn")
-            return
+            return False
         if d["feld_frei"] is None:
             _meldung(ue("Kein Eingabefeld (darfst du dort schreiben?) – nichts gesendet"), "warn")
-            return
+            return False
         voll = not d["feld_frei"]                    # Wunsch 20.12.: alter Text im Feld wird gelöscht, nicht abgebrochen
         p = _leser.feld_mitte()
+        alt = _leser.antwort_leiste()                # alte, offene Antwort (z. B. von Hand) – nicht mitschicken
     if not p:
         _meldung(ue("Eingabefeld nicht erreichbar – nichts gesendet"), "warn")
-        return
-    _feld_klick(h, r, p, H_NACH_KLICK)
+        return False
+    _feld_klick(h, r, p, H_NACH_KLICK)               # danach hält Discord sein Fenster für benutzt: nötig für „Antworten“
+    if alt:
+        winapi.taste_senden(r, 0x1B)
+        zeit.schlafen(120)
+    art = ""
+    if antwort:
+        with _leser_lock:
+            ok = bool(antwort.get("id")) and _leser.antworten(antwort["id"], r)
+            p = _leser.feld_mitte() or p             # das Feld sitzt unter der Antwort-Leiste neu
+            if not ok and not _leiste_log:
+                _leiste_log = True
+                protokoll("Kanal-Spiegel: Antwort-Leiste nicht erkannt – rund ums Feld: " + _leser.bereich_info())
+        if ok:
+            art = ", als Antwort"
+        else:
+            winapi.taste_senden(r, 0x1B)             # vielleicht ist die Leiste offen, nur unerkannt
+            zeit.schlafen(80)
+            text, art = mit_erwaehnung(text, antwort.get("autor", "")), ", mit @Erwähnung"
+        _feld_klick(h, r, p, H_NACH_KLICK)
     if voll or _c_feld():
         _c_leeren(r, p)
         if _c_feld():
             _meldung(ue("Alter Text im Discord-Feld ließ sich nicht löschen – nichts gesendet"), "warn")
-            return
+            return False
         protokoll("Kanal-Spiegel: alten Text im Discord-Eingabefeld gelöscht")
     winapi.zeichen_senden(r, text, H_ZEICHEN)
     if not _warte_feld(text):
         _c_leeren(r)
         _meldung(ue("Text kam nicht richtig an – nicht abgeschickt"), "warn")
-        return
+        return False
     zeit.schlafen(VOR_ENTER)
     winapi.taste_senden(r, 0x0D)
     ende = zeit.jetzt() + ABGESCHICKT_MAX
@@ -2210,14 +2241,19 @@ def _senden_hintergrund(h, text: str) -> None:
         if _c_feld():
             _c_leeren(r)
             _meldung(ue("Discord hat nicht abgeschickt – nichts gesendet"), "warn")
-            return
-    protokoll(f"Kanal-Spiegel: Nachricht gesendet ({len(text)} Zeichen, {webkanal.browser()[0]}, im Hintergrund)")
-    _meldung(ue("Gesendet"), "ok")
+            return False
+    protokoll(f"Kanal-Spiegel: Nachricht gesendet ({len(text)} Zeichen, {webkanal.browser()[0]}, im Hintergrund{art})")
+    _meldung(ue("Gesendet") if not art else ue("Gesendet – als Antwort an {1}", antwort.get("autor", ""))
+             if art == ", als Antwort" else ue("Gesendet – Antworten ging nicht, mit @Erwähnung"), "ok")
+    return True
 
 
 def _gleich(a, b) -> bool:
     """Steht im Feld, was getippt wurde? Ohne Leerraum: um ein Smiley herum fügt Discord Umbrüche und unsichtbare
-    Zeichen ein (1.1.84 – „hi :kekw: jo“ galt sonst als „kam nicht richtig an“)."""
+    Zeichen ein (1.1.84 – „hi :kekw: jo“ galt sonst als „kam nicht richtig an“). Eine erkannte Erwähnung steht doppelt
+    da („@Bob“, darunter nochmal „Bob“; 1.3.5)."""
+    if isinstance(a, str):
+        a = re.sub(r"@([^\n]+)\n+\1(?=\n)", r"@\1", a)
     return _ohne_leer(a) == _ohne_leer(b)
 
 

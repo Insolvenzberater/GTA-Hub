@@ -408,7 +408,7 @@ def restart_gta(is_winner: int) -> int:
     das macht seit 25.12. der gemeinsame GTA-Start (Module\\gtastart.py): kein festes Warten mehr (vorher 25 s nach dem
     Schließen, 15 s nach der Story), jeder Menüpunkt wird vor dem Enter geprüft, bei einem Absturz fängt er neu an.
     GTA bleibt dabei vorne. Danach wie im Original: RSleep(60) Tasten runter, 300 nach Tasten, 500 nach Enter."""
-    from Module import gtastart
+    from Module import gtafenster, gtastart
     allein = bool(is_winner) and winner_variant != 2           # lädt selbst, die anderen warten im Hauptmenü auf ihn
     _pruefen()
     winapi.eingaben_sperren(False)
@@ -418,6 +418,7 @@ def restart_gta(is_winner: int) -> int:
     if not ok:
         protokoll("Arena War: GTA-Start ging nicht – " + gtastart.fehler)
         return 0
+    gtafenster.platz_einnehmen(winapi.gta_fenster(), True)  # 1.3.5: Fensterposition gilt für alle AFK-Skripte
     block(True)                                       # keine manuellen Klicks
     win_activate_gta()
 
@@ -647,7 +648,7 @@ def gta_passiv() -> None:
 def finde(text: str):
     _pruefen()
     try:
-        return bild.finde(bild.bildschirm(0, 0, 4001, 4001), text, True)
+        return bild.finde(bild.bildschirm(), text, True)     # 1.3.5: alle Monitore, auch links vom Hauptmonitor
     except ValueError as e:                           # z. B. FindText-String in einem Modus, den der Hub nicht kann
         if text not in _fehler_gemeldet:
             _fehler_gemeldet.add(text)
@@ -671,7 +672,9 @@ def klick(hoch: bool) -> None:
 
 
 def park_mouse() -> None:
-    maus(15, winapi.hauptbildschirm()[1] // 2)
+    r = winapi.fenster_rechteck(winapi.gta_fenster())  # 1.3.5: linker Rand von GTA, egal auf welchem Monitor es steht
+    x, y, hoch = (r[0], r[1], r[3]) if r else (0, 0, winapi.hauptbildschirm()[1])
+    maus(x + 15, y + hoch // 2)
     rsleep(120)
 
 

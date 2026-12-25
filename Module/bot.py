@@ -21,7 +21,7 @@ import cv2
 from Lib import bild, eingabe, ini, ocr, pfade, winapi, zeit
 from Lib.protokoll import protokoll
 from Lib.sprache import ue
-from Module import crew
+from Module import crew, gtafenster
 
 INI = pfade.daten("hub.ini")
 TAKT = 700                    # ms zwischen zwei Blicken auf GTA
@@ -320,9 +320,13 @@ def _anti_afk(g, menue: bool) -> None:
 
 def _lauf() -> None:
     global zustand, _like_um
+    platziert = 0
     while an:
         try:
             g = winapi.gta_fenster()
+            if g and g != platziert and not winapi.minimiert(g):   # 1.3.5: einmal je GTA-Start an deinen Platz
+                platziert = g
+                gtafenster.platz_einnehmen(g)
             if not g:
                 zustand = ue("Wartet auf GTA")
                 zeit.schlafen(2000)

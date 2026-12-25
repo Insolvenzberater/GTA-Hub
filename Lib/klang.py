@@ -258,7 +258,7 @@ def _beitritt_ok_samples() -> tuple:
     _ton(buf, 0.0, 261.63, [(1.0, 0.25, 2.0)], 0.75, einsatz=0.04)       # warmer Grund eine Oktave tiefer
     _ton(buf, 0.22, 783.99, filz, 0.62, einsatz=0.045)                   # G5 – „angekommen“
     _ton(buf, 0.22, 783.99 * 1.003, [(1.0, 0.25, 2.2)], 0.62, einsatz=0.045)   # leises Schweben
-    return _fertig(buf, 0.26, nass=0.34, hoehen=3800, ausklang=0.5)
+    return _fertig(buf, 0.11, nass=0.34, hoehen=3800, ausklang=0.5)   # 1.3.5: war 0.26, zu laut (25.12.)
 
 
 def beitreten(ok: bool) -> None:
@@ -266,8 +266,9 @@ def beitreten(ok: bool) -> None:
     def los():
         try:
             import winsound
-            pfad = (_datei("ton-beitritt-ok-1.wav", _beitritt_ok_samples) if ok
-                    else _datei("ton-commend-neutral-1.wav", _commend_neutral_samples))
+            pfad = (_datei("ton-beitritt-ok-2.wav", _beitritt_ok_samples) if ok
+                    else _datei("ton-beitritt-neutral-1.wav", lambda: tuple([v * 0.45 for v in k]
+                                                                            for k in _commend_neutral_samples())))
             winsound.PlaySound(pfad, winsound.SND_FILENAME | winsound.SND_NODEFAULT)
         except Exception:
             pass

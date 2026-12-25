@@ -107,7 +107,7 @@ SYMBOLE = {
     "📱": "\uE8EA", "⏹️": "\uE71A", "⏹": "\uE71A", "🌐": "\uE774", "🔥": "\uECAD", "▶": "\uE768", "▸": "\uE768",
     "■": "\uE71A", "⏸": "\uE769", "✕": "\uE711", "✓": "\uE73E", "＋": "\uE710", "+": "\uE710", "☁": "\uE753",
     "🎵": "\uE8D6", "🖼️": "\uEB9F", "🖼": "\uEB9F", "📋": "\uF0E3", "🔗": "\uE71B", "👤": "\uE77B", "👥": "\uE716",
-    "💡": "\uEA80", "❄": "\uE9CA",
+    "💡": "\uEA80", "❄": "\uE9CA", "🌙": "\uE708", "🖱": "\uE962", "🖱️": "\uE962",
 }
 _SYM_SCHLUESSEL = sorted(SYMBOLE, key=len, reverse=True)
 _SYM_FAMILIE = None
@@ -822,6 +822,7 @@ class MenueKachel(Karte):
     def __init__(self, eltern, x, y, w, h, titel: str, symbol: str, akzent=None):
         super().__init__(eltern, x, y, w, h, titel, symbol, akzent, klickbar=True, rund=13)
         self.stand = ()                                    # ((Farbe, Text), …)
+        self.pfeil = True                                  # 1.3.5: False = kein Menü dahinter (rechts sitzt ein Schalter)
 
     def stand_setzen(self, stand, rechts: str = "") -> None:
         if (tuple(stand), rechts) != (self.stand, self.rechts):
@@ -836,9 +837,10 @@ class MenueKachel(Karte):
         p.setBrush(paar_verlauf(k, 60 if self._hover else 38, 14, self.thema))
         p.drawRoundedRect(k, 9, 9)
         symbol_malen(p, k, self.symbol, d * 0.5, paar_verlauf(k.adjusted(6, 6, -6, -6), name=self.thema))
-        x, xr = k.right() + 11, w - 18
-        pfeil_rechts(p, QPointF(xr, h / 2), 8, QColor(255, 255, 255, 235 if self._hover else 170), 1.9)
-        xr -= 12
+        x, xr = k.right() + 11, w - (18 if self.pfeil else 66)
+        if self.pfeil:
+            pfeil_rechts(p, QPointF(xr, h / 2), 8, QColor(255, 255, 255, 235 if self._hover else 170), 1.9)
+            xr -= 12
         if self.rechts:
             f = schrift(9, 700)
             p.setFont(f)
@@ -848,7 +850,7 @@ class MenueKachel(Karte):
             xr -= b + 10
         f1, f2 = schrift(10 if h < 48 else 10.5, 700), schrift(7.8 if h < 48 else 8.5, 500)
         h1, h2 = QFontMetricsF(f1).height(), QFontMetricsF(f2).height()
-        y = (h - h1 - h2) / 2
+        y = (h - h1 - (h2 if self.stand else 0)) / 2
         p.setFont(f1)
         p.setPen(QColor("#FFFFFF"))
         p.drawText(QRectF(x, y, xr - x, h1), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), self.titel)
@@ -857,14 +859,88 @@ class MenueKachel(Karte):
         for farbe, text in self.stand:
             if x + 10 >= xr:
                 break
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(qf(farbe))
-            p.drawEllipse(QPointF(x + 3, y + h1 + h2 / 2 + 0.5), 2.6, 2.6)
+            if farbe:
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(qf(farbe))
+                p.drawEllipse(QPointF(x + 3, y + h1 + h2 / 2 + 0.5), 2.6, 2.6)
+            else:                                          # 1.3.5: nur eine Beschreibung, kein Zustand
+                x -= 10
             text = fm.elidedText(text, Qt.TextElideMode.ElideRight, xr - x - 10)
             p.setPen(qf(F.GEDIMMT))
             p.drawText(QRectF(x + 10, y + h1, xr - x - 10, h2), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), text)
             x += 10 + fm.horizontalAdvance(text) + 14
         return h
+
+
+class NachtWahl(QWidget):
+    """1.3.5 (Wunsch 25.12.: „diese Punkte unten sieht keiner“): ein Teil des Nachtmodus als eigene Fläche – Symbol, was er
+    macht und mit welchem Programm. Eingerichtet: rechts ein Schalter. Sonst ausgegraut, mit „So geht's“."""
+    geklickt = Signal()
+
+    def __init__(self, eltern, x, y, w, h, symbol: str, titel: str):
+        super().__init__(eltern)
+        self.setGeometry(int(x), int(y), int(w), int(h))
+        self.symbol, self.titel, self.unter, self.bereit, self.hilfe, self._hover = symbol, titel, "", False, "", False
+        self.schalter = Schalter(self, int(w) - 46, (int(h) - 20) // 2, 36, 20)
+        self.schalter.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.schalter.hide()
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def setzen(self, bereit: bool, an: bool, unter: str, hilfe: str) -> None:
+        self.schalter.setzen(an)
+        if self.schalter.isHidden() == bereit:
+            self.schalter.setVisible(bereit)
+        if (bereit, unter, hilfe) != (self.bereit, self.unter, self.hilfe):
+            self.bereit, self.unter, self.hilfe = bereit, unter, hilfe
+            self.update()
+
+    def enterEvent(self, e) -> None:
+        self._hover = True
+        self.update()
+
+    def leaveEvent(self, e) -> None:
+        self._hover = False
+        self.update()
+
+    def mousePressEvent(self, e) -> None:
+        if e.button() == Qt.MouseButton.LeftButton:
+            self.geklickt.emit()
+
+    def paintEvent(self, e) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        w, h = float(self.width()), float(self.height())
+        p.setPen(QPen(QColor(255, 255, 255, 60 if self._hover else 26), 1))
+        p.setBrush(QColor(255, 255, 255, 20 if self._hover else 11))
+        p.drawRoundedRect(QRectF(0.5, 0.5, w - 1, h - 1), 10, 10)
+        blass = 1.0 if self.bereit else 0.5
+        d = min(26.0, h - 14)
+        k = QRectF(9, (h - d) / 2, d, d)
+        p.setOpacity(blass)
+        symbol_malen(p, k, self.symbol, d * 0.68, paar_verlauf(k) if self.bereit else qf(F.GEDIMMT))
+        x, xr = k.right() + 9, w - 56
+        if not self.bereit:                                # „So geht's“ bleibt kräftig: Da soll man draufdrücken
+            f = schrift(8.5, 700)
+            b = QFontMetricsF(f).horizontalAdvance(self.hilfe) + 2
+            p.setOpacity(1.0)
+            p.setFont(f)
+            p.setPen(qf(F.TUERKIS))
+            p.drawText(QRectF(w - 24 - b, 0, b, h), int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter), self.hilfe)
+            pfeil_rechts(p, QPointF(w - 14, h / 2 + 0.5), 5, qf(F.TUERKIS), 1.6)
+            p.setOpacity(blass)
+            xr = w - 24 - b - 8
+        f1, f2 = schrift(9.5, 700), schrift(8, 500)
+        m1, m2 = QFontMetricsF(f1), QFontMetricsF(f2)
+        y = (h - m1.height() - m2.height()) / 2
+        links = int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        p.setFont(f1)
+        p.setPen(QColor("#FFFFFF"))
+        p.drawText(QRectF(x, y, xr - x, m1.height()), links, m1.elidedText(self.titel, Qt.TextElideMode.ElideRight, xr - x))
+        p.setFont(f2)
+        p.setPen(qf(F.GEDIMMT if self.bereit else F.TEXT))
+        p.drawText(QRectF(x, y + m1.height(), xr - x, m2.height()), links,
+                   m2.elidedText(self.unter, Qt.TextElideMode.ElideRight, xr - x))
+        p.end()
 
 
 class SuchFeld(QLineEdit):

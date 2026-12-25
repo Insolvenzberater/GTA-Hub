@@ -789,6 +789,14 @@ def klick_senden(hwnd, x: int, y: int, langsam: bool = False) -> None:
     user32.PostMessageW(hwnd, 0x0202, 0, lp)             # WM_LBUTTONUP
 
 
+def rechtsklick_senden(hwnd, x: int, y: int) -> None:
+    """Rechtsklick an Bildschirmpunkt (x, y) als Nachricht an das Fenster – echte Maus bleibt, wo sie ist."""
+    lp = _lparam_xy(*bildschirm_zu_fenster(hwnd, x, y))
+    user32.PostMessageW(hwnd, 0x0200, 0, lp)             # WM_MOUSEMOVE
+    user32.PostMessageW(hwnd, 0x0204, 0x0002, lp)        # WM_RBUTTONDOWN (MK_RBUTTON)
+    user32.PostMessageW(hwnd, 0x0205, 0, lp)             # WM_RBUTTONUP
+
+
 def rad_senden(hwnd, x: int, y: int, rasten: int) -> None:
     """Mausrad an Bildschirmpunkt (x, y): rasten > 0 = hoch, < 0 = runter (je Raste 120)."""
     delta = (int(rasten) * 120) & 0xFFFF

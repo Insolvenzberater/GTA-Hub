@@ -1642,11 +1642,14 @@ class Leser:
                 teile.append(f"{kl}:{name.strip()[:24]!r}" if name.strip() else kl)
         return " | ".join(teile)[:900] or "leer"
 
-    def antworten(self, nid: str) -> bool:
-        """Discord „Antworten“ auf eine Nachricht (Fenster muss vorne sein): Nachricht fokussieren, ihren Knopf
+    def antworten(self, nid: str, r: int = 0) -> bool:
+        """Discord „Antworten“ auf eine Nachricht. r = Zeichenfläche des unsichtbaren Browsers: über das Rechtsklick-Menü,
+        ohne Fokus (1.3.5). Sonst (Discord-App, Fenster vorne): Nachricht fokussieren, ihren Knopf
         „Antworten“ drücken (sonst Taste R, Discords Tastenkürzel für eine markierte Nachricht) und prüfen, dass die
         Antwort-Leiste über dem Eingabefeld steht. Landet dabei ein „r“ im Feld, wird es wieder gelöscht."""
         from comtypes.gen import UIAutomationClient as U
+        if r:
+            return self._antworten_menue(nid, r)
         try:
             li = self._eintrag(nid)
             if li is None:
@@ -1682,6 +1685,58 @@ class Leser:
             return ok
         except (OSError, COMError, AttributeError, ValueError):
             return False
+
+    def _menue_punkt(self, kennung: str):
+        """Eintrag eines offenen Discord-Menüs (z. B. „message-reply“) – sprachunabhängig über seine DOM-ID."""
+        uia = _automation()
+        return self.doc.FindFirst(4, uia.CreatePropertyCondition(AUTO_ID, kennung)) or None
+
+    def _antworten_menue(self, nid: str, r: int) -> bool:
+        """1.3.5: Rechtsklick auf die Nachricht, „Antworten“ im Menü. Alles als Mausnachricht: SetFocus (der alte Weg)
+        holte den Browser nach vorne und nahm GTA den Fokus."""
+        from comtypes.gen import UIAutomationClient as U
+        uia, offen = _automation(), False
+        try:
+            li = self._eintrag(nid)
+            if li is None or self.doc is None:
+                return False
+            q, lr = li.CurrentBoundingRectangle, self._sichtbar(uia)
+            if q.top < lr.top or q.bottom > lr.bottom:   # nicht (ganz) im Bild
+                li.GetCurrentPattern(M_SCROLLITEM).QueryInterface(U.IUIAutomationScrollItemPattern).ScrollIntoView()
+                zeit.schlafen(400)
+                q = li.CurrentBoundingRectangle
+            oben, unten = max(q.top, lr.top), min(q.bottom, lr.bottom)
+            if unten - oben < 6:
+                return False
+            for anteil in (0.62, 0.35):                  # rechts vom Text ist meist frei; auf einem Namen käme ein anderes Menü
+                winapi.rechtsklick_senden(r, int(q.left + (q.right - q.left) * anteil), int(unten - min(10, (unten - oben) / 2)))
+                offen, ende, punkt = True, zeit.jetzt() + ANTWORT_MAX, None
+                while punkt is None and zeit.jetzt() < ende:
+                    zeit.schlafen(40)
+                    punkt = self._menue_punkt("message-reply")
+                if punkt is None:
+                    winapi.taste_senden(r, 0x1B)
+                    zeit.schlafen(120)
+                    offen = False
+                    continue
+                zeit.schlafen(60)                        # das Menü schiebt sich erst an seinen Platz
+                p = punkt.CurrentBoundingRectangle
+                winapi.klick_senden(r, (p.left + p.right) // 2, (p.top + p.bottom) // 2)
+                ende = zeit.jetzt() + ANTWORT_MAX
+                while zeit.jetzt() < ende:
+                    if self.antwort_leiste():
+                        offen = False
+                        return True
+                    zeit.schlafen(50)
+                return False
+        except (OSError, COMError, AttributeError, ValueError):
+            return False
+        finally:
+            if offen:
+                winapi.taste_senden(r, 0x1B)             # Menü nicht offen stehen lassen
+                zeit.schlafen(80)
+            self._feld_neu()
+        return False
 
     # --- Slash-Befehle im Hintergrund (Wunsch 18.12.: /commend unsichtbar) -------------------------------------
     def menue(self) -> list:

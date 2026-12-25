@@ -121,17 +121,17 @@ text that stays readable on any background.
 - **Mouse, camera, sound:** all menu settings with readable names and search.
 - Everything applies to all profiles and reaches GTA as soon as GTA is closed.
 
-### 👥 Accounts and 🖥️ window spot
+### 👥 Accounts and 🖥️ window position
 
 <table>
   <tr>
     <td><img src="docs/en-accounts.png" alt="Accounts page"></td>
-    <td><img src="docs/en-window.png" alt="Window spot in the settings"></td>
+    <td><img src="docs/en-window.png" alt="Scripts page with the window position"></td>
   </tr>
   <tr>
     <td><b>Account switching</b> without a password: switch Steam, start GTA – done. Settings and key bindings
       apply to all profiles.</td>
-    <td><b>Window spot:</b> drag GTA in the view of your monitors to where it should go in windowed mode.</td>
+    <td><b>Window position:</b> on the Scripts page, drag GTA to where it should sit during AFK scripts. It applies to Cashflow, Arena Grind and the Bot.</td>
   </tr>
 </table>
 
@@ -142,7 +142,7 @@ text that stays readable on any background.
 | **Macros** | F1 snacks, F2 armor, F3 store car, F5/F6 Sparrow, M3 (middle mouse button) or the Home button (Xbox button) on the controller = GTA instant stop. Only active while GTA runs. |
 | **Fullscreen / Window** | One click switches GTA between borderless fullscreen and a 1024 × 768 window (through GTA's own menu). |
 | **Mute / minimize GTA** | Buttons in the sidebar – mute affects only GTA, in the Windows volume mixer. |
-| **Settings** | Everything on one page: on the left the hub (updates, window size, colour, cloud backup), on the right the **GTA hotkeys and graphics** and **Add-ons** tiles, and below them where the GTA window goes during cashflow. The hub window has its own title bar (drag it, double-click = maximize); drag its edge to any size, or pick 860 × 620, 1600 × 900 or 1920 × 1080. |
+| **Settings** | At the top the three **GTA** tiles: hotkeys, mouse/camera/sound and graphics. Below them the hub: updates, window size, colour, cloud backup. Add-ons (FanControl, SignalRGB) are a small button at the bottom. The hub window has its own title bar (drag it, double-click = maximize); drag its edge to any size, or pick 860 × 620, 1600 × 900 or 1920 × 1080. |
 | **Updates** | The hub looks for a new version at start, every hour and when you switch to it (at most every 10 minutes) and downloads it quietly in the background. Then a golden “Update” button appears on the left where the version number usually is: one click, a progress bar, a short restart. “What's new?” below it always shows the changes. The hub never installs anything by itself: only when you click or press Shift+F12. If a script is running, that has to wait. If something goes wrong, your old version stays. |
 
 <details>
@@ -150,8 +150,9 @@ text that stays readable on any background.
 
 All of these live in the **Scripts** tab and stay off unless you start them. Cashflow, Arena Grind and Bot automate
 GTA Online while you're away from the keyboard, Anti-Save is an exploit. That's against Rockstar's terms of service and
-can cost you your account – use at your own risk. Arena Grind, Bot and Anti-Save are filed there as work in progress (“WIP”), but you can still open and start them. Controller mode
-(Cashflow through a virtual Xbox controller instead of the keyboard) has its own tile there.
+can cost you your account – use at your own risk. Cashflow and Arena Grind sit at
+the top with their start buttons. Bot, Anti-Save and controller mode (Cashflow through a virtual Xbox controller instead
+of the keyboard) are below.
 
 - **Cashflow** (needs GTA+): every 50 minutes it sends out your staff, empties the safes and prevents the AFK
   kick. Empty safes and busy staff are spotted with text recognition and skipped. GTA only comes to the front
@@ -305,12 +306,12 @@ switcher: close Steam, set `AutoLoginUser` (registry) and `AutoLogin` in `config
 <details>
 <summary><b>Night mode</b> with FanControl and SignalRGB (optional)</summary>
 
-| Checkbox | When a script starts | When it stops |
+| Switch | When a script starts | When it stops |
 |---|---|---|
 | FanControl: quiet fans | starts FanControl with your quiet profile | closes FanControl (if it was already open: your previous profile) |
 | SignalRGB: lights off | closes Wallpaper Engine, opens SignalRGB (your effect there is black) | closes SignalRGB |
 
-The checkboxes are on the Cashflow and Arena Grind pages. You can tick them once the program is set up. The hub shows what is still missing, step by step, under **Settings → Add-ons**.
+The switches are on the Cashflow and Arena Grind pages in the **Night mode** bar. If a program is still missing, its switch is greyed out and **How to** explains step by step how to get it.
 
 Only what was actually changed is reset – and only once no running script still has it ticked.
 

@@ -123,17 +123,17 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 - **Maus, Kamera, Ton:** alle Menü-Einstellungen mit verständlichen Namen und Suche.
 - Alles gilt für alle Profile und kommt in GTA an, sobald GTA zu ist.
 
-### 👥 Konten und 🖥️ Fensterplatz
+### 👥 Konten und 🖥️ Fensterposition
 
 <table>
   <tr>
     <td><img src="docs/de-konten.png" alt="Seite Konten"></td>
-    <td><img src="docs/de-fenster.png" alt="Fensterplatz in den Einstellungen"></td>
+    <td><img src="docs/de-fenster.png" alt="Seite Skripte mit der Fensterposition"></td>
   </tr>
   <tr>
     <td><b>Kontowechsel</b> ohne Passwort: Steam umstellen, GTA starten – fertig. Einstellungen und Tasten
       gelten für alle Profile.</td>
-    <td><b>Fensterplatz:</b> zieh GTA in der Ansicht deiner Monitore dahin, wo es im Fenstermodus hin soll.</td>
+    <td><b>Fensterposition:</b> zieh GTA auf der Seite Skripte dahin, wo es bei AFK-Skripten stehen soll. Gilt für Cashflow, Arena-Grind und Bot.</td>
   </tr>
 </table>
 
@@ -144,7 +144,7 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 | **Makros** | F1 Snacks, F2 Panzerung, F3 Auto einlagern, F5/F6 Sparrow, M3 (mittlere Maustaste) oder am Controller die Home-Taste (Xbox-Taste) = GTA Instant Stop. Nur aktiv, wenn GTA läuft. |
 | **Vollbild / Fenster** | Ein Klick schaltet GTA zwischen randlosem Vollbild und Fenster 1024 × 768 um (über GTAs eigenes Menü). |
 | **GTA stumm / minimieren** | Knöpfe in der Seitenleiste – stumm nur für GTA, im Windows-Lautstärkemixer. |
-| **Einstellungen** | Alles auf einer Seite: links der Hub (Updates, Fenstergröße, Farbe, Cloud-Sicherung), rechts die Kacheln **GTA-Hotkeys und Grafik** und **Erweiterungen**, darunter der Platz des GTA-Fensters beim Cashflow. Das Hub-Fenster hat eine eigene Titelleiste (ziehen, Doppelklick = maximieren) und lässt sich frei am Rand ziehen oder auf 860 × 620, 1600 × 900 bzw. 1920 × 1080 stellen. |
+| **Einstellungen** | Oben die drei Kacheln für **GTA**: Hotkeys, Maus/Kamera/Ton und Grafik. Darunter der Hub mit Updates, Fenstergröße, Farbe und Cloud-Sicherung. Die Erweiterungen (FanControl, SignalRGB) sind ein kleiner Knopf ganz unten. Das Hub-Fenster hat eine eigene Titelleiste (ziehen, Doppelklick = maximieren) und lässt sich frei am Rand ziehen oder auf 860 × 620, 1600 × 900 bzw. 1920 × 1080 stellen. |
 | **Updates** | Der Hub sucht beim Start, jede Stunde und beim Wechsel in den Hub (höchstens alle 10 Minuten) nach einer neuen Version und lädt sie still im Hintergrund. Dann steht links statt der Versionsnummer ein goldener Knopf „Update“: ein Klick, Ladebalken, kurzer Neustart. „Was ist neu?“ darunter zeigt immer die Änderungen. Von selbst installiert der Hub nichts: nur auf Klick oder mit Umschalt+F12. Läuft gerade ein Skript, geht das erst danach. Geht etwas schief, bleibt deine alte Version. |
 
 <details>
@@ -152,8 +152,9 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 
 Alle liegen im Reiter **Skripte** und bleiben aus, bis du sie startest. Cashflow, Arena-Grind und Bot automatisieren
 GTA Online, während du nicht davor sitzt, Anti-Save ist ein Exploit. Das verstößt gegen Rockstars Nutzungsbedingungen
-und kann dich dein Konto kosten – Nutzung auf eigenes Risiko. Arena-Grind, Bot und Anti-Save liegen dort als Baustelle („WIP“), lassen sich aber weiter öffnen und starten.
-Der Controller-Modus (Cashflow über einen virtuellen Xbox-Controller statt der Tastatur) ist dort eine eigene Kachel.
+und kann dich dein Konto kosten – Nutzung auf eigenes Risiko. Cashflow und Arena-Grind stehen oben mit
+ihren Startknöpfen. Darunter sind Bot, Anti-Save und der Controller-Modus (Cashflow über einen virtuellen Xbox-Controller
+statt der Tastatur).
 
 - **Cashflow** (braucht GTA+): schickt alle 50 Minuten Personal los, leert Safes und verhindert den AFK-Kick.
   Leere Safes und beschäftigtes Personal erkennt der Hub per Texterkennung und überspringt sie. GTA kommt nur
@@ -311,12 +312,12 @@ die Steam mit „Angemeldet bleiben“ gespeichert hat.
 <details>
 <summary><b>Nachtmodus</b> mit FanControl und SignalRGB (freiwillig)</summary>
 
-| Häkchen | Beim Skript-Start | Beim Stoppen |
+| Schalter | Beim Skript-Start | Beim Stoppen |
 |---|---|---|
 | FanControl: Lüfter leise | startet FanControl mit deinem leisen Profil | FanControl wieder zu (war es schon offen: dein Profil von vorher) |
 | SignalRGB: Licht aus | Wallpaper Engine zu, SignalRGB an (dein Effekt dort ist schwarz) | SignalRGB wieder zu |
 
-Die Häkchen sind auf den Seiten Cashflow und Arena-Grind. Anwählen kannst du sie, sobald das Programm eingerichtet ist. Was noch fehlt, zeigt der Hub Schritt für Schritt unter **Einstellungen → Erweiterungen**.
+Die Schalter sind auf den Seiten Cashflow und Arena-Grind in der Leiste **Nachtmodus**. Fehlt ein Programm noch, ist sein Schalter ausgegraut, und **So geht's** erklärt Schritt für Schritt, wie du es bekommst.
 
 Zurückgestellt wird nur, was wirklich umgestellt wurde – und erst, wenn kein laufendes Skript es mehr angehakt hat.
 

@@ -2493,9 +2493,8 @@ class ChatEingabe(_Zeiger, QWidget):
         self._zu()
         if t and self.overlay:
             self.overlay.gesendet_um = zeit.jetzt()
-        # Antwort: Discord braucht kurz den Fokus und gibt ihn danach selbst an GTA zurück
-        def vorher() -> None:
-            if gta and not antwort:
+        def vorher() -> None:                        # 1.3.5: GTA sofort zurück, auch bei einer Antwort
+            if gta:
                 winapi.zurueckgeben(gta)
             emojis.benutzt_merken(t)                 # schreibt eine Datei
             zeit.schlafen(max(0.0, self.RUHE_ZU - (zeit.jetzt() - um)))

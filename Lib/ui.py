@@ -453,7 +453,7 @@ class MonitorAnsicht(QWidget):
             p.setPen(QColor("#" + F.LEISE))
             p.setFont(schrift(9, 700))
             p.drawText(r.adjusted(10, 8, -10, -8), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom,
-                       f"{i}{'  · ' + _ue('Haupt') if haupt else ''}\n{w} × {h}")
+                       f"{i}{'  · ' + _ue('Haupt') if haupt else ''}" + (f"\n{w} × {h}" if r.width() > 120 else ""))
         fr = self._fenster_rechteck()
         if fr:
             p.setPen(QPen(QColor("#" + F.BLAU), 2))

@@ -448,6 +448,27 @@ def an_platz(h) -> bool:
     return True
 
 
+def platz_einnehmen(h, auch_voll: bool = False) -> bool:
+    """1.3.5 (Wunsch 25.12.: „alle AFK-Sachen sollen mit dieser Fensterposition arbeiten“): für Arena-Grind und Bot. Die
+    stellen GTA nicht um, also nur schieben – und zwar so, dass das ganze Bild auf den Monitor deines Platzes passt (sonst
+    findet die Bilderkennung nichts). Vollbild (außer auch_voll: der Arena-Grind stellt GTA selbst randlos auf 1920 × 1080,
+    das füllt manchen Monitor genau) oder zu groß für den Monitor: bleibt, wo es ist."""
+    zp, r = ziel(), winapi.fenster_rechteck(h) if h else None
+    if not zp or not r or winapi.minimiert(h) or not (art(h) in ("fenster", "randlos") or auch_voll and art(h)):
+        return False
+    m = next((m for m in monitore() if m[0] <= zp[0] < m[0] + m[2] and m[1] <= zp[1] < m[1] + m[3]), None)
+    dx, dy = _sichtbarer_rand(h)
+    b, hoch = r[2] - 2 * dx, r[3] - dy - (dx if art(h) == "fenster" else 0)       # sichtbarer Teil
+    if not m or b > m[2] or hoch > m[3]:
+        return False
+    x, y = min(zp[0], m[0] + m[2] - b), min(zp[1], m[1] + m[3] - hoch)
+    if abs(r[0] + dx - x) <= 2 and abs(r[1] + dy - y) <= 2:
+        return False
+    schieben(h, x - dx, y - dy)
+    protokoll(f"GTA-Fenster: an deinen Platz ({x}, {y})")
+    return True
+
+
 def zuruecksetzen(weiter=lambda: True) -> bool:
     """Cashflow-Stopp (GTA vorne, Eingaben gesperrt): Fenster zurück an den alten Platz und – wenn der
     Hub umgestellt hat – zurück ins randlose Vollbild mit 120 FPS. True = erledigt, False = nichts

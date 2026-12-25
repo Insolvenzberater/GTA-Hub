@@ -28,7 +28,9 @@ NAMEN = ("GTA5_Enhanced.exe", "GTA5.exe")
 NACHLEGEN = 5000              # stumm: alle 5 s neue GTA-Tonkanäle mit erfassen
 NOCH_KEIN_TON = 1000          # GTA hat noch keinen Tonkanal: jede Sekunde schauen
 
+HINTEN_AB = 700               # 1.3.5: erst so lange hinten, dann stumm – ein kurzer Fensterwechsel lässt die Musik laufen
 _zuletzt = 0.0
+_hinten_seit = 0.0
 _gemeldet_pid = 0
 von_hand = ini.lesen(pfade.daten("hub.ini"), "GTA", "Stumm", "0") == "1"   # Knopf 🔇: immer stumm
 _lock = threading.Lock()
@@ -64,11 +66,18 @@ def _schleife() -> None:
 
 def pruefen() -> None:
     """Vom Ton-Thread (pruefen_anstossen): GTA hinten -> stumm, vorne -> laut."""
-    global _zuletzt, _gemeldet_pid
+    global _zuletzt, _gemeldet_pid, _hinten_seit
     pid = gta_pid()
     if not pid:
         return
-    if von_hand or not (winapi.gta_aktiv() or auch_vorne()):
+    vorne = winapi.gta_aktiv() or auch_vorne()
+    if vorne:
+        _hinten_seit = 0.0
+    elif not _hinten_seit:
+        _hinten_seit = zeit.jetzt()
+    if not vorne and not von_hand and zeit.jetzt() - _hinten_seit < HINTEN_AB:
+        return
+    if von_hand or not vorne:
         stumm = os.path.exists(FLAG)
         if zeit.jetzt() - _zuletzt < (NACHLEGEN if stumm else NOCH_KEIN_TON):
             return
