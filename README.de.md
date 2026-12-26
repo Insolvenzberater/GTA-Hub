@@ -165,6 +165,8 @@ Hintergrundmodus, der Haken „Eigener Hardware-Controller bleibt bei GTA“ und
 
 - **AFK** (geht ohne GTA+): hält dich nur online. Alle 45–75 Sekunden bewegt sich deine Figur kurz, eingesammelt wird nichts.
   Du wählst, wie lange (ohne Ende, 1, 2, 4 oder 8 Stunden) und ob GTA danach zugehen soll. Ist GTA zu, startet AFK es mit.
+- **Doch rausgeworfen?** Zeigt GTA „Wegen zu langer Untätigkeit aus der Sitzung geworfen“, bestätigen AFK, Cashflow und Bot das
+  selbst und gehen zurück zu GTA Online (AFK und Cashflow in eine Einladungssitzung). F10 macht das vor dem Beitreten auch.
 - **Cashflow** (braucht GTA+): schickt alle 50 Minuten Personal los, leert Safes und verhindert den AFK-Kick.
   Leere Safes und beschäftigtes Personal erkennt der Hub per Texterkennung und überspringt sie. GTA kommt nur
   für einen Durchgang nach vorne und ist dazwischen minimiert und stumm – mit „Fenster beim AFK“ erscheint es

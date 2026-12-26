@@ -18,7 +18,7 @@ import time
 
 import cv2
 
-from Lib import bild, eingabe, ini, ocr, pfade, steamfest, winapi, zeit
+from Lib import bild, eingabe, gtabild, ini, ocr, pfade, steamfest, winapi, zeit
 from Lib.protokoll import protokoll
 from Lib.sprache import ue
 from Module import crew, gtafenster
@@ -325,6 +325,28 @@ def _anti_afk_hinten() -> bool:
     return True
 
 
+def _untaetig(zeilen, a) -> bool:
+    """AFK-Bildschirm: „Wegen zu langer Untätigkeit aus der Sitzung geworfen“ auf schwarzer Seite."""
+    return bool(gtabild.RAUSWURF.search(" ".join(t for t, *_ in zeilen))) \
+        and float(a.bgra[::4, ::4, :3].mean()) < gtabild.DUNKEL and not gtabild.leiste(a.bgra)
+
+
+def _zurueck_ins_spiel(g) -> None:
+    """1.4.2: AFK-Bildschirm mit „Fortfahren“ bestätigen – im Hintergrundmodus mit dem Controller, ohne GTA nach vorne."""
+    global zustand
+    zustand = ue("Rausgeworfen – geht zurück zu GTA Online")
+    from Module import cashflow
+    if not winapi.ist_aktiv(g) and _im_hintergrund() and cashflow.pad_verbinden():
+        steamfest.festhalten("bot")
+        cashflow.pad.tap("A", 100)
+    elif _vorne(g):
+        _taste("Enter", 70)
+    else:
+        return
+    _merken(ue("Wegen Untätigkeit rausgeworfen – zurück zu GTA Online"))
+    zeit.schlafen(1500)
+
+
 def _anti_afk(g, menue: bool) -> None:
     if not menue and not winapi.ist_aktiv(g) and _im_hintergrund() and _anti_afk_hinten():
         return
@@ -368,7 +390,9 @@ def _lauf() -> None:
             zeilen, _a = r
             alles = " | ".join(t for t, *_ in zeilen)
             art, w = entscheiden(zeilen)
-            if art == "einladung":
+            if _untaetig(zeilen, _a):
+                _zurueck_ins_spiel(g)
+            elif art == "einladung":
                 _einladung(g)
             elif art == "join":                       # Rückfrage aus dem Overlay steht noch offen
                 if _vorne(g):

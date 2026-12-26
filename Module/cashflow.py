@@ -1161,14 +1161,28 @@ def _hinten_zeigen() -> bool:
 _draussen = 0                    # so oft hintereinander stand GTA beim Anti-AFK im Hauptmenü / auf einer Hinweisseite
 
 
+def _rauswurf() -> bool:
+    """Zeigt GTA den AFK-Bildschirm („Wegen zu langer Untätigkeit aus der Sitzung geworfen“)?"""
+    b = bild.fenster(_gta())
+    if b is None or not gtabild.rausgeworfen_bild(b.bgra):
+        return False
+    protokoll("Cashflow: GTA hat dich wegen Untätigkeit aus der Sitzung geworfen")
+    return True
+
+
 def _draussen_pruefen() -> bool:
-    """Nach der Anti-AFK-Bewegung (GTA ist eh gerade vorne): zweimal hintereinander sicher nicht in der Spielwelt?"""
+    """Nach der Anti-AFK-Bewegung (GTA ist eh gerade vorne): zweimal hintereinander sicher nicht in der Spielwelt?
+    Der AFK-Bildschirm ist eindeutig und zählt sofort."""
     global _draussen
     b = bild.fenster(_gta())
     if b is None or gtabild.leiste(b.bgra):
         _draussen = 0
         return False
     s = gtabild.Sicht(b.bgra)
+    if gtabild.rausgeworfen(s):
+        protokoll("Cashflow: GTA hat dich wegen Untätigkeit aus der Sitzung geworfen")
+        _draussen = 0
+        return True
     _draussen = _draussen + 1 if gtabild.hauptmenue(s) or gtabild.hinweisseite(s) else 0
     return _draussen >= 2
 
@@ -1245,7 +1259,7 @@ def durchgang() -> None:
             _blind = True
             protokoll("Cashflow: GTA liefert kein lebendes Bild (Monitore aus?) – Run ohne Texterkennung, volle Wartezeiten")
         _abspielen(anfang, ue("Offene Menüs schließen"))   # offene Menüs zu
-        if not einmal and not _blind and not abbruch and not _noch_online():
+        if not _blind and not abbruch and (_rauswurf() if einmal else not _noch_online()):
             rausgeflogen = abbruch = True
             protokoll("Cashflow: GTA ist nicht mehr in GTA Online")
         _personal_abspielen(schritte)

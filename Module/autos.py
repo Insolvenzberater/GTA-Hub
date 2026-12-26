@@ -23,7 +23,7 @@ import os
 import re
 import threading
 
-from Lib import bild, dateien, eingabe, ini, ocr, pfade, timings, steamfest, winapi, zeit
+from Lib import bild, dateien, eingabe, gtabild, ini, ocr, pfade, timings, steamfest, winapi, zeit
 from Lib.protokoll import protokoll
 from Lib.sprache import ue
 from Module import fahrzeuge
@@ -791,6 +791,10 @@ def _ablauf(arbeit) -> None:
             _setzen(ue("GTA läuft nicht"), "fehler")
             return
         threading.Thread(target=ocr.starten, daemon=True).start()
+        b = bild.fenster(g)
+        if b is not None and gtabild.rausgeworfen_bild(b.bgra):
+            _setzen(ue("GTA hat dich wegen Untätigkeit rausgeworfen – erst in GTA mit Enter fortfahren"), "warn")
+            return
         if _hinten_ablauf(g, arbeit):
             return
         tasten.kuerzel.sperren("autos", abbrechen)

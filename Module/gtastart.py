@@ -96,6 +96,7 @@ _vor_start = None                # Aufrufer schreibt settings.xml selbst (Arena 
 _vorne = False                   # GTA ist gerade absichtlich vorne (Tasten)
 _fenster_war_da = False
 _geprueft = 0.0
+_rauswurf = False                # GTA hatte dich wegen Untätigkeit rausgeworfen (AFK-Bildschirm)
 
 
 def ausfuehren(launcher: int, padd=None, als_fenster: bool = False, im_hintergrund: bool = True, bis: str = "online",
@@ -160,6 +161,8 @@ def ablauf(launcher: int, bis: str, ohne_neustart: bool = False) -> None:
     if ohne_neustart:
         ort = _einordnen()
         if ort == "online":
+            if _rauswurf:
+                _in_einladung()
             return
     else:
         _hochfahren(launcher)
@@ -185,10 +188,23 @@ def ablauf(launcher: int, bis: str, ohne_neustart: bool = False) -> None:
     raise Nochmal("GTA Online lässt sich nicht betreten (zurück im Story-Modus)")
 
 
+def _in_einladung() -> None:
+    """Nach dem AFK-Rauswurf lädt GTA in irgendeine Sitzung -> in eine Einladungssitzung, wie bei jedem Start. Geht das
+    Menü nicht, bleibt er, wo er ist: online ist er ja."""
+    stufe("Wechsel in eine Einladungssitzung", 5)
+    try:
+        _sitzung_waehlen(online=True)
+    except Nochmal as e:
+        log(f"{e} – bleibe in dieser Sitzung")
+        return
+    stufe("GTA Online lädt", 6)
+    _warten_leiste(LEISTE_WEG, ONLINE_STABIL, MAX_ONLINE, "GTA Online lädt nicht")
+
+
 def _einordnen() -> str:
     """Wo steht das laufende GTA? "menue" / "story" / "online" – Hinweisseiten bestätigt der Hub."""
-    global _fenster_war_da, fenster_seit
-    _fenster_war_da, fenster_seit = True, 1.0
+    global _fenster_war_da, fenster_seit, _rauswurf
+    _fenster_war_da, fenster_seit, _rauswurf = True, 1.0, False
     stufe("Schaue, wo GTA gerade steht", 3)
     bis = zeit.jetzt() + 45000
     while zeit.jetzt() < bis:
@@ -197,8 +213,10 @@ def _einordnen() -> str:
             return "menue"
         if gtabild.hinweisseite(s):
             log("Hinweis von GTA: " + s.text())
+            _rauswurf = _rauswurf or gtabild.rausgeworfen(s)
             with Vorne():
                 taste("Enter", 60, 800)
+            bis = zeit.jetzt() + MAX_ONLINE            # danach lädt GTA erst wieder
         elif gtabild.leiste(s.bgr) or gtabild.pausenmenue(s):
             wo = _wo_bin_ich()
             if wo:
@@ -364,9 +382,9 @@ def _story_waehlen() -> None:
     raise Nochmal("Der Story-Modus startet nicht")
 
 
-def _zeile_markieren(muster: str, richtung: str, blind: int, oben: float = 0.0, unten: float = 1.0, hoechstens: int = 6) -> bool:
+def _zeile_markieren(muster: str, richtung: str, blind, oben: float = 0.0, unten: float = 1.0, hoechstens: int = 6) -> bool:
     """Taste, bis die Zeile mit muster weiß markiert ist. Andere Spielsprache (Text nirgends zu lesen): blind so oft
-    wie auf Deutsch gezählt. False = steht da, lässt sich aber nicht markieren."""
+    wie auf Deutsch gezählt (None = dann lieber gar nicht). False = steht da, lässt sich aber nicht markieren."""
     for i in range(hoechstens + 1):
         s = sicht()
         if s.markiert(muster, oben, unten):
@@ -374,6 +392,8 @@ def _zeile_markieren(muster: str, richtung: str, blind: int, oben: float = 0.0, 
         if i == 0 and s.gelesen and s.zeilen and not s.hat(muster, oben, unten):
             schlaf(250)                                # evtl. noch nicht gezeichnet
             if not sicht().hat(muster, oben, unten):
+                if blind is None:
+                    return False
                 log(f"Text „{muster}“ nicht gefunden – gehe nach der Reihenfolge")
                 for _ in range(blind):
                     taste(richtung, 60, 400)
@@ -383,9 +403,10 @@ def _zeile_markieren(muster: str, richtung: str, blind: int, oben: float = 0.0, 
     return False
 
 
-def _sitzung_waehlen() -> None:
+def _sitzung_waehlen(online: bool = False) -> None:
     """Pausenmenü -> Reiter Online -> „GTA Online spielen“ / „Neue Sitzung finden“ -> „Sitzung nur für Spieler mit
-    Einladung“ -> bestätigen. Enter nur auf der richtigen Zeile (05.12.: blind war der Hub 2× öffentlich gelandet)."""
+    Einladung“ -> bestätigen. Enter nur auf der richtigen Zeile (05.12.: blind war der Hub 2× öffentlich gelandet).
+    online: aus GTA Online heraus – dort steht unten in der Liste „Spiel beenden“, also nie blind."""
     for mal in range(3):
         with Vorne():
             if not gtabild.pausenmenue(sicht()):
@@ -394,11 +415,11 @@ def _sitzung_waehlen() -> None:
                     and _zeile_markieren(gtabild.ONLINE, "Right", 5, 0, .35, 10):
                 schlaf(200)
                 taste("Enter", 60, 350)                # in die Liste
-                if _zeile_markieren(gtabild.GTA_ONLINE, "Up", 1, .2):
+                if _zeile_markieren(gtabild.GTA_ONLINE, "Up", None if online else 1, .2):
                     kontrollbild("soll 'GTA Online spielen' markiert sein", MENUE_BILD + "1.png")
                     taste("Enter", 60, 300)
                     _kurz(lambda: sicht().hat(gtabild.EINLADUNG, .2), 4000)
-                    if _zeile_markieren(gtabild.EINLADUNG, "Down", 1, .2):
+                    if _zeile_markieren(gtabild.EINLADUNG, "Down", None if online else 1, .2):
                         kontrollbild("soll 'Sitzung nur auf Einladung' markiert sein", MENUE_BILD + "2.png")
                         taste("Enter", 60, 250)
                         _kurz(lambda: gtabild.hinweisseite(sicht()), 4000)

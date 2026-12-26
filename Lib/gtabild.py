@@ -95,9 +95,32 @@ def pausenmenue(s: Sicht) -> str:
     return "online" if re.search(r"online", z[0], re.I) else "story"
 
 
+# 1.4.2 (Bild 26.12.): „Wegen zu langer Untätigkeit aus der Sitzung geworfen. Kehre zurück zu GTA Online.“ + Fortfahren.
+# Es müssen beide Wörter dastehen: warum (untätig) und was (geworfen). Außer Deutsch ist der Wortlaut geraten.
+_UNTAETIG = r"unt[äa]tig|\bidl(?:e|ing)\b|ina(?:c)?ti[vf]|inattiv|bezczynn|nieaktywn"
+_GEWORFEN = r"geworfen|entfernt|kicked|removed|exclu|expuls|espuls|rimoss|removid|wyrzuc|usuni"
+RAUSWURF = re.compile(rf"(?:{_UNTAETIG}).{{0,90}}(?:{_GEWORFEN})|(?:{_GEWORFEN}).{{0,90}}(?:{_UNTAETIG})", re.I | re.S)
+DUNKEL = 45                      # mittlere Helligkeit der schwarzen Hinweisseiten (gemessen 5)
+
+
+def rausgeworfen(s: Sicht) -> bool:
+    """AFK-Bildschirm: schwarze Seite, in der Mitte steht, dass GTA dich wegen Untätigkeit rausgeworfen hat. Die Warnung
+    vorher steht im laufenden Spiel und zählt nicht (nicht schwarz)."""
+    return s.hell() < DUNKEL and bool(RAUSWURF.search(" ".join(z[0] for z in s.zeilen if .3 < z[2] < .7)))
+
+
+def rausgeworfen_bild(bgr) -> bool:
+    """Dasselbe für ein rohes Bild; liest nur, wenn es überhaupt dunkel genug ist (sonst ~1 ms)."""
+    if bgr is None or not bgr.size or float(bgr[::4, ::4, :3].mean()) >= DUNKEL or leiste(bgr):
+        return False
+    return rausgeworfen(Sicht(bgr))
+
+
 def hinweisseite(s: Sicht) -> bool:
     """Schwarze Seite mit Text in der Mitte und „Ok“/„Weiter“/„Abbrechen“ unten rechts (Warnung, Verbindungsfehler,
     „Bist du sicher?“)."""
+    if rausgeworfen(s):                     # „Fortfahren“ ist im kleinen Fenster manchmal nicht zu lesen
+        return True
     mitte = [z for z in s.zeilen if .3 < z[2] < .7 and abs(z[1] + z[3] / 2 - .5) < .04]
     return bool(mitte) and s.hell() < 45 and any(z[2] > .9 and z[1] > .5 for z in s.zeilen) and not pausenmenue(s) \
         and not hauptmenue(s)

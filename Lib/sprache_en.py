@@ -2192,4 +2192,11 @@ EN.update({
     "Dein Controller geht jetzt an das Spiel, das vorne ist": "Your controller now goes to the game in front",
     "LÄUFT SEIT": "RUNNING FOR",
     "BEWEGUNGEN": "MOVES",
+    "Rausgeworfen – geht zurück zu GTA Online": "Kicked – going back to GTA Online",
+    "Wegen Untätigkeit rausgeworfen – zurück zu GTA Online": "Kicked for being idle – back to GTA Online",
+    "GTA hat dich wegen Untätigkeit rausgeworfen – erst in GTA mit Enter fortfahren": "GTA kicked you for being idle – press Enter in GTA first",
+    "Wegen Untätigkeit rausgeworfen – erst zurück zu GTA Online …": "Kicked for being idle – going back to GTA Online first …",
+    "Drück in GTA einmal Enter und dann nochmal F10": "Press Enter once in GTA, then F10 again",
+    "Wegen Untätigkeit rausgeworfen": "Kicked for being idle",
+    "In GTA Enter drücken, dann nochmal F10": "Press Enter in GTA, then F10 again",
 })

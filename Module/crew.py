@@ -16,7 +16,7 @@ import re
 import threading
 import time
 
-from Lib import bild, gta, ini, ocr, pfade, winapi, zeit
+from Lib import bild, gta, gtabild, ini, ocr, pfade, winapi, zeit
 from Lib.protokoll import protokoll
 from Lib.sprache import ue
 
@@ -744,6 +744,8 @@ def _beitreten() -> None:
     try:
         if not protokoll_link(link()):
             _setzen(ue("Erst den Link zum Discord-Kanal eintragen"), "warn", (ue("Nicht beigetreten"), ue("Erst den Kanal-Link eintragen")))
+            return
+        if not _aus_afk_zurueck():
             return
         ziele = _im_chat_suchen()
         r = "abbruch" if ziele is None else _in_der_app(vorher, 1, ziele)
@@ -1494,6 +1496,59 @@ def _schlange_ablehnen(g) -> bool:
     return False
 
 
+def _aus_afk_zurueck() -> bool:
+    """1.4.2: GTA steht auf dem AFK-Bildschirm („Wegen zu langer Untätigkeit aus der Sitzung geworfen“) – dort nimmt es
+    keine Einladung an. Erst „Fortfahren“ (Enter), warten, bis man wieder in GTA Online steht, dann beitreten.
+    False = abgebrochen oder Enter ging nicht (Meldung steht)."""
+    g = winapi.gta_fenster()
+
+    def aufnahme():
+        a = bild.fenster(g)
+        return None if a is None else a.bgra
+    if not g or winapi.minimiert(g):
+        return True
+    b = aufnahme()
+    if b is None or not b.size or float(b[::4, ::4, :3].mean()) >= gtabild.DUNKEL:      # normal: ~1 ms
+        return True
+    ocr.starten()                                # direkt nach dem Hub-Start: kurz auf die Texterkennung warten
+    if not gtabild.rausgeworfen_bild(b):
+        return True
+    protokoll("Crew: GTA hat dich wegen Untätigkeit rausgeworfen – erst zurück zu GTA Online")
+    _setzen(ue("Wegen Untätigkeit rausgeworfen – erst zurück zu GTA Online …"))
+    ende, da_seit, gedrueckt = zeit.jetzt() + AFK_ZURUECK_MAX, 0.0, 0
+    while zeit.jetzt() < ende and not _abbruch:
+        b = aufnahme()
+        if b is not None and gtabild.leiste(b):
+            da_seit = da_seit or zeit.jetzt()
+            if zeit.jetzt() - da_seit >= 2000:
+                protokoll("Crew: wieder in GTA Online – trete jetzt bei")
+                return True
+        else:
+            da_seit = 0.0
+            if gtabild.rausgeworfen_bild(b):
+                winapi.aktivieren(g)
+                zeit.schlafen(GTA_VOR_ENTER)
+                if gedrueckt >= 3 or winapi.vordergrund() != g:
+                    _setzen(ue("Drück in GTA einmal Enter und dann nochmal F10"), "warn",
+                            (ue("Wegen Untätigkeit rausgeworfen"), ue("In GTA Enter drücken, dann nochmal F10")))
+                    return False
+                gedrueckt += 1
+                winapi.eingaben_sperren(True)
+                try:
+                    winapi.taste("Enter", False)
+                    zeit.schlafen(65)
+                    winapi.taste("Enter", True)
+                finally:
+                    winapi.eingaben_sperren(False)
+                zeit.schlafen(1500)
+        zeit.schlafen(300)
+    if _abbruch:
+        _setzen(ue("Abgebrochen"), "warn", (ue("Abgebrochen"), ue("Beitreten abgebrochen")))
+        return False
+    protokoll("Crew: GTA lädt noch – versuche es trotzdem")
+    return True
+
+
 def _enter_in_gta(g) -> None:
     winapi.aktivieren(g)                         # Tasten nimmt GTA nur vorne an
     zeit.schlafen(GTA_VOR_ENTER)
@@ -1512,6 +1567,7 @@ def _enter_in_gta(g) -> None:
     # Wunsch 17.12.: danach in GTA bleiben (nicht zurück zum Hub)
 
 
+AFK_ZURUECK_MAX = 150000      # ms: so lange darf GTA nach dem AFK-Bildschirm laden
 _nachsehen_nr = 0
 SPAETE_ENTER_MAX = 3
 _spaete_enter = 0
