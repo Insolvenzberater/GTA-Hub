@@ -59,7 +59,7 @@ text that stays readable on any background.
 - **Pictures and server emojis** show right in the chat.
 - **Send server emojis:** click the smiley in the input field, or type `:kek` and press Tab.
 - **Crew ranks (HeistTeams):** a badge next to the name shows the rank. For names with a special colour, the hub opens the
-  profile once in the hidden browser and reads the roles.
+  profile once in the hidden browser and reads the roles – only in quiet moments, never while you play.
 
 <details>
 <summary><b>More about chat, sounds and the map</b></summary>

@@ -257,6 +257,9 @@ def fenster_rechteck(hwnd):
 gewollt = 0                      # 1.2.12: Fenster, das der Hub zuletzt mit Absicht nach vorne geholt hat (Lib/fokus.py)
 
 
+_alt_um = 0                              # wann aktivieren() zuletzt selbst Alt getippt hat (GetTickCount)
+
+
 def aktivieren(hwnd) -> bool:
     """Wie WinActivate: Fenster sicher nach vorne holen."""
     global gewollt
@@ -280,8 +283,10 @@ def aktivieren(hwnd) -> bool:
             user32.AttachThreadInput(eigen, t, False)
     if vordergrund() != hwnd:
         # Letzter Versuch wie bei AutoHotkey: kurz Alt tippen, dann nochmal
+        global _alt_um
         user32.keybd_event(0x12, 0, 0, MARKE)
         user32.keybd_event(0x12, 0, 2, MARKE)
+        _alt_um = kernel32.GetTickCount()
         user32.SetForegroundWindow(hwnd)
     return vordergrund() == hwnd
 
@@ -557,6 +562,14 @@ def leerlauf_ms() -> int:
     if not user32.GetLastInputInfo(ctypes.byref(li)):
         return 0
     return (kernel32.GetTickCount() - li.dwTime) & 0xFFFFFFFF
+
+
+def eingabe_seit(ms: int) -> bool:
+    """Kam in den letzten ms eine Taste oder Mausbewegung von dir? Das eigene Alt aus aktivieren() zählt nicht."""
+    li = _LASTINPUTINFO(ctypes.sizeof(_LASTINPUTINFO), 0)
+    if not user32.GetLastInputInfo(ctypes.byref(li)) or ((kernel32.GetTickCount() - li.dwTime) & 0xFFFFFFFF) > ms:
+        return False
+    return not _alt_um or ((_alt_um - li.dwTime) & 0xFFFFFFFF) > 60
 
 
 def ist_admin() -> bool:

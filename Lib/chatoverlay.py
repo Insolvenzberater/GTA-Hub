@@ -109,6 +109,13 @@ def namensverlauf(name: str) -> tuple:
     return tuple(lesbar(f) for f in kanal.farbverlauf(name))
 
 
+def rang_sprueche() -> tuple:
+    """Was während des Nachlesens der Ränge im Chat steht, reihum."""
+    return (ue("Schaut nach, wer hier der Boss ist …"), ue("Poliert die Rangabzeichen …"),
+            ue("Fragt beim FIB nach …"), ue("Zählt die Sterne …"), ue("Holt frische Infos für dich …"),
+            ue("Blättert in der Fahndungsliste …"), ue("Sortiert die Crew nach Rang …"), ue("Gleich wissen wir mehr …"))
+
+
 def _name_sig(name: str) -> tuple:
     """Farbe, Verlauf und Rang – ändert sich eins davon, wird die Nachricht neu gezeichnet."""
     r = kanal.rang(name)
@@ -1579,8 +1586,10 @@ class ChatOverlay(_Zeiger, QWidget):
                round(self._dunkel(jetzt) * 255), round(oa * 2000), self.ausblenden, round(self._x0 or 0, 1),
                round(self._scroll_rest(jetzt), 1), self._scroll_alt is not None,
                kanal.daten["kanal"], kanal.daten["hinweis"])
+        arbeit = () if zu else kanal.rang_arbeit()       # 1.3.7: liest gerade Ränge nach
         laden = not zu and any(b.get("laedt") and w[0] and emojis.anhang_laedt(b["n"].get("id", ""))
                                for b, w in zip(self._bloecke, werte))   # 1.1.105: Bild kommt noch
+        laden = laden or bool(arbeit)
         sig += (laden,)
         if erzwingen or sig != self._sig or self._warte or self._landung or self._schub or laden:
             self._sig = sig
@@ -2012,6 +2021,31 @@ class ChatOverlay(_Zeiger, QWidget):
             text_malen(p, _T(x, base, fm.elidedText(d["hinweis"], Qt.TextElideMode.ElideRight, maxb), fk, GELB), s, 0.8)
         elif self.offen and not d["kanal"]:
             text_malen(p, _T(x, base, ue("Liest Discord …"), fk, GRAU), s, 0.8)
+        elif kanal.rang_arbeit():
+            self._arbeit_malen(p, x, base, maxb, jetzt)
+
+    SPRUCH = 4200                                # ms je Spruch
+    SPRUCH_WEICH = 500                           # … davon Ein- und Ausblenden
+
+    def _arbeit_malen(self, p: QPainter, x: float, base: float, maxb: float, jetzt: float) -> None:
+        """1.3.7 (Wunsch 26.12.: „coole Animation, motivierende Nachrichten, aber dezent“): blasse Zeile ganz oben, solange
+        der Hub in einem ruhigen Moment Ränge nachliest. Drei Punkte wandern, die Sprüche wechseln weich."""
+        s, (seit, ende), fk = self._s, kanal.rang_arbeit(), self._f["klein"]
+        fm = QFontMetricsF(fk)
+        rahmen = max(0.0, min(1.0, (jetzt - seit) / self.SPRUCH_WEICH, (ende - jetzt) / self.SPRUCH_WEICH))
+        for i, fb in enumerate((TUERKIS, "9D86F0", "E0559F")):
+            hub = max(0.0, math.sin((jetzt / 260 - i * 0.9))) ** 2
+            p.setOpacity(rahmen * (0.35 + 0.4 * hub))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor("#" + fb))
+            r = (1.9 + 0.7 * hub) * s
+            p.drawEllipse(QPointF(x + (2 + i * 8) * s, base - fm.ascent() * 0.32), r, r)
+        nr, t = divmod(jetzt - seit, self.SPRUCH)
+        sprueche = rang_sprueche()
+        p.setOpacity(rahmen * 0.6 * max(0.0, min(1.0, t / self.SPRUCH_WEICH, (self.SPRUCH - t) / self.SPRUCH_WEICH)))
+        text = sprueche[(int(seit) // 1000 + int(nr)) % len(sprueche)]
+        text_malen(p, _T(x + 27 * s, base, fm.elidedText(text, Qt.TextElideMode.ElideRight, maxb - 27 * s), fk, "C3CBD6"), s, 0.7)
+        p.setOpacity(1.0)
 
 
 class _EingabeFeld(QLineEdit):

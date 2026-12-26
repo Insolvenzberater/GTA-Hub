@@ -2036,4 +2036,12 @@ EN.update({
         'This needs the free program {1}. The hub shows you step by step how to set it up.',
     '↺  Holen': '↺  Restore',
     'Schritte ansehen': 'Show the steps',
+    'Schaut nach, wer hier der Boss ist …': "Checking who's boss around here …",
+    'Poliert die Rangabzeichen …': 'Polishing the rank badges …',
+    'Fragt beim FIB nach …': 'Asking the FIB …',
+    'Zählt die Sterne …': 'Counting the stars …',
+    'Holt frische Infos für dich …': 'Getting fresh info for you …',
+    'Blättert in der Fahndungsliste …': 'Flipping through the wanted list …',
+    'Sortiert die Crew nach Rang …': 'Sorting the crew by rank …',
+    'Gleich wissen wir mehr …': 'Almost there …',
 })

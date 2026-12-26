@@ -60,7 +60,7 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 - **Bilder und Server-Smileys** erscheinen direkt im Chat.
 - **Server-Smileys verschicken:** auf das Gesicht im Eingabefeld klicken oder `:kek` tippen und Tab drücken.
 - **Crew-Ränge (HeistTeams):** Ein Abzeichen neben dem Namen zeigt den Rang. Bei Namen mit Sonderfarbe öffnet der Hub
-  einmal das Profil im unsichtbaren Browser und liest die Rollen.
+  einmal das Profil im unsichtbaren Browser und liest die Rollen – nur in ruhigen Momenten, nie während du spielst.
 
 <details>
 <summary><b>Mehr zu Chat, Tönen und Karte</b></summary>

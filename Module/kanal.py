@@ -783,7 +783,8 @@ def _ruhen() -> bool:
         if _start_erlaubt:
             return False
     if webkanal.fenster():
-        if jetzt - _gta_weg_seit < RUHE_NACH:
+        if jetzt - _gta_weg_seit < RUHE_NACH or jetzt - _gta_weg_seit < PROFIL_NACH_GTA and _rang_hier() \
+                and any(map(profilrang.faellig, profilrang.offene())):
             return False
         protokoll("Kanal-Browser: GTA läuft nicht – schließe ihn (spart Leistung)")
         webkanal.beenden()
@@ -1978,9 +1979,12 @@ def _browser_hinten(h):
 
 
 # --- 1.1.92: Rang von Leuten mit Sonderfarbe aus dem Discord-Profil --------------------------------------------------
-PROFIL_TAKT = 5000           # ms zwischen zwei Profilen
-PROFIL_TAKT_ENDE = 1500      # … nachdem GTA zu ist: Bis zur Chat-Pause bleibt nur eine Minute (RUHE_NACH)
-PROFIL_PAUSE = 1000          # ms ohne Taste und Maus: nicht mitten beim Tippen in einem anderen Fenster
+PROFIL_TAKT = 1500           # ms zwischen zwei Profilen
+PROFIL_PAUSE = 5000          # ms ohne Taste und Maus, erst dann geht es los – und bei der nächsten Eingabe hört es auf
+PROFIL_NACH_GTA = 180000     # ms nach GTA-Ende: so lange höchstens bleibt der Browser für offene Ränge noch an
+rang_liest = ""              # wessen Profil gerade gelesen wird (fürs Overlay)
+rang_seit, rang_um = 0.0, -10.0 ** 9    # diese Runde: Beginn, zuletzt aktiv
+RANG_NACH = 2600             # ms: so lange gilt die Runde zwischen zwei Profilen noch als laufend
 _profil_wartet = set()       # steht schon im Protokoll
 _profil_um = -10 ** 9
 # 1.3.4 (25.12.: beim Bruder fehlten Ränge weiter): Wer durchspielt, ließ dem Hub nie einen Moment – und dann zählte nur,
@@ -1991,6 +1995,25 @@ PROFIL_NACHRICHTEN = 4       # so viele Nachrichten der Person höchstens ansteu
 eingabe_offen = lambda: False   # Hub-Fenster hängt sich hier ein: Ist die T-Eingabe über GTA offen?
 
 
+def rang_arbeit() -> tuple:
+    """(Beginn, Ende) der laufenden Runde fürs Overlay – () = es wird gerade nichts nachgelesen."""
+    jetzt = zeit.jetzt()
+    ende = jetzt + RANG_NACH if rang_liest else rang_um + RANG_NACH
+    return (rang_seit, ende) if jetzt < ende else ()
+
+
+def _raenge_vormerken(d) -> None:
+    """1.3.7: Wer eine Sonderfarbe hat und keinen bekannten Rang, kommt auf die Warteliste – auch mitten im Spiel."""
+    neu = {}
+    for n in d["nachrichten"]:
+        a = n.get("autor", "")
+        if a and not n.get("folge") and _nr(n) and farbe(a) and not farb_rang(a) and profilrang.unbekannt(a):
+            neu.setdefault(a, []).append(n["id"])
+    for a, ids in neu.items():
+        profilrang.vormerken(a, ids)
+    profilrang.offene_speichern()
+
+
 def im_spiel() -> bool:
     """GTA ist vorne (oder du schreibst gerade über GTA). Dann klickt und startet der Hub von sich aus nichts im
     unsichtbaren Browser: Der könnte sich dabei vordrängeln und GTA den Fokus nehmen (24.12., beim Bruder seit 1.2.6)."""
@@ -1998,17 +2021,22 @@ def im_spiel() -> bool:
 
 
 def profil_schritt(h, d) -> None:
-    """Nach jedem Lesen: Steht jemand mit Sonderfarbe im Chat, dessen Rang der Hub noch nicht kennt? Dann im
-    unsichtbaren Browser einmal das Profil öffnen, Rollen lesen, zu – höchstens eins alle 5 s, nie während GTA
-    vorne ist oder jemand sendet, blättert, commendet oder beitritt. Getippt oder verschickt wird nichts."""
-    global _profil_um, _probe_stopp
-    if quelle() != "browser" or not d or not d.get("liste") \
-            or zeit.jetzt() - _profil_um < (PROFIL_TAKT if gta.gta_da() else min(PROFIL_TAKT, PROFIL_TAKT_ENDE)) \
-            or _verlauf or _probe_halt_jetzt() or not _rang_hier() \
+    """Nach jedem Lesen: Steht jemand mit Sonderfarbe im Chat, dessen Rang der Hub noch nicht kennt? Dann vormerken und
+    in einem ruhigen Moment im unsichtbaren Browser einmal das Profil öffnen, Rollen lesen, zu. Ruhig heißt: GTA ist
+    nicht vorne, seit ein paar Sekunden keine Eingabe, und niemand sendet, blättert, commendet oder tritt bei – der
+    Klick auf den Namen holt den Browser nämlich kurz nach vorne. Getippt oder verschickt wird nichts."""
+    global _profil_um, _probe_stopp, rang_liest, rang_seit, rang_um, _runter
+    if quelle() != "browser" or not d or not d.get("liste") or not _rang_hier() \
             or d["kanal_id"] != webkanal.kanal_id(crew.link()):
+        return
+    _raenge_vormerken(d)
+    if zeit.jetzt() - _profil_um < PROFIL_TAKT or _verlauf or _probe_halt_jetzt():
         return
     wer = next((a for a in (n.get("autor", "") for n in reversed(d["nachrichten"]) if not n.get("folge"))
                 if a and farbe(a) and not farb_rang(a) and profilrang.faellig(a)), "")
+    weit = ()                                            # Nachrichten von jemandem, der nicht mehr im geladenen Chat steht
+    if not wer:
+        wer, weit = next(((a, i) for a, i in profilrang.offene().items() if not farb_rang(a) and profilrang.faellig(a)), ("", ()))
     if not wer:
         return
     if im_spiel():
@@ -2016,23 +2044,38 @@ def profil_schritt(h, d) -> None:
             _profil_wartet.add(wer)
             protokoll(f"Ränge: {wer} hat eine Sonderfarbe – Profil wird gelesen, sobald GTA nicht vorne ist")
         return
-    if winapi.leerlauf_ms() < PROFIL_PAUSE:
+    if winapi.leerlauf_ms() < PROFIL_PAUSE and (not rang_arbeit() or winapi.eingabe_seit(PROFIL_PAUSE)):
         return
     if not _probe.acquire(blocking=False):
         return
-    neu = False
+    neu, los = False, zeit.jetzt()
+
+    def halt() -> bool:
+        return _probe_halt() or im_spiel() or winapi.eingabe_seit(max(0, int(zeit.jetzt() - los) - 50))
     ids = [n["id"] for n in reversed(d["nachrichten"]) if n.get("autor") == wer and not n.get("folge") and _nr(n)]
     try:
+        if not rang_arbeit():
+            rang_seit = los
+        rang_liest = wer
         _profil_um, _probe_stopp = zeit.jetzt(), False
+        if weit:
+            _runter = UNTEN_VERSUCHE                     # danach steht der Chat wieder ganz unten
+            with _leser_lock:
+                da = _leser.nachricht_suchen(weit, halt)
+            if not da:
+                if not halt():                           # zu weit oben oder gelöscht: beim nächsten Schreiben wieder
+                    profilrang.vergessen(wer)
+                return
+            ids = list(weit)
         r = winapi.kind_fenster(h, "Chrome_RenderWidgetHostHWND") or h
         with _leser_lock, _browser_hinten(h):
             rollen = _leser.profil_rollen(wer, lambda p: winapi.klick_senden(r, *p),
-                                          lambda: winapi.taste_senden(r, 0x1B), lambda: _probe_halt() or im_spiel(),
+                                          lambda: winapi.taste_senden(r, 0x1B), halt,
                                           ids[:PROFIL_NACHRICHTEN])
         if not rollen:
             if rollen is None:                   # gar nichts geklickt: gleich beim nächsten Lesen der nächste Name
                 _profil_um = -10 ** 9
-            if not _probe_halt() and not im_spiel():
+            if not halt():
                 profilrang.fehlversuch(wer, rollen is not None)
                 if (wer, rollen is None) not in _profil_wartet:
                     _profil_wartet.add((wer, rollen is None))
@@ -2046,7 +2089,9 @@ def profil_schritt(h, d) -> None:
         profilrang.fehlversuch(wer)
         protokoll(f"Ränge: Profil lesen ging nicht: {e!r}")
     finally:
+        rang_liest, rang_um = "", zeit.jetzt()
         _probe.release()
+        _wecken.set()                                    # gleich weiter mit dem Nächsten
         if neu:
             with _lock:
                 _aussehen_neu()

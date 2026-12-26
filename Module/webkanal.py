@@ -525,6 +525,14 @@ REAKTION = re.compile(r"^(reaction|emoji)")
 # 1.2.6 (24.12.: Ränge fehlten beim Bruder): ein versehentlicher Klick hierauf richtet nichts an – fast jeder Name galt
 # sonst als „nicht frei“, weil in der Nähe eine Antwort, eine @Erwähnung oder ein Rollen-Symbol stand
 HARMLOS = re.compile(r"^(username|mention|repliedTextPreview|repliedMessageClickableSpine|clanTagChiplet|chipletContainer|avatar)")
+# 1.3.7 (26.12.: ein Smiley und eine Spiele-Karte neben jedem Namen, der Rang kam nie): Steht der Chat ein Stück weiter
+# oben, schiebt ihn keine neue Nachricht mehr hoch. Dann reicht weniger Abstand, und Smileys stören nicht.
+FEST_ABSTAND = 70
+FEST_REAKTION = 40
+FEST_AB = 120                                # px über dem Ende
+SMILEY = re.compile(r"^emoji")
+AELTER_SEITEN = 8                            # so oft höchstens ältere Nachrichten nachladen, um jemanden zu finden
+AELTER_WARTEN = 2500                         # ms je Seite
 PROFIL_MAX = 3000                            # ms: so lange auf Profil und Rollen warten
 # Bildlauf senkrecht: Stand in %, sichtbarer Anteil in %, scrollbar? (1.1.76: vorher 30053 = waagerecht, immer -1)
 SCROLL_PROZENT, SCROLL_SICHT, SCROLL_V = 30055, 30056, 30058
@@ -2003,7 +2011,7 @@ class Leser:
         """Klickpunkt auf dem neuesten ganz sichtbaren Namen – nur, wenn in derselben Spalte darüber und darunter kein
         anderer Knopf liegt: schiebt eine neue Nachricht den Chat genau beim Klick hoch, darf nie eine Reaktion oder
         „Beitreten“ getroffen werden."""
-        uia = _automation()
+        uia, fest = _automation(), meiden <= FEST_ABSTAND
         cr = uia.CreateCacheRequest()
         for p in (NAME, KLASSE, 30001):
             cr.AddProperty(p)
@@ -2021,13 +2029,54 @@ class Leser:
             kl = str(e.GetCachedPropertyValue(KLASSE) or "").split()
             if any(HARMLOS.match(c) for c in kl) or not kl and q.right - q.left <= 32 and q.bottom - q.top <= 28:
                 continue                                 # ohne Klasse und so klein: Rollen-Symbol neben einem Namen
-            andere.append((q, min(meiden, REAKTION_ABSTAND) if any(REAKTION.match(c) for c in kl) else meiden))
+            if fest and any(SMILEY.match(c) for c in kl):
+                continue
+            andere.append((q, min(meiden, FEST_REAKTION if fest else REAKTION_ABSTAND)
+                           if any(REAKTION.match(c) for c in kl) else meiden))
         for q in reversed(namen):
             y = (q.top + q.bottom) // 2
             for x in ((q.left + q.right) // 2, q.right - 5, q.left + 5):
                 if not any(a.left - 6 <= x <= a.right + 6 and abs((a.top + a.bottom) / 2 - y) < weit for a, weit in andere):
                     return x, y
         return None
+
+    def _strecke(self) -> float:
+        """Wie viele Pixel lässt sich der Chat rollen? 0 = unbekannt."""
+        sc = self._scroller()
+        sicht = sc.GetCurrentPropertyValue(SCROLL_SICHT) if sc is not None else None
+        if not isinstance(sicht, (int, float)) or not 0 < sicht < 100:
+            return 0.0
+        lr = self._sichtbar(_automation())
+        return (lr.bottom - lr.top) * (100.0 / sicht - 1)
+
+    def _name_frei(self, name: str):
+        """Klickpunkt auf dem Namen – weiter oben im Chat, wo nichts mehr verrutscht, mit weniger Abstand."""
+        p = self.unten_prozent()
+        fest = p is not None and (100.0 - p) / 100 * self._strecke() >= FEST_AB
+        return self._name_punkt(name, FEST_ABSTAND if fest else PROFIL_ABSTAND)
+
+    def nachricht_suchen(self, ids, halt) -> bool:
+        """1.3.7: Ist eine dieser Nachrichten geladen? Sonst seitenweise ältere nachladen (ohne Fokus, ohne Maus).
+        False = nicht gefunden oder abgebrochen."""
+        def geladen():
+            uia = _automation()
+            kids = self.liste.FindAllBuildCache(2, uia.CreateTrueCondition(), _anfrage(uia, False))
+            m = [NACHRICHT_ID.match(kids.GetElement(i).CachedAutomationId or "") for i in range(kids.Length if kids else 0)]
+            return {int(x.group(2)) for x in m if x}
+        ziele = {int(i) for i in ids if str(i).isdigit()}
+        try:
+            for seite in range(AELTER_SEITEN + 1):
+                da = geladen() if self.liste is not None else set()
+                if da & ziele:
+                    return True
+                if not ziele or not da or min(da) < min(ziele) or seite == AELTER_SEITEN or halt() or not self.nach_oben():
+                    return False
+                ende, alt = zeit.jetzt() + AELTER_WARTEN, min(da)
+                while zeit.jetzt() < ende and not halt() and min(geladen() or {alt}) >= alt:
+                    zeit.schlafen(120)
+        except (OSError, COMError, AttributeError, ValueError):
+            pass
+        return False
 
     def _name_holen(self, name: str, ids, halt):
         """1.3.4: Der Name steht gerade nicht frei im Bild -> eine andere Nachricht der Person in Sicht scrollen (ohne
@@ -2036,16 +2085,19 @@ class Leser:
         for nid in ids:
             if halt():
                 return None
-            e, sc = self._eintrag(nid), self._scroller()
-            p, sicht = self.unten_prozent(), sc.GetCurrentPropertyValue(SCROLL_SICHT) if sc is not None else None
-            if e is None or p is None or not isinstance(sicht, (int, float)) or not 0 < sicht < 100:
+            e, p, strecke = self._eintrag(nid), self.unten_prozent(), self._strecke()
+            if e is None or p is None or not strecke:
                 continue
             lr = self._sichtbar(uia)
             hoch = lr.bottom - lr.top                    # Weg in px -> Prozent des Bildlaufs (wie _hinrollen)
-            weg = e.CurrentBoundingRectangle.top - (lr.top + hoch / 3)
-            self._rollen(min(100.0, max(0.0, p + weg * 100.0 / (hoch * 100.0 / sicht - hoch))))
+            oben = e.CurrentBoundingRectangle.top
+            ziel = min(100.0, max(0.0, p + (oben - (lr.top + hoch / 3)) * 100.0 / strecke))
+            fest = 100.0 - (FEST_AB + 20) * 100.0 / strecke   # ein Stück über dem Ende, wenn der Name dann noch zu sehen ist
+            if ziel > fest > 0 and oben + (p - fest) / 100 * strecke < lr.bottom - 90:
+                ziel = fest
+            self._rollen(ziel)
             zeit.schlafen(LAGE_NACHLAUF)
-            punkt = self._name_punkt(name, PROFIL_ABSTAND)
+            punkt = self._name_frei(name)
             if punkt is not None:
                 return punkt
         return None
@@ -2085,14 +2137,14 @@ class Leser:
             if self._profil() is not None:
                 esc()
                 return None
-            p = self._name_punkt(name, PROFIL_ABSTAND)
+            p = self._name_frei(name)
             if p is None and ids:
                 gerollt[0] = True
                 p = self._name_holen(name, ids, halt)
             if p is None:
                 return None
             zeit.schlafen(LAGE_NACHLAUF)                 # die Lage hinkt hinterher: nur klicken, wenn sie gleich bleibt
-            if halt() or self._name_punkt(name, PROFIL_ABSTAND) != p:
+            if halt() or self._name_frei(name) != p:
                 return None
         except (OSError, COMError, AttributeError, ValueError):
             return None
@@ -2121,7 +2173,7 @@ class Leser:
             for nr in range(4):
                 if self._profil() is None:
                     break
-                if nr % 2 == 0 and self._name_punkt(name, PROFIL_ABSTAND) == p:
+                if nr % 2 == 0 and self._name_frei(name) == p:
                     klick(p)
                 else:
                     esc()
