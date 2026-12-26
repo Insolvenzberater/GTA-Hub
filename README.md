@@ -55,7 +55,7 @@ text that stays readable on any background.
 - **Commend (F11):** reads the player list in GTA and sends the `/commend` for everyone in your CEO/MC. If someone has a different Discord name, the hub often finds them by username and remembers it. Otherwise you add them once to the list in the Commend tile, and the hub catches up on the commend right away.
 - **You always see what happens:** a small card over GTA shows the current step and then the result, with a sound.
 - **Help requests stand out:** “LF3 coke” or “can we sell acid lab?” get a golden frame with “LF HELP” and their own sound;
-  replies to you get a soft shimmer.
+  replies to you get a soft shimmer. Both are indented with their own icon on the left.
 - **Pictures, server emojis and GIFs** show right in the chat, GIFs small and animated. Each can be switched off on its
   own under “Sounds & pictures”.
 - **Send server emojis:** click the smiley in the input field, or type `:kek` and press Tab. The panel offers

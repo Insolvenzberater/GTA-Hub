@@ -57,6 +57,7 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
   Ton.
 - **Helfer-Gesuche fallen auf:** „LF3 coke“ oder „can we sell acid lab?“ bekommen einen goldenen Rahmen mit
   „SUCHT HILFE“ und einen eigenen Ton; Antworten an dich bekommen einen sanften Schimmer.
+  Beides ist eingerückt und hat links ein eigenes Symbol.
 - **Bilder, Server-Smileys und GIFs** erscheinen direkt im Chat, GIFs klein und bewegt. Jedes davon lässt sich unter
   „Töne & Bilder“ einzeln ausschalten.
 - **Server-Smileys verschicken:** auf das Gesicht im Eingabefeld klicken oder `:kek` tippen und Tab drücken. Zur Auswahl

@@ -26,7 +26,7 @@ from PySide6.QtGui import (QBrush, QColor, QConicalGradient, QCursor, QFont, QFo
 from PySide6.QtWidgets import QLineEdit, QWidget
 
 from Module import kanal
-from . import emojis, gifs, raenge, smileys, winapi, zeit
+from . import chatzeichen, emojis, gifs, raenge, smileys, winapi, zeit
 from .sprache import ue
 
 # GTA-HUD-Farben (blau, grün, gelb, orange, lila, pink, türkis, rot) – je Name fest eine davon
@@ -314,9 +314,15 @@ def dich_schimmer_malen(p: QPainter, r: QRectF, s: float) -> None:
 
 
 def gesuch_karte_malen(p: QPainter, r: QRectF, s: float) -> None:
-    """Rahmen um „Sucht Hilfe“. 1.3.10 (Wunsch 26.12.): innen ganz frei – jeder durchsichtige Gelbton wird über dem
-    Spiel braun und sieht schmutzig aus."""
+    """Karte um „Sucht Hilfe“: goldener Rahmen, innen helles Milchglas (1.3.11, Wunsch 26.12.). Kein durchsichtiges Gelb:
+    Das wird über dem Spiel braun und sieht schmutzig aus – und ganz ohne Hintergrund wirkte es leer."""
     rr = r.adjusted(1.5 * s, 1.5 * s, -1.5 * s, -1.5 * s)
+    glas = QLinearGradient(0, rr.top(), 0, rr.bottom())
+    glas.setColorAt(0, farbe_a("FFF4DC", 50))
+    glas.setColorAt(1, farbe_a("FFF4DC", 28))
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QBrush(glas))
+    p.drawRoundedRect(rr, 10 * s, 10 * s)
     g = QLinearGradient(rr.left(), 0, rr.right(), 0)
     g.setColorAt(0, farbe_a(GESUCH_RAHMEN[0], 255))
     g.setColorAt(1, farbe_a(GESUCH_RAHMEN[1], 190))
@@ -474,6 +480,8 @@ class ChatOverlay(_Zeiger, QWidget):
     KANTE_WEICH = 34             # px (× Skalierung): oben/unten blenden Nachrichten so weich aus statt abzureißen
     OBEN_OFFEN = 13              # % der GTA-Höhe: mit T ragt der Chat bis hier hinauf (sonst „oben“ = 26 %)
     KARTE_LUFT = 7               # Karte „Sucht Hilfe“ / Rahmen „Antwort an dich“: Luft oben/unten (× Maßstab)
+    EINZUG = 31                          # „Sucht Hilfe“ und Antworten an dich: so weit eingerückt …
+    ZEICHEN = 24                         # … und so groß ist das Zeichen davor
     ZITAT_BREITE = 0.92          # Antwort-Zitat / Name höchstens so breit (Anteil)
     KANTE_ZEIT = 200             # ms: breitere Nachricht kommt -> linke Kante schnellt in dieser Zeit hin und steht
     PUNKT_PULS = 4000            # eingeklappt (F7): so lange pulsiert der Punkt nach einer neuen Nachricht
@@ -1212,6 +1220,9 @@ class ChatOverlay(_Zeiger, QWidget):
         # 1.3.8 (Wunsch 26.12.: Aussehen getauscht, Farben gleich): „Sucht Hilfe“ hat die Karte mit Rahmen, eine Antwort
         # an dich nur Schimmer und feinen Rahmen. Beides zugleich: die Antwort an dich geht vor.
         karte = bool(gesuch and not dich)
+        rand_links = links
+        if karte or dich:                                # 1.3.11 (Wunsch 26.12.): eingerückt, davor ein Zeichen
+            links, breite = links + self.EINZUG * s, breite - self.EINZUG * s
         luecke = 4 * s if folge and (karte or dich) else 0.0   # Rahmen nicht an die Zeile darüber kleben
         if karte or dich:
             y += luecke + self.KARTE_LUFT * s
@@ -1219,7 +1230,7 @@ class ChatOverlay(_Zeiger, QWidget):
             fk, fm_c = QFontMetricsF(f["klein"]), QFontMetricsF(f["kopf"])
             zeile_h = max(fk.height(), fm_c.height())
             mitte_z = y + zeile_h / 2
-            kopf = _T(links, mitte_z + (fm_c.ascent() - fm_c.descent()) / 2, "↩ " + ue("ANTWORT AN DICH"), f["kopf"],
+            kopf = _T(links, mitte_z + (fm_c.ascent() - fm_c.descent()) / 2, ue("ANTWORT AN DICH"), f["kopf"],
                       KARTE_DICH[0], verlauf=KARTE_DICH[1])
             teile.append(("t", kopf))
             zitat = (n["antwort"].split(" ", 1) + [""])[1].strip()
@@ -1429,6 +1440,10 @@ class ChatOverlay(_Zeiger, QWidget):
             rechts = min(self.width() - 2 * s, max(inhalt + 8 * s, links + 0.45 * breite))
             teile.insert(0, ("dich", QRectF(links - 8 * s, oben + 1 * s, rechts - links + 8 * s, max(6 * s, h - oben - 4 * s))))
             inhalt = rechts
+        if karte or dich:
+            k = self.ZEICHEN * s
+            mitte = oben + ((h - 1 * s if karte else h - 3 * s) - oben) / 2
+            teile.append(("zeichen", QRectF(rand_links - 10 * s, mitte - k / 2, k, k), "antwort" if dich else "hand"))
         return {"key": schluessel(n), "n": n, "h": h, "teile": teile, "farbe": farbe,
                 "waehlbar": bool(autor and n.get("id")), "y": 0, "einladung": False, "folge": folge, "inhalt": inhalt, "laedt": laedt,
                 "gifs": [t for t in teile if t[0] == "gif"]}
@@ -1933,6 +1948,8 @@ class ChatOverlay(_Zeiger, QWidget):
                 dich_schimmer_malen(q, t[1], self._s)
             elif t[0] == "karte":
                 gesuch_karte_malen(q, t[1], self._s)
+            elif t[0] == "zeichen":
+                chatzeichen.malen(q, t[1], t[2], KARTE_DICH[:2] if t[2] == "antwort" else ("FFD978", "F0A92E"))
             elif t[0] == "strich":
                 q.fillRect(t[1], farbe_a(KARTE_DICH[1], 150))
             elif t[0] == "rang":
