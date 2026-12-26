@@ -440,6 +440,35 @@ def woerter(text: str) -> list:
     return erg
 
 
+def zitat_teile(text: str, x: float, y: float, font, farbe: str, breite: float) -> list:
+    """1.3.13 (Wunsch 26.12.): Zitat in einer Zeile (y = Grundlinie) mit den echten Server-Smileys als Bild. Zu lang:
+    „…“ am Ende. -> Teile ("t", _T) und ("bild", QRectF, Name)."""
+    fm = QFontMetricsF(font)
+    mit_bild, stuecke, pos = emojis.an(), [], 0
+    for m in emojis.MUSTER.finditer(text):               # -> [(Text, ist ein Bild)]
+        if mit_bild and emojis.zeigbar(m.group(0)):
+            stuecke += [(text[pos:m.start()], False), (m.group(0), True)]
+            pos = m.end()
+    stuecke = [(z if b else emojis.ersetzen(z), b) for z, b in stuecke + [(text[pos:], False)] if z]
+    if not any(b for _z, b in stuecke):
+        return [("t", _T(x, y, fm.elidedText("".join(z for z, _b in stuecke), Qt.TextElideMode.ElideRight, breite), font, farbe))]
+    k, ende, mehr = fm.height() * 1.24, x + breite, fm.horizontalAdvance("…")
+    teile = []
+    for i, (z, b) in enumerate(stuecke):
+        w = k + 2 if b else fm.horizontalAdvance(z)
+        letztes = i == len(stuecke) - 1
+        if x + w > ende - (0 if letztes else mehr):      # passt nicht mehr (oder danach kein „…“): hier ist Schluss
+            t = _T(x, y, "…" if b else fm.elidedText(z, Qt.TextElideMode.ElideRight, max(mehr + 1, ende - x)), font, farbe)
+            teile.append(("t", t))
+            break
+        if b:
+            teile.append(("bild", QRectF(x + 1, y - (fm.ascent() - fm.descent()) / 2 - k / 2, k, k), z))
+        elif z.strip():
+            teile.append(("t", _T(x, y, z, font, farbe)))
+        x += w
+    return teile
+
+
 class _Zeiger:
     """1.1.76 (22.12.: „über dem Crew-Chat kommt manchmal die Windows-Ladeschlange“): Windows fragt bei jeder
     Mausbewegung nach dem Zeiger (WM_SETCURSOR). Qt antwortet darauf nicht, und seine Fenster haben keinen eigenen –
@@ -1237,16 +1266,14 @@ class ChatOverlay(_Zeiger, QWidget):
             if zitat:
                 xs = links + kopf.breite + 9 * s
                 teile.append(("strich", QRectF(xs, mitte_z - fk.height() * 0.32, max(1.0, 1.2 * s), fk.height() * 0.64)))
-                t = fk.elidedText(emojis.ersetzen(zitat), Qt.TextElideMode.ElideRight,
-                                  max(20 * s, breite * self.ZITAT_BREITE - (xs - links) - 9 * s))
-                teile.append(("t", _T(xs + 9 * s, mitte_z + (fk.ascent() - fk.descent()) / 2, t, f["klein"], "AFBACB")))
+                teile += zitat_teile(zitat, xs + 9 * s, mitte_z + (fk.ascent() - fk.descent()) / 2, f["klein"], "AFBACB",
+                                     max(20 * s, breite * self.ZITAT_BREITE - (xs - links) - 9 * s))
             y += zeile_h + 4 * s
         elif n.get("antwort"):
             fk = QFontMetricsF(f["klein"])
             # Wunsch 18.12.: Zitat nicht bis zum Rand – rechts bleibt Platz (dort sitzt beim Auswählen „↩ ANTWORTEN“)
-            t = fk.elidedText("↪ " + emojis.ersetzen(n["antwort"]), Qt.TextElideMode.ElideRight, breite * self.ZITAT_BREITE)
             y += fk.ascent()
-            teile.append(("t", _T(links, y, t, f["klein"], "C3CBD6")))
+            teile += zitat_teile("↪ " + n["antwort"], links, y, f["klein"], "C3CBD6", breite * self.ZITAT_BREITE)
             y += fk.descent() + 2 * s
         if autor and not folge:
             fn, fz = QFontMetricsF(f["name"]), QFontMetricsF(f["zeit"])
@@ -2861,10 +2888,16 @@ class ChatEingabe(_Zeiger, QWidget):
                       verlauf=namensverlauf(self.antwort.get("autor", "")) or farbe)
             text_malen(p, name, s, 0.8)
             x += name.breite + 8 * s
-            schnipsel = emojis.ersetzen(" ".join(z for z in (self.antwort.get("text") or []) if not ist_einladung(z)))
+            schnipsel = " ".join(z for z in (self.antwort.get("text") or []) if not ist_einladung(z))
             if schnipsel and x < w - 30 * s:
-                text_malen(p, _T(x, base_k, fmk.elidedText("„" + schnipsel + "“", Qt.TextElideMode.ElideRight, w - x - 6 * s),
-                                 fk, "C3CBD6"), s, 0.7)
+                for t in zitat_teile("„" + schnipsel + "“", x, base_k, fk, "C3CBD6", w - x - 6 * s):
+                    if t[0] == "t":
+                        text_malen(p, t[1], s, 0.7)
+                        continue
+                    img = self._smiley_bild(t[2], round(t[1].width() * self.devicePixelRatioF()))
+                    if img is not None:
+                        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+                        p.drawImage(t[1], img)
         else:
             # Wunsch 20.12.: nur was wirklich geht, als kleine Tasten-Chips + Wort – mittig, nie abgeschnitten
             # (passt es nicht, fällt der letzte Hinweis weg statt mit „…“ zu enden)
