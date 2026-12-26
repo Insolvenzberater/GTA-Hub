@@ -55,7 +55,7 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 - **Commenden (F11):** liest die Spielerliste in GTA und schickt den `/commend` für alle in deiner CEO/MC. Wer in Discord anders heißt, den findet der Hub oft selbst über den Benutzernamen und merkt ihn sich. Sonst trägst du ihn einmal in der Liste in der Commend-Kachel ein, und der Hub holt den Commend gleich nach.
 - **Du siehst immer, was passiert:** eine kleine Karte über GTA zeigt den aktuellen Schritt und danach das Ergebnis, mit
   Ton.
-- **Helfer-Gesuche fallen auf:** „LF3 coke“ oder „can we sell acid lab?“ bekommen eine bernsteinfarbene Karte mit
+- **Helfer-Gesuche fallen auf:** „LF3 coke“ oder „can we sell acid lab?“ bekommen einen goldenen Rahmen mit
   „SUCHT HILFE“ und einen eigenen Ton; Antworten an dich bekommen einen sanften Schimmer.
 - **Bilder, Server-Smileys und GIFs** erscheinen direkt im Chat, GIFs klein und bewegt. Jedes davon lässt sich unter
   „Töne & Bilder“ einzeln ausschalten.

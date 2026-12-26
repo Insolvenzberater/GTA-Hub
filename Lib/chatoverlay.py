@@ -59,7 +59,7 @@ ERWAEHNUNG_DECKUNG = 150                         # Füllung der Pille (0–255):
 ERWAEHNUNG_STIL = "glas"                         # Wunsch 20.12.: wie die Commend-Karte – "glas", "glas_at" oder "voll"
 
 
-GESUCH_RAHMEN = ("F5B642", "E0992A", "B9781F")   # Rahmen der Karte „Sucht Hilfe“
+GESUCH_RAHMEN = ("FFD06A", "F5B642")   # Rahmen der Karte „Sucht Hilfe“
 FARBLOS = "D3DAE3"                               # Name ohne Rollenfarbe (in Discord grau-weiß)
 HELL_MIN = 170                                   # so hell muss ein Name mindestens sein (mit schwarzer Kontur über GTA)
 
@@ -314,23 +314,15 @@ def dich_schimmer_malen(p: QPainter, r: QRectF, s: float) -> None:
 
 
 def gesuch_karte_malen(p: QPainter, r: QRectF, s: float) -> None:
-    """1.3.8 (Wunsch 26.12.): Karte hinter „Sucht Hilfe“. 1.3.9: nur noch ein Hauch Bernstein statt dunklem Glas."""
-    rund = 10 * s
+    """Rahmen um „Sucht Hilfe“. 1.3.10 (Wunsch 26.12.): innen ganz frei – jeder durchsichtige Gelbton wird über dem
+    Spiel braun und sieht schmutzig aus."""
     rr = r.adjusted(1.5 * s, 1.5 * s, -1.5 * s, -1.5 * s)
-
-    def verlauf(alpha: tuple) -> QLinearGradient:
-        g = QLinearGradient(rr.left(), rr.top(), rr.right(), rr.bottom())
-        for ort, farbe, a in zip((0, 0.5, 1), GESUCH_RAHMEN, alpha):
-            g.setColorAt(ort, farbe_a(farbe, a))
-        return g
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor(38, 31, 20, 62))
-    p.drawRoundedRect(rr, rund, rund)
-    p.setBrush(QBrush(verlauf((44, 20, 12))))
-    p.drawRoundedRect(rr, rund, rund)
+    g = QLinearGradient(rr.left(), 0, rr.right(), 0)
+    g.setColorAt(0, farbe_a(GESUCH_RAHMEN[0], 255))
+    g.setColorAt(1, farbe_a(GESUCH_RAHMEN[1], 190))
     p.setBrush(Qt.BrushStyle.NoBrush)
-    p.setPen(QPen(QBrush(verlauf((205, 130, 90))), max(1.0, 1.1 * s)))
-    p.drawRoundedRect(rr, rund, rund)
+    p.setPen(QPen(QBrush(g), max(1.2, 1.4 * s)))
+    p.drawRoundedRect(rr, 10 * s, 10 * s)
 
 
 def erw_pille_malen(p: QPainter, r: QRectF, tt, s: float) -> None:
