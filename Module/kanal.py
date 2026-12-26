@@ -2124,10 +2124,30 @@ def smileys_pruefen() -> None:
     nachlesen, welche Smileys du verschicken kannst. Getippt oder verschickt wird dabei nichts."""
     global _smileys_liest
     if not (an() and quelle() == "browser") or sendet or crew.laeuft or _smileys_liest \
-            or not webkanal.fenster() or not emojis.sendbar_offen(_server()):
+            or not webkanal.fenster() or (emojis.voll(_server()) and not emojis.sendbar_offen(_server())):
         return
     _smileys_liest = True
+    _smileys_neu.clear()
+    _smileys_phase[0] = "auf"
     threading.Thread(target=_smileys_pruefen_los, daemon=True, name="Smileys-Liste").start()
+
+
+_smileys_neu = []            # 1.3.9: in dieser Runde aufgenommen
+_smileys_phase = [""]
+
+
+def smileys_stand() -> tuple:
+    """(was der Hub gerade macht, in dieser Runde aufgenommene Smileys) fürs Ladebild."""
+    n = len(_smileys_neu)
+    if _smileys_phase[0] == "ende":
+        text = ue("Sortiert alles ein …")
+    elif n:
+        text = ue("Nimmt neue Smileys auf · {1}", n)
+    elif _smileys_phase[0] == "liste":
+        text = ue("Schaut, was es Neues gibt …")
+    else:
+        text = ue("Öffnet Discords Smiley-Liste …")
+    return text, _smileys_neu
 
 
 def smileys_laden() -> bool:
@@ -2172,13 +2192,20 @@ def _smileys_pruefen_los() -> None:
             if not d or d["kanal_id"] != webkanal.kanal_id(crew.link()):
                 return
             with _browser_hinten(h):                 # Discord setzt den Fokus selbst ins Suchfeld der Auswahl
-                namen, mit_nitro = _leser.server_smileys(lambda q: winapi.klick_senden(r, *q),
-                                                         lambda q, n: winapi.rad_senden(r, *q, n),
-                                                         lambda: winapi.taste_senden(r, 0x1B), _probe_halt)
+                def rollen(q, n):
+                    _smileys_phase[0] = "liste"
+                    winapi.rad_senden(r, *q, n)
+                namen, mit_nitro = _leser.server_smileys(lambda q: winapi.klick_senden(r, *q), rollen,
+                                                         lambda: winapi.taste_senden(r, 0x1B), _probe_halt,
+                                                         _smileys_neu.append)
+        _smileys_phase[0] = "ende"
         if namen:
             alle = emojis.sendbar_offen("")
-            emojis.sendbar_merken({n: namen.get(n, False) for n in alle}, server)
-            protokoll(f"Smileys: {sum(namen.get(n, False) for n in alle)} von {len(alle)} gesammelten kannst du verschicken"
+            emojis.sendbar_merken({**namen, **{n: namen.get(n, False) for n in alle}}, server)
+            fehlen = sum(1 for n, g in namen.items() if g and not emojis.zeigbar(n))
+            emojis.voll_merken(server, fehlen)
+            protokoll(f"Smileys: {sum(emojis.zeigbar(n) for n, g in namen.items() if g)} kannst du verschicken, "
+                      f"{len(_smileys_neu)} neu aus Discords Liste" + (f", {fehlen} ohne Bild" if fehlen else "")
                       + (" (mit Nitro)" if mit_nitro else ""))
         elif not _probe_halt():
             protokoll("Smileys: Discords Smiley-Liste war nicht lesbar")

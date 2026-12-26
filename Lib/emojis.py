@@ -169,6 +169,23 @@ def sendbar_merken(ergebnis: dict, server: str = "") -> None:
         _json_schreiben("sendbar.json", d)
 
 
+def voll_merken(server: str, fehlen: int = 0) -> None:
+    """1.3.9: Discords ganze Liste dieses Servers ist durchgesehen. fehlen: so viele ließen sich nicht aufnehmen –
+    dann schon nach ein paar Stunden nochmal."""
+    import time
+    with _lock:
+        d = _sendbar_laden()
+        d["alle"] = [server, int(time.time()) - (SENDBAR_FRISCH - 7200 if fehlen else 0)]
+        _json_schreiben("sendbar.json", d)
+
+
+def voll(server: str) -> bool:
+    """Discords ganze Liste schon übernommen und noch frisch?"""
+    import time
+    a = _sendbar_laden().get("alle")
+    return bool(a) and (not server or a[0] == server) and 0 <= time.time() - a[1] < SENDBAR_FRISCH
+
+
 def sendbar_offen(server: str) -> list:
     """Gesammelte Smileys, bei denen (wieder) nachgesehen werden muss – alle, wenn es ein anderer Server ist als
     beim letzten Mal ("" = einfach alle)."""
@@ -209,7 +226,7 @@ def _kennungen_gemerkt() -> dict:
 def bereit(server: str) -> bool:
     """Weiß der Hub schon, was auf diesem Server geht? Sonst zeigt die Auswahl erst einen Ladebildschirm."""
     d = _sendbar_laden()
-    return "schloss" in d and (not server or d["server"][0] == server)
+    return "schloss" in d and "alle" in d and (not server or d["server"][0] == d["alle"][0] == server)
 
 
 def geht(name: str) -> bool:
@@ -396,6 +413,7 @@ _GR = {1: 36, 2: 256, 3: 1024, 4: 4096}
 _KEY = re.compile(rb"cdn\.discordapp\.com/emojis/(\d+)\.(?:webp|png|gif)\?size=(\d+)(&animated=true)?")
 _verbessert_um = -10 ** 9
 _verbessern_laeuft = False
+_verglichen = {}                         # Name -> womit zuletzt erfolglos verglichen
 
 
 def _geteilt_lesen(p: str) -> bytes:
@@ -584,6 +602,7 @@ def verbessern(profil: str) -> int:
     _verbessern_laeuft, _verbessert_um = True, zeit.jetzt()
     try:
         kandidaten = cache_smileys(profil)
+        stand_k = frozenset(kandidaten)
         bekannt = _kennungen()
         vergeben = set(bekannt.values())
         neu = 0
@@ -593,6 +612,10 @@ def verbessern(profil: str) -> int:
                 continue
             kennung = bekannt.get(name)
             if not kennung:
+                if _verglichen.get(name) == stand_k:     # 1.3.9: nichts Neues im Zwischenspeicher – nicht jede Minute neu
+                    continue
+                _verglichen[name] = stand_k
+                zeit.schlafen(4)                         # viele auf einmal: GTA und Overlay nicht ausbremsen
                 grob = sorted((_abweichung(ref, img, False), i) for i, img in kandidaten.items() if i not in vergeben)[:6]
                 fein = sorted((_abweichung(ref, kandidaten[i], True), i) for _w, i in grob)
                 if not fein or fein[0][0] > VERGLEICH_GUT \

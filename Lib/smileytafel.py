@@ -6,6 +6,7 @@ geschrieben wird weiter im Feld. Klick oder Tab setzt das Smiley ein, Mausrad bl
 Ladeschnecke; danach steht gleich die endgültige Liste da – ohne Nitro-Smileys, außer du hast Nitro."""
 import math
 import random
+import re
 
 from PySide6.QtCore import QEasingCurve, QPointF, QPropertyAnimation, QRectF, Qt, QTimer
 from PySide6.QtGui import QBrush, QColor, QConicalGradient, QCursor, QFontMetricsF, QLinearGradient, QPainter, QPainterPath, QPen
@@ -18,6 +19,7 @@ from Lib.sprache import ue
 
 LADEN_MAX = 25000                        # ms: dann kommt die Liste auf jeden Fall
 LADEN_MIN = 700                          # ms: kürzer würde es nur aufblitzen
+TAUSCH = 420                             # ms: so schnell höchstens kommt der nächste neue in die Reihe
 WACKLER = 6                              # so viele Smileys wackeln
 UEBERGANG = 260                          # ms: Wackel-Smileys blenden aus, die Liste ein
 ZEILEN = 5.4                             # so viele Reihen sind auf einmal zu sehen (die halbe zeigt: es geht weiter)
@@ -94,7 +96,8 @@ class SmileyTafel(_Zeiger, QWidget):
         self._alle = []                          # Stand beim Öffnen: solange die Tafel offen ist, ändert er sich nicht
         self._laedt = None                       # () -> liest der Hub noch? None = fertig
         self._laden_seit = self._fertig_um = 0.0
-        self._wackler = []
+        self._wackler = []                       # [(Name, ab wann er aufploppt)]
+        self._stand, self._gezeigt, self._tausch_um = None, 0, 0.0
         self._lade_takt = QTimer(self)
         self._lade_takt.setInterval(16)
         self._lade_takt.timeout.connect(self._lade_tick)
@@ -106,17 +109,20 @@ class SmileyTafel(_Zeiger, QWidget):
         self._blende.setEasingCurve(QEasingCurve.Type.OutCubic)
 
     # --- auf / zu -----------------------------------------------------------------------------------------------
-    def auf(self, x: int, unten: int, b: int, s: float, oben_min: int = 0, laedt=None) -> None:
+    def auf(self, x: int, unten: int, b: int, s: float, oben_min: int = 0, laedt=None, stand=None) -> None:
         self._s = s
         h = round(self._kopf() + ZEILEN * self._zelle() + 8 * s)
         h = max(round(120 * s), min(h, unten - oben_min))
         self.setGeometry(x, unten - h, b, h)
         self._suche, self._ab, self._ziel, self._marke, self._drauf = "", 0.0, 0.0, 0, -1
-        self._fertig_um, self._wackler = 0.0, []
+        self._fertig_um, self._wackler, self._stand = 0.0, [], stand
+        self._gezeigt, self._tausch_um = 0, 0.0
         if laedt is not None and laedt():
             self._laedt, self._laden_seit, self._alle = laedt, zeit.jetzt(), []
             da = [n for n in list(emojis._laden()) if emojis.zeigbar(n)]
-            self._wackler = random.sample(da, min(len(da), WACKLER))
+            eigene = [n for n in da if emojis.sendbar(n)]            # am liebsten die vom eigenen Server
+            da = eigene if len(eigene) >= WACKLER else da
+            self._wackler = [(n, i * 55.0) for i, n in enumerate(random.sample(da, min(len(da), WACKLER)))]
             self._lade_takt.start()
         else:
             self._laedt, self._alle = None, emojis.sendbare()
@@ -277,6 +283,7 @@ class SmileyTafel(_Zeiger, QWidget):
         jetzt = zeit.jetzt()
         if self._laedt is not None:
             dauer = jetzt - self._laden_seit
+            self._wackler_neu(dauer)
             if dauer >= LADEN_MIN and (dauer >= LADEN_MAX or not self._laedt()):
                 self._laedt, self._fertig_um = None, jetzt
                 self._alle = emojis.sendbare()
@@ -286,8 +293,20 @@ class SmileyTafel(_Zeiger, QWidget):
             self._lade_takt.stop()
         self.update()
 
+    def _wackler_neu(self, t: float) -> None:
+        """1.3.9: Frisch aufgenommene Smileys kommen nacheinander mit in die Reihe."""
+        neu = self._stand()[1] if self._stand is not None else []
+        if len(neu) <= self._gezeigt or t - self._tausch_um < TAUSCH:
+            return
+        name, self._gezeigt, self._tausch_um = neu[-1], len(neu), t
+        if len(self._wackler) < WACKLER:
+            self._wackler.append((name, t))
+        else:                                    # der Älteste in der Reihe macht Platz
+            self._wackler[min(range(WACKLER), key=lambda i: self._wackler[i][1])] = (name, t)
+
     def _laden_malen(self, p: QPainter, stark: float) -> None:
-        """Ein paar deiner Smileys hüpfen und wackeln nacheinander, darunter die Ladeschnecke."""
+        """1.3.9 (Wunsch 26.12.): Smileys als Wackelköpfe – unten fest, oben schwingt der Kopf nach, dazu ein kleiner
+        Hüpfer nacheinander. Darunter die Ladeschnecke mit dem, was der Hub gerade macht."""
         if stark <= 0:
             return
         s, t = self._s, zeit.jetzt() - self._laden_seit
@@ -296,27 +315,31 @@ class SmileyTafel(_Zeiger, QWidget):
         platz = min(66 * s, (w - 40 * s) / max(1, n))
         mitte = oben + hoch * (0.40 if n else 0.44)
         dpr = self.devicePixelRatioF()
-        for i, name in enumerate(self._wackler):
+        for i, (name, ab) in enumerate(self._wackler):
             img = self._bild(name, round(k * dpr))
             if img is None:
                 continue
-            auf = max(0.0, min(1.0, (t - i * 55) / 260))         # nacheinander aufploppen
+            auf = max(0.0, min(1.0, (t - ab) / 260))             # nacheinander aufploppen
             auf = 1 - (1 - auf) ** 3
             ph = t / 1000 * 2 * math.pi * 0.95 - i * 0.75
-            huepf = max(0.0, math.sin(ph)) * 13 * s
+            huepf = max(0.0, math.sin(ph)) ** 1.5 * 7 * s
+            # Kopf auf der Feder: großer Schwung plus kleines schnelles Nachzittern, jeder etwas anders
+            dreh = math.sin(ph * 2 + 0.6) * 15 + math.sin(ph * 5.3 + i * 1.7) * 4.5
+            nick = math.sin(ph * 4 + i) * 0.035                  # nickt dabei leicht
             p.save()
             p.setOpacity(stark * auf)
-            p.translate(w / 2 + (i - (n - 1) / 2) * platz, mitte - huepf)
-            p.rotate(math.sin(ph * 2 + 0.6) * 11)
+            p.translate(w / 2 + (i - (n - 1) / 2) * platz, mitte + k * 0.5 - huepf)
+            p.rotate(dreh)
+            p.scale(1 - nick, 1 + nick)
             g = 0.6 + 0.4 * auf
             bb, bh = img.width() / dpr * g, img.height() / dpr * g
-            p.drawImage(QRectF(-bb / 2, -bh / 2, bb, bh), img)
+            p.drawImage(QRectF(-bb / 2, -k * 0.5 - bh / 2, bb, bh), img)
             p.restore()
         p.setOpacity(stark)
         f = gta_schrift(14.5 * s)
         fm = QFontMetricsF(f)
-        text, d = ue("Smileys werden geladen …"), 18 * s
-        x = (w - d - 10 * s - fm.horizontalAdvance(text)) / 2
+        text, d = self._stand()[0] if self._stand is not None else ue("Smileys werden geladen …"), 18 * s
+        x = (w - d - 10 * s - fm.horizontalAdvance(re.sub(r"\d", "0", text))) / 2     # die Zahl soll nicht zappeln
         y = mitte + (62 * s if n else 0)
         kreis = QRectF(x, y - d / 2, d, d)
         dreh = -(t * 0.36) % 360

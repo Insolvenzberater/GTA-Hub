@@ -297,26 +297,24 @@ def pille_malen(p: QPainter, r: QRectF, f1: str, f2: str, alpha: int = 235, rand
 KARTE_DICH = (TUERKIS, "9D86F0", "E0559F")        # 1.1.77: Verlauf der Karte „Antwort an dich“ = Rahmen des Eingabefelds
 
 
-def dich_rahmen_malen(p: QPainter, r: QRectF, s: float) -> None:
-    """1.3.8 (Wunsch 26.12.): Antwort an dich – kein Block mehr, nur ein leiser Schimmer und ein dezenter Rahmen."""
-    rund, rr = 8 * s, r.adjusted(0.5, 0.5, -0.5, -0.5)
-
-    def verlauf(alpha: tuple) -> QLinearGradient:
-        g = QLinearGradient(rr.left(), 0, rr.right(), 0)
-        for ort, farbe, a in zip((0, 0.55, 1), KARTE_DICH, alpha):
-            g.setColorAt(ort, farbe_a(farbe, a))
-        return g
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QBrush(verlauf((46, 18, 8))))
-    p.drawRoundedRect(rr, rund, rund)
-    p.setBrush(Qt.BrushStyle.NoBrush)
-    p.setPen(QPen(QBrush(verlauf((150, 90, 60))), max(1.0, 1.0 * s)))
-    p.drawRoundedRect(rr, rund, rund)
+def dich_schimmer_malen(p: QPainter, r: QRectF, s: float) -> None:
+    """1.3.9 (Wunsch 26.12.): Antwort an dich – kein Rahmen, kein Kasten: ein Schimmer, der von der Schiene links nach
+    rechts, oben und unten weich ausläuft."""
+    hoch = r.height()
+    weich = min(0.42, 9 * s / max(1.0, hoch))                    # so viel der Höhe läuft oben und unten aus
+    n = max(1, round(hoch))
+    for i in range(n):                                           # zeilenweise: weiche Kante ohne Zwischenbild
+        v = (i + 0.5) / n
+        k = min(1.0, v / weich, (1 - v) / weich)
+        k = k * k * (3 - 2 * k)
+        g = QLinearGradient(r.left(), 0, r.right(), 0)
+        for ort, farbe, a in zip((0, 0.35, 0.75, 1), KARTE_DICH[:2] + (KARTE_DICH[1], KARTE_DICH[2]), (62, 40, 13, 0)):
+            g.setColorAt(ort, farbe_a(farbe, round(a * k)))
+        p.fillRect(QRectF(r.left(), r.top() + i * hoch / n, r.width(), hoch / n), QBrush(g))
 
 
 def gesuch_karte_malen(p: QPainter, r: QRectF, s: float) -> None:
-    """1.3.8 (Wunsch 26.12.): Glaskarte hinter „Sucht Hilfe“ (hatten vorher die Antworten an dich), etwas ruhiger:
-    dunkles Glas, bernsteinfarbener Rahmen, Hauch Farbe von links oben."""
+    """1.3.8 (Wunsch 26.12.): Karte hinter „Sucht Hilfe“. 1.3.9: nur noch ein Hauch Bernstein statt dunklem Glas."""
     rund = 10 * s
     rr = r.adjusted(1.5 * s, 1.5 * s, -1.5 * s, -1.5 * s)
 
@@ -325,28 +323,14 @@ def gesuch_karte_malen(p: QPainter, r: QRectF, s: float) -> None:
         for ort, farbe, a in zip((0, 0.5, 1), GESUCH_RAHMEN, alpha):
             g.setColorAt(ort, farbe_a(farbe, a))
         return g
-    p.setBrush(Qt.BrushStyle.NoBrush)
-    for dick, a in ((4.0, 20),):                                 # Schein nach außen
-        p.setPen(QPen(QBrush(verlauf((a, a, a))), dick * s))
-        p.drawRoundedRect(rr, rund, rund)
-    glas = QLinearGradient(0, rr.top(), 0, rr.bottom())
-    glas.setColorAt(0, QColor(36, 32, 26, 205))
-    glas.setColorAt(1, QColor(17, 15, 13, 215))
     p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QBrush(glas))
+    p.setBrush(QColor(38, 31, 20, 62))
     p.drawRoundedRect(rr, rund, rund)
-    p.setBrush(QBrush(verlauf((34, 12, 8))))                    # Hauch Farbe im Glas
+    p.setBrush(QBrush(verlauf((44, 20, 12))))
     p.drawRoundedRect(rr, rund, rund)
     p.setBrush(Qt.BrushStyle.NoBrush)
-    p.setPen(QPen(QBrush(verlauf((225, 150, 110))), max(1.1, 1.2 * s)))
+    p.setPen(QPen(QBrush(verlauf((205, 130, 90))), max(1.0, 1.1 * s)))
     p.drawRoundedRect(rr, rund, rund)
-    innen = rr.adjusted(1.8 * s, 1.8 * s, -1.8 * s, -1.8 * s)    # feine Lichtkante, oben am hellsten
-    licht = QLinearGradient(0, innen.top(), 0, innen.bottom())
-    licht.setColorAt(0, QColor(255, 255, 255, 30))
-    licht.setColorAt(0.45, QColor(255, 255, 255, 6))
-    licht.setColorAt(1, QColor(255, 255, 255, 12))
-    p.setPen(QPen(QBrush(licht), 1.0))
-    p.drawRoundedRect(innen, rund - 1.8 * s, rund - 1.8 * s)
 
 
 def erw_pille_malen(p: QPainter, r: QRectF, tt, s: float) -> None:
@@ -1451,7 +1435,7 @@ class ChatOverlay(_Zeiger, QWidget):
             teile.insert(0, ("schiene", QRectF(links - 11 * s, oben, 3 * s, max(4 * s, unten - oben)), farbe, folge, weiter))
         if dich:                                         # so breit wie der Inhalt, die Schiene links bleibt
             rechts = min(self.width() - 2 * s, max(inhalt + 8 * s, links + 0.45 * breite))
-            teile.insert(0, ("dich", QRectF(links - 6 * s, oben + 1 * s, rechts - links + 6 * s, max(6 * s, h - oben - 4 * s))))
+            teile.insert(0, ("dich", QRectF(links - 8 * s, oben + 1 * s, rechts - links + 8 * s, max(6 * s, h - oben - 4 * s))))
             inhalt = rechts
         return {"key": schluessel(n), "n": n, "h": h, "teile": teile, "farbe": farbe,
                 "waehlbar": bool(autor and n.get("id")), "y": 0, "einladung": False, "folge": folge, "inhalt": inhalt, "laedt": laedt,
@@ -1954,7 +1938,7 @@ class ChatOverlay(_Zeiger, QWidget):
             elif t[0] == "erw":                                    # @Erwähnung: Chip wie „EINLADUNG“
                 erw_pille_malen(q, t[1], t[2], self._s)
             elif t[0] == "dich":
-                dich_rahmen_malen(q, t[1], self._s)
+                dich_schimmer_malen(q, t[1], self._s)
             elif t[0] == "karte":
                 gesuch_karte_malen(q, t[1], self._s)
             elif t[0] == "strich":
@@ -2548,7 +2532,7 @@ class ChatEingabe(_Zeiger, QWidget):
             g = getattr(self, "gta_rechteck", None)
             kanal.smileys_pruefen()                  # was darf dieses Konto verschicken? (beim ersten Mal mit Ladebild)
             self.tafel.auf(self.x(), self.y() - round(1 * s), self.width(), s, (g[1] + round(8 * s)) if g else 0,
-                           kanal.smileys_laden)
+                           kanal.smileys_laden, kanal.smileys_stand)
             self.knopf.offen = True
             self.knopf.update()
             self._vorschlaege_neu()

@@ -1974,11 +1974,52 @@ class Leser:
         except (OSError, COMError, ValueError):
             return None
 
-    def server_smileys(self, klick, rad, esc, halt) -> tuple:
+    def _liste_aufnehmen(self, h, gitter, offen, neu) -> int:
+        """1.3.9 (Wunsch 26.12.): die sichtbaren Smileys aus Discords Auswahl abfotografieren. offen = {Name: Knopf}, was
+        geklappt hat, fliegt raus. -> wie viele ganz zu sehen sind, aber noch nicht geladen waren."""
+        from Lib import bild
+        gr = gitter.CurrentBoundingRectangle
+        kopf = 0
+
+        gang = _automation().RawViewWalker
+
+        def lage(e):
+            q = e.CurrentBoundingRectangle
+            k = min(q.right - q.left, q.bottom - q.top)
+            b = gang.GetFirstChildElement(e)             # das Bild im Knopf (Knopf 48 px, Smiley 40 px)
+            if b:
+                f = b.CurrentBoundingRectangle
+                kb = min(f.right - f.left, f.bottom - f.top)
+                if k * 0.5 < kb <= k and q.left <= f.left and q.top <= f.top:
+                    return f.left, f.top, kb
+            i = round(k / 12)
+            return q.left + i, q.top + i, k - 2 * i
+        da = {}
+        for n, e in offen.items():
+            x, y, k = lage(e)
+            kopf = round(k * 0.8)                        # die Überschrift klebt oben in der Liste
+            if 20 <= k <= 120 and y - 3 >= gr.top + kopf and y + k + 3 <= gr.bottom:
+                da[n] = (e, (x, y, k))
+        aufnahme = bild.fenster(h) if da else None
+        if aufnahme is None:
+            return len(da)
+        zeit.schlafen(LAGE_NACHLAUF)                     # wie im Chat: nur nehmen, was sich inzwischen nicht bewegt hat
+        for n, (e, f) in list(da.items()):
+            if lage(e) != f:
+                continue
+            x, y, k = f[0] - aufnahme.x, f[1] - aufnahme.y, f[2]
+            hg = emojis.hintergrund(aufnahme.bgra, x, y, x + k, y + k)
+            if hg is not None and emojis.speichern(n, aufnahme.bgra[y:y + k, x:x + k].copy(), hg):
+                del da[n], offen[n]
+                neu(n)
+        return len(da)
+
+    def server_smileys(self, klick, rad, esc, halt, neu=None) -> tuple:
         """Auswahl öffnen, zum Server dieses Kanals springen, durchblättern, wieder zu. -> ({Name: geht ohne Schloss},
         Nitro ja/nein/None). Leer = ging nicht. 1.1.104: Ohne Nitro trägt jeder fremde Server ein Schloss und jedes
         Smiley, das dieses Konto nicht verschicken darf (auch animierte des eigenen Servers). Mit Nitro gehen auch die
-        der anderen eigenen Server: dann bis ans Ende blättern."""
+        der anderen eigenen Server: dann bis ans Ende blättern. neu(Name): 1.3.9 – was der Hub noch nicht hat und
+        verschickt werden darf, nimmt er dabei gleich auf."""
         uia, namen, mit_nitro = _automation(), {}, None
 
         def schloss(e) -> bool:
@@ -2023,12 +2064,12 @@ class Leser:
             zeit.schlafen(350)
             q = gitter.CurrentBoundingRectangle
             mitte, ohne = ((q.left + q.right) // 2, (q.top + q.bottom) // 2), 0
-            for _ in range(100 if mit_nitro else 60):
+            for _ in range(150 if mit_nitro else 60):
                 if halt():
                     return {}, None                  # halbe Liste zählt nicht
                 g = self._nach_id("emoji-picker-grid")
                 kn = g.FindAll(4, uia.CreatePropertyCondition(TYP, 50000)) if g else None
-                vorher, hier = len(namen), 0
+                vorher, hier, offen = len(namen), 0, {}
                 for i in range(kn.Length if kn else 0):
                     e = kn.GetElement(i)
                     m = re.match(r"^(:[^:\s]+:)\s+\S+\s+(.+)$", e.CurrentName or "")
@@ -2038,10 +2079,17 @@ class Leser:
                         if zu:
                             mit_nitro = False
                         hier += 1
+                    if m and neu and namen.get(m.group(1)) and emojis.GANZ.match(m.group(1)) \
+                            and not emojis.sichere_groesse(m.group(1)):
+                        offen[m.group(1)] = e
+                for _v in range(4):                      # frisch gerollt: Discord lädt die Bilder erst nach
+                    if not offen or halt() or not self._liste_aufnehmen(fenster(), g, offen, neu):
+                        break
+                    zeit.schlafen(180)
                 ohne = 0 if len(namen) > vorher else ohne + 1
                 if ohne >= 3 or (namen and not hier):
                     break
-                rad(mitte, -3 if mit_nitro else -2)
+                rad(mitte, -3 if mit_nitro and not neu else -2)
                 zeit.schlafen(220)
             return namen, mit_nitro
         except (OSError, COMError, AttributeError, ValueError):

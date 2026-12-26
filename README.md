@@ -55,10 +55,11 @@ text that stays readable on any background.
 - **Commend (F11):** reads the player list in GTA and sends the `/commend` for everyone in your CEO/MC. If someone has a different Discord name, the hub often finds them by username and remembers it. Otherwise you add them once to the list in the Commend tile, and the hub catches up on the commend right away.
 - **You always see what happens:** a small card over GTA shows the current step and then the result, with a sound.
 - **Help requests stand out:** “LF3 coke” or “can we sell acid lab?” get an amber “LF HELP” card and their own sound;
-  replies to you have a subtle frame.
+  replies to you get a soft shimmer.
 - **Pictures, server emojis and GIFs** show right in the chat, GIFs small and animated. Each can be switched off on its
   own under “Sounds & pictures”.
-- **Send server emojis:** click the smiley in the input field, or type `:kek` and press Tab.
+- **Send server emojis:** click the smiley in the input field, or type `:kek` and press Tab. The panel offers
+  every emoji your account may send on the server.
 - **Crew ranks (HeistTeams):** a badge next to the name shows the rank; anyone without one yet is a “Rookie”. For names with a special colour, the hub opens the
   profile once in the hidden browser and reads the roles – only in quiet moments, never while you play.
 

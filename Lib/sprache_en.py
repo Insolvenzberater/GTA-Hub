@@ -2053,4 +2053,8 @@ EN.update({
     'bewegt': 'animated',
     'Bilder': 'Pictures',
     'NEULING': 'ROOKIE',
+    'Öffnet Discords Smiley-Liste …': "Opening Discord's emoji list …",
+    'Schaut, was es Neues gibt …': "Looking for new ones …",
+    'Nimmt neue Smileys auf · {1}': 'Adding new smileys · {1}',
+    'Sortiert alles ein …': 'Sorting everything in …',
 })

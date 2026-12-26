@@ -56,10 +56,11 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 - **Du siehst immer, was passiert:** eine kleine Karte über GTA zeigt den aktuellen Schritt und danach das Ergebnis, mit
   Ton.
 - **Helfer-Gesuche fallen auf:** „LF3 coke“ oder „can we sell acid lab?“ bekommen eine bernsteinfarbene Karte mit
-  „SUCHT HILFE“ und einen eigenen Ton; Antworten an dich haben einen dezenten Rahmen.
+  „SUCHT HILFE“ und einen eigenen Ton; Antworten an dich bekommen einen sanften Schimmer.
 - **Bilder, Server-Smileys und GIFs** erscheinen direkt im Chat, GIFs klein und bewegt. Jedes davon lässt sich unter
   „Töne & Bilder“ einzeln ausschalten.
-- **Server-Smileys verschicken:** auf das Gesicht im Eingabefeld klicken oder `:kek` tippen und Tab drücken.
+- **Server-Smileys verschicken:** auf das Gesicht im Eingabefeld klicken oder `:kek` tippen und Tab drücken. Zur Auswahl
+  stehen alle, die dein Konto auf dem Server verschicken darf.
 - **Crew-Ränge (HeistTeams):** Ein Abzeichen neben dem Namen zeigt den Rang, wer noch keinen hat, ist „Neuling“. Bei Namen mit Sonderfarbe öffnet der Hub
   einmal das Profil im unsichtbaren Browser und liest die Rollen – nur in ruhigen Momenten, nie während du spielst.
 
