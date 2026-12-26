@@ -166,8 +166,8 @@ def text(e, wert: str) -> str:
 
 
 def meine(ab: dict) -> list:
-    """Eingelesene Autos -> [{"e": Eintrag oder None, "name", "orte": [((Garage, Etage, Platz), Text)], "kaputt"}],
-    jedes Modell einmal. kaputt = {Platz: "zerstört"}; heile stehen in orte vorn, damit „Anfordern“ sie nimmt."""
+    """Eingelesene Autos -> [{"e": Eintrag oder None, "name", "orte": [((Garage, Etage, Platz), Text)]}],
+    jedes Modell einmal."""
     erg = {}
     for g in ab.get("garagen", []):
         ort = g.get("name") or ue("Garage {1}", g["nr"])
@@ -176,14 +176,10 @@ def meine(ab: dict) -> list:
             for i, a in enumerate(e.get("plaetze") or e.get("autos") or [], start=1):
                 if not a:
                     continue
-                f, kaputt, a = finde(a), zustand(a), ohne_zustand(a)
-                x = erg.setdefault(a if f is None or f.get("a") else f["n"], {"e": f, "name": a, "orte": [], "kaputt": {}})
-                if kaputt:
-                    x["kaputt"][(g["nr"], enr, i)] = kaputt
+                f = finde(a)
+                x = erg.setdefault(a if f is None or f.get("a") else f["n"], {"e": f, "name": a, "orte": []})
                 wo = f"{ort} · {e.get('name') or ue('Etage {1}', enr)}" if enr else ort
                 x["orte"].append(((g["nr"], enr, i), f"{wo} · {ue('Platz {1}', i)}"))
-    for x in erg.values():
-        x["orte"].sort(key=lambda o: o[0] in x["kaputt"])
     return list(erg.values())
 
 
@@ -221,15 +217,14 @@ def zeilen(ab: dict, nur_meine: bool, k=None, suche: str = "") -> list:
     m = meine(ab)
     if not nur_meine:
         # je Eintrag alle Fassungen, die man hat (Arena-Autos gibt es in drei)
-        da, defekt = {}, {}
+        da = {}
         for x in m:
             if x["e"]:
                 da.setdefault(x["e"]["n"], []).extend(x["orte"])
-                defekt.setdefault(x["e"]["n"], {}).update(x["kaputt"])
-        m = [{"e": e, "name": name(e), "orte": da.get(e["n"], []), "kaputt": defekt.get(e["n"], {})} for e in alle()] \
+        m = [{"e": e, "name": name(e), "orte": da.get(e["n"], [])} for e in alle()] \
             + [x for x in m if not x["e"]]
     if sucht(suche):
-        m = [x for x in m if passt(suche, *auto_texte(x["name"], x["e"]), *map(ue, set(x["kaputt"].values())), *(o[1].rsplit(" · ", 1)[0] for o in x["orte"]))]
+        m = [x for x in m if passt(suche, *auto_texte(x["name"], x["e"]), *(o[1].rsplit(" · ", 1)[0] for o in x["orte"]))]
     return [x for x in m if k is None or (x["e"]["k"] if x["e"] else "") == k]
 
 

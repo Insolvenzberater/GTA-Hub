@@ -2391,7 +2391,7 @@ class HubFenster(QWidget):
         neu = self.au_klassen_stand is None or stand[:5] != self.au_klassen_stand[:5]
         rolle, wert = Qt.ItemDataRole.UserRole, WertBalken.ROLLE
         rechts = int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        grau, gruen, hell, orange = (QBrush(QColor("#" + c)) for c in (F.GEDIMMT, F.GRUEN, F.TEXT, F.ORANGE))
+        grau, gruen, hell = (QBrush(QColor("#" + c)) for c in (F.GEDIMMT, F.GRUEN, F.TEXT))
         if neu:
             zahl = fahrzeuge.zaehlen(ab, self.au_nur_meine, self.au_gesucht)
             if self.au_klasse not in [k for k, _ in zahl]:
@@ -2421,10 +2421,8 @@ class HubFenster(QWidget):
         self.au_tabelle.clear()
         items, wahl = [], None
         for z in zeilen:
-            e, orte, kaputt = z["e"], z["orte"], z["kaputt"]
-            defekt = "" if not kaputt else "  · " + (ue(next(iter(kaputt.values()))) if len(kaputt) == len(orte)
-                                                     else ue("{1} zerstört", len(kaputt)))
-            it = QTreeWidgetItem([{"n": z["name"] + (f"  ×{len(orte)}" if len(orte) > 1 else "") + defekt,
+            e, orte = z["e"], z["orte"]
+            it = QTreeWidgetItem([{"n": z["name"] + (f"  ×{len(orte)}" if len(orte) > 1 else ""),
                                    "ort": orte[0][1] if orte else ""}.get(
                                        k) if k in ("n", "ort") else fahrzeuge.text(e, k) for k in self.au_spalten])
             it.setData(0, rolle, orte[0][0] if orte else None)
@@ -2432,12 +2430,10 @@ class HubFenster(QWidget):
                              + ([ue("{1} mit HSW-Umbau, {2} ohne", fahrzeuge.text(e, "v").replace(" HSW", ""), fahrzeuge.text(e, "o"))]
                                 if fahrzeuge.hsw(e) else [])
                              + ([ue("≈ hat noch niemand gemessen: geschätzt aus den Fahrwerten im Spiel")] if e and e.get("~") else [])
-                             + [o[1] + (f" · {ue(kaputt[o[0]])}" if o[0] in kaputt else "") for o in orte]
-                             + ([ue("Zerstörte Autos gibt es bei Mors Mutual Insurance zurück (Handy)")]
-                                if "zerstört" in kaputt.values() else []))
+                             + [o[1] for o in orte])
             for i, k in enumerate(self.au_spalten):
                 it.setToolTip(i, tipp)
-                it.setForeground(i, (orange if kaputt else hell if self.au_nur_meine else gruen if orte else hell) if k == "n" else
+                it.setForeground(i, (hell if self.au_nur_meine else gruen if orte else hell) if k == "n" else
                                  hell if k == self.au_sort and it.text(i) != "–" else grau)
                 if k == self.au_sort and e and k in e and k in fahrzeuge.WERTE and k not in WertBalken.OHNE:
                     a = (e[k] - lo) / (hi - lo) if hi > lo else 1.0
@@ -2516,7 +2512,7 @@ class HubFenster(QWidget):
 
     def _au_eintragen(self, ab: dict) -> None:
         from PySide6.QtGui import QBrush, QColor
-        grau, gruen, text, orange = (QBrush(QColor("#" + c)) for c in (F.AUS, F.GRUEN, F.TEXT, F.ORANGE))
+        grau, gruen, text = (QBrush(QColor("#" + c)) for c in (F.AUS, F.GRUEN, F.TEXT))
         heute = autos.zeit_text()[:10]
 
         def gescannt(t):
@@ -2529,7 +2525,7 @@ class HubFenster(QWidget):
                 a = liste[i - 1] if i <= len(liste) else ""
                 it.setText(0, f"{i:>2}   {a}" if a else f"{i:>2}   –")
                 it.setData(0, Qt.ItemDataRole.UserRole, (gnr, enr, i) if a else (gnr, enr, 0))
-                it.setForeground(0, grau if not a else orange if fahrzeuge.zustand(a) else text)
+                it.setForeground(0, grau if not a else text)
 
         for g in ab.get("garagen", []):
             nr = g["nr"]

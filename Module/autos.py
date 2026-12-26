@@ -341,9 +341,10 @@ def ist_leer_platz(t: str) -> bool:
 
 
 def platz_text(t: str) -> str:
-    """Gelesener Stellplatz -> Autoname (Lesefehler verbessert, „(zerstört)“ bleibt dran) oder "" für frei."""
+    """Gelesener Stellplatz -> Autoname (Lesefehler verbessert) oder "" für frei. 1.3.6 (Wunsch 26.12.): ohne
+    „(zerstört)“ – repariert steht das Auto ja wieder am selben Platz."""
     t = auto_name(t)
-    return "" if not t or ist_leer_platz(t) else fahrzeuge.richtig(t)
+    return "" if not t or ist_leer_platz(t) else fahrzeuge.ohne_zustand(fahrzeuge.richtig(t)) or t
 
 
 def markiert_text(m: dict) -> str:
@@ -898,7 +899,7 @@ def _anfordern(g, garage_nr: int, etage_nr: int, platz_nr: int) -> None:
     belegt = [x for x in plaetze if x]
     auto_nr = sum(1 for x in plaetze[:platz_nr] if x)          # Position in der Mechaniker-Liste
     wo = gar["name"] + (f" · {et['name']}" if et else "")
-    _setzen(ue("Fordere {1} aus {2} an …", fahrzeuge.ohne_zustand(auto), wo))
+    _setzen(ue("Fordere {1} aus {2} an …", auto, wo))
     fortschritt = ue("Anruf")
     m = anrufen(g)
     if not m:
@@ -933,7 +934,7 @@ def _anfordern(g, garage_nr: int, etage_nr: int, platz_nr: int) -> None:
     if a is None:
         return _abgebrochen(ue("Garage ging nicht auf"))
     a = _stabil(g, a) or a
-    fortschritt = ue("Auto {1}", fahrzeuge.ohne_zustand(auto))
+    fortschritt = ue("Auto {1}", auto)
     if a["zaehler"]:
         if a["zaehler"][1] not in (len(belegt), len(belegt) + 1):     # +1: „Verlassen“ zählt im Zähler mit
             _folge("autos.schliessen")
@@ -946,13 +947,13 @@ def _anfordern(g, garage_nr: int, etage_nr: int, platz_nr: int) -> None:
     seit = zeit.jetzt()
     a = _stabil(g, a) or a
     dort = platz_text(markiert_text(a))
-    if not gleich(fahrzeuge.ohne_zustand(dort), fahrzeuge.ohne_zustand(auto)):
+    if not gleich(dort, auto):
         _folge("autos.schliessen")
         return _setzen(ue("An Platz {1} steht jetzt „{2}“ statt {3} – bitte neu scannen", auto_nr, markiert_text(a), auto), "warn")
-    if fahrzeuge.zustand(dort) == "zerstört":
+    if fahrzeuge.zustand(markiert_text(a)) == "zerstört":        # jetzt gerade gelesen, nicht vom letzten Scan
         _folge("autos.schliessen")
-        return _setzen(ue("{1} ist zerstört – erst bei Mors Mutual Insurance zurückholen", fahrzeuge.ohne_zustand(dort)), "warn")
+        return _setzen(ue("{1} ist zerstört – erst bei Mors Mutual Insurance zurückholen", dort), "warn")
     _vor_enter(seit)
     if not _folge("autos.waehlen"):
         return _abgebrochen(ue("Abgebrochen"))
-    _setzen(ue("{1} angefordert – der Mechaniker bringt es", fahrzeuge.ohne_zustand(auto)), "ok")
+    _setzen(ue("{1} angefordert – der Mechaniker bringt es", auto), "ok")
