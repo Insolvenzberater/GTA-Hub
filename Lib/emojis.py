@@ -175,14 +175,14 @@ def voll_merken(server: str, fehlen: int = 0) -> None:
     import time
     with _lock:
         d = _sendbar_laden()
-        d["alle"] = [server, int(time.time()) - (SENDBAR_FRISCH - 7200 if fehlen else 0)]
+        d["alle2"] = [server, int(time.time()) - (SENDBAR_FRISCH - 7200 if fehlen else 0)]
         _json_schreiben("sendbar.json", d)
 
 
 def voll(server: str) -> bool:
     """Discords ganze Liste schon übernommen und noch frisch?"""
     import time
-    a = _sendbar_laden().get("alle")
+    a = _sendbar_laden().get("alle2")            # „alle“ war bis 1.3.13: ohne Abgleich gleicher Namen
     return bool(a) and (not server or a[0] == server) and 0 <= time.time() - a[1] < SENDBAR_FRISCH
 
 
@@ -226,7 +226,7 @@ def _kennungen_gemerkt() -> dict:
 def bereit(server: str) -> bool:
     """Weiß der Hub schon, was auf diesem Server geht? Sonst zeigt die Auswahl erst einen Ladebildschirm."""
     d = _sendbar_laden()
-    return "schloss" in d and "alle" in d and (not server or d["server"][0] == d["alle"][0] == server)
+    return "schloss" in d and "alle2" in d and (not server or d["server"][0] == d["alle2"][0] == server)
 
 
 def geht(name: str) -> bool:
@@ -291,7 +291,183 @@ def braucht(name: str, kante: int) -> bool:
     return kante >= sichere_groesse(name) + 6
 
 
+# --- 1.3.14 (Bericht 26.12.): zwei Server, derselbe Name ------------------------------------------------------------
+# Jemand schickte „:salute:“ von einem anderen Server, im Overlay stand das gleichnamige vom Crew-Server. Discord nennt nur
+# den Namen – also wird jedes Smiley einer Nachricht einmal mit dem gemerkten Bild verglichen. Sieht es anders aus, gehört
+# sein Bild nur zu dieser Nachricht (Smileys\\Andere). Wählbar ist es nie: die Tafel kennt nur die eigenen.
+GLEICH = 28.0                            # bis hierhin dasselbe Smiley (nachgemessen: gleiche < 27, fremde meist > 50)
+ANDERE_MAX = 150                         # so viele fremde Bilder bleiben liegen
+ZUORD_MAX = 400                          # … und für so viele Nachrichten ist gemerkt, welches Bild gilt
+_andere = None                           # Stamm -> Kante
+_zuord = None                            # Nachrichten-ID -> {Name: Stamm oder "" (das gemerkte stimmt)}
+_vom_server = None                       # Namen, deren Bild sicher aus Discords Liste stammt
+
+
+def _andere_ordner() -> str:
+    return os.path.join(ORDNER, "Andere")
+
+
+def _andere_laden() -> dict:
+    global _andere
+    if _andere is None:
+        g = {}
+        try:
+            for f in os.listdir(_andere_ordner()):
+                m = re.match(r"^(.+)\.(\d+)\.png$", f)
+                if m:
+                    g[m.group(1)] = max(int(m.group(2)), g.get(m.group(1), 0))
+        except OSError:
+            pass
+        _andere = g
+    return _andere
+
+
+def _zuord_laden() -> dict:
+    global _zuord
+    if _zuord is None:
+        _zuord = {k: v for k, v in _json_laden("zuordnung.json").items() if k.isdigit() and isinstance(v, dict)}
+    return _zuord
+
+
+def _zuordnen(nid: str, name: str, stamm: str) -> None:
+    with _lock:
+        z = _zuord_laden()
+        z.setdefault(str(nid), {})[name] = stamm
+        for alt in sorted(z, key=int)[:-ZUORD_MAX]:
+            del z[alt]
+        _json_schreiben("zuordnung.json", z)
+
+
+def zugeordnet(nid: str, name: str) -> bool:
+    return name in _zuord_laden().get(str(nid), {})
+
+
+def fuer(nid: str, wort: str) -> str:
+    """Wort „:name:“ (evtl. mit Leerzeichen dahinter) -> dasselbe, oder ein Zeiger auf das Bild genau dieser Nachricht."""
+    name = wort.strip()
+    stamm = _zuord_laden().get(str(nid or ""), {}).get(name, "")
+    return wort.replace(name, "\0" + stamm) if stamm and stamm in _andere_laden() else wort
+
+
+def vom_server(name: str) -> bool:
+    global _vom_server
+    if _vom_server is None:
+        _vom_server = set(_json_laden("server.json"))
+    return name in _vom_server
+
+
+def _andere_datei(stamm: str, kante: int) -> str:
+    return os.path.join(_andere_ordner(), f"{stamm}.{kante}.png")
+
+
+def _andere_ablegen(name: str, img) -> str:
+    """Fremdes Bild ablegen -> sein Stamm. Älteste fliegen raus."""
+    import zlib
+    import cv2
+    import numpy as np
+    global stand
+    ok, daten = cv2.imencode(".png", np.ascontiguousarray(img))
+    if not ok:
+        return ""
+    roh, kante = daten.tobytes(), max(img.shape[:2])
+    stamm = re.sub(r"[^A-Za-z0-9_~\-]", "_", name.strip(":")) + f"~~{zlib.crc32(roh):08x}"
+    with _lock:
+        os.makedirs(_andere_ordner(), exist_ok=True)
+        with open(_andere_datei(stamm, kante), "wb") as f:
+            f.write(roh)
+        a = _andere_laden()
+        a[stamm] = kante
+        if len(a) > ANDERE_MAX:
+            def alter(s):
+                try:
+                    return os.path.getmtime(_andere_datei(s, a[s]))
+                except OSError:
+                    return 0.0
+            for s in sorted(a, key=alter)[:len(a) - ANDERE_MAX]:
+                try:
+                    os.remove(_andere_datei(s, a[s]))
+                except OSError:
+                    pass
+                del a[s]
+        stand += 1
+    return stamm
+
+
+def gleich(a, b) -> bool:
+    """Zeigen zwei Bilder (BGRA, eins davon quadratisch) dasselbe Smiley?"""
+    if a is None or b is None or a.ndim != 3 or b.ndim != 3 or a.shape[2] != 4 or b.shape[2] != 4:
+        return False
+    if a.shape[0] != a.shape[1] or (b.shape[0] == b.shape[1] and b.shape[0] < a.shape[0]):
+        a, b = b, a                                      # verglichen wird in der kleineren Größe
+    return a.shape[0] == a.shape[1] and _abweichung(a, b, True) <= GLEICH
+
+
+def _bild_lesen(p: str):
+    import cv2
+    return cv2.imread(p, cv2.IMREAD_UNCHANGED) if p else None
+
+
+def chat_foto(nid: str, name: str, bgra, hg) -> str:
+    """Foto eines Smileys aus genau dieser Nachricht -> „gleich“, „anders“ oder "" (noch nicht geladen)."""
+    rein = freistellen(bgra, hg)
+    if min(bgra.shape[:2]) < 10 or int((rein[:, :, 3] > 40).sum()) < bgra.shape[0] * bgra.shape[1] * 0.08:
+        return ""
+    haupt = _bild_lesen(pfad(name))
+    if haupt is None or animiert(name) or gleich(rein, haupt):    # animiert: sieht auf jedem Foto anders aus
+        _zuordnen(nid, name, "")
+        return "gleich"
+    vorn = re.sub(r"[^A-Za-z0-9_~\-]", "_", name.strip(":")) + "~~"
+    stamm = next((s for s, k in list(_andere_laden().items())
+                  if s.startswith(vorn) and gleich(rein, _bild_lesen(_andere_datei(s, k)))), "")
+    if not stamm:
+        stamm = _andere_ablegen(name, rein)
+    if stamm:
+        global stand
+        _zuordnen(nid, name, stamm)
+        stand += 1
+    return "anders" if stamm else ""
+
+
+def liste_foto(name: str, bgra, hg) -> bool:
+    """Foto aus Discords eigener Liste: das ist sicher das, was beim Verschicken ankommt. Stand unter dem Namen bisher
+    eins von einem anderen Server, zieht das um – die Nachrichten damit behalten es."""
+    global stand
+    rein = freistellen(bgra, hg)
+    if int((rein[:, :, 3] > 40).sum()) < bgra.shape[0] * bgra.shape[1] * 0.08:
+        return False
+    alt = pfad(name)
+    haupt = _bild_lesen(alt)
+    if haupt is not None and not animiert(name) and not gleich(rein, haupt):
+        stamm = _andere_ablegen(name, haupt)
+        with _lock:
+            for d in _zuord_laden().values():
+                if d.get(name) == "":
+                    d[name] = stamm
+            _json_schreiben("zuordnung.json", _zuord_laden())
+            _laden().pop(name, None)
+            try:
+                os.remove(alt)
+            except OSError:
+                pass
+            k = _kennungen()
+            if k.pop(name, None):                        # sonst holte das Schärfen wieder das fremde
+                _json_schreiben("kennungen.json", k)
+            stand += 1
+        haupt = None
+    if haupt is None or not sichere_groesse(name):
+        if not speichern(name, bgra, hg):
+            return False
+    vom_server(name)
+    with _lock:
+        _vom_server.add(name)
+        _json_schreiben("server.json", {n: 1 for n in sorted(_vom_server)})
+    return True
+
+
 def pfad(name: str) -> str:
+    if name.startswith("\0"):                            # Bild genau einer Nachricht (fuer)
+        k = _andere_laden().get(name[1:], 0)
+        return _andere_datei(name[1:], k) if k else ""
     k = groesse(name)
     return _datei(name)[:-4] + f".{k}.png" if k else ""
 
@@ -331,8 +507,9 @@ def freistellen(bgra, hg):
     return erg
 
 
-def speichern(name: str, bgra, hg) -> bool:
-    """Foto freistellen und ablegen (ersetzt ein kleineres). -> True, wenn gespeichert."""
+def speichern(name: str, bgra, hg, nur_gleich: bool = False) -> bool:
+    """Foto freistellen und ablegen (ersetzt ein kleineres). -> True, wenn gespeichert. nur_gleich: ein schon sicheres
+    Bild nur ersetzen, wenn es dasselbe Smiley zeigt (im Chat kann es von einem anderen Server sein)."""
     global stand
     import numpy as np
     import cv2
@@ -341,6 +518,8 @@ def speichern(name: str, bgra, hg) -> bool:
         return False
     rein = freistellen(bgra, hg)
     if int((rein[:, :, 3] > 40).sum()) < h * w * 0.08:        # fast leer: noch nicht geladen
+        return False
+    if nur_gleich and sichere_groesse(name) and not gleich(rein, _bild_lesen(pfad(name))):
         return False
     if groesse(name) > max(h, w):                            # altes, größeres Foto: zeigt es dasselbe, bleibt es
         gross = cv2.imread(pfad(name), cv2.IMREAD_UNCHANGED)
@@ -413,6 +592,7 @@ _GR = {1: 36, 2: 256, 3: 1024, 4: 4096}
 _KEY = re.compile(rb"cdn\.discordapp\.com/emojis/(\d+)\.(?:webp|png|gif)\?size=(\d+)(&animated=true)?")
 _verbessert_um = -10 ** 9
 _verbessern_laeuft = False
+_bewegt = set()                          # Kennungen, die Discord als animiert geladen hat (cache_smileys)
 _verglichen = {}                         # Name -> womit zuletzt erfolglos verglichen
 
 
@@ -491,6 +671,8 @@ def cache_smileys(profil: str) -> dict:
         if img is None:
             continue
         i = m.group(1).decode()
+        if m.group(3):
+            _bewegt.add(i)
         if i not in beste or max(img.shape[:2]) > max(beste[i].shape[:2]):
             beste[i] = img
     return beste
@@ -589,6 +771,41 @@ def _hd_speichern(name: str, img) -> bool:
     return True
 
 
+def _fremd_schaerfen(stamm: str, kandidaten: dict, stand_k) -> int:
+    """Wie oben für ein Bild aus „Andere“ (gleicher Name, anderer Server)."""
+    global stand
+    import cv2
+    ref = _bild_lesen(_andere_datei(stamm, _andere_laden().get(stamm, 0)))
+    if ref is None or ref.ndim != 3 or ref.shape[2] != 4 or _verglichen.get("\0" + stamm) == stand_k:
+        return 0
+    _verglichen["\0" + stamm] = stand_k
+    zeit.schlafen(4)
+    grob = sorted((_abweichung(ref, img, False), i) for i, img in kandidaten.items())[:6]
+    fein = sorted((_abweichung(ref, kandidaten[i], True), i) for _w, i in grob)
+    if not fein or fein[0][0] > VERGLEICH_GUT or (len(fein) > 1 and fein[1][0] - fein[0][0] < VERGLEICH_ABSTAND):
+        return 0
+    img = _cdn(fein[0][1])
+    if img is None or max(img.shape[:2]) < HD:
+        img = kandidaten[fein[0][1]]
+    if max(img.shape[:2]) < HD:
+        return 0
+    ok, daten = cv2.imencode(".png", img)
+    if not ok:
+        return 0
+    with _lock:
+        alt, k = _andere_laden().get(stamm, 0), max(img.shape[:2])
+        with open(_andere_datei(stamm, k), "wb") as f:
+            f.write(daten.tobytes())
+        _andere_laden()[stamm] = k
+        if alt and alt != k:
+            try:
+                os.remove(_andere_datei(stamm, alt))
+            except OSError:
+                pass
+        stand += 1
+    return 1
+
+
 def verbessern(profil: str) -> int:
     """Alle unscharfen Smiley-Fotos im Zwischenspeicher wiedererkennen und durch die scharfe Fassung ersetzen.
     -> Anzahl verbessert. Höchstens einmal pro Minute, nie zweimal gleichzeitig."""
@@ -597,12 +814,18 @@ def verbessern(profil: str) -> int:
     if _verbessern_laeuft or zeit.jetzt() - _verbessert_um < 60000:
         return 0
     unscharf = [n for n, k in _laden().items() if k < HD]
-    if not unscharf:
+    fremd = [s for s, k in _andere_laden().items() if k < HD]
+    if not unscharf and not fremd:
         return 0
     _verbessern_laeuft, _verbessert_um = True, zeit.jetzt()
     try:
         kandidaten = cache_smileys(profil)
         stand_k = frozenset(kandidaten)
+        neu_bewegt = [i for i in _bewegt if not _animiert_laden().get(i)]
+        if neu_bewegt:
+            with _lock:
+                _animiert_laden().update(dict.fromkeys(neu_bewegt, True))
+                _json_schreiben("animiert.json", _animiert_laden())
         bekannt = _kennungen()
         vergeben = set(bekannt.values())
         neu = 0
@@ -629,6 +852,8 @@ def verbessern(profil: str) -> int:
                 img = kandidaten.get(kennung)
             if img is not None and _hd_speichern(name, img):
                 neu += 1
+        for stamm in fremd:
+            neu += _fremd_schaerfen(stamm, kandidaten, stand_k)
         return neu
     finally:
         _verbessern_laeuft = False

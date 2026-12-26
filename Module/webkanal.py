@@ -678,6 +678,7 @@ def nachricht(li: Knoten, knopf_arten: dict, texte: dict, vorher: str = "") -> d
         was = antwort_k.finde("message-content-")
         antwort = (wer + " " + (BEARBEITET.sub("", _text(was)) if was else "")).strip()
         antwort = ANTWORT_ANHANG.sub("🖼 …", antwort)     # „Klicken, um Anhang anzusehen“
+    zitat_id = was.aid.rsplit("-", 1)[-1] if antwort_k and was else ""
     autor_k = li.finde("message-username-")
     autor = ""
     if autor_k:
@@ -727,6 +728,8 @@ def nachricht(li: Knoten, knopf_arten: dict, texte: dict, vorher: str = "") -> d
             text.append(artikel.name)
     erg = {"id": m.group(2) if m else li.aid, "kanal_id": m.group(1) if m else "", "autor": autor,
            "zeit": _zeit(_text(zeit_k)) if zeit_k else "", "text": text, "antwort": antwort}
+    if zitat_id.isdigit():
+        erg["antwort_id"] = zitat_id                     # 1.3.14: dieselben Smileys wie in der zitierten Nachricht
     if folge:
         erg["folge"] = True
     if any(UNTERWEGS.search(k.klasse) for k in inhalt[:1]):
@@ -941,6 +944,7 @@ class Leser:
         self.emoji_zuletzt = -10 ** 9            # wann zuletzt Server-Smileys abfotografiert wurden
         self.anhang_zuletzt = -10 ** 9           # wann zuletzt Bilder in Nachrichten abfotografiert wurden
         self.anhang_neu = set()                  # Bild gerade erst entdeckt: erst die Nachricht zeigen, dann hinrollen
+        self.zuord_versuche = {}                 # Nachrichten-ID -> so oft schon nach ihren Smileys gesehen
         self.bots = set()                        # Namen mit Schild „APP“
         self.foto_fertig = {}                    # Nachricht -> (Zahl ihrer Bilder beim Foto, ganze Karte?)
         self.karte_seit = {}                     # Nachricht -> wann zuerst als Karte ohne Bild gelesen
@@ -1053,9 +1057,13 @@ class Leser:
     def _smileys_pruefen(self, uia, h, nachrichten) -> None:
         """Gibt es in den Nachrichten Server-Smileys ohne (großes) Foto? Dann höchstens alle 3 s einmal die Bilder der
         Liste durchgehen und die sichtbaren abfotografieren – jedes Smiley nur einmal (größer ersetzt kleiner)."""
-        if not emojis.an() or zeit.jetzt() - self.emoji_zuletzt < 3000:
+        if not emojis.an() or zeit.jetzt() - self.emoji_zuletzt < 1500:
             return
         self._smileys_schaerfen()
+        try:
+            self._smileys_zuordnen(uia, h, nachrichten)
+        except (OSError, COMError, AttributeError, ValueError) as e:
+            protokoll(f"Smileys: Vergleich ging nicht ({e!r})")
         namen = {m for n in nachrichten for z in (n.get("text") or []) for m in emojis.MUSTER.findall(z)}
         if not any(emojis.sichere_groesse(x) < 40 and emojis.braucht(x, 40) for x in namen):
             return
@@ -1064,6 +1072,57 @@ class Leser:
             self._smileys_fotografieren(uia, h, namen)
         except (OSError, COMError, AttributeError, ValueError) as e:
             protokoll(f"Smileys: Foto ging nicht ({e!r})")
+
+    def _smileys_zuordnen(self, uia, h, nachrichten) -> None:
+        """1.3.14: Zeigt das Smiley dieser Nachricht wirklich das Bild, das der Hub unter dem Namen kennt? Einmal je
+        Nachricht nachsehen – nur, was gerade ganz im Bild steht, ohne zu rollen; ein Foto für alle zusammen."""
+        from Lib import bild
+        offen = []
+        for n in reversed(nachrichten[-25:]):
+            nid = n.get("id", "")
+            if not nid.isdigit() or n.get("weg") or self.zuord_versuche.get(nid, 0) >= 4:
+                continue
+            namen = {m for z in (n.get("text") or []) for m in emojis.MUSTER.findall(z)
+                     if emojis.zeigbar(m) and not emojis.zugeordnet(nid, m)}
+            if namen:
+                offen.append((nid, namen))
+        if not offen:
+            return
+        self.emoji_zuletzt = zeit.jetzt()
+        if len(self.zuord_versuche) > 500:
+            self.zuord_versuche.clear()
+
+        def lage(e):
+            r = e.CurrentBoundingRectangle
+            k = min(r.right - r.left, r.bottom - r.top)
+            return r.left, r.top, k, k
+        lr, da = self._sichtbar(uia), []
+        for nid, namen in offen[:5]:
+            self.zuord_versuche[nid] = self.zuord_versuche.get(nid, 0) + 1
+            inhalt = self.liste.FindFirst(4, uia.CreatePropertyCondition(AUTO_ID, "message-content-" + nid))
+            bilder = inhalt.FindAll(4, uia.CreatePropertyCondition(TYP, T_BILD)) if inhalt else None
+            for i in range(bilder.Length if bilder else 0):
+                e = bilder.GetElement(i)
+                name = e.CurrentName or ""
+                if name in namen and "emoji" in (e.CurrentClassName or "").split():
+                    f = lage(e)
+                    if f[2] >= 12 and self._ganz_da(f, lr):
+                        namen.discard(name)
+                        da.append((nid, name, e, f))
+        aufnahme = bild.fenster(h) if da else None
+        if aufnahme is None:
+            return
+        zeit.schlafen(LAGE_NACHLAUF)
+        fremd = 0
+        for nid, name, e, f in da:
+            if lage(e) != f:
+                continue
+            x, y, k = f[0] - aufnahme.x, f[1] - aufnahme.y, f[2]
+            hg = emojis.hintergrund(aufnahme.bgra, x, y, x + k, y + k)
+            if hg is not None:
+                fremd += emojis.chat_foto(nid, name, aufnahme.bgra[y:y + k, x:x + k].copy(), hg) == "anders"
+        if fremd:
+            protokoll(f"Smileys: {fremd} von einem anderen Server mit gleichem Namen – im Chat steht jetzt das echte")
 
     # --- Bilder in Nachrichten abfotografieren (Wunsch 20.12.) -----------------------------------------------------
     def _anhaenge_pruefen(self, uia, h, nachrichten) -> None:
@@ -1350,7 +1409,7 @@ class Leser:
         (im Hintergrund, höchstens einmal pro Minute – das Lesen des Chats wartet nie darauf)."""
         if emojis.zeit.jetzt() - emojis._verbessert_um < 60000 or emojis._verbessern_laeuft:
             return
-        if not any(k < emojis.HD for k in emojis._laden().values()):
+        if not any(k < emojis.HD for d in (emojis._laden(), emojis._andere_laden()) for k in list(d.values())):
             return
 
         def los():
@@ -1415,7 +1474,7 @@ class Leser:
                     if hg is None:                       # unruhiger Hintergrund -> später nochmal
                         emojis.fehlversuch(name)
                         continue
-                    if emojis.speichern(name, aufnahme.bgra[y0:y0 + f[3], x0:x0 + f[2]].copy(), hg):
+                    if emojis.speichern(name, aufnahme.bgra[y0:y0 + f[3], x0:x0 + f[2]].copy(), hg, True):
                         neu += 1
                     else:
                         emojis.fehlversuch(name)
@@ -2009,9 +2068,11 @@ class Leser:
                 continue
             x, y, k = f[0] - aufnahme.x, f[1] - aufnahme.y, f[2]
             hg = emojis.hintergrund(aufnahme.bgra, x, y, x + k, y + k)
-            if hg is not None and emojis.speichern(n, aufnahme.bgra[y:y + k, x:x + k].copy(), hg):
+            schon = emojis.zeigbar(n)
+            if hg is not None and emojis.liste_foto(n, aufnahme.bgra[y:y + k, x:x + k].copy(), hg):
                 del da[n], offen[n]
-                neu(n)
+                if not schon:
+                    neu(n)
         return len(da)
 
     def server_smileys(self, klick, rad, esc, halt, neu=None) -> tuple:
@@ -2080,7 +2141,7 @@ class Leser:
                             mit_nitro = False
                         hier += 1
                     if m and neu and namen.get(m.group(1)) and emojis.GANZ.match(m.group(1)) \
-                            and not emojis.sichere_groesse(m.group(1)):
+                            and not (emojis.vom_server(m.group(1)) and emojis.sichere_groesse(m.group(1))):
                         offen[m.group(1)] = e
                 for _v in range(4):                      # frisch gerollt: Discord lädt die Bilder erst nach
                     if not offen or halt() or not self._liste_aufnehmen(fenster(), g, offen, neu):

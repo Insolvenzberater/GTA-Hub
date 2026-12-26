@@ -440,9 +440,9 @@ def woerter(text: str) -> list:
     return erg
 
 
-def zitat_teile(text: str, x: float, y: float, font, farbe: str, breite: float) -> list:
+def zitat_teile(text: str, x: float, y: float, font, farbe: str, breite: float, nid: str = "") -> list:
     """1.3.13 (Wunsch 26.12.): Zitat in einer Zeile (y = Grundlinie) mit den echten Server-Smileys als Bild. Zu lang:
-    „…“ am Ende. -> Teile ("t", _T) und ("bild", QRectF, Name)."""
+    „…“ am Ende. nid = die zitierte Nachricht. -> Teile ("t", _T) und ("bild", QRectF, Name)."""
     fm = QFontMetricsF(font)
     mit_bild, stuecke, pos = emojis.an(), [], 0
     for m in emojis.MUSTER.finditer(text):               # -> [(Text, ist ein Bild)]
@@ -462,7 +462,7 @@ def zitat_teile(text: str, x: float, y: float, font, farbe: str, breite: float) 
             teile.append(("t", t))
             break
         if b:
-            teile.append(("bild", QRectF(x + 1, y - (fm.ascent() - fm.descent()) / 2 - k / 2, k, k), z))
+            teile.append(("bild", QRectF(x + 1, y - (fm.ascent() - fm.descent()) / 2 - k / 2, k, k), emojis.fuer(nid, z)))
         elif z.strip():
             teile.append(("t", _T(x, y, z, font, farbe)))
         x += w
@@ -1267,13 +1267,14 @@ class ChatOverlay(_Zeiger, QWidget):
                 xs = links + kopf.breite + 9 * s
                 teile.append(("strich", QRectF(xs, mitte_z - fk.height() * 0.32, max(1.0, 1.2 * s), fk.height() * 0.64)))
                 teile += zitat_teile(zitat, xs + 9 * s, mitte_z + (fk.ascent() - fk.descent()) / 2, f["klein"], "AFBACB",
-                                     max(20 * s, breite * self.ZITAT_BREITE - (xs - links) - 9 * s))
+                                     max(20 * s, breite * self.ZITAT_BREITE - (xs - links) - 9 * s), n.get("antwort_id", ""))
             y += zeile_h + 4 * s
         elif n.get("antwort"):
             fk = QFontMetricsF(f["klein"])
             # Wunsch 18.12.: Zitat nicht bis zum Rand – rechts bleibt Platz (dort sitzt beim Auswählen „↩ ANTWORTEN“)
             y += fk.ascent()
-            teile += zitat_teile("↪ " + n["antwort"], links, y, f["klein"], "C3CBD6", breite * self.ZITAT_BREITE)
+            teile += zitat_teile("↪ " + n["antwort"], links, y, f["klein"], "C3CBD6", breite * self.ZITAT_BREITE,
+                                 n.get("antwort_id", ""))
             y += fk.descent() + 2 * s
         if autor and not folge:
             fn, fz = QFontMetricsF(f["name"]), QFontMetricsF(f["zeit"])
@@ -1354,7 +1355,7 @@ class ChatOverlay(_Zeiger, QWidget):
                 continue
             fmc = QFontMetricsF(f["erw"])
 
-            ww = woerter(z)
+            ww = [(emojis.fuer(nid, w_) if f_ == BILD else w_, f_) for w_, f_ in woerter(z)]
             # Nur Smileys (wie Discords „Jumbo“): groß – sonst etwas größer als die Schrift
             jumbo = bool(ww) and len(ww) <= 8 and all(fb_ == BILD for _w, fb_ in ww)
             ek = ft.height() * (2.4 if jumbo else 1.45)    # Wunsch 20.12.: größer, damit man sie gut erkennt
@@ -2890,7 +2891,8 @@ class ChatEingabe(_Zeiger, QWidget):
             x += name.breite + 8 * s
             schnipsel = " ".join(z for z in (self.antwort.get("text") or []) if not ist_einladung(z))
             if schnipsel and x < w - 30 * s:
-                for t in zitat_teile("„" + schnipsel + "“", x, base_k, fk, "C3CBD6", w - x - 6 * s):
+                for t in zitat_teile("„" + schnipsel + "“", x, base_k, fk, "C3CBD6", w - x - 6 * s,
+                                     self.antwort.get("id", "")):
                     if t[0] == "t":
                         text_malen(p, t[1], s, 0.7)
                         continue
