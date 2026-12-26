@@ -178,8 +178,8 @@ Hintergrundmodus, der Haken „Eigener Hardware-Controller bleibt bei GTA“ und
 - **Chat-Pause:** Solange AFK-Cashflow, Arena-Grind oder der Bot läuft, pausiert der Chat und spart Leistung. Danach ist er
   von selbst wieder da.
 - **Arena-Grind:** Arena War mit 2–3 Konten, läuft im Hub mit, gespeicherte Spielerliste.
-- **Bot:** für Zweit-Konten – nimmt Rockstar-Einladungen an, macht sich in Job-Lobbys bereit, belebt schneller wieder
-  und verhindert den AFK-Kick.
+- **Bot:** für Zweit-Konten – nimmt Rockstar-Einladungen an, macht sich in Job-Lobbys bereit, belebt schneller wieder,
+  likt Jobs und verhindert den AFK-Kick. Jeder Teil ist ein Modul mit eigenem Schalter, du lässt nur laufen, was du brauchst.
 - **Hintergrundmodus:** AFK, Cashflow, die AFK-Bewegung des Bots und die Seite Autos steuern GTA über einen virtuellen
   Xbox-Controller statt der Tastatur. GTA kommt dafür nie nach vorne, Maus und Tastatur bleiben frei. Wie das geht, steht
   unter [Hintergrundmodus und Steam](#hintergrundmodus-und-steam).

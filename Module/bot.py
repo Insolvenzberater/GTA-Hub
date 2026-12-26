@@ -9,7 +9,7 @@
     in Menüs/Lobbys nur die Maus ein Stück hin und her (W/S würde dort Einstellungen verstellen).
 
 Erkannt wird alles per Texterkennung auf dem GTA-Bild. Für Eingaben kommt GTA nach vorne – auf einem Zweit-PC
-sitzt ja niemand. Was der Bot sieht und tut, steht im Protokoll; klappt die Einladung nicht, legt er ein Bild
+sitzt ja niemand. Jeder Teil ist ein Modul und lässt sich einzeln ausschalten (1.4.3, MODULE). Was der Bot sieht und tut, steht im Protokoll; klappt die Einladung nicht, legt er ein Bild
 des Overlays in Daten\\bot-overlay.png ab (zum Nachbessern).
 """
 import re
@@ -54,6 +54,32 @@ ERGEBNIS = re.compile(r"nominate\s+job|bookmark\s+job|job\s+(nominieren|vorschla
 LIKE_PAUSE = 8000             # ms: nach „Like“ so lange nicht nochmal
 MENUE = re.compile(r"\b(ready|bereit|lobby|players|spieler|launch|starten|settings|einstellungen|job|"
                    r"vote|abstimm|replay|wiederholen|continue|weiter|team)\b", re.I)
+
+# 1.4.3 (Wunsch 26.12.: „sodass er nicht immer alles macht“): Modul -> (Name, was es macht). Alle an, bis man sie ausschaltet.
+MODULE = {
+    "einladung": ("Einladungen annehmen", "Nimmt Rockstar-Einladungen an und bestätigt die Rückfrage in GTA."),
+    "tot": ("Wiederbeleben", "Klickt nach dem Tod, bis die Figur wieder steht."),
+    "bereit": ("Bereit machen", "Stellt in Job-Lobbys „Bereit zum Spielen“ ein."),
+    "like": ("Jobs liken", "Drückt nach einem Job Enter für „Gefällt mir“."),
+    "afk": ("Anti-AFK", "Bewegt sich spätestens alle 45 s, in Menüs nur die Maus."),
+    "zurueck": ("Zurück nach Rauswurf", "Drückt „Fortfahren“, wenn GTA dich wegen Untätigkeit rauswirft."),
+}
+module = {k: ini.lesen(INI, "Bot", "Modul_" + k, "1") != "0" for k in MODULE}
+_ART_MODUL = {"einladung": "einladung", "join": "einladung", "gta_frage": "einladung", "schlange": "einladung",
+              "tot": "tot", "bereit": "bereit", "like": "like"}
+
+
+def modul_setzen(k: str, wert: bool) -> None:
+    """Gilt sofort, auch wenn der Bot läuft."""
+    global _letzte_eingabe
+    if k not in MODULE or module[k] == bool(wert):
+        return
+    module[k] = bool(wert)
+    ini.schreiben(INI, "Bot", "Modul_" + k, "1" if wert else "0")
+    if k == "afk" and wert:
+        _letzte_eingabe = zeit.jetzt()           # nicht sofort losrennen
+    protokoll(f"Bot: Modul „{MODULE[k][0]}“ {'an' if wert else 'aus'}")
+
 
 _lock = threading.Lock()
 an = False
@@ -130,26 +156,30 @@ def _finden(zeilen, muster):
     return None
 
 
-def entscheiden(zeilen) -> tuple:
-    """Was zeigt GTA? -> (art, wert): einladung / join (Punkt) / gta_frage / tot / bereit (Zeile) / ""."""
+def entscheiden(zeilen, nur=None) -> tuple:
+    """Was zeigt GTA? -> (art, wert): einladung / join (Punkt) / gta_frage / tot / bereit (Zeile) / "".
+    nur = Module, die an sind (None = alle). Ein ausgeschaltetes verdeckt die anderen nicht: Steht eine Einladung da und
+    die Figur ist tot, wird trotzdem wiederbelebt."""
+    def darf(art):
+        return nur is None or bool(nur.get(_ART_MODUL[art]))
     alles = " | ".join(t for t, *_ in zeilen)
-    if EINLADUNG.search(alles) or OVERLAY.search(alles) or RUECKFRAGE.search(alles):
+    if darf("einladung") and (EINLADUNG.search(alles) or OVERLAY.search(alles) or RUECKFRAGE.search(alles)):
         return "einladung", None                    # Meldung, offenes Overlay oder seine Rückfrage
-    p = _finden(zeilen, SPIEL_BEITRETEN)
+    p = _finden(zeilen, SPIEL_BEITRETEN) if darf("join") else None
     if p and re.search(r"are\s+you\s+sure|bist\s+du\s+sicher|another\s+session|andere\s+sitzung", alles, re.I):
         return "join", p
     z = next((z for z in zeilen if BEREIT.search(z[0])), None)
-    if crew.warteschlange_frage(alles):          # 1.1.103: nie in eine GTA-Warteschlange (Wunsch 23.12.)
+    if darf("schlange") and crew.warteschlange_frage(alles):          # 1.1.103: nie in eine GTA-Warteschlange (Wunsch 23.12.)
         return "schlange", None
     # GTA-Rückfrage nur ohne Lobby-Menü und nur mit „Sitzung/Session“ – Enter in einer Lobby wäre falsch
-    if not z and crew.beitritt_frage(alles) and re.search(r"sitzung|session", alles, re.I):
+    if darf("gta_frage") and not z and crew.beitritt_frage(alles) and re.search(r"sitzung|session", alles, re.I):
         return "gta_frage", None
-    if TOT.search(alles):
+    if darf("tot") and TOT.search(alles):
         return "tot", None
-    if ERGEBNIS.search(alles) or (DISLIKE.search(alles) and any(LIKE.search(x[0]) and not DISLIKE.search(x[0])
-                                                              for x in zeilen)):
+    if darf("like") and (ERGEBNIS.search(alles) or (DISLIKE.search(alles) and any(LIKE.search(x[0]) and not DISLIKE.search(x[0])
+                                                               for x in zeilen))):
         return "like", None
-    if z and any(UNBEREIT.search(x[0]) for x in zeilen):
+    if darf("bereit") and z and any(UNBEREIT.search(x[0]) for x in zeilen):
         return "bereit", z
     return "", None
 
@@ -228,7 +258,7 @@ def _wiederbeleben(g) -> None:
         return
     _merken(ue("Tot – Linksklick bis zum Wiedereinstieg"), "respawns")
     ende, naechster_blick = zeit.jetzt() + TOT_MAX, zeit.jetzt() + 1500
-    while an and zeit.jetzt() < ende:
+    while an and module["tot"] and zeit.jetzt() < ende:
         _taste("lbutton", 40)
         zeit.schlafen(TOT_KLICK)
         if zeit.jetzt() >= naechster_blick:
@@ -365,7 +395,7 @@ def _anti_afk(g, menue: bool) -> None:
 
 
 def _lauf() -> None:
-    global zustand, _like_um
+    global zustand, _like_um, _letzte_eingabe
     platziert = 0
     while an:
         try:
@@ -389,9 +419,13 @@ def _lauf() -> None:
                 continue
             zeilen, _a = r
             alles = " | ".join(t for t, *_ in zeilen)
-            art, w = entscheiden(zeilen)
-            if _untaetig(zeilen, _a):
+            art, w = entscheiden(zeilen, module)
+            raus = _untaetig(zeilen, _a)
+            if raus and module["zurueck"]:
                 _zurueck_ins_spiel(g)
+            elif raus:                                # Modul aus: in Ruhe lassen, W/S bringt hier nichts
+                zustand = ue("Wegen Untätigkeit rausgeworfen")
+                _letzte_eingabe = zeit.jetzt()
             elif art == "einladung":
                 _einladung(g)
             elif art == "join":                       # Rückfrage aus dem Overlay steht noch offen
@@ -416,8 +450,9 @@ def _lauf() -> None:
                     _taste("Enter", 80)
                     _merken(ue("Job bewertet: Like (Enter)"))
             else:
-                zustand = ue("Aktiv – wartet auf Einladungen")
-            if an and zeit.jetzt() - _letzte_eingabe >= AFK_ABSTAND:
+                zustand = ue("Aktiv – wartet auf Einladungen") if module["einladung"] else \
+                    ue("Aktiv") if any(module.values()) else ue("Alle Module sind aus")
+            if an and module["afk"] and zeit.jetzt() - _letzte_eingabe >= AFK_ABSTAND:
                 _anti_afk(g, bool(MENUE.search(alles)))
         except Exception as e:                      # nie den Hub mitreißen
             protokoll(f"Bot: Fehler {e!r}")

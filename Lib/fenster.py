@@ -26,7 +26,7 @@ from .chatoverlay import CommendMeldung, InfoMeldung, KartenGriff, KartenHalter,
 from .gtaseite import GtaSeite
 from .protokoll import protokoll
 from .sprache import ue
-from .karten import (KONTO, CloudKachel, Griff, Haken, HubBanner, Karte, Kachel, Knopf, glyphe, symbol_schrift, KontoKarte, ListenTafel, MenueKachel, NachtWahl, Navigation, Plakette, ProfilKarte, ReiterFeld, Schalter, SuchFeld, Taste,
+from .karten import (KONTO, CloudKachel, Griff, Haken, HubBanner, Karte, Kachel, Knopf, glyphe, symbol_schrift, KontoKarte, ListenTafel, MenueKachel, ModulWahl, NachtWahl, Navigation, Plakette, ProfilKarte, ReiterFeld, Schalter, SuchFeld, Taste,
                      TastenKachel, TastenTafel, Titelleiste, beschriften, glyphe, symbol_schrift)
 from .ui import A, MODERN
 from .ui import (F, AKZENT_WAHL, chat_hintergrund, nacht_stil, Balken, Feld, Liste, MonitorAnsicht, StringFeld, Text, auswahl, dunkel, frage, hinweis, schrift,
@@ -2708,6 +2708,7 @@ class HubFenster(QWidget):
                                     ("arena", ue("Arena-Grind")), ("bot", "Bot")], th, je(9.5, 10.5))
         self.sk_reiter.gewaehlt.connect(self.sk_reiter_setzen)
         self.sk_teile = {k: [] for k in self.SK_REITER}
+        self.bot_module = {}                                 # Modul -> seine Schalter (hier und auf der Seite Bot)
         self.sk_zahlen, self.sk_stand, self.sk_mehr = {}, {}, {}
         P = je(16, 22)
         ix, iw, oben, unten = CX + P, GW - 2 * P, y + th + je(12, 18), y + fh - je(12, 18)
@@ -2793,8 +2794,14 @@ class HubFenster(QWidget):
             (ue("▶  Starten"), 3, self.sk_arena_klick), (ue("⚙  Mehr"), 1, lambda: self.seite_zeigen("arena"))))
 
         # Bot
-        kopf("bot", "Bot", "", False, ue("Für Zweit-Accounts: nimmt Einladungen an, hält wach, belebt wieder"),
+        kopf("bot", "Bot", "", False, ue("Für Zweit-Accounts. Schalte aus, was er nicht machen soll – das gilt sofort."),
              (("EINLADUNGEN", F.TUERKIS), ("WIEDERBELEBT", F.ROT), ("ANTI-AFK", F.VIOLETT)))
+        sp, mh = 6, je(32, 38, 42)                           # Module: 3 nebeneinander, direkt über den Knöpfen
+        mb, my = (iw - 2 * sp) // 3, ky - je(8, 14) - 2 * mh - sp
+        for i, (m, (name, was)) in enumerate(bot.MODULE.items()):
+            w = dazu("bot", ModulWahl(s, ix - s.OX + i % 3 * (mb + sp), my + i // 3 * (mh + sp), mb, mh, ue(name), bot.module[m]))
+            w.setToolTip(ue(was))
+            self._bot_modul(m, w)
         self.sk_bot_an, self.sk_mehr["bot"] = knoepfe("bot", (
             (ue("▶  Bot an"), 3, lambda: self.hub.bot_klick(not bot.an)), (ue("⚙  Mehr"), 1, lambda: self.seite_zeigen("bot"))))
 
@@ -2910,6 +2917,7 @@ class HubFenster(QWidget):
         self.sk_arena_an.farbe(F.WEISS if al or not lauf else F.AUS, F.BTN_STOPP if al else F.BTN_START if not lauf else F.BG2)
         self.sk_arena_an.setzen(ue("■  Stoppen") if al else ue("▶  Starten"))
 
+        self._module_zeigen()
         stand("bot", bot.an, "●  " + (bot.zustand or ue("Aktiv")), F.TUERKIS)
         zahlen("bot", (bot.zaehler["einladungen"], bot.zaehler["respawns"], bot.zaehler["afk"]))
         self.sk_bot_an.farbe(F.WEISS, F.BTN_STOPP if bot.an else F.BTN_START)
@@ -3333,16 +3341,6 @@ class HubFenster(QWidget):
     # --------------------------------------------------------------------------
     # SEITE: Bot (Wunsch 21.12.) – Zweit-Accounts auf ihren PCs
     # --------------------------------------------------------------------------
-    BOT_SCHRITTE = (
-        "Für Zweit-Accounts auf ihren eigenen PCs – dort sitzt niemand, darum holt der Bot GTA für jede Eingabe "
-        "nach vorne. Solange er an ist:\n"
-        "•  Einladung (Rockstar-Meldung „… has invited you to play“): Pos1 → „Confirm“ → „Join Game“, "
-        "GTAs „Are you sure …?“ mit Enter.\n"
-        "•  Tot („Wasted“): Linksklick, bis die Figur wieder da ist.\n"
-        "•  Lobby mit „UNREADY“ / „NICHT BEREIT“: auf „Ready to Play“ / „Bereit zum Spielen“ und Enter.\n"
-        "•  Anti-AFK: spätestens alle 45 s eine Eingabe (freies Spiel W/S, in Menüs nur die Maus).\n"
-        "War er an, geht er nach einem Neustart des Hubs von selbst wieder an.")
-
     def _seite_bot(self) -> None:
         s = self.seiten["bot"] = Seite(self)
         s.titel("Bot", ue("Zweit-Accounts: Einladungen annehmen, Anti-AFK, schneller wiederbeleben"),
@@ -3363,7 +3361,12 @@ class HubFenster(QWidget):
         y += je(62, 72) + je(18, 28)
         s.label(CX, y, CW, ue("WAS DER BOT MACHT"))
         y += 18
-        s.text(CX, y, GW, BY - y - 12, ue(self.BOT_SCHRITTE), groesse=9, fg=F.TEXT, umbruch=True)
+        sp, uh = 8, je(18, 24)
+        mb, mh = (GW - sp) // 2, min(je(60, 76, 84), (BY - je(10, 16) - uh - y - 2 * sp) // 3)
+        for i, (m, (name, was)) in enumerate(bot.MODULE.items()):
+            self._bot_modul(m, ModulWahl(s, CX - s.OX + i % 2 * (mb + sp), y + i // 2 * (mh + sp), mb, mh, ue(name), bot.module[m], ue(was)))
+        s.text(CX, y + 3 * mh + 2 * sp + je(6, 10), GW, uh, ue("War der Bot an, geht er nach einem Neustart des Hubs von selbst wieder an."),
+               groesse=8.5, fg=F.LEISE, mitte=True, kuerzen=True)
         self.bot_an = s.knopf(CX, BY, HALB, ue("▶  Bot an"), F.BG2, F.LEISE)
         self.bot_aus = s.knopf(XH, BY, HALB, ue("■  Bot aus"), F.BG2, F.LEISE)
         self.bot_an.geklickt.connect(lambda: self.hub.bot_klick(True))
@@ -3375,7 +3378,18 @@ class HubFenster(QWidget):
         self._bot_uhr.timeout.connect(lambda: self.seite == "bot" and self._akt_bot())
         self._bot_uhr.start()
 
+    def _bot_modul(self, m: str, w) -> None:
+        """Schalter auf „Skripte“ und auf der Seite Bot: beide zeigen dasselbe."""
+        self.bot_module.setdefault(m, []).append(w)
+        w.umgeschaltet.connect(lambda an, m=m: self.hub.bot_modul_klick(m, an))
+
+    def _module_zeigen(self) -> None:
+        for m, felder in self.bot_module.items():
+            for w in felder:
+                w.setzen(bot.module[m])
+
     def _akt_bot(self) -> None:
+        self._module_zeigen()
         if bot.an:
             self.bot_status.farbe(F.TUERKIS)
             self.bot_status.setzen("●  " + (bot.zustand or ue("Aktiv")))
@@ -6947,10 +6961,16 @@ class Hub(QObject):
             protokoll(f"Anti-Save: GTA schließen ging nicht ({e!r})")
             signale.info(ue("GTA schließen ging nicht: {1}", str(e)), 6000)
 
+    def bot_modul_klick(self, m: str, an: bool) -> None:
+        bot.modul_setzen(m, an)
+        self.fenster.aktualisieren()
+
     def bot_klick(self, an: bool) -> None:
         if an:
             if bot.starten():
-                self.info(ue("Bot an – nimmt Einladungen an, hält wach, belebt wieder"), 3000)
+                n = sum(bot.module.values())
+                self.info(ue("Bot an – {1} von {2} Modulen aktiv", n, len(bot.module)) if n else
+                          ue("Bot an, aber alle Module sind aus – schalte im Reiter Bot ein, was er machen soll"), 3000 if n else 5000)
         else:
             bot.stoppen()
         self.fenster.aktualisieren()

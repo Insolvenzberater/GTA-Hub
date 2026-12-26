@@ -174,8 +174,8 @@ the “Your own hardware controller stays with GTA” tick box and Anti-Save.
 - **Chat pause:** while AFK Cashflow, Arena Grind or the Bot is running, the chat pauses to save performance. It comes back
   by itself afterwards.
 - **Arena Grind:** Arena War with 2–3 accounts, runs inside the hub, saved player list.
-- **Bot:** for second accounts – accepts Rockstar invites, readies up in job lobbies, respawns faster and prevents the
-  AFK kick.
+- **Bot:** for second accounts – accepts Rockstar invites, readies up in job lobbies, respawns faster, likes jobs
+  and prevents the AFK kick. Each part is a module with its own switch, so only what you need is running.
 - **Background mode:** AFK, Cashflow, the Bot's anti-AFK move and the Cars page control GTA through a virtual Xbox controller
   instead of the keyboard. GTA never comes to the front for it, mouse and keyboard stay free. How it works is under
   [Background mode and Steam](#background-mode-and-steam).

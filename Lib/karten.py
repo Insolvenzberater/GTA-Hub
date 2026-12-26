@@ -943,6 +943,73 @@ class NachtWahl(QWidget):
         p.end()
 
 
+class ModulWahl(QWidget):
+    """1.4.3 (Wunsch 26.12.): ein Modul des Bots als eigene Fläche mit Schalter; unter = kurze Erklärung (höchstens zwei Zeilen)."""
+    umgeschaltet = Signal(bool)
+
+    def __init__(self, eltern, x, y, w, h, titel: str, an: bool, unter: str = ""):
+        super().__init__(eltern)
+        self.setGeometry(int(x), int(y), int(w), int(h))
+        self.titel, self.unter, self._hover = titel, unter, False
+        sw = 32 if h < 40 else 36
+        self.schalter = Schalter(self, int(w) - sw - 10, (int(h) - 18) // 2, sw, 18, an)
+        self.schalter.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def setzen(self, an: bool) -> None:
+        if bool(an) != self.schalter.wert:
+            self.schalter.setzen(an)
+            self.update()
+
+    def enterEvent(self, e) -> None:
+        self._hover = True
+        self.update()
+
+    def leaveEvent(self, e) -> None:
+        self._hover = False
+        self.update()
+
+    def mousePressEvent(self, e) -> None:
+        if e.button() == Qt.MouseButton.LeftButton:
+            self.setzen(not self.schalter.wert)
+            self.umgeschaltet.emit(self.schalter.wert)
+
+    def paintEvent(self, e) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        w, h, an = float(self.width()), float(self.height()), self.schalter.wert
+        p.setPen(QPen(QColor(255, 255, 255, 60 if self._hover else 30 if an else 16), 1))
+        p.setBrush(QColor(255, 255, 255, 20 if self._hover else 14 if an else 5))
+        p.drawRoundedRect(QRectF(0.5, 0.5, w - 1, h - 1), 10, 10)
+        x = 12.0
+        b = self.schalter.x() - x - 8
+        f1, f2 = schrift(9 if not self.unter else 10, 700), schrift(8.5, 500)
+        m1, m2 = QFontMetricsF(f1), QFontMetricsF(f2)
+        links = int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        zeilen = []
+        if self.unter:                                     # selbst umbrechen: höchstens so viele Zeilen, wie passen
+            platz = 2 if h >= m1.height() + 2 * m2.height() + 8 else 1
+            rest = self.unter.split()
+            while rest and len(zeilen) < platz:
+                z = rest.pop(0)
+                while rest and m2.horizontalAdvance(z + " " + rest[0]) <= b:
+                    z += " " + rest.pop(0)
+                if rest and len(zeilen) == platz - 1:
+                    z, rest = m2.elidedText(z + " " + " ".join(rest), Qt.TextElideMode.ElideRight, b), []
+                zeilen.append(z)
+        y = (h - m1.height() - len(zeilen) * m2.height()) / 2
+        p.setFont(f1)
+        p.setPen(QColor("#FFFFFF") if an else qf(F.GEDIMMT))
+        p.drawText(QRectF(x, y, b, m1.height()), links, m1.elidedText(self.titel, Qt.TextElideMode.ElideRight, b))
+        y += m1.height()
+        p.setFont(f2)
+        p.setPen(qf(F.GEDIMMT if an else F.LEISE))
+        for z in zeilen:
+            p.drawText(QRectF(x, y, b, m2.height()), links, z)
+            y += m2.height()
+        p.end()
+
+
 class Haken(QWidget):
     """Kleiner Ankreuzhaken mit Text daneben (1.4.1); ein Klick auf den Text zählt auch."""
     umgeschaltet = Signal(bool)
