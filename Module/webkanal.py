@@ -944,6 +944,7 @@ class Leser:
         self.emoji_zuletzt = -10 ** 9            # wann zuletzt Server-Smileys abfotografiert wurden
         self.anhang_zuletzt = -10 ** 9           # wann zuletzt Bilder in Nachrichten abfotografiert wurden
         self.anhang_neu = set()                  # Bild gerade erst entdeckt: erst die Nachricht zeigen, dann hinrollen
+        self.eilig = lambda: False               # True = gerade wird geschrieben oder gesendet: nur lesen, keine Fotos
         self.zuord_versuche = {}                 # Nachrichten-ID -> so oft schon nach ihren Smileys gesehen
         self.bots = set()                        # Namen mit Schild „APP“
         self.foto_fertig = {}                    # Nachricht -> (Zahl ihrer Bilder beim Foto, ganze Karte?)
@@ -1027,11 +1028,12 @@ class Leser:
                                 ohne_farbe.append((el, m["autor"]))
                     erg["nachrichten"] = erg["nachrichten"][-max_n:]
                     botfilter.markieren(erg["nachrichten"])
-                    if ohne_farbe:
-                        self._farben_lesen(h, ohne_farbe)
-                    self._smileys_pruefen(uia, h, erg["nachrichten"])
-                    self._anhaenge_pruefen(uia, h, erg["nachrichten"])
-                    self._gifs_pruefen(uia, h, erg["nachrichten"])
+                    if not self.eilig():                 # 1.3.15: Fotos halten den Browser fest, das Senden müsste warten
+                        if ohne_farbe:
+                            self._farben_lesen(h, ohne_farbe)
+                        self._smileys_pruefen(uia, h, erg["nachrichten"])
+                        self._anhaenge_pruefen(uia, h, erg["nachrichten"])
+                        self._gifs_pruefen(uia, h, erg["nachrichten"])
                     erg["farben"], erg["verlaeufe"] = dict(self.farben), dict(self.verlaeufe)
                     erg["grau"] = {a for a, p in self.farb_proben.items() if len(p) >= GRAU_SICHER and not any(p)
                                    and not self.farben.get(a) and a not in self.bots}

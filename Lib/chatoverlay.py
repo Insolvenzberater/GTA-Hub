@@ -2450,6 +2450,7 @@ class ChatEingabe(_Zeiger, QWidget):
         if overlay is not None:
             overlay.eingabe = self
         self.feld = _EingabeFeld(self, self._taste)
+        self.feld.textChanged.connect(lambda _t: kanal.getippt())      # 1.3.15: solange keine Fotos im Browser
         self.feld.setMaxLength(kanal.MAX_ZEICHEN)
         self.feld.returnPressed.connect(self._enter)
         self.feld.textEdited.connect(lambda _t: self._vorschlaege_neu())
@@ -2610,6 +2611,21 @@ class ChatEingabe(_Zeiger, QWidget):
             threading.Thread(target=winapi.zurueckgeben, args=(self.gta,), daemon=True).start()
 
     RUHE_ZU = 320                                # ms nach Enter: so lange gehört der Prozessor dem Zuklappen
+    PULS = 40                                    # 1.3.15: … außer die Oberfläche ist flott – dann geht es gleich los.
+    PULS_FLOTT = 110                             # Kommt der Puls (nach 40 ms bestellt) bis dahin an, hängt der PC nicht.
+
+    def _puls(self) -> None:
+        self._puls_um = zeit.jetzt()
+
+    def _ruhe_abwarten(self, um: float) -> None:
+        """Im Sende-Thread: auf einem flotten PC nur den Puls abwarten, sonst wie bisher bis zum Ende des Zuklappens."""
+        while zeit.jetzt() - um < self.RUHE_ZU:
+            if um < self._puls_um:
+                if self._puls_um - um <= self.PULS_FLOTT:
+                    return
+                break
+            zeit.schlafen(5)
+        zeit.schlafen(max(0.0, self.RUHE_ZU - (zeit.jetzt() - um)))
 
     def _enter(self) -> None:
         """1.1.104 (Video vom Bruder, 24.12.: 3 s bis zur blassen Nachricht): Sie wird als Allererstes gezeichnet, erst
@@ -2623,14 +2639,16 @@ class ChatEingabe(_Zeiger, QWidget):
             self.overlay.repaint()                   # gleich jetzt zeichnen, nicht erst im nächsten Takt
         antwort = {"id": self.antwort.get("id", ""), "autor": self.antwort.get("autor", "")} if self.antwort else None
         gta = self.gta if self.gta and winapi.existiert(self.gta) else 0
+        self._puls_um = 0.0
         self._zu()
+        QTimer.singleShot(self.PULS, self._puls)
         if t and self.overlay:
             self.overlay.gesendet_um = zeit.jetzt()
         def vorher() -> None:                        # 1.3.5: GTA sofort zurück, auch bei einer Antwort
             if gta:
                 winapi.zurueckgeben(gta)
             emojis.benutzt_merken(t)                 # schreibt eine Datei
-            zeit.schlafen(max(0.0, self.RUHE_ZU - (zeit.jetzt() - um)))
+            self._ruhe_abwarten(um)
         geschickt = bool(t) and kanal.senden(t, gta, antwort, vorher=vorher)
         if gezeigt and not geschickt:
             self.overlay.ausstehend_weg()

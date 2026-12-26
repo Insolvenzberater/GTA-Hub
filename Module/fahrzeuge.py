@@ -25,7 +25,13 @@ WERTE = {"v": ("Top-Speed", True), "r": ("Runde", False), "b": ("0–60 mph", Fa
          "g": ("Kurvengrip", True), "o": ("Ohne HSW", True), "s": ("Sitze", True), "p": ("Preis", True)}
 # GTA nennt es in der Garage anders als in den Spieldateien
 ANDERS = {"monstertruck": "The Liberator"}
+# 1.3.15 (Wunsch 26.12.: kann man es noch kaufen?): Reihenfolge = leicht zu bekommen zuerst
+ZU_HABEN = {"k": "kaufbar", "s": "nur Straße", "u": "Umbau", "f": "freischalten", "d": "gehört dazu", "e": "nur Event",
+            "x": "nicht zu haben"}
+LAEDEN = {"SSASA": "Southern S. A. Super Autos", "L.Motorsport": "Legendary Motorsport", "Warstock": "Warstock Cache & Carry",
+          "P and M": "Pedal and Metal Cycles", "Benny's": "Benny's Original Motor Works", "ArenaWar": "Arena War"}
 _autos = _namen = None
+_stand = ""
 
 
 def schluessel(name: str) -> str:
@@ -35,11 +41,12 @@ def schluessel(name: str) -> str:
 
 
 def alle() -> list:
-    global _autos, _namen
+    global _autos, _namen, _stand
     if _autos is None:
         try:
             with open(DATEI, encoding="utf-8") as f:
-                _autos = json.load(f)["autos"]
+                d = json.load(f)
+            _autos, _stand = d["autos"], d.get("stand", "")
         except (OSError, ValueError, KeyError):
             _autos = []
         for e in _autos:                                 # in der Datei: v = ohne Umbau, hv = mit HSW
@@ -165,6 +172,56 @@ def text(e, wert: str) -> str:
     return t.replace(".", ",") if de else t
 
 
+def _datum(iso: str) -> str:
+    j, m, t = iso.split("-")
+    return f"{t}.{m}.{j}" if sprache.aktiv != "en" else f"{t} {'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split()[int(m) - 1]} {j}"
+
+
+def zu_haben(e) -> str:
+    """Spalte „Zu haben“: „kaufbar“, „Event 06/26“ (= Monat, in dem es das zuletzt gab), „Umbau“ …"""
+    z = (e or {}).get("z")
+    if not z:
+        return "–"
+    if z == "e":
+        return ue("Event {1}", f"{e['zd'][5:7]}/{e['zd'][2:4]}")
+    return ue(ZU_HABEN[z])
+
+
+def zu_haben_text(e) -> str:
+    """Dasselbe als ganzer Satz für den Hinweis am Mauszeiger."""
+    z, wo = (e or {}).get("z"), (e or {}).get("zo", "")
+    if not z:
+        return ""
+    if z == "k":
+        t = ue("Kaufbar bei {1}", LAEDEN.get(wo, wo))
+    elif z == "e":
+        t = ue("Nicht mehr fest im Shop, nur ab und zu bei Aktionen – zuletzt am {1}", _datum(e["zd"]))
+    elif z == "s":
+        t = ue("In keinem Shop: steht nur an bestimmten Orten") if wo else ue("In keinem Shop: fährt nur auf der Straße herum")
+    elif z == "u":
+        werkstatt = {"LSCM Workshop": "LS Car Meet", "MOC Workshop": "MOC", "Arena Workshop": ue("Arena-Werkstatt")}.get(wo, "Benny's")
+        aus = next((x for x in alle() if x["n"] == e.get("zb")), None)
+        t = ue("Umbau aus {1} ({2})", name(aus) if aus else e.get("zb") or "?", werkstatt)
+        if aus and aus.get("z") not in (None, "k"):
+            t += "\n" + name(aus) + ": " + zu_haben_text(aus).split("\n")[0]
+        return t + _stand_text() if "\n" not in t else t
+    elif z == "f":
+        art, _, stufe = wo.rpartition(" ")
+        art, stufe = (art, stufe) if stufe.isdigit() else (wo, "")
+        t = {"Arena Levels": ue("Freischalten: Arena War, Stufe {1}", stufe) if stufe else ue("Freischalten: Arena War"),
+             "Career Progress": ue("Freischalten: Karriere-Fortschritt"), "Lucky Wheel": ue("Nur am Glücksrad im Casino"),
+             "Casino Missions": ue("Freischalten: Casino-Missionen")}.get(art, ue("freischalten"))
+    elif z == "d":
+        t = ue("Gibt es nur zusammen mit einem Unternehmen oder Fahrzeug, zu dem es gehört")
+    else:
+        t = ue("In GTA Online nicht zu bekommen")
+    return t + _stand_text()
+
+
+def _stand_text() -> str:
+    return " " + ue("(Stand {1})", _datum(_stand)) if _stand else ""
+
+
 def meine(ab: dict) -> list:
     """Eingelesene Autos -> [{"e": Eintrag oder None, "name", "orte": [((Garage, Etage, Platz), Text)]}],
     jedes Modell einmal."""
@@ -209,7 +266,8 @@ def passt(suche: str, *texte) -> bool:
 def auto_texte(name: str, e=None) -> list:
     """Alles, wonach man ein Auto suchen kann: gelesener Name, deutscher und englischer Name, Marke."""
     e = e or {}
-    return [name, e.get("n"), e.get("d"), e.get("h"), " ".join(x for x in (e.get("h"), e.get("n")) if x), *e.get("a", [])]
+    return [name, e.get("n"), e.get("d"), e.get("h"), " ".join(x for x in (e.get("h"), e.get("n")) if x), *e.get("a", []),
+            zu_haben(e) if e.get("z") else ""]
 
 
 def zeilen(ab: dict, nur_meine: bool, k=None, suche: str = "") -> list:
@@ -242,6 +300,12 @@ def sortiert(z: list, wert: str, umgekehrt: bool = False) -> list:
     nach = lambda x: x["name"].lower()
     if wert == "n":
         return sorted(z, key=nach, reverse=umgekehrt)
+    if wert == "z":                                      # leicht zu bekommen zuerst, Event: zuletzt dagewesene zuerst
+        rang = {k: i for i, k in enumerate(ZU_HABEN)}
+        mit = sorted((x for x in z if (x["e"] or {}).get("z")), key=nach)
+        mit.sort(key=lambda x: x["e"].get("zd", ""), reverse=not umgekehrt)
+        mit.sort(key=lambda x: rang[x["e"]["z"]], reverse=umgekehrt)
+        return mit + sorted((x for x in z if not (x["e"] or {}).get("z")), key=nach)
     mit = sorted((x for x in z if x["e"] and x["e"].get(wert) is not None), key=nach)
     mit.sort(key=lambda x: x["e"][wert], reverse=WERTE[wert][1] != umgekehrt)
     return mit + sorted((x for x in z if x not in mit), key=nach)

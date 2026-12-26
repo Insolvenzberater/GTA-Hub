@@ -1293,6 +1293,22 @@ class TippFilter(QObject):
         return False
 
 
+class ChatTonKnopf(Knopf):
+    """1.3.15 (Wunsch 26.12.): Chat-Töne an/aus neben dem GTA-Knopf – Sprechblase, stumm mit Strich hindurch."""
+    stumm = False
+
+    def paintEvent(self, e) -> None:
+        super().paintEvent(e)
+        if self.stumm:
+            p = QPainter(self)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            m, d = QRectF(self.rect()).center(), 7.5
+            for farbe, breite in ((F.ROT_BG, 4.2), (F.ROT, 1.6)):       # erst eine Lücke, dann der Strich
+                p.setPen(QPen(QColor("#" + farbe), breite, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+                p.drawLine(QPointF(m.x() - d, m.y() - d), QPointF(m.x() + d, m.y() + d))
+            p.end()
+
+
 class WertBalken(QStyledItemDelegate):
     """Autos → Klassen: hinter dem sortierten Wert ein dezenter Balken, je länger, desto besser."""
     ROLLE = int(Qt.ItemDataRole.UserRole) + 7
@@ -1417,12 +1433,15 @@ class HubFenster(QWidget):
                              ausrichtung="mitte", mitte=True)
         self.gta_min.setToolTip(ue("GTA minimieren"))
         self.gta_min.geklickt.connect(self.hub.gta_minimieren_klick)
-        self.gta_zu = Knopf(self, kx, gy + 30 + kh + 6, kw, kh, ue("⏻  Schließen"), groesse=9, gewicht=700,
+        self.gta_zu = Knopf(self, kx, gy + 30 + kh + 6, kw - 32, kh, ue("Schließen"), groesse=8.5, gewicht=700,
                             fg=F.AUS, bg=F.BG2, ausrichtung="mitte", mitte=True)
         self.gta_zu.geklickt.connect(self.hub.gta_schliessen_klick)
-        self.gta_ton = Knopf(self, kx + kw + 6, gy + 30 + kh + 6, 32, kh, "🔊", groesse=10, fg=F.GEDIMMT, bg=F.BG2,
+        self.gta_ton = Knopf(self, kx + kw - 26, gy + 30 + kh + 6, 29, kh, "🔊", groesse=10, fg=F.GEDIMMT, bg=F.BG2,
                              ausrichtung="mitte", mitte=True)
         self.gta_ton.geklickt.connect(self.hub.gta_ton_klick)
+        self.chat_ton = ChatTonKnopf(self, kx + kw + 9, gy + 30 + kh + 6, 29, kh, "💬", groesse=10, fg=F.GEDIMMT, bg=F.BG2,
+                                     ausrichtung="mitte", mitte=True)
+        self.chat_ton.geklickt.connect(self.hub.chat_ton_klick)
         hw = (136 - 6) // 2
         yv = gy + 30 + 2 * (kh + 6)
         self.gta_voll = Knopf(self, kx, yv, hw, kh, ue("Vollbild"), groesse=9, gewicht=700, fg=F.AUS, bg=F.BG2,
@@ -2253,11 +2272,12 @@ class HubFenster(QWidget):
                         ue("Voll getunt gemessen von Broughy1322 und metoxys · ≈ geschätzt")), groesse=8, fg=F.LEISE, ausrichtung="rechts")
         self.au_klassen = Liste(s, IX - s.OX, ly, kw, lh, ["", ""], [kw - je(44, 56), je(32, 40)])
         self.au_klassen.setHeaderHidden(True)
-        self.au_spalten = je(["n", "v", "r", "b", "p"], ["n", "v", "r", "b", "w", "g", "o", "s", "p", "ort"])
+        self.au_spalten = je(["n", "v", "p", "z"], ["n", "v", "r", "b", "w", "g", "o", "s", "p", "z", "ort"])
         rest = tw - 16
-        breiten = dict(v=je(100, 122), r=je(62, 78), b=je(74, 84), w=80, g=88, o=90, s=54, p=je(94, 104))
+        breiten = dict(v=je(100, 122), r=je(62, 78), b=je(74, 84), w=je(80, 72, 80), g=je(88, 78, 88), o=je(90, 82, 90), s=je(54, 46, 54), p=je(94, 100, 104),
+                       z=je(92, 98, 112))
         frei = rest - sum(breiten.get(k, 0) for k in self.au_spalten)
-        breiten["n"] = frei if GROESSE == "klein" else int(frei * 0.5)
+        breiten["n"] = frei if GROESSE == "klein" else int(frei * je(0.5, 0.64, 0.5))
         breiten["ort"] = frei - breiten["n"]
         self.au_tabelle = Liste(s, tx - s.OX, ly, tw, lh, [""] * len(self.au_spalten), [breiten[k] for k in self.au_spalten])
         self.au_tabelle.setItemDelegate(WertBalken(self.au_tabelle))
@@ -2392,6 +2412,7 @@ class HubFenster(QWidget):
         rolle, wert = Qt.ItemDataRole.UserRole, WertBalken.ROLLE
         rechts = int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         grau, gruen, hell = (QBrush(QColor("#" + c)) for c in (F.GEDIMMT, F.GRUEN, F.TEXT))
+        status = {"k": gruen, "e": QBrush(QColor("#" + F.GELB)), "x": QBrush(QColor("#" + F.LEISE))}
         if neu:
             zahl = fahrzeuge.zaehlen(ab, self.au_nur_meine, self.au_gesucht)
             if self.au_klasse not in [k for k, _ in zahl]:
@@ -2410,7 +2431,7 @@ class HubFenster(QWidget):
         self.au_klassen_stand = stand[:5] + (self.au_klasse,) + stand[6:]
         gewaehlt = self.au_tabelle.currentItem()
         gewaehlt = gewaehlt.text(0) if gewaehlt and gewaehlt.isSelected() else None
-        koepfe = {"n": ue("Auto"), "ort": ue("Steht in"), **{k: ue(v[0]) for k, v in fahrzeuge.WERTE.items()}}
+        koepfe = {"n": ue("Auto"), "ort": ue("Steht in"), "z": ue("Zu haben"), **{k: ue(v[0]) for k, v in fahrzeuge.WERTE.items()}}
         self.au_tabelle.setHeaderLabels([koepfe[k] + ("" if k != self.au_sort else "  ▲" if self.au_sort_um else "  ▼")
                                          for k in self.au_spalten])
         zeilen = fahrzeuge.sortiert(fahrzeuge.zeilen(ab, self.au_nur_meine, self.au_klasse, self.au_gesucht), self.au_sort, self.au_sort_um)
@@ -2423,16 +2444,22 @@ class HubFenster(QWidget):
         for z in zeilen:
             e, orte = z["e"], z["orte"]
             it = QTreeWidgetItem([{"n": z["name"] + (f"  ×{len(orte)}" if len(orte) > 1 else ""),
-                                   "ort": orte[0][1] if orte else ""}.get(
-                                       k) if k in ("n", "ort") else fahrzeuge.text(e, k) for k in self.au_spalten])
+                                   "ort": orte[0][1] if orte else "", "z": fahrzeuge.zu_haben(e)}.get(
+                                       k) if k in ("n", "ort", "z") else fahrzeuge.text(e, k) for k in self.au_spalten])
             it.setData(0, rolle, orte[0][0] if orte else None)
             tipp = "\n".join([" · ".join(x for x in ((e or {}).get("h"), fahrzeuge.klasse(e["k"] if e else "")) if x)]
+                             + ([" · ".join(f"{ue(fahrzeuge.WERTE[k][0])} {fahrzeuge.text(e, k)}" for k in "rb")]
+                                if e and "r" not in self.au_spalten else [])       # kleines Fenster: ohne eigene Spalte
+                             + [x for x in (fahrzeuge.zu_haben_text(e),) if x]
                              + ([ue("{1} mit HSW-Umbau, {2} ohne", fahrzeuge.text(e, "v").replace(" HSW", ""), fahrzeuge.text(e, "o"))]
                                 if fahrzeuge.hsw(e) else [])
                              + ([ue("≈ hat noch niemand gemessen: geschätzt aus den Fahrwerten im Spiel")] if e and e.get("~") else [])
                              + [o[1] for o in orte])
             for i, k in enumerate(self.au_spalten):
                 it.setToolTip(i, tipp)
+                if k == "z":
+                    it.setForeground(i, status.get((e or {}).get("z"), grau))
+                    continue
                 it.setForeground(i, (hell if self.au_nur_meine else gruen if orte else hell) if k == "n" else
                                  hell if k == self.au_sort and it.text(i) != "–" else grau)
                 if k == self.au_sort and e and k in e and k in fahrzeuge.WERTE and k not in WertBalken.OHNE:
@@ -4560,6 +4587,11 @@ class HubFenster(QWidget):
         self.gta_ton.setToolTip(ue("GTA ist stumm (nur GTA, im Windows-Lautstärkemixer) – klicken: Ton wieder an")
                                 if stumm else ue("GTA stumm schalten – nur GTA, im Windows-Lautstärkemixer "
                                                  "(im Hintergrund ist GTA ohnehin stumm)"))
+        self.chat_ton.stumm = still = not kanal.ton_an()
+        self.chat_ton.farbe(F.ROT if still else F.GEDIMMT, F.ROT_BG if still else F.BTN_NORM)
+        self.chat_ton.setToolTip(ue("Chat ist stumm (nur die Töne, Nachrichten kommen weiter) – klicken: Töne wieder an")
+                                 if still else ue("Chat stumm schalten – nur die Chat-Töne, GTA bleibt laut"))
+        self.chat_ton.update()
         voll, fen = self.hub.gta_modus_moeglich()
         # 1.1.19: der aktuelle Modus ist „gewählt“ (grün), der andere ein normaler Knopf zum Wechseln
         for k, wechselbar, aktuell in ((self.gta_voll, voll, fen and not voll), (self.gta_fen, fen, voll and not fen)):
@@ -6603,6 +6635,17 @@ class Hub(QObject):
     def gta_ton_klick(self) -> None:
         stumm = gtaton.umschalten()
         self.info(ue("🔇 GTA stumm") if stumm else ue("🔊 GTA-Ton wieder an"), 1500)
+        self.fenster.aktualisieren()
+
+    def chat_ton_klick(self) -> None:
+        """Derselbe Schalter wie „Töne“ auf der Seite Overlay, nur schneller zu erreichen."""
+        an = not kanal.ton_an()
+        kanal.ton_setzen(an)
+        protokoll("Chat-Töne: " + ("an" if an else "stumm"))
+        if an:
+            from Lib import klang
+            klang.chat_neu()
+        self.info(ue("🔊 Chat-Töne wieder an") if an else ue("🔇 Chat stumm"), 1500)
         self.fenster.aktualisieren()
 
     def gta_schliessen_klick(self) -> None:

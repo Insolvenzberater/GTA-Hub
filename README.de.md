@@ -97,7 +97,8 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
   Arenawerkstatt, Villen …). Vorher muss nichts angelegt werden.
 - **Reiter „Meine Autos“:** dieselben Autos nach Supersportwagen, Sportwagen, Motorrädern … sortiert, mit Höchstgeschwindigkeit,
   Rundenzeit, Beschleunigung, Bremsweg, Kurvengrip und Preis. Ein Klick auf die Spalte bringt das Beste nach oben,
-  „Alle Fahrzeuge“ zeigt auch die, die du noch nicht hast.
+  „Alle Fahrzeuge“ zeigt auch die, die du noch nicht hast. „Zu haben“ sagt, ob man ein Auto noch kaufen kann oder ob es
+  nur bei Events, auf der Straße, als Umbau oder gar nicht zu bekommen ist.
 - **Suchfeld:** findet in allen Reitern nach Auto, Marke oder Garage.
 
 <p align="center"><img src="docs/de-klassen.png" width="760" alt="Autos nach Klassen mit Höchstgeschwindigkeit"></p>
@@ -147,6 +148,7 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 | **Makros** | F1 Snacks, F2 Panzerung, F3 Auto einlagern, F5/F6 Sparrow, M3 (mittlere Maustaste) oder am Controller die Home-Taste (Xbox-Taste) = GTA Instant Stop. Nur aktiv, wenn GTA läuft. |
 | **Vollbild / Fenster** | Ein Klick schaltet GTA zwischen randlosem Vollbild und Fenster 1024 × 768 um (über GTAs eigenes Menü). |
 | **GTA stumm / minimieren** | Knöpfe in der Seitenleiste – stumm nur für GTA, im Windows-Lautstärkemixer. |
+| **Chat stumm** | Knopf mit der Sprechblase daneben – nur die Chat-Töne, Nachrichten kommen weiter. |
 | **Einstellungen** | Oben die drei Kacheln für **GTA**: Hotkeys, Maus/Kamera/Ton und Grafik. Darunter der Hub mit Updates, Fenstergröße, Farbe und Cloud-Sicherung. Die Erweiterungen (FanControl, SignalRGB) sind ein kleiner Knopf ganz unten. Das Hub-Fenster hat eine eigene Titelleiste (ziehen, Doppelklick = maximieren) und lässt sich frei am Rand ziehen oder auf 860 × 620, 1600 × 900 bzw. 1920 × 1080 stellen. |
 | **Updates** | Der Hub sucht beim Start, jede Stunde und beim Wechsel in den Hub (höchstens alle 10 Minuten) nach einer neuen Version und lädt sie still im Hintergrund. Dann steht links statt der Versionsnummer ein goldener Knopf „Update“: ein Klick, Ladebalken, kurzer Neustart. „Was ist neu?“ darunter zeigt immer die Änderungen. Von selbst installiert der Hub nichts: nur auf Klick oder mit Umschalt+F12. Läuft gerade ein Skript, geht das erst danach. Geht etwas schief, bleibt deine alte Version. |
 

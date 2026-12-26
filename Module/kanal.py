@@ -31,7 +31,11 @@ from Lib.sprache import ue
 from Module import crew, webkanal
 
 TAKT = 2000                 # so oft liest der Hub das Discord-Fenster
-NACH_SENDEN = 700           # nach dem Senden: so lange bis zum nächsten Lesen (Discord zeigt die Nachricht)
+NACH_SENDEN = 700           # nach dem Senden über die Discord-App: so lange bis zum nächsten Lesen
+# 1.3.15 (26.12. gemessen: fest im Kanal nach 0,3–0,6 s, manchmal über 0,8 s – und dann kam das nächste Lesen erst 2 s später)
+EIL_TAKT = 100              # nach dem Abschicken im Browser: so oft nachsehen, bis die Nachricht im Kanal steht
+EIL_MAX = 6000              # … höchstens so lange
+SCHREIBT_MS = 4000          # zuletzt im Chatfeld getippt -> so lange keine Fotos von Smileys und Bildern
 NACH_AKTIV = 150            # Discord vorne -> so lange bis zum Klick ins Eingabefeld
 FOKUS_MAX = 1000            # so lange darf es dauern, bis Discord wirklich vorne ist
 NACH_KLICK = 80             # Klick ins Eingabefeld -> tippen
@@ -72,9 +76,13 @@ pause_wenn = lambda: False   # vom Hub gesetzt: solange ein Skript Tasten schick
 
 _lock = threading.Lock()
 _wecken = threading.Event()
+_eil_bis = 0.0               # bis dahin wird im EIL_TAKT gelesen
+_eil_nach = 0                # neueste Nachricht beim Abschicken
+_getippt_um = -1e9
 _laeuft = False
 _eingabe = None              # (x, y) Mitte des Platzhalters im Discord-Bild beim letzten Lesen
 _leser = webkanal.Leser()    # Bedienungshilfen: Dokument, Nachrichtenliste, Eingabefeld (gemerkt)
+_leser.eilig = lambda: _eilig()
 _leser_lock = threading.RLock()
 _unten_log = 0.0             # „nicht ganz unten“ höchstens einmal pro Minute ins Protokoll
 _leiste_log = False          # Feld-Umgebung nur einmal pro Lauf ins Protokoll
@@ -405,7 +413,7 @@ def _schleife() -> None:
     except Exception as e:
         protokoll(f"Kanal-Spiegel: Fehler beim Aufräumen {e!r}")
     while True:
-        _wecken.wait(TAKT / 1000)
+        _wecken.wait((EIL_TAKT if zeit.jetzt() < _eil_bis else TAKT) / 1000)
         _wecken.clear()
         if not an() or sendet:
             continue
@@ -433,6 +441,33 @@ ERSETZT_MS = 30000           # vorläufige Kennung -> echte: liegen höchstens s
 
 def _inhalt(n: dict) -> tuple:
     return (n.get("autor", ""), tuple(n.get("text") or ()), n.get("antwort", ""))
+
+
+def getippt() -> None:
+    """Vom Chatfeld bei jeder Änderung: gleich wird gesendet, bis dahin keine Fotos anfangen."""
+    global _getippt_um
+    _getippt_um = zeit.jetzt()
+
+
+def _eilig() -> bool:
+    jetzt = zeit.jetzt()
+    return sendet or jetzt < _eil_bis or jetzt - _getippt_um < SCHREIBT_MS
+
+
+def _eile_an() -> None:
+    """Gerade abgeschickt: im EIL_TAKT nachsehen, bis sie im Kanal steht."""
+    global _eil_bis, _eil_nach
+    _eil_nach = max((_nr(n) for n in daten["nachrichten"]), default=0)
+    _eil_bis = zeit.jetzt() + EIL_MAX
+    _wecken.set()
+
+
+def _eile_pruefen(nachrichten: list) -> None:
+    """Eigene neue Nachricht fest im Kanal (vorläufige sind hier schon aussortiert) -> wieder normaler Takt."""
+    global _eil_bis
+    if _eil_bis and any(_nr(n) > _eil_nach and von_mir(n) for n in nachrichten):
+        _eil_bis = 0.0
+        _wecken.set()                                # einmal gleich nochmal, jetzt mit Fotos (Smileys, Bilder)
 
 
 def _ersetzt(archiv: dict, gelesen: list) -> list:
@@ -505,6 +540,7 @@ def _ziel_daten(d: dict) -> None:
         ich = d.get("ich") or ich
     _setzen_daten(kanal=d["kanal"], nachrichten=d["nachrichten"][-NACHRICHTEN_MAX:], hinweis="", art="info",
                   anmelden=False, gelesen=zeit.jetzt())
+    _eile_pruefen(d["nachrichten"])
     if crew.wartet_auf_platz:
         global _lobby
         t = _texte()
@@ -2218,7 +2254,7 @@ def _smileys_pruefen_los() -> None:
 
 def _senden(text: str, zurueck: int, antwort: dict | None = None, vorher=None) -> None:
     global sendet, _gesperrt
-    _gesperrt = False
+    _gesperrt = eil = False
     _probe_beenden()
     if vorher:
         try:
@@ -2234,7 +2270,7 @@ def _senden(text: str, zurueck: int, antwort: dict | None = None, vorher=None) -
             # Wunsch 18.12.: ohne Fokus – Overlay bleibt stehen, GTA vorne. 1.3.5: auch als Antwort. Vorher kam der Browser
             # dafür kurz nach vorne: Musik weg, Maus und Tastatur gesperrt, ein gehaltenes W war weg (Bericht 25.12.)
             with _browser_hinten(h):
-                _senden_hintergrund(h, text, antwort)
+                eil = bool(_senden_hintergrund(h, text, antwort))
             return
         h = crew.discord_fenster()
         if not h:
@@ -2258,17 +2294,22 @@ def _senden(text: str, zurueck: int, antwort: dict | None = None, vorher=None) -
         sendet = False
         if zurueck and winapi.existiert(zurueck) and winapi.vordergrund() != zurueck:
             winapi.aktivieren(zurueck)
-        zeit.schlafen(NACH_SENDEN)
-        _wecken.set()
+        if eil:
+            _eile_an()
+        else:
+            zeit.schlafen(NACH_SENDEN)
+            _wecken.set()
 
 
-def _senden_hintergrund(h, text: str, antwort: dict | None = None) -> None:
+def _senden_hintergrund(h, text: str, antwort: dict | None = None) -> bool:
     """Nachricht im unsichtbaren Browser schicken, ohne ihn nach vorne zu holen: Feld per Nachricht anklicken,
     Zeichen als Nachrichten tippen, prüfen, Enter, prüfen. GTA behält den Fokus, das Overlay bleibt einfach stehen.
     Bricht es nach „Antworten“ ab, wird die Antwort verworfen (Esc) – sonst ginge die nächste Nachricht als Antwort raus."""
     r = winapi.kind_fenster(h, "Chrome_RenderWidgetHostHWND") or h
-    if not _senden_hinten_los(h, r, text, antwort) and antwort:
+    ok = _senden_hinten_los(h, r, text, antwort)
+    if not ok and antwort:
         winapi.taste_senden(r, 0x1B)
+    return ok
 
 
 def _senden_hinten_los(h, r, text: str, antwort: dict | None) -> bool:

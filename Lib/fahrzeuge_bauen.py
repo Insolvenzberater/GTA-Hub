@@ -119,6 +119,30 @@ KLASSEN = ("Supers", "Sports", "Sports Classics", "Muscle", "Motorcycles", "Off-
 KEIN_AUTO = {"Thruster"}                          # fliegt nur
 
 
+def zu_haben(r: list) -> dict:
+    """1.3.15 (Wunsch 26.12.): Wie kommt man an das Auto? Spalten Source, Where/Last Available und Notes -> "z":
+    k = Shop, d = gehört zu etwas dazu, u = Umbau (zb: woraus), f = freischalten, s = nur auf der Straße,
+    e = nicht mehr dauerhaft im Shop (zd: zuletzt), x = gar nicht. zo = wo genau."""
+    quelle, wo, notiz = r[9].strip(), r[11].strip(), r[21]
+    try:
+        return {"z": "e", "zd": time.strftime("%Y-%m-%d", time.strptime(wo, "%d %B %Y"))}
+    except ValueError:
+        pass
+    if wo in ("-", ""):
+        return {"z": "x"}
+    if wo in ("Traffic Spawn", "Special Spawn"):
+        return {"z": "s", **({"zo": wo} if wo[0] == "S" else {})}
+    if quelle == "Upgrade":
+        m = re.search(r"upgrading (?:the )?(.+?) in |LSCM to the (.+?)\.(?: |$)", notiz)
+        return {"z": "u", "zo": wo, **({"zb": m.group(1) or m.group(2)} if m else {})}
+    if quelle in ("Unlock", "Casino"):
+        m = re.search(r"Tier (\d+)", notiz)
+        return {"z": "f", "zo": wo + (f" {m.group(1)}" if m else "")}
+    if quelle in ("Property", "MOC"):
+        return {"z": "d"}
+    return {"z": "k", "zo": quelle}
+
+
 def bauen(ordner: str = "") -> dict:
     zeilen = {n: list(csv.reader(io.StringIO(holen(n, ordner)))) for n in QUELLEN if n.endswith(".csv")}
     spiel = {x["Name"].lower(): x for x in json.loads(holen("spiel.json", ordner))}
@@ -172,6 +196,7 @@ def bauen(ordner: str = "") -> dict:
                 e[k] = int(w) if k in "sp" else round(w, 1 if k in ("v", "hv", "w") else 2 if k in "bg" else 3)
         if r[4]:
             e["h"] = r[4]
+        e.update(zu_haben(r))
         erg.append(e)
     ergaenzen(erg, antrieb, fahr)
     return {"stand": time.strftime("%Y-%m-%d"), "autos": erg}
