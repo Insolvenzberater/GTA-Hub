@@ -1266,7 +1266,7 @@ class Leser:
                 continue
             r = e.CachedBoundingRectangle
             b_, h_ = r.right - r.left, r.bottom - r.top
-            if b_ >= 48 and h_ >= 48:
+            if max(b_, h_) >= 48 and min(b_, h_) >= emojis.ANHANG_MIN:   # 1.4.0: auch flache Streifen (279×40)
                 kand.append((r.left, r.top, b_, h_))
         # Wunsch 20.12.: alle Bilder der Nachricht (Discords Raster), nicht nur das größte. Verschachtelte
         # (Bild im Bild-Rahmen) zählen einmal – das größere bleibt.
@@ -1363,7 +1363,9 @@ class Leser:
         for n in reversed(offen):                        # neueste zuerst
             el = self.liste.FindFirst(4, uia.CreatePropertyCondition(AUTO_ID, f"chat-messages-{n.get('kanal_id', '')}-{n['id']}"))
             felder = self._felder(uia, el, n) if el else []
-            if not felder:
+            if not felder:                               # 1.4.0: zählt mit – sonst sucht er still ohne Ende
+                if el and emojis.anhang_fehlversuch(n["id"]) in (6, emojis.ANHANG_VERSUCHE):
+                    protokoll("Bilder: Discord zeigt bei einer Nachricht ein Bild an, der Hub findet es dort aber nicht")
                 continue
             if all(self._ganz_da(f, lr) for f in felder) and not gerollt:
                 if aufnahme is None:

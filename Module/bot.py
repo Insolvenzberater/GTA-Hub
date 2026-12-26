@@ -18,7 +18,7 @@ import time
 
 import cv2
 
-from Lib import bild, eingabe, ini, ocr, pfade, winapi, zeit
+from Lib import bild, eingabe, ini, ocr, pfade, steamfest, winapi, zeit
 from Lib.protokoll import protokoll
 from Lib.sprache import ue
 from Module import crew, gtafenster
@@ -87,6 +87,7 @@ def stoppen(merken: bool = True) -> None:
     global an, zustand
     an = False
     zustand = ""
+    steamfest.loslassen("bot")
     if merken:
         ini.schreiben(INI, "Bot", "An", "0")
     protokoll("Bot: aus")
@@ -303,7 +304,30 @@ def _bereit(g, zeile) -> None:
     protokoll("Bot: Lobby – „Bereit zum Spielen“ ließ sich nicht wählen (Bild in Daten\\bot-lobby.png)")
 
 
+def _im_hintergrund() -> bool:
+    from Module import cashflow
+    return cashflow.modus == "controller"
+
+
+def _anti_afk_hinten() -> bool:
+    """Hintergrundmodus: im freien Spiel mit dem virtuellen Controller vor und zurück, GTA bleibt, wo es ist."""
+    from Module import cashflow
+    if cashflow.aktiv():                            # bewegt sich schon selbst
+        _merken(ue("Anti-AFK (Hintergrund)"))
+        return True
+    if not cashflow.pad_verbinden():
+        return False
+    steamfest.festhalten("bot")
+    for y in (32767, -32768):
+        cashflow.pad.stick(0, y, 450)
+    cashflow.pad.reset()
+    _merken(ue("Anti-AFK (Hintergrund)"), "afk")
+    return True
+
+
 def _anti_afk(g, menue: bool) -> None:
+    if not menue and not winapi.ist_aktiv(g) and _im_hintergrund() and _anti_afk_hinten():
+        return
     if not _vorne(g):
         return
     if menue:                                       # Menü/Lobby: nur die Maus wackeln – verstellt nichts
@@ -332,7 +356,10 @@ def _lauf() -> None:
                 zeit.schlafen(2000)
                 continue
             if winapi.minimiert(g):
-                eingabe.win_activate(g)
+                if _im_hintergrund():                  # nur sichtbar machen, nicht nach vorne holen
+                    winapi.ganz_hinten(g)
+                else:
+                    eingabe.win_activate(g)
                 zeit.schlafen(1500)
             r = _lesen(g)
             if r is None:

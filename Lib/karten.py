@@ -1187,6 +1187,32 @@ class Kachel(Karte):
                        int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), text)
 
 
+class Plakette(QWidget):
+    """1.4.0: kleines Schild neben einer Überschrift („Braucht GTA+“ golden, „Ohne GTA+“ türkis)."""
+
+    def __init__(self, eltern, x, y, w, h, text: str, gold: bool = False):
+        super().__init__(eltern)
+        self.setGeometry(int(x), int(y), int(w), int(h))
+        self.text, self.gold = text, gold
+
+    def paintEvent(self, e) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        r = QRectF(self.rect()).adjusted(0.75, 0.75, -0.75, -0.75)
+        f = QColor("#F2C565") if self.gold else qf(F.TUERKIS)
+        fl = QColor(f)
+        fl.setAlpha(26)
+        ra = QColor(f)
+        ra.setAlpha(150)
+        p.setPen(QPen(ra, 1.1))
+        p.setBrush(fl)
+        p.drawRoundedRect(r, r.height() / 2, r.height() / 2)
+        p.setFont(schrift(8.5, 700))
+        p.setPen(f)
+        p.drawText(QRectF(self.rect()), int(Qt.AlignmentFlag.AlignCenter), self.text)
+        p.end()
+
+
 class Schalter(QWidget):
     """An/Aus-Schalter (Pille mit Knopf), Klick schaltet um und sendet umgeschaltet(bool)."""
     umgeschaltet = Signal(bool)

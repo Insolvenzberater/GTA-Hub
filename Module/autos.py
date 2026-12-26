@@ -23,7 +23,7 @@ import os
 import re
 import threading
 
-from Lib import bild, dateien, eingabe, ini, ocr, pfade, timings, winapi, zeit
+from Lib import bild, dateien, eingabe, ini, ocr, pfade, timings, steamfest, winapi, zeit
 from Lib.protokoll import protokoll
 from Lib.sprache import ue
 from Module import fahrzeuge
@@ -388,8 +388,15 @@ def ist_untermenue(m) -> bool:
 # ------------------------------------------------------------------------------
 # Tasten und Warten
 # ------------------------------------------------------------------------------
+# Hintergrundmodus (1.4.0): dieselben Menüs mit dem virtuellen Controller, GTA bleibt hinten (Lib\\steamfest.py)
+PADTASTE = {"Up": "Up", "Down": "Down", "Left": "Left", "Right": "Right", "Enter": "A", "BackSpace": "B", "m": "Back"}
+PAD_HALTEN = 60                  # ms, wie Cashflow: kürzere Tipper verschluckt Steam
+PAD_MENUE = 700                  # ms: Interaktionsmenü = Ansicht-Taste gedrückt halten
+_pad = None                      # gesetzt = dieser Ablauf läuft im Hintergrund
+
+
 def _weiter() -> bool:
-    return not abbruch and winapi.gta_aktiv()
+    return not abbruch and (_pad is not None or winapi.gta_aktiv())
 
 
 def _folge(id_: str) -> bool:
@@ -398,6 +405,11 @@ def _folge(id_: str) -> bool:
             if not _weiter():
                 return False
             if not name:
+                zeit.schlafen(pause)
+                continue
+            if _pad is not None:
+                p = PADTASTE[name if len(name) > 1 else name.lower()]
+                _pad.tap(p, PAD_MENUE if p == "Back" else max(PAD_HALTEN, halten))
                 zeit.schlafen(pause)
                 continue
             k = KEY[name]
@@ -742,6 +754,32 @@ def anfordern(garage_nr: int, etage_nr: int, auto_nr: int) -> None:
     threading.Thread(target=_ablauf, args=(lambda g: _anfordern(g, garage_nr, etage_nr, auto_nr),), daemon=True).start()
 
 
+def _hinten_ablauf(g, arbeit) -> bool:
+    """Hintergrundmodus: nichts gesperrt, GTA kommt nicht nach vorne. False = kein Controller -> wie sonst."""
+    global _pad
+    from Module import cashflow
+    if cashflow.modus != "controller" or winapi.ist_aktiv(g) or not cashflow.pad_verbinden():
+        return False
+    klein = winapi.minimiert(g)
+    try:
+        steamfest.festhalten("autos")
+        if klein:                                # minimiert gibt es kein Bild zum Lesen
+            winapi.ganz_hinten(g)
+            zeit.schlafen(900)
+        _pad = cashflow.pad
+        arbeit(g)
+    finally:
+        _pad = None
+        try:
+            cashflow.pad.reset()
+        except Exception:
+            pass
+        steamfest.loslassen("autos")
+        if klein and not winapi.ist_aktiv(g):
+            winapi.gta_wegpacken()
+    return True
+
+
 def _ablauf(arbeit) -> None:
     """Gemeinsamer Rahmen: GTA vorne, Eingaben gesperrt (Esc 1 s = Abbruch), danach alles frei."""
     global laeuft, fortschritt
@@ -753,6 +791,8 @@ def _ablauf(arbeit) -> None:
             _setzen(ue("GTA läuft nicht"), "fehler")
             return
         threading.Thread(target=ocr.starten, daemon=True).start()
+        if _hinten_ablauf(g, arbeit):
+            return
         tasten.kuerzel.sperren("autos", abbrechen)
         gesperrt = True
         if not _gta_holen(g):

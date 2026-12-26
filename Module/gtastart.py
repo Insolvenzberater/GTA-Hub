@@ -15,7 +15,7 @@ Modus“ landet man in einer öffentlichen Sitzung und es dauert länger (gemess
 Gemessen (25.12., 1024×768): Start -> Fenster 42 s, -> Hauptmenü 78–80 s (das Intro lässt sich nicht abkürzen),
 Story 20 s, Menü 5 s, Online 28 s. Schließen, bis Steam GTA freigibt: 3 s.
 
-Controller-Modus: Eingaben über den virtuellen Controller, GTA kommt gar nicht nach vorne (Enter = A, Esc = Start,
+Hintergrundmodus: Eingaben über den virtuellen Controller, GTA kommt gar nicht nach vorne (Enter = A, Esc = Start,
 E = RB, Pfeile = Steuerkreuz).
 """
 import os
@@ -26,7 +26,7 @@ import winreg
 
 import psutil
 
-from Lib import bild, eingabe, gta, gtabild, pfade, signale, winapi, zeit
+from Lib import bild, eingabe, gta, gtabild, pfade, signale, steamfest, winapi, zeit
 from Lib.protokoll import protokoll
 from Lib.sprache import ue
 
@@ -45,7 +45,7 @@ schritt = ""
 fehler = ""
 ende = 0.0
 gesichert = False
-pad = None                       # vigem.Pad = Controller-Modus, None = Tastatur
+pad = None                       # vigem.Pad = Hintergrundmodus, None = Tastatur
 vorher_fenster = 0               # dein zuletzt aktives Fenster (Fokus zurück)
 fenster_seit = 0.0
 nutzer_drin = False
@@ -239,6 +239,9 @@ def _hochfahren(launcher: int) -> None:
         gtafenster.vom_start(_gta_hwnd())
     if hinten or pad:
         fokus_wache()                                  # GTA gleich wieder nach hinten
+    if pad:                                            # Hintergrundmodus: erst jetzt, vorher ginge Steam dafür auf
+        steamfest.loslassen("cashflow")                # beim Spielstart wählt Steam neu -> Befehl nochmal schicken
+        steamfest.festhalten("cashflow")
 
     # --- 3. Hauptmenü oder "Überspringen" (Werbung für GTA+) ---
     stufe("Warte auf Hauptmenü", 3)

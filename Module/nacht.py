@@ -1,4 +1,4 @@
-"""Nachtmodus für Cashflow und Arena-Grind (Häkchen auf der jeweiligen Seite, je Skript eigen).
+"""Nachtmodus für AFK, Cashflow und Arena-Grind (Häkchen auf der jeweiligen Seite, je Skript eigen).
 
   luefter – FanControl mit deinem leisen Profil starten; beim Stoppen wieder zu (war es schon offen: Profil von vorher)
   licht   – Wallpaper Engine zu und SignalRGB starten (dein Effekt dort ist schwarz); beim Stoppen SignalRGB wieder zu
@@ -25,7 +25,7 @@ _lock = threading.Lock()
 _halter = {}                     # laufende Skripte -> was sie beim Start angehakt hatten
 TEST_MS = {"luefter": 20000, "licht": 25000}   # SignalRGB braucht zum Starten etwa 15 s
 test = ""                        # läuft gerade ein Test? ("luefter"/"licht")
-SKRIPTE = {"cashflow": "Cashflow", "arena": "Arena"}        # Präfix in hub.ini [Nacht]
+SKRIPTE = {"cashflow": "Cashflow", "arena": "Arena", "afk": "Afk"}        # Präfix in hub.ini [Nacht]
 
 
 def _schluessel(wer: str, was: str) -> str:

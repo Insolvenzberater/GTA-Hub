@@ -382,6 +382,12 @@ def ohne_fokus_zeigen(hwnd) -> None:
     user32.ShowWindow(hwnd, 4)                          # SW_SHOWNOACTIVATE
 
 
+def ganz_hinten(hwnd) -> None:
+    """Ohne Fokus hinter alle anderen Fenster (aus dem Minimieren geholt) – so liefert GTA ein Bild, ohne zu stören."""
+    user32.ShowWindowAsync(HWND(int(hwnd)), 4)
+    user32.SetWindowPos(HWND(int(hwnd)), HWND(1), 0, 0, 0, 0, 0x4013)   # HWND_BOTTOM; NOSIZE|NOMOVE|NOACTIVATE|ASYNC
+
+
 def ohne_aktivierung(hwnd, an: bool) -> None:
     """1.1.67: Fenster darf sich nicht nach vorne holen (WS_EX_NOACTIVATE). Chromium holt sich sonst beim Drücken über
     die Bedienungshilfe den Fokus – mit diesem Stil nicht (gemessen). Immer wieder ausschalten."""

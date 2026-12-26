@@ -872,6 +872,7 @@ _anh_fehl = {}                           # Nachrichten-ID -> Zahl der Fehlversuc
 ANHANG_VERSUCHE = 14                     # so oft insgesamt versuchen …
 ANHANG_PAUSE = 12000                     # ms: … ab dem 7. Mal mit so viel Abstand
 ANHANG_STUFEN = (0, 0, 2500, 4000, 6000, 9000)   # 1.2.4: davor mit wachsendem Abstand – jedes Foto bremst GTA kurz
+ANHANG_MIN = 16                          # px: kürzere Seite – darunter ist es ein Symbol, kein Bild
 ANHANG_PRO_NACHRICHT = 4                 # Wunsch 20.12.: mehrere Bilder einer Nachricht (wie Discords Raster)
 
 
@@ -953,7 +954,7 @@ def anhang_speichern(nid: str, bgra, nr: int = 1, karte: bool = False) -> bool:
     import numpy as np
     import cv2
     h, w = bgra.shape[:2]
-    if h < 32 or w < 32 or not str(nid).isdigit() or not anhang_geladen(bgra):
+    if min(h, w) < ANHANG_MIN or max(h, w) < 32 or not str(nid).isdigit() or not anhang_geladen(bgra):
         return False
     f = min(1.0, ANHANG_MAX / max(h, w))
     bild = bgra[:, :, :3]

@@ -153,14 +153,16 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 | **Updates** | Der Hub sucht beim Start, jede Stunde und beim Wechsel in den Hub (höchstens alle 10 Minuten) nach einer neuen Version und lädt sie still im Hintergrund. Dann steht links statt der Versionsnummer ein goldener Knopf „Update“: ein Klick, Ladebalken, kurzer Neustart. „Was ist neu?“ darunter zeigt immer die Änderungen. Von selbst installiert der Hub nichts: nur auf Klick oder mit Umschalt+F12. Läuft gerade ein Skript, geht das erst danach. Geht etwas schief, bleibt deine alte Version. |
 
 <details>
-<summary><b>Reiter Skripte: Cashflow, Arena-Grind, Bot und Anti-Save</b> (gegen Rockstars Nutzungsbedingungen)</summary>
+<summary><b>Seite Skripte: AFK, Cashflow, Arena-Grind, Bot und Anti-Save</b> (gegen Rockstars Nutzungsbedingungen)</summary>
 
-Alle liegen im Reiter **Skripte** und bleiben aus, bis du sie startest. Cashflow, Arena-Grind und Bot automatisieren
+Alle liegen auf der Seite **Skripte** und bleiben aus, bis du sie startest. AFK, Cashflow, Arena-Grind und Bot automatisieren
 GTA Online, während du nicht davor sitzt, Anti-Save ist ein Exploit. Das verstößt gegen Rockstars Nutzungsbedingungen
-und kann dich dein Konto kosten – Nutzung auf eigenes Risiko. Cashflow und Arena-Grind stehen oben mit
-ihren Startknöpfen. Darunter sind Bot, Anti-Save und der Controller-Modus (Cashflow über einen virtuellen Xbox-Controller
-statt der Tastatur).
+und kann dich dein Konto kosten – Nutzung auf eigenes Risiko. Oben ist ein Feld mit vier Reitern: **AFK**,
+**Cashflow**, **Arena-Grind** und **Bot**, jeder mit Stand und Startknopf. Darunter sind die Fensterposition, der
+Hintergrundmodus, „Eigener Controller“ und Anti-Save.
 
+- **AFK** (geht ohne GTA+): hält dich nur online. Alle 45–75 Sekunden bewegt sich deine Figur kurz, eingesammelt wird nichts.
+  Du wählst, wie lange (ohne Ende, 1, 2, 4 oder 8 Stunden) und ob GTA danach zugehen soll. Ist GTA zu, startet AFK es mit.
 - **Cashflow** (braucht GTA+): schickt alle 50 Minuten Personal los, leert Safes und verhindert den AFK-Kick.
   Leere Safes und beschäftigtes Personal erkennt der Hub per Texterkennung und überspringt sie. GTA kommt nur
   für einen Durchgang nach vorne und ist dazwischen minimiert und stumm – mit „Fenster beim AFK“ erscheint es
@@ -174,9 +176,60 @@ statt der Tastatur).
 - **Arena-Grind:** Arena War mit 2–3 Konten, läuft im Hub mit, gespeicherte Spielerliste.
 - **Bot:** für Zweit-Konten – nimmt Rockstar-Einladungen an, macht sich in Job-Lobbys bereit, belebt schneller wieder
   und verhindert den AFK-Kick.
+- **Hintergrundmodus:** AFK, Cashflow, die AFK-Bewegung des Bots und die Seite Autos steuern GTA über einen virtuellen
+  Xbox-Controller statt der Tastatur. GTA kommt dafür nie nach vorne, Maus und Tastatur bleiben frei. Wie das geht, steht
+  unter [Hintergrundmodus und Steam](#hintergrundmodus-und-steam).
 - **Anti-Save:** eine Firewall-Regel hält GTA vom Speicher-Server fern, damit du ein Heist-Finale wiederholen
   kannst. Ablauf und Heist-Liste stehen auf der Seite. Häufige Nutzung kann laut VaultOps zu Maßnahmen gegen
   das Konto führen.
+
+</details>
+
+<details>
+<summary><b id="hintergrundmodus-und-steam">Hintergrundmodus und Steam: wie Controller-Eingaben in GTA ankommen, das nicht vorne ist</b></summary>
+
+**Das Problem:** GTA nimmt einen Controller auch an, wenn ein anderes Fenster vorne ist. Steam Input nimmt ihn GTA aber weg:
+Steam sieht laufend nach, welches Fenster vorne ist, und lädt dazu eine Belegung. In `Steam\logs\controller_ui.txt` kann man
+zusehen:
+
+| Vorne ist | Steam lädt | Kommt in GTA etwas an? |
+|---|---|---|
+| GTA | die Belegung von GTA (AppID 3240220) | ja |
+| ein normales Programm, z. B. Browser oder Discord | die Desktop-Belegung (AppID 413080), oft leer | nein |
+| ein Programm mit Adminrechten, z. B. der Hub | nichts („Privileged process“) | ja |
+
+**Die Lösung:** Steam hat einen Befehl, der die Belegung eines Spiels festhält, egal was vorne ist. Du kannst ihn selbst
+ausprobieren (Windows+R):
+
+| Befehl | Wirkung |
+|---|---|
+| `steam://forceinputappid/3240220` | Controller bleibt bei GTA V Enhanced |
+| `steam://forceinputappid/0` | zurück: Steam entscheidet wieder selbst |
+
+Eine Anleitung von Valve dazu gibt es nicht, andere Programme wie [Special K](https://github.com/SpecialKO/SpecialK/pull/1)
+benutzen den Befehl auch. Ändert Valve etwas daran, geht der Hintergrundmodus nicht mehr, die Tastatur schon.
+
+**Gemessen** (GTA nie vorne, Änderung im GTA-Bild, 0 = nichts passiert):
+
+| GTA | Eingabe | ohne Befehl | mit Befehl |
+|---|---|---|---|
+| hinter anderen Fenstern | A | 0 | 162 |
+| hinter anderen Fenstern | Kamera drehen | – | 43 (ohne Drehen 1) |
+| minimiert | Kamera drehen | – | 43 (nur minimieren und wieder zeigen 4) |
+
+**Was der Hub daraus macht:**
+- **Hintergrundmodus:** Startet ein Skript, schickt der Hub den Befehl und steckt einen virtuellen Controller ein. Beim
+  Stoppen, beim Beenden und nach einem Absturz beim nächsten Start stellt er Steam zurück.
+- **Eigener Controller:** hält die Belegung fest, solange GTA läuft. Du spielst mit deinem Controller weiter, während du
+  nebenbei Browser oder Discord bedienst. Dafür braucht es keinen Treiber.
+- **Minimiert:** Die AFK-Bewegung geht auch dann. Zum Lesen der Menüs (Cashflow-Run, Autos) braucht der Hub ein Bild und
+  stellt GTA solange hinter alle anderen Fenster.
+
+**Was du brauchst:** Steam Input für GTA an, GTA über Steam gestartet und einmalig den Treiber ViGEmBus. Fehlt er, bietet der
+Hub ihn beim Einschalten an. Der Befehl gilt für alle Controller an deinem PC: Solange er aktiv ist, steuert keiner davon den
+Desktop oder ein anderes Spiel. Kommt danach etwas durcheinander, hilft `steam://forceinputappid/0`.
+
+Im Code steht alles in [`Lib/steamfest.py`](Lib/steamfest.py).
 
 </details>
 
@@ -186,7 +239,7 @@ statt der Tastatur).
 - Python 3.12 – installiert das Setup selbst, wenn es fehlt
 - **Steam Input muss für GTA an bleiben** (Steam → GTA V Enhanced → Eigenschaften → Controller), sonst kommt der
   virtuelle Controller nicht im Spiel an
-- Für den Controller-Modus: der Treiber **ViGEmBus** – der Installer liegt in `Lib/`, der Hub bietet ihn an
+- Für den Hintergrundmodus: der Treiber **ViGEmBus** – der Installer liegt in `Lib/`, der Hub bietet ihn an
 - Texterkennung (Safes, Personal, Crew, Autos): die in Windows eingebaute OCR mit der Sprache Deutsch – bei
   deutschem Windows schon da. Gemacht für GTA auf Deutsch.
 - Für den Crew-Chat nichts weiter (fehlt ein passender Browser ganz, bietet der Hub Google Chrome an), fürs Beitreten
@@ -322,7 +375,7 @@ die Steam mit „Angemeldet bleiben“ gespeichert hat.
 | FanControl: Lüfter leise | startet FanControl mit deinem leisen Profil | FanControl wieder zu (war es schon offen: dein Profil von vorher) |
 | SignalRGB: Licht aus | Wallpaper Engine zu, SignalRGB an (dein Effekt dort ist schwarz) | SignalRGB wieder zu |
 
-Die Schalter sind auf den Seiten Cashflow und Arena-Grind in der Leiste **Nachtmodus**. Fehlt ein Programm noch, ist sein Schalter ausgegraut, und **So geht's** erklärt Schritt für Schritt, wie du es bekommst.
+Die Schalter sind auf der Seite Skripte in den Reitern AFK, Cashflow und Arena-Grind, für jedes Skript eigen. Fehlt ein Programm noch, ist sein Schalter ausgegraut, und **So geht's** erklärt Schritt für Schritt, wie du es bekommst.
 
 Zurückgestellt wird nur, was wirklich umgestellt wurde – und erst, wenn kein laufendes Skript es mehr angehakt hat.
 

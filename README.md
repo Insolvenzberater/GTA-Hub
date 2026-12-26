@@ -150,14 +150,16 @@ text that stays readable on any background.
 | **Updates** | The hub looks for a new version at start, every hour and when you switch to it (at most every 10 minutes) and downloads it quietly in the background. Then a golden “Update” button appears on the left where the version number usually is: one click, a progress bar, a short restart. “What's new?” below it always shows the changes. The hub never installs anything by itself: only when you click or press Shift+F12. If a script is running, that has to wait. If something goes wrong, your old version stays. |
 
 <details>
-<summary><b>Scripts tab: Cashflow, Arena Grind, Bot and Anti-Save</b> (against Rockstar's terms of service)</summary>
+<summary><b>Scripts page: AFK, Cashflow, Arena Grind, Bot and Anti-Save</b> (against Rockstar's terms of service)</summary>
 
-All of these live in the **Scripts** tab and stay off unless you start them. Cashflow, Arena Grind and Bot automate
+All of these live on the **Scripts** page and stay off unless you start them. AFK, Cashflow, Arena Grind and Bot automate
 GTA Online while you're away from the keyboard, Anti-Save is an exploit. That's against Rockstar's terms of service and
-can cost you your account – use at your own risk. Cashflow and Arena Grind sit at
-the top with their start buttons. Bot, Anti-Save and controller mode (Cashflow through a virtual Xbox controller instead
-of the keyboard) are below.
+can cost you your account – use at your own risk. At the top is one panel with four tabs: **AFK**, **Cashflow**,
+**Arena Grind** and **Bot**, each with its status and start button. Below are the window position, background mode,
+“Your own controller” and Anti-Save.
 
+- **AFK** (no GTA+ needed): just keeps you online. Every 45–75 seconds your character moves a little, nothing is collected.
+  You choose for how long (no end, 1, 2, 4 or 8 hours) and whether GTA should close afterwards. If GTA is closed, AFK starts it.
 - **Cashflow** (needs GTA+): every 50 minutes it sends out your staff, empties the safes and prevents the AFK
   kick. Empty safes and busy staff are spotted with text recognition and skipped. GTA only comes to the front
   for a run and is minimized and muted in between – with *Window while AFK* it only shows up small on your
@@ -170,8 +172,58 @@ of the keyboard) are below.
 - **Arena Grind:** Arena War with 2–3 accounts, runs inside the hub, saved player list.
 - **Bot:** for second accounts – accepts Rockstar invites, readies up in job lobbies, respawns faster and prevents the
   AFK kick.
+- **Background mode:** AFK, Cashflow, the Bot's anti-AFK move and the Cars page control GTA through a virtual Xbox controller
+  instead of the keyboard. GTA never comes to the front for it, mouse and keyboard stay free. How it works is under
+  [Background mode and Steam](#background-mode-and-steam).
 - **Anti-Save:** a firewall rule keeps GTA away from the save server so you can replay a heist finale. Steps and
   heist list are on the page. According to VaultOps, frequent use can lead to action against the account.
+
+</details>
+
+<details>
+<summary><b id="background-mode-and-steam">Background mode and Steam: how controller input reaches GTA while it isn't in front</b></summary>
+
+**The problem:** GTA accepts a controller even when another window is in front. Steam Input takes it away, though: Steam keeps
+checking which window is in front and loads a layout for it. You can watch it in `Steam\logs\controller_ui.txt`:
+
+| In front | Steam loads | Does input reach GTA? |
+|---|---|---|
+| GTA | GTA's layout (AppID 3240220) | yes |
+| a normal program, e.g. browser or Discord | the desktop layout (AppID 413080), often empty | no |
+| a program with admin rights, e.g. the hub | nothing (“Privileged process”) | yes |
+
+**The solution:** Steam has a command that holds one game's layout no matter what is in front. You can try it yourself
+(Windows+R):
+
+| Command | Effect |
+|---|---|
+| `steam://forceinputappid/3240220` | the controller stays with GTA V Enhanced |
+| `steam://forceinputappid/0` | back: Steam decides again |
+
+Valve has no guide for it, other programs such as [Special K](https://github.com/SpecialKO/SpecialK/pull/1) use the command too.
+If Valve changes it, background mode stops working, the keyboard way doesn't.
+
+**Measured** (GTA never in front, change in GTA's picture, 0 = nothing happened):
+
+| GTA | Input | without the command | with the command |
+|---|---|---|---|
+| behind other windows | A | 0 | 162 |
+| behind other windows | turn the camera | – | 43 (not turning: 1) |
+| minimized | turn the camera | – | 43 (only minimizing and showing again: 4) |
+
+**What the hub does with it:**
+- **Background mode:** when a script starts, the hub sends the command and plugs in a virtual controller. It resets Steam when
+  you stop, when the hub closes and, after a crash, at the next start.
+- **Your own controller:** holds the layout while GTA runs. You keep playing with your controller while you use the browser or
+  Discord. This needs no driver.
+- **Minimized:** the anti-AFK move works then too. To read menus (Cashflow run, cars) the hub needs a picture and puts GTA
+  behind all other windows for that time.
+
+**What you need:** Steam Input on for GTA, GTA started through Steam and, once, the ViGEmBus driver. If it's missing, the hub
+offers it when you switch the mode on. The command applies to every controller on your PC: while it is active, none of them
+controls the desktop or another game. If something gets mixed up afterwards, `steam://forceinputappid/0` helps.
+
+In the code it's all in [`Lib/steamfest.py`](Lib/steamfest.py).
 
 </details>
 
@@ -181,7 +233,7 @@ of the keyboard) are below.
 - Python 3.12 – the setup installs it if it's missing
 - **Steam Input must stay ON for GTA** (Steam → GTA V Enhanced → Properties → Controller), otherwise the virtual
   controller doesn't reach the game
-- For controller mode: the **ViGEmBus** driver – the installer is in `Lib/`, the hub offers to install it
+- For background mode: the **ViGEmBus** driver – the installer is in `Lib/`, the hub offers to install it
 - Text recognition (safes, staff, crew, cars) uses the OCR built into Windows with the German language pack
   (Windows Settings → Time & language → Language: add German). Safes, staff and cars need GTA in German – English
   menus aren't supported there yet.
@@ -315,7 +367,7 @@ switcher: close Steam, set `AutoLoginUser` (registry) and `AutoLogin` in `config
 | FanControl: quiet fans | starts FanControl with your quiet profile | closes FanControl (if it was already open: your previous profile) |
 | SignalRGB: lights off | closes Wallpaper Engine, opens SignalRGB (your effect there is black) | closes SignalRGB |
 
-The switches are on the Cashflow and Arena Grind pages in the **Night mode** bar. If a program is still missing, its switch is greyed out and **How to** explains step by step how to get it.
+The switches are on the Scripts page in the AFK, Cashflow and Arena Grind tabs, separate for each script. If a program is still missing, its switch is greyed out and **How to** explains step by step how to get it.
 
 Only what was actually changed is reset – and only once no running script still has it ticked.
 

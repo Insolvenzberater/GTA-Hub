@@ -217,7 +217,7 @@ def main() -> int:
     daten_uebernehmen()
     fehler_protokollieren()
 
-    from Lib import gta, pfade, sprache, tasten, winapi
+    from Lib import gta, pfade, sprache, steamfest, tasten, winapi
     from Lib.protokoll import protokoll
     from Lib.ui import palette_dunkel
     import threading
@@ -230,6 +230,7 @@ def main() -> int:
     if not os.path.exists(pfade.DLL):
         cashflow.modus = "tastatur"
     nacht.aus_im_hintergrund()               # Hub war mitten im Skript weg -> Lüfter/Licht zurück
+    steamfest.aufraeumen(steamfest.steam_da())    # Hub war mitten im Hintergrundmodus weg -> Steam zurückstellen
     antisave.reste_weg()                     # Firewall-Regel vom letzten Mal -> weg (sonst speichert GTA nie)
 
     gtastart.nach_gta_ende()                 # offenes Zurückschreiben erledigen, falls GTA schon zu ist
@@ -335,6 +336,7 @@ def main() -> int:
         gtaeinstellungen.pause_aus()         # Pause aus,
         gtafenster.aufraeumen()              # AFK-Fenster 1024x768 nach GTA-Ende nicht stehen lassen,
         cashflow.pad_aufraeumen()            # Controller raus
+        steamfest.echt_takt(gta.gta_laeuft())    # „Controller bleibt bei GTA“
         antisave.pruefen()                   # Anti-Save: GTA zu -> aus, lange an -> erinnern
         konten.pruefen()                     # Konten: Profilordner lernen / Hauptkonto-Einstellungen klonen
 
@@ -467,6 +469,7 @@ def main() -> int:
         except Exception:
             pass
         cashflow.pad_trennen(True)
+        steamfest.alles_los()                # Steam wählt den Controller wieder selbst
         if antisave.aktiv():
             antisave.aus("Hub beendet")     # sonst speichert GTA nie mehr
         try:

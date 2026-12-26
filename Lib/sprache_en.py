@@ -403,7 +403,6 @@ EN.update({
 
 # Neu: Tastatur wieder Hauptweg, Eingabe-Sperre, Nacht-Extras
 EN.update({
-    "Controller-Modus": "Controller mode",
     "Controller: DLL fehlt": "Controller: DLL missing",
     "Treiber fehlt – klicken": "Driver missing – click",
     "Controller verbunden": "Controller connected",
@@ -2085,4 +2084,81 @@ EN.update({
     "Chat stumm schalten – nur die Chat-Töne, GTA bleibt laut": "Mute chat – only the chat sounds, GTA stays on",
     "🔊 Chat-Töne wieder an": "🔊 Chat sounds back on",
     "🔇 Chat stumm": "🔇 Chat muted",
+    'Läuft allein weiter, auch wenn du nicht am PC sitzt':
+        "Keeps running on its own, even when you're away from the PC",
+    'Online bleiben':
+        'Stay online',
+    'Ohne GTA+':
+        'No GTA+ needed',
+    'Braucht GTA+':
+        'Needs GTA+',
+    'Bewegt dich alle 45–75 s ein Stück, damit GTA dich nicht rauswirft. Sammelt nichts ein.':
+        "Moves you a little every 45–75 s so GTA doesn't kick you. Collects nothing.",
+    'Dauer':
+        'Duration',
+    'Nach {1} h ist Schluss':
+        'Stops after {1} h',
+    'Läuft, bis du stoppst':
+        'Runs until you stop it',
+    'Danach GTA schließen':
+        'Close GTA afterwards',
+    '▶  AFK starten':
+        '▶  Start AFK',
+    '▶  GTA + AFK starten':
+        '▶  Start GTA + AFK',
+    'Schickt deine Crew los und leert die Safes, dazwischen bleibst du online.':
+        'Sends your staff out and empties the safes, you stay online in between.',
+    '⚙  Mehr':
+        '⚙  More',
+    'Für Zweit-Accounts: nimmt Einladungen an, hält wach, belebt wieder':
+        'For alt accounts: accepts invites, stays awake, respawns',
+    'FENSTERPLATZ':
+        'WINDOW POSITION',
+    'GTA IM HINTERGRUND':
+        'GTA IN THE BACKGROUND',
+    'Eigener Controller':
+        'Your own controller',
+    'Cashflow, AFK, Bot und Autos steuern GTA über einen virtuellen Controller. GTA kommt dafür nie nach vorne, Maus und Tastatur bleiben frei.':
+        'Cashflow, AFK, bot and cars control GTA through a virtual controller. GTA never comes to the front, mouse and keyboard stay free.',
+    'Du steuerst GTA mit deinem Controller weiter, während du Browser oder Discord bedienst. Gilt, solange GTA über Steam läuft.':
+        'Keep controlling GTA with your controller while you use the browser or Discord. Applies while GTA runs through Steam.',
+    'Bleibt bei GTA, auch im Browser':
+        'Stays with GTA, even in the browser',
+    'Gilt, sobald GTA läuft':
+        'Applies once GTA is running',
+    'Braucht GTA+  ·  Crew losschicken (Hangar, Lager, Agenten), Safes abräumen, Anti-AFK':
+        'Needs GTA+  ·  Send staff out (hangar, warehouses, agents), empty safes, anti-AFK',
+    'Bereit, GTA bleibt hinten':
+        'Ready, GTA stays behind',
+    'An, GTA bleibt hinten':
+        'On, GTA stays behind',
+    'GTA kommt nie nach vorne':
+        'GTA never comes to the front',
+    'Läuft im Hintergrund – Maus und Tastatur bleiben frei, GTA kommt nicht nach vorne.':
+        "Running in the background – mouse and keyboard stay free, GTA doesn't come to the front.",
+    'Erst AFK stoppen':
+        'Stop AFK first',
+    'Erst AFK bzw. Cashflow stoppen':
+        'Stop AFK or Cashflow first',
+    'Dein Controller bleibt bei GTA, auch wenn ein anderes Fenster vorne ist':
+        'Your controller stays with GTA, even when another window is in front',
+    'Steam entscheidet wieder selbst, wohin dein Controller geht':
+        'Steam decides again where your controller goes',
+    'Hintergrundmodus aus – für die Tasten kommt GTA wieder kurz nach vorne':
+        'Background mode off – GTA briefly comes to the front for key presses again',
+    'Hintergrundmodus an – GTA kommt nie nach vorne, Maus und Tastatur bleiben frei':
+        'Background mode on – GTA never comes to the front, mouse and keyboard stay free',
+    'Im Hintergrundmodus steuert der Hub GTA über einen virtuellen Xbox-Controller. GTA kommt dafür nie nach vorne.\n\nDafür braucht es einmalig den kostenlosen Treiber ViGEmBus. Er liegt schon beim Hub.\n\nStatus:\n':
+        'In background mode the hub controls GTA through a virtual Xbox controller. GTA never comes to the front for it.\n\nThis needs the free ViGEmBus driver once. It already comes with the hub.\n\nStatus:\n',
+    'Hintergrundmodus':
+        'Background mode',
+    'Treiber jetzt installieren? Schalte den Hintergrundmodus danach nochmal ein.':
+        'Install the driver now? Turn background mode on again afterwards.',
+    'Anti-AFK (Hintergrund)':
+        'Anti-AFK (background)',
+    '● AFK  ·  noch {1}':
+        '● AFK  ·  {1} left',
+    '● AFK  ·  seit {1}':
+        '● AFK  ·  for {1}',
+    'Läuft im Hintergrund': 'Running in the background',
 })
