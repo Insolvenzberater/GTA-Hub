@@ -352,6 +352,67 @@ WERTE = [(n, g, (de, en), art) for g, liste in {
             (225, "Zielen im Fahrzeug", "Driveby controls", -2), (19, "Rennen", "Sprint mode", -1)],
 }.items() for n, de, en, art in liste]
 WERT = {w[0]: w for w in WERTE}
+# 1.4.1: Reihenfolge und Zwischenüberschriften in der Liste
+ABSCHNITTE = {
+    "maus": [("Empfindlichkeit", "Sensitivity", (754, 755, 756, 757, 760, 761)), ("Zielen", "Aiming", (758, 762)),
+             ("Umkehren", "Invert", (15, 21, 22)), ("Von selbst zentrieren", "Auto-center", (23, 24, 25)),
+             ("Steuerung", "Controls", (752, 753, 751, 750))],
+    "kamera": [("Außenansicht", "Third person", (220, 230)), ("Ego-Sicht", "First person", (231, 236, 234, 235, 237, 242)),
+               ("Ego-Sicht im Fahrzeug", "First person in vehicles", (243, 244, 245))],
+    "anzeige": [("Karte und Spieler", "Map and players", (204, 221, 207, 222)), ("Bildschirm", "Screen", (205, 203, 213, 212, 227, 226)),
+                ("Fadenkreuz", "Reticule", (412, 415)), ("Grafik", "Graphics", (710,))],
+    "ton": [("Lautstärke", "Volume", (300, 306, 308)), ("Radio", "Radio", (316, 317)), ("Ausgabe", "Output", (305, 318))],
+    "sprach": [("Sprachchat", "Voice chat", (720, 725, 722)), ("Mikrofon", "Microphone", (723, 726, 727)),
+               ("Während gesprochen wird", "While talking", (728, 729))],
+    "pad": [("Zielen", "Aiming", (0, 225)), ("Empfindlichkeit", "Sensitivity", (14, 13, 240, 241)),
+            ("Ego-Sicht", "First person", (232, 233, 238, 239)), ("Tasten", "Buttons", (12, 20, 19, 223)),
+            ("Sonstiges", "Other", (1, 2, 17))]}
+# Hier steckt Eingewöhnung drin (Zielgefühl, Steuerung): nie ohne Rückfrage ersetzen (Wunsch 26.12.)
+SENSIBEL = {754, 755, 756, 757, 760, 761, 758, 762, 15, 21, 22, 23, 24, 25, 750, 751, 752, 753, 231, 212, 710,
+            0, 1, 12, 13, 14, 19, 20, 223, 225, 232, 233, 238, 239, 240, 241}
+_LAHM, _LAUT, _KLEIN = ("langsam", "slow", "schnell", "fast"), ("aus", "off", "laut", "loud"), ("klein", "small", "groß", "large")
+ENDEN = {**{n: _LAHM for n in (754, 755, 756, 757, 760, 13, 14, 232, 233)}, **{n: _LAUT for n in (300, 306, 722, 726, 728, 729)},
+         **{n: _KLEIN for n in (212, 415, 238, 240)}, 231: ("eng", "narrow", "weit", "wide"), 213: ("dunkel", "dark", "hell", "bright"),
+         **{n: ("aus", "off", "stark", "strong") for n in (761, 23, 24, 25, 308)},
+         **{n: ("sanft", "smooth", "direkt", "direct") for n in (239, 241)}, 727: ("leise", "low", "empfindlich", "sensitive")}
+_REIHE = ("Nummer in der Reihenfolge des GTA-Menüs, 1 ist der erste Eintrag", "Number in the order of GTA's menu, 1 is the first entry")
+HILFE = {754: ("Zu Fuß, beim Umsehen und Zielen", "On foot, looking around and aiming"),
+         761: ("Bewegung wird runder, reagiert dafür etwas später", "Smoother movement, but reacts a little later"),
+         762: ("Langsamer Mausweg beim Zielen für kleine Korrekturen", "Slower mouse while aiming for small corrections"),
+         758: ("Rechte Maustaste gedrückt halten oder einmal drücken", "Hold the right mouse button or press it once"),
+         23: ("Kamera dreht nach der Mausbewegung wieder nach vorne", "The camera turns back to the front after moving the mouse"),
+         15: ("Maus nach vorne schaut nach unten", "Moving the mouse forward looks down"),
+         231: ("Wie viel du links und rechts siehst, mehr kostet FPS", "How much you see left and right, more costs FPS"),
+         230: ("Merkt sich die Ansicht für Autos, Motorräder, Flugzeuge … einzeln", "Remembers the view for cars, bikes, planes … separately"),
+         237: ("Schaltet in Deckung auf die Außenansicht", "Switches to third person while in cover"),
+         212: ("Abstand der Anzeigen vom Bildschirmrand", "Distance of the display from the screen edge"),
+         221: ("Karte unten links größer", "Bigger map at the bottom left"),
+         226: ("Bild färbt sich kurz, wenn du jemanden ausschaltest", "The picture tints briefly when you take someone out"),
+         710: ("Erlaubt mehr, als GTA deiner Grafikkarte zutraut – kann abstürzen", "Allows more than GTA thinks your graphics card can do – may crash"),
+         308: ("Hebt Gespräche über Musik und Effekte", "Raises speech above music and effects"),
+         318: ("Beim Tabben ist GTA still", "GTA is silent when you tab out"),
+         317: ("Sucht neue Lieder im Ordner „User Music“", "Looks for new songs in the “User Music” folder"),
+         0: ("Wie stark GTA beim Zielen mit dem Controller hilft", "How much GTA helps you aim with the controller"),
+         240: ("So weit lässt sich der Stick bewegen, ohne dass etwas passiert", "How far the stick moves before anything happens"),
+         241: ("Wie schnell die Kamera Fahrt aufnimmt", "How quickly the camera picks up speed"),
+         17: ("Laufen, während du durchs Zielfernrohr schaust", "Walk while looking through the scope"),
+         **{n: _REIHE for n in (750, 751, 752, 753, 220, 222, 412, 305, 316, 725, 12, 20, 225, 19)}}
+
+
+def abschnitte(g: str) -> list:
+    """[(Überschrift, [Nummern])] – was in keinem Abschnitt steht, kommt ans Ende."""
+    aus = [(_de(a[:2]), list(a[2])) for a in ABSCHNITTE.get(g, [])]
+    rest = [w[0] for w in WERTE if w[1] == g and not any(w[0] in l for _, l in aus)]
+    return aus + ([(_de(("Sonstiges", "Other")), rest)] if rest else [])
+
+
+def enden(n: int, von: int, bis: int) -> tuple:
+    e = ENDEN.get(n)
+    return (_de(e[:2]), _de(e[2:])) if e else (str(von), str(bis))
+
+
+def hilfe(n: int) -> str:
+    return _de(HILFE[n]) if n in HILFE else ""
 
 
 def wert_name(n: int) -> str:

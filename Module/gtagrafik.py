@@ -1,5 +1,6 @@
 """Verständliche Namen für die Werte aus GTAs settings.xml (Seite „GTA-Hotkeys“, Reiter Grafik) – auch für die, die GTA im
 Menü nicht zeigt. Nur Namen und kurze Hinweise, die Werte selbst liegen in gtaeinstellungen."""
+import ctypes
 import re
 
 from Lib import sprache
@@ -7,16 +8,16 @@ from Lib import sprache
 GRUPPEN = [("bild", "Bild, Fenster", "Image, window"), ("qualitaet", "Qualität", "Quality"),
            ("welt", "Welt, Weite", "World, distance"), ("schatten", "Schatten, Licht", "Shadows, light"),
            ("schaerfe", "DLSS, FSR", "DLSS, FSR"), ("rt", "Raytracing", "Ray tracing"),
-           ("system", "Aufnahme", "Recording")]
+           ("system", "Aufnahme", "Recording"), ("experte", "Technische Werte", "Technical values")]
 _T = """ScreenWidth|bild|Breite|Width|
 ScreenHeight|bild|Höhe|Height|
 RefreshRate|bild|Bildrate (Hz)|Refresh rate (Hz)|
-Windowed|bild|Anzeigemodus|Display mode|0 Vollbild, 1 Fenster, 2 randloses Fenster, 3 randlos Vollbild/0 fullscreen, 1 window, 2 borderless window, 3 borderless fullscreen
-VSync|bild|VSync|VSync|0 aus, 1 an/0 off, 1 on
+Windowed|bild|Anzeigemodus|Display mode|
+VSync|bild|VSync|VSync|
 FrameLimit|bild|FPS-Limit|FPS limit|
-AspectRatio|bild|Seitenverhältnis|Aspect ratio|0 automatisch/0 automatic
-AdapterIndex|bild|Grafikkarte|Graphics card|0 ist die erste/0 is the first
-OutputIndex|bild|Monitor|Monitor|0 ist der erste/0 is the first
+AspectRatio|bild|Seitenverhältnis|Aspect ratio|
+AdapterIndex|bild|Grafikkarte|Graphics card|
+OutputIndex|bild|Monitor|Monitor|
 PauseOnFocusLoss|bild|Pause im Hintergrund|Pause in background|Bleibt aus, dafür sorgt der Hub/Stays off, the hub makes sure of it
 ReflexMode|bild|NVIDIA Reflex|NVIDIA Reflex|
 PresetLevel|qualitaet|Voreinstellung|Preset|
@@ -30,16 +31,16 @@ Reflection_MipBlur|qualitaet|Weiche Spiegelungen|Soft reflections|
 Tessellation|qualitaet|Tessellation|Tessellation|
 PostFX|qualitaet|Nachbearbeitung|Post effects|
 PostFXQuality|qualitaet|Nachbearbeitung (Stufe)|Post effects (level)|
-AnisotropicFiltering|qualitaet|Anisotrope Filterung|Anisotropic filtering|0, 2, 4, 8 oder 16/0, 2, 4, 8 or 16
-MotionBlurStrength|qualitaet|Bewegungsunschärfe|Motion blur|0 aus, 1 voll/0 off, 1 full
+AnisotropicFiltering|qualitaet|Anisotrope Filterung|Anisotropic filtering|
+MotionBlurStrength|qualitaet|Bewegungsunschärfe|Motion blur|
 DoF|qualitaet|Tiefenunschärfe|Depth of field|
 LensFlare_HalfRes|qualitaet|Blendenflecke in halber Auflösung|Lens flares at half resolution|
 LensArtefacts_HalfRes|qualitaet|Linseneffekte in halber Auflösung|Lens artefacts at half resolution|
-CityDensity|welt|Dichte der Stadt|City density|0 bis 1, weniger spart CPU/0 to 1, less saves CPU
-PedVarietyMultiplier|welt|Vielfalt der Passanten|Pedestrian variety|0 bis 1/0 to 1
-VehicleVarietyMultiplier|welt|Vielfalt der Fahrzeuge|Vehicle variety|0 bis 1/0 to 1
-LodScale|welt|Sichtweite|Draw distance|0 bis 1/0 to 1
-MaxLodScale|welt|Erweiterte Sichtweite|Extended distance|0 bis 1, kostet viel CPU/0 to 1, costs a lot of CPU
+CityDensity|welt|Dichte der Stadt|City density|Weniger spart CPU/Less saves CPU
+PedVarietyMultiplier|welt|Vielfalt der Passanten|Pedestrian variety|
+VehicleVarietyMultiplier|welt|Vielfalt der Fahrzeuge|Vehicle variety|
+LodScale|welt|Sichtweite|Draw distance|
+MaxLodScale|welt|Erweiterte Sichtweite|Extended distance|Kostet viel CPU/Costs a lot of CPU
 PedLodBias|welt|Details bei Personen|People detail|
 VehicleLodBias|welt|Details bei Fahrzeugen|Vehicle detail|
 HdStreamingInFlight|welt|Hohe Details beim Fliegen|High detail while flying|
@@ -63,15 +64,15 @@ NetPlayerHeadlightsCastShadows|schatten|Schatten von Scheinwerfern anderer Spiel
 AllVehicleHeadlightShadowsQuality|schatten|Schatten aller Scheinwerfer|All headlight shadows|
 AAType|schaerfe|Kantenglättung|Anti-aliasing|
 TAA_Quality|schaerfe|TAA-Qualität|TAA quality|
-TAA_SharpenIntensity|schaerfe|TAA-Schärfe|TAA sharpness|0 bis 1/0 to 1
+TAA_SharpenIntensity|schaerfe|TAA-Schärfe|TAA sharpness|
 ResScalingType|schaerfe|Hochskalierung|Upscaling|
 FrameGenType|schaerfe|Zwischenbilder|Frame generation|
 dlssQuality|schaerfe|DLSS-Qualität|DLSS quality|
-dlssSharpen|schaerfe|DLSS-Schärfe|DLSS sharpness|0 bis 1/0 to 1
+dlssSharpen|schaerfe|DLSS-Schärfe|DLSS sharpness|
 fsrQuality|schaerfe|FSR-Qualität|FSR quality|
-fsrSharpen|schaerfe|FSR-Schärfe|FSR sharpness|0 bis 1/0 to 1
+fsrSharpen|schaerfe|FSR-Schärfe|FSR sharpness|
 fsr3Quality|schaerfe|FSR-3-Qualität|FSR 3 quality|
-fsr3Sharpen|schaerfe|FSR-3-Schärfe|FSR 3 sharpness|0 bis 1/0 to 1
+fsr3Sharpen|schaerfe|FSR-3-Schärfe|FSR 3 sharpness|
 Raytracing_Enabled|rt|Raytracing|Ray tracing|
 RTShadows_Enabled|rt|Schatten|Shadows|
 RTShadows_Quality|rt|Schatten (Stufe)|Shadows (level)|
@@ -96,15 +97,8 @@ def _en() -> bool:
 
 
 def gruppe_von(bereich: str, name: str) -> str:
-    if name in _N:
-        return _N[name][0]
-    if name.startswith(("RT", "Raytracing", "BVH")):
-        return "rt"
-    if name.startswith(("Shadow", "Shader")):
-        return "schatten"
-    if name.startswith(("fsr", "dlss", "TAA", "Sampling")):
-        return "schaerfe"
-    return {"video": "bild", "graphics": "qualitaet"}.get(bereich, "qualitaet" if bereich == "Presets" else "system")
+    """Was GTA im Menü nicht zeigt und keinen verständlichen Namen hat, steht für sich."""
+    return _N[name][0] if name in _N and bereich != "Presets" else "experte"
 
 
 def text(name: str) -> str:
@@ -112,6 +106,97 @@ def text(name: str) -> str:
     if name in _N:
         return _N[name][2 if _en() else 1]
     return re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", name.replace("_", " "))
+
+
+# --- Regler statt Zahlen eintippen (1.4.1) ------------------------------------------------------------------------------
+FPS = (0, 30, 40, 45, 50, 60, 72, 75, 90, 100, 120, 144, 160, 165, 180, 200, 240)
+_WAHL = {"Windowed": [("0", "Vollbild", "Fullscreen"), ("1", "Fenster", "Window"), ("2", "Randloses Fenster", "Borderless window"),
+                      ("3", "Randlos Vollbild", "Borderless fullscreen")],
+         "AspectRatio": [("0", "Automatisch", "Automatic")] + [(str(n), str(n), str(n)) for n in range(1, 9)],
+         "AdapterIndex": [("0", "Erste", "First"), ("1", "Zweite", "Second"), ("2", "Dritte", "Third")],
+         "VSync": [("0", "Aus", "Off"), ("1", "An", "On")],
+         "FrameLimit": [(str(n), str(n) if n else "Ohne Limit", str(n) if n else "No limit") for n in FPS],
+         "AnisotropicFiltering": [("0", "Aus", "Off")] + [(str(n), f"{n}x", f"{n}x") for n in (2, 4, 8, 16)],
+         "VehicleDamageTextureSize": [(str(n), str(n), str(n)) for n in (128, 256, 512, 1024)],
+         "PedOverlayTextureSize": [(str(n), str(n), str(n)) for n in (128, 256, 512, 1024, 2048)],
+         "PedOverlayCloseUpTextureSize": [(str(n), str(n), str(n)) for n in (256, 512, 1024, 2048, 4096)]}
+# name -> (kleinster, größter Wert, Schritt); Stufen, deren Namen GTAs Datei nicht verrät, bleiben Zahlen
+_BEREICH = {"TextureQuality": (0, 2, 1), "ShaderQuality": (0, 2, 1), "SSAOType": (0, 2, 1), "PostFX": (0, 3, 1), "DoF": (0, 1, 1),
+            "TAA_Quality": (0, 3, 1), "dlssQuality": (0, 4, 1), "fsrQuality": (0, 4, 1), "fsr3Quality": (0, 4, 1),
+            "ReflexMode": (0, 2, 1), "VehicleDamageCacheSize": (10, 200, 10), "HDTextureSwapsPerFrame": (10, 200, 10),
+            "maxFileStoreSize": (1024, 131072, 1024), "maxSizeOfStreamingReplay": (128, 4096, 128), "numReplayBlocks": (5, 60, 1),
+            "numBytesPerReplayBlock": (1000000, 20000000, 1000000), "VehicleHeadlightDistanceMultiplier": (0, 1, 0.01)}
+_ENDE = [("Radius", (0, 512, 1)), ("AngularThreshold", (0, 5, 0.05)), ("BvhDensity", (0, 3, 0.05))]
+_NUMMER = ("AAType", "ResScalingType", "FrameGenType", "SamplingMode", "AspectRatio", "dlssQuality", "fsrQuality", "fsr3Quality",
+           "dlssFrameGenMode", "fsr3FrameGenMode", "ReflexMode", "AdapterIndex", "OutputIndex")
+# ändert, wo oder ob GTA ein Bild zeigt: nie ohne Rückfrage
+SENSIBEL = {"ScreenWidth", "ScreenHeight", "RefreshRate", "Windowed", "AdapterIndex", "OutputIndex", "AspectRatio", "ResScalingType",
+            "FrameGenType", "AAType", "Raytracing_Enabled"}
+
+
+def wahl(name: str, jetzt: str) -> list:
+    """[(Wert, Name)] oder [] – der jetzige Wert ist immer dabei, damit er nie still ersetzt wird."""
+    l = [(w, e if _en() else d) for w, d, e in _WAHL.get(name, [])]
+    if name == "OutputIndex":
+        from Module import gtafenster
+        l = [(str(i), f"Monitor {i + 1}") for i in range(len(gtafenster.monitore()))]
+    if l and jetzt not in [w for w, _ in l]:
+        l.append((jetzt, jetzt))
+        if jetzt.isdigit():
+            l.sort(key=lambda x: int(x[0]))
+    return l
+
+
+def bereich(name: str, jetzt: str) -> tuple:
+    """(kleinster, größter, Schritt) für den Regler; was gerade eingestellt ist, passt immer hinein."""
+    komma = "." in jetzt
+    b = _BEREICH.get(name) or next((g for e, g in _ENDE if name.endswith(e)), None) or ((0, 1, 0.01) if komma else (0, 3, 1))
+    try:
+        z = float(jetzt)
+    except ValueError:
+        return b
+    while z > b[1]:
+        b = (b[0], b[1] * 2 or 1, b[2])
+    return (min(b[0], z), *b[1:])
+
+
+def stufig(name: str, b: tuple) -> bool:
+    """Regler mit „niedrig … hoch“? Nummern ohne klare Richtung bekommen nur ihre Zahlen."""
+    return b[2] == 1 and b[1] <= 4 and name not in _NUMMER
+
+
+class _DEVMODE(ctypes.Structure):
+    _fields_ = [("name", ctypes.c_wchar * 32), ("ver", ctypes.c_ushort * 4), ("felder", ctypes.c_ulong), ("lage", ctypes.c_byte * 16),
+                ("farbe", ctypes.c_short * 5), ("form", ctypes.c_wchar * 32), ("pixel", ctypes.c_ushort), ("bit", ctypes.c_ulong),
+                ("b", ctypes.c_ulong), ("h", ctypes.c_ulong), ("flags", ctypes.c_ulong), ("hz", ctypes.c_ulong), ("rest", ctypes.c_ulong * 8)]
+
+
+class _GERAET(ctypes.Structure):
+    _fields_ = [("cb", ctypes.c_ulong), ("name", ctypes.c_wchar * 32), ("text", ctypes.c_wchar * 128), ("flags", ctypes.c_ulong),
+                ("id", ctypes.c_wchar * 128), ("key", ctypes.c_wchar * 128)]
+
+
+_modi = []
+
+
+def modi() -> list:
+    """[(Breite, Höhe, Hz)], die deine Monitore können (einmal gelesen)."""
+    if not _modi:
+        u, i = ctypes.windll.user32, 0
+        while i < 16:
+            g = _GERAET()
+            g.cb = ctypes.sizeof(g)
+            if not u.EnumDisplayDevicesW(None, i, ctypes.byref(g), 0):
+                break
+            i += 1
+            n, m = 0, _DEVMODE()
+            m.ver[2] = ctypes.sizeof(m)
+            while g.flags & 1 and u.EnumDisplaySettingsW(g.name, n, ctypes.byref(m)):
+                if m.b >= 800 and m.h >= 600 and (m.b, m.h, m.hz) not in _modi:
+                    _modi.append((m.b, m.h, m.hz))
+                n += 1
+        _modi.sort(reverse=True)
+    return _modi
 
 
 def tipp(name: str) -> str:

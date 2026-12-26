@@ -2116,16 +2116,8 @@ EN.update({
         'WINDOW POSITION',
     'GTA IM HINTERGRUND':
         'GTA IN THE BACKGROUND',
-    'Eigener Controller':
-        'Your own controller',
     'Cashflow, AFK, Bot und Autos steuern GTA über einen virtuellen Controller. GTA kommt dafür nie nach vorne, Maus und Tastatur bleiben frei.':
         'Cashflow, AFK, bot and cars control GTA through a virtual controller. GTA never comes to the front, mouse and keyboard stay free.',
-    'Du steuerst GTA mit deinem Controller weiter, während du Browser oder Discord bedienst. Gilt, solange GTA über Steam läuft.':
-        'Keep controlling GTA with your controller while you use the browser or Discord. Applies while GTA runs through Steam.',
-    'Bleibt bei GTA, auch im Browser':
-        'Stays with GTA, even in the browser',
-    'Gilt, sobald GTA läuft':
-        'Applies once GTA is running',
     'Braucht GTA+  ·  Crew losschicken (Hangar, Lager, Agenten), Safes abräumen, Anti-AFK':
         'Needs GTA+  ·  Send staff out (hangar, warehouses, agents), empty safes, anti-AFK',
     'Bereit, GTA bleibt hinten':
@@ -2140,10 +2132,6 @@ EN.update({
         'Stop AFK first',
     'Erst AFK bzw. Cashflow stoppen':
         'Stop AFK or Cashflow first',
-    'Dein Controller bleibt bei GTA, auch wenn ein anderes Fenster vorne ist':
-        'Your controller stays with GTA, even when another window is in front',
-    'Steam entscheidet wieder selbst, wohin dein Controller geht':
-        'Steam decides again where your controller goes',
     'Hintergrundmodus aus – für die Tasten kommt GTA wieder kurz nach vorne':
         'Background mode off – GTA briefly comes to the front for key presses again',
     'Hintergrundmodus an – GTA kommt nie nach vorne, Maus und Tastatur bleiben frei':
@@ -2161,4 +2149,47 @@ EN.update({
     '● AFK  ·  seit {1}':
         '● AFK  ·  for {1}',
     'Läuft im Hintergrund': 'Running in the background',
+    "ERWEITERUNGEN": "EXTENSIONS",
+    "Taste …": "Key …",
+    "Auf {1} liegt in GTA nichts": "Nothing in GTA uses {1}",
+    "Fängt der Hub ab: {1}": "The hub catches it: {1}",
+    "Ausgeschaltet, liegt auf {1}. Klicken und eine Taste wählen.": "Switched off, sits on {1}. Click and choose a key.",
+    "Klicken: andere Taste wählen, Rechtsklick: entfernen": "Click: choose another key, right-click: remove",
+    "Zweite Taste dazu": "Add a second key",
+    "Zurück auf GTAs Standard: {1}": "Back to GTA's default: {1}",
+    "Alles, was deine Monitore können": "Everything your monitors can do",
+    "niedrig": "low",
+    "hoch": "high",
+    "Zurück auf {1}, so war es vorher": "Back to {1}, as it was before",
+    "Einstellung ändern": "Change setting",
+    "„{1}“ steht bei dir auf {2}. Auf {3} ändern?": "“{1}” is set to {2}. Change it to {3}?",
+    "Der alte Wert bleibt in der Zeile markiert, der Pfeil daneben holt ihn zurück.": "The old value stays marked in the row, the arrow next to it brings it back.",
+    "Auf {1} ändern": "Change to {1}",
+    "{1} behalten": "Keep {1}",
+    "Taste für „{1}“ drücken oder anklicken, Esc bricht ab": "Press or click a key for “{1}”, Esc cancels",
+    "Neue Taste für „{1}“: drück sie auf deiner Tastatur oder klick sie im Bild an. Esc bricht ab. F13 bis F24 gibt es nur im Bild, dort stört nichts.": "New key for “{1}”: press it on your keyboard or click it in the picture. Esc cancels. F13 to F24 only exist in the picture, nothing gets in the way there.",
+    "Klick oben auf eine Taste, um sie zu ändern": "Click a key above to change it",
+    "Zum Ändern oben auf die Taste einer Aktion klicken. Ein Klick hier im Bild zeigt, was auf der Taste liegt.": "To change something, click an action's key above. A click in this picture shows what the key does.",
+    "„{1}“ liegt auf {2}. Auf {3} ändern?": "“{1}” is on {2}. Change it to {3}?",
+    "{1} zusätzlich für „{2}“ nehmen?": "Use {1} for “{2}” as well?",
+    "{1} ist schon belegt, darum ändert sich auch:": "{1} is already in use, so this changes too:",
+    "Hotkey ändern": "Change hotkey",
+    "Ändern": "Change",
+    "{1} von „{2}“ entfernen?": "Remove {1} from “{2}”?",
+    "Dann hat die Aktion keine Taste mehr.": "The action will then have no key.",
+    "„{1}“ von {2} zurück auf GTAs Standard {3}?": "Put “{1}” back from {2} to GTA's default {3}?",
+    "Lassen, wie es ist": "Leave it as it is",
+    "Einstellung oder Taste suchen …": "Search setting or key …",
+    "Alle Hotkeys auf GTAs Standard zurücksetzen, fragt vorher": "Reset all hotkeys to GTA's default, asks first",
+    "Nichts gefunden": "Nothing found",
+    "Lüfter leise, solange ein AFK-Skript läuft": "Quiet fans while an AFK script runs",
+    "RGB-Licht aus, solange ein AFK-Skript läuft": "RGB light off while an AFK script runs",
+    "1 Änderung wartet, bis GTA zu ist": "1 change is waiting until GTA is closed",
+    "Eigener Hardware-Controller bleibt bei GTA": "Your own hardware controller stays with GTA",
+    "An: Dein Controller steuert GTA weiter, auch wenn Browser oder Discord vorne ist.\nHaken raus, wenn du neben GTA ein anderes Spiel mit dem Controller spielen willst.":
+        "On: your controller keeps controlling GTA, even when the browser or Discord is in front.\nUntick it if you want to play another game with the controller while GTA is running.",
+    "Dein Controller bleibt bei GTA, auch wenn ein anderes Fenster vorne ist": "Your controller stays with GTA, even when another window is in front",
+    "Dein Controller geht jetzt an das Spiel, das vorne ist": "Your controller now goes to the game in front",
+    "LÄUFT SEIT": "RUNNING FOR",
+    "BEWEGUNGEN": "MOVES",
 })

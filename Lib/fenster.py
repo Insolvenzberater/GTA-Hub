@@ -26,7 +26,7 @@ from .chatoverlay import CommendMeldung, InfoMeldung, KartenGriff, KartenHalter,
 from .gtaseite import GtaSeite
 from .protokoll import protokoll
 from .sprache import ue
-from .karten import (KONTO, CloudKachel, Griff, HubBanner, Karte, Kachel, Knopf, glyphe, symbol_schrift, KontoKarte, ListenTafel, MenueKachel, NachtWahl, Navigation, Plakette, ProfilKarte, ReiterFeld, Schalter, SuchFeld, Taste,
+from .karten import (KONTO, CloudKachel, Griff, Haken, HubBanner, Karte, Kachel, Knopf, glyphe, symbol_schrift, KontoKarte, ListenTafel, MenueKachel, NachtWahl, Navigation, Plakette, ProfilKarte, ReiterFeld, Schalter, SuchFeld, Taste,
                      TastenKachel, TastenTafel, Titelleiste, beschriften, glyphe, symbol_schrift)
 from .ui import A, MODERN
 from .ui import (F, AKZENT_WAHL, chat_hintergrund, nacht_stil, Balken, Feld, Liste, MonitorAnsicht, StringFeld, Text, auswahl, dunkel, frage, hinweis, schrift,
@@ -534,6 +534,9 @@ def dropdown_zeigen(name: str, m: QMenu, anker: QWidget) -> None:
         m.exec(anker.mapToGlobal(QPoint(0, anker.height() + 2)))
     finally:
         _dropdown_zu[name] = time.monotonic()
+
+
+ES_ERW = {"luefter": "Lüfter leise, solange ein AFK-Skript läuft", "licht": "RGB-Licht aus, solange ein AFK-Skript läuft"}
 
 
 class Seite(QWidget):
@@ -2814,23 +2817,23 @@ class HubFenster(QWidget):
         self.es_mon_text = s.text(CX + P, y + KOPF + mh + je(2, 4), HALB - 2 * P, 20, "", groesse=8.5, fg=F.LEISE, mitte=True, kuerzen=True)
 
         luecke = je(8, 12)
-        eh = (hoch - 2 * luecke) // 3
+        hh = je(24, 28)                                      # unten der Haken für den eigenen Controller
+        eh = (hoch - 2 * luecke - hh) // 2
         teile = []
-        for i, (titel, symbol, farbe) in enumerate(((ue("Hintergrundmodus"), "⚡", F.BLAU),
-                                                    (ue("Eigener Controller"), "🎮", F.TUERKIS), ("Anti-Save", "🛡️", F.ROT))):
+        for i, (titel, symbol, farbe) in enumerate(((ue("Hintergrundmodus"), "⚡", F.BLAU), ("Anti-Save", "🛡️", F.ROT))):
             teile.append(MenueKachel(s, XH - s.OX, y + i * (eh + luecke), HALB, eh, titel, symbol, farbe))
-        self.sk_pad, self.sk_echt, self.sk_anti = teile
+        self.sk_pad, self.sk_anti = teile
         self.sk_anti.geklickt.connect(lambda: self.seite_zeigen("antisave"))
-        self.sk_pad_an, self.sk_echt_an = (Schalter(k, HALB - 56, (eh - 22) // 2) for k in (self.sk_pad, self.sk_echt))
-        for k, sch in ((self.sk_pad, self.sk_pad_an), (self.sk_echt, self.sk_echt_an)):
-            k.pfeil = False                                  # kein Menü dahinter, nur an/aus
-            sch.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.sk_pad_an = Schalter(self.sk_pad, HALB - 56, (eh - 22) // 2)
+        self.sk_pad.pfeil = False                            # kein Menü dahinter, nur an/aus
+        self.sk_pad_an.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.sk_pad.geklickt.connect(self.hub.controller_klick)
-        self.sk_echt.geklickt.connect(self.hub.eigener_controller_klick)
+        self.sk_echt = Haken(s, XH - s.OX + 2, y + hoch - hh, HALB - 4, hh, ue("Eigener Hardware-Controller bleibt bei GTA"), steamfest.echt, je(9, 10))
+        self.sk_echt.umgeschaltet.connect(self.hub.controller_bleibt_klick)
+        self.sk_echt.setToolTip(ue("An: Dein Controller steuert GTA weiter, auch wenn Browser oder Discord vorne ist.\n"
+                                   "Haken raus, wenn du neben GTA ein anderes Spiel mit dem Controller spielen willst."))
         self.sk_pad.setToolTip(ue("Cashflow, AFK, Bot und Autos steuern GTA über einen virtuellen Controller. GTA kommt dafür nie nach "
                                   "vorne, Maus und Tastatur bleiben frei."))
-        self.sk_echt.setToolTip(ue("Du steuerst GTA mit deinem Controller weiter, während du Browser oder Discord bedienst. "
-                                   "Gilt, solange GTA über Steam läuft."))
         self._sk_uhr = QTimer(self)                          # Zeiten laufend, solange die Seite offen ist
         self._sk_uhr.setInterval(1000)
         self._sk_uhr.timeout.connect(lambda: self.seite == "skripte" and self.isVisible() and self._akt_skripte())
@@ -2912,11 +2915,8 @@ class HubFenster(QWidget):
         self.sk_bot_an.farbe(F.WEISS, F.BTN_STOPP if bot.an else F.BTN_START)
         self.sk_bot_an.setzen(ue("■  Bot aus") if bot.an else ue("▶  Bot an"))
 
+        self.sk_echt.setzen(steamfest.echt)
         self.sk_anti.stand_setzen([(F.GRUEN if an else None, ue("Heist-Finale nochmal spielen"))], ue("an") if an else "")
-        echt = steamfest.echt
-        self.sk_echt_an.setzen(echt)
-        self.sk_echt.stand_setzen([(F.GRUEN if steamfest.haelt("echt") else F.TEXT, ue("Aktiv") if steamfest.haelt("echt") else
-                                    ue("Gilt, sobald GTA läuft"))] if echt else [(None, ue("Bleibt bei GTA, auch im Browser"))])
 
     def _seite_cashflow(self) -> None:
         s = self.seiten["cashflow"] = Seite(self)
@@ -3393,14 +3393,14 @@ class HubFenster(QWidget):
     # SEITE: GTA-Einstellungen
     # --------------------------------------------------------------------------
     def _seite_einstellungen(self) -> None:
-        """1.3.5 (Wunsch 25.12.: „die GTA-Settings sollen schnell zu finden sein“): oben groß die drei Teile von GTA, darunter
-        der Hub, ganz klein die Erweiterungen (die findet man dort, wo sie gebraucht werden: beim Nachtmodus)."""
+        """1.3.5 (Wunsch 25.12.: „die GTA-Settings sollen schnell zu finden sein“): oben groß die drei Teile von GTA.
+        1.4.1 (Wunsch 26.12.): darunter die Erweiterungen in derselben Größe wie alles andere, der Hub ganz unten."""
         s = self.seiten["einstellungen"] = Seite(self)
         s.titel(ue("Einstellungen"), ue("GTA einstellen, ohne ins Spiel zu müssen, und der Hub selbst"), AKZENT["einstellungen"])
-        y = je(78, 124, 134)
+        y = je(74, 118, 130)
         self.es_gta_text = s.label(CX, y, GW, "GTA")
         y += je(18, 22)
-        kh = je(118, 130, 150)
+        kh = je(94, 112, 130)
         self.es_gta = {}
         for x, k, titel, symbol, unter in (
                 (X1, "tasten", "Hotkeys", "⌨️", ue("Alle Tasten am Tastatur-Bild ändern")),
@@ -3408,9 +3408,17 @@ class HubFenster(QWidget):
                 (X3, "grafik", ue("Grafik"), "🖥️", ue("Auflösung, FPS, Raytracing und alles andere"))):
             self.es_gta[k] = s.kachel(x, y, SP, kh, titel, symbol, F.ORANGE, unter)
             self.es_gta[k].geklickt.connect(lambda k=k: self.gta_werte_zeigen(k))
-        y += kh + je(16, 34)
+        y += kh + je(12, 24, 34)
+        s.label(CX, y, GW, ue("ERWEITERUNGEN"))
+        y += je(18, 22)
+        kh, hb = je(82, 104, 120), (GW - GAP) // 2
+        self.es_erw = {}
+        for x, was, sym in ((CX, "luefter", "❄"), (CX + hb + GAP, "licht", "💡")):
+            k = self.es_erw[was] = s.kachel(x, y, hb, kh, erweiterungen.NAMEN[was], sym, F.TUERKIS, ue(ES_ERW[was]))
+            k.geklickt.connect(lambda: self.erweiterungen_zeigen("einstellungen"))
+        y += kh + je(12, 24, 34)
 
-        # --- Hub: links Update und Fenster, rechts Farbe und Sicherung ------------------------------------
+        # --- Hub ganz unten: links Update und Fenster, rechts Farbe und Sicherung ------------------------------------
         s.label(CX, y, GW, "HUB")
         ty = y + je(18, 22)
         P, KOPF, mitte = je(14, 20), 44, je(24, 44)
@@ -3456,8 +3464,6 @@ class HubFenster(QWidget):
         self.es_sich_an.geklickt.connect(self.hub.sicherung_an_klick)
         self.es_k_hub = s.karte(CX, ty, GW, hoch, "GTA Hub", "⚙️", F.TUERKIS)
         self.es_k_hub.lower()
-        self.es_erweiterung = MenueKachel(s, CX - s.OX, ty + hoch + je(12, 18), je(178, 210), 40, ue("Erweiterungen"), "🧩", F.TUERKIS)
-        self.es_erweiterung.geklickt.connect(lambda: self.erweiterungen_zeigen("einstellungen"))
 
     def gta_werte_zeigen(self, k: str) -> None:
         self.seite_zeigen("gtatasten")
@@ -5040,8 +5046,12 @@ class HubFenster(QWidget):
         self._akt_sicherung()
         n = gtatasten.offen()
         wartet = bool(n) and gta.gta_da()
-        self.es_gta_text.setzen("GTA" + ("  ·  " + ue("{1} Änderungen warten, bis GTA zu ist", n) if wartet else ""))
+        self.es_gta_text.setzen("GTA" + ("  ·  " + (ue("{1} Änderungen warten, bis GTA zu ist", n) if n > 1 else
+                                                          ue("1 Änderung wartet, bis GTA zu ist")) if wartet else ""))
         self.es_gta_text.farbe(F.ORANGE_HELL if wartet else F.LEISE)
+        for was, k in self.es_erw.items():
+            text, farbe = self._erweiterung_text(was)
+            k.setzen(rechts=text, rechts_farbe=farbe)
         sz = sicherung.zustand()
         self.es_groesse_text.setzen(ue("Gerade {1} × {2}", BREITE, HOEHE))
         gemerkt = self.hub.thema_gemerkt()                # 1.1.34: gewählt, aber der Neustart wartet noch
@@ -6304,13 +6314,11 @@ class Hub(QObject):
     def afk_gta_zu_klick(self, an: bool) -> None:
         cashflow.afk_einstellen(gta_zu=an)
 
-    def eigener_controller_klick(self) -> None:
-        steamfest.echt_setzen(not steamfest.echt)
-        laeuft = gta.gta_laeuft()
-        steamfest.echt_takt(laeuft)
-        self.info(ue("Dein Controller bleibt bei GTA, auch wenn ein anderes Fenster vorne ist") if steamfest.echt
-                  else ue("Steam entscheidet wieder selbst, wohin dein Controller geht"), 3500)
-        self.fenster.aktualisieren()
+    def controller_bleibt_klick(self, an: bool) -> None:
+        steamfest.echt_setzen(an)
+        steamfest.echt_takt(gta.gta_laeuft(), winapi.gta_aktiv())
+        self.info(ue("Dein Controller bleibt bei GTA, auch wenn ein anderes Fenster vorne ist") if an
+                  else ue("Dein Controller geht jetzt an das Spiel, das vorne ist"), 3500)
 
     def cashflow_starten(self, einmal: bool = False, nur: str = "", ohne_runs: bool = False) -> None:
         if arenagrind.laeuft():

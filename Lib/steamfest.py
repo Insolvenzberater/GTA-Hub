@@ -32,8 +32,9 @@ WAS ES BRAUCHT
   ViGEmBus (Lib\\vigem.py). Läuft GTA ohne Steam (Epic, Rockstar), mischt sich Steam nicht ein – dann schickt der Hub nichts.
 
 EIGENER CONTROLLER
-  „Controller bleibt bei GTA“ (echt_setzen) hält dieselbe Belegung fest, solange GTA läuft: Du steuerst GTA mit deinem
-  Controller weiter, während du nebenbei Browser oder Discord bedienst. Dafür braucht es keinen Treiber.
+  „Eigener Hardware-Controller bleibt bei GTA“ ist seit 1.4.1 von Anfang an angehakt (Skripte-Seite): echt_takt hält dieselbe Belegung fest, solange GTA läuft. Du steuerst GTA mit deinem
+  Controller weiter, während du nebenbei Browser oder Discord bedienst. Dafür braucht es keinen Treiber. Der Haken geht raus,
+  wenn jemand neben GTA ein anderes Spiel mit dem Controller spielen will.
 """
 import os
 import threading
@@ -48,7 +49,9 @@ NACHLAUF = 1500                  # ms: so lange braucht Steam, bis die Belegung 
 _lock = threading.RLock()
 _wer = set()
 _seit = 0.0
-echt = ini.lesen(pfade.daten("hub.ini"), "Hintergrund", "EigenerController", "0") == "1"
+GESTARTET = 60000                # ms: beim Spielstart wählt Steam neu, danach einmal auffrischen
+_echt_seit, _echt_frisch = 0.0, False
+echt = ini.lesen(pfade.daten("hub.ini"), "Hintergrund", "ControllerBleibt", "1") != "0"
 
 
 def steam_da() -> bool:
@@ -117,16 +120,31 @@ def echt_setzen(an: bool) -> None:
     global echt
     echt = bool(an)
     pfade.daten_anlegen()
-    ini.schreiben(pfade.daten("hub.ini"), "Hintergrund", "EigenerController", "1" if echt else "0")
+    ini.schreiben(pfade.daten("hub.ini"), "Hintergrund", "ControllerBleibt", "1" if echt else "0")
 
 
-def echt_takt(gta_laeuft: bool) -> None:
-    """Alle 5 s aus dem Hub: „Controller bleibt bei GTA“ gilt, solange GTA läuft."""
-    if echt and gta_laeuft:
-        if not haelt("echt"):
-            festhalten("echt", False)
-    else:
+def echt_takt(gta_laeuft: bool, vorne: bool = False) -> None:
+    """Alle 5 s aus dem Hub: mit dem Haken bleibt dein Controller bei GTA, solange es läuft. Geschickt wird nur, während GTA nicht vorne
+    ist – vorher braucht man es nicht, und im Spiel soll nichts dazwischenfunken."""
+    global _echt_seit, _echt_frisch
+    if not gta_laeuft or not echt:
+        _echt_seit, _echt_frisch = 0.0, False
         loslassen("echt")
+        return
+    _echt_seit = _echt_seit or zeit.jetzt()
+    if vorne:
+        return
+    alt = zeit.jetzt() - _echt_seit >= GESTARTET
+    if not haelt("echt"):
+        neu = not fest()
+        if festhalten("echt", False) and neu:
+            _echt_frisch = alt
+    if haelt("echt") and alt and not _echt_frisch:
+        _echt_frisch = True
+        try:
+            _url(GTA_APP)
+        except OSError as e:
+            protokoll(f"Hintergrundmodus: Steam nahm den Befehl nicht an ({e!r})")
 
 
 def _zurueck() -> None:

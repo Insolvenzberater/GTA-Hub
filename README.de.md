@@ -119,12 +119,14 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 
 <p align="center"><img src="docs/de-hotkeys.png" width="760" alt="GTA-Hotkeys mit Tastatur-Bild"></p>
 
-- **Tasten ändern, ohne ins Spiel zu müssen:** Aktion wählen, dann die Taste im Bild anklicken oder auf der Tastatur
-  drücken. Das Bild zeigt, was frei ist, was belegt ist und was der Hub selbst braucht.
-- **Keine Doppelbelegung:** ist die Taste vergeben, zeigt der Hub vorher, was sich für die andere Aktion ändert.
+- **Tasten ändern, ohne ins Spiel zu müssen:** in der Zeile auf die Taste klicken, dann die neue drücken oder im Bild
+  anklicken. Belegte Tasten leuchten. Ein Klick ins Bild zeigt alles, was auf einer Taste liegt.
+- **Nichts wird still ersetzt:** der Hub fragt vorher und zeigt, was sich für andere Aktionen ändert.
 - **F13 bis F24** gibt es auf normalen Tastaturen nicht. Dort kannst du Aktionen ablegen, die nie stören sollen.
-- **Grafik:** Auflösung, FPS-Limit, Anzeigemodus, VSync und Raytracing stehen gleich vorn, darunter alle Werte der `settings.xml`.
-- **Maus, Kamera, Ton:** alle Menü-Einstellungen mit verständlichen Namen und Suche.
+- **Maus, Kamera, Ton und Grafik:** sortierte Listen wie im GTA-Menü, mit Reglern, Schaltern und Suche. Bei Grafik ist jeder
+  Wert der `settings.xml` dabei.
+- **Dein alter Wert bleibt sichtbar:** bei Einstellungen wie der Maus-Empfindlichkeit fragt der Hub vor der ersten Änderung,
+  markiert den alten Wert auf dem Regler und holt ihn mit einem Klick zurück.
 - Alles gilt für alle Profile und kommt in GTA an, sobald GTA zu ist.
 
 ### 👥 Konten und 🖥️ Fensterposition
@@ -159,7 +161,7 @@ Alle liegen auf der Seite **Skripte** und bleiben aus, bis du sie startest. AFK,
 GTA Online, während du nicht davor sitzt, Anti-Save ist ein Exploit. Das verstößt gegen Rockstars Nutzungsbedingungen
 und kann dich dein Konto kosten – Nutzung auf eigenes Risiko. Oben ist ein Feld mit vier Reitern: **AFK**,
 **Cashflow**, **Arena-Grind** und **Bot**, jeder mit Stand und Startknopf. Darunter sind die Fensterposition, der
-Hintergrundmodus, „Eigener Controller“ und Anti-Save.
+Hintergrundmodus, der Haken „Eigener Hardware-Controller bleibt bei GTA“ und Anti-Save.
 
 - **AFK** (geht ohne GTA+): hält dich nur online. Alle 45–75 Sekunden bewegt sich deine Figur kurz, eingesammelt wird nichts.
   Du wählst, wie lange (ohne Ende, 1, 2, 4 oder 8 Stunden) und ob GTA danach zugehen soll. Ist GTA zu, startet AFK es mit.
@@ -220,8 +222,9 @@ benutzen den Befehl auch. Ändert Valve etwas daran, geht der Hintergrundmodus n
 **Was der Hub daraus macht:**
 - **Hintergrundmodus:** Startet ein Skript, schickt der Hub den Befehl und steckt einen virtuellen Controller ein. Beim
   Stoppen, beim Beenden und nach einem Absturz beim nächsten Start stellt er Steam zurück.
-- **Eigener Controller:** hält die Belegung fest, solange GTA läuft. Du spielst mit deinem Controller weiter, während du
-  nebenbei Browser oder Discord bedienst. Dafür braucht es keinen Treiber.
+- **Eigener Hardware-Controller bleibt bei GTA:** kleiner Haken auf der Seite Skripte, von Anfang an gesetzt. Du spielst mit deinem Controller weiter, während du
+  nebenbei Browser oder Discord bedienst. Dafür braucht es keinen Treiber. Haken raus, wenn du neben GTA ein anderes
+  Spiel mit dem Controller spielen willst.
 - **Minimiert:** Die AFK-Bewegung geht auch dann. Zum Lesen der Menüs (Cashflow-Run, Autos) braucht der Hub ein Bild und
   stellt GTA solange hinter alle anderen Fenster.
 

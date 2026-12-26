@@ -336,7 +336,7 @@ def main() -> int:
         gtaeinstellungen.pause_aus()         # Pause aus,
         gtafenster.aufraeumen()              # AFK-Fenster 1024x768 nach GTA-Ende nicht stehen lassen,
         cashflow.pad_aufraeumen()            # Controller raus
-        steamfest.echt_takt(gta.gta_laeuft())    # „Controller bleibt bei GTA“
+        steamfest.echt_takt(gta.gta_laeuft(), winapi.gta_aktiv())    # dein Controller bleibt bei GTA
         antisave.pruefen()                   # Anti-Save: GTA zu -> aus, lange an -> erinnern
         konten.pruefen()                     # Konten: Profilordner lernen / Hauptkonto-Einstellungen klonen
 

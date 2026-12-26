@@ -116,12 +116,14 @@ text that stays readable on any background.
 
 <p align="center"><img src="docs/en-hotkeys.png" width="760" alt="GTA hotkeys with a keyboard picture"></p>
 
-- **Change keys without opening the game:** pick an action, then click the key in the picture or press it on your
-  keyboard. The picture shows what is free, what is taken and what the hub needs itself.
-- **No double bindings:** if the key is taken, the hub first shows what changes for the other action.
+- **Change keys without opening the game:** click the key in an action's row, then press the new one or click it in the
+  picture. Used keys glow. Clicking the picture shows everything a key does.
+- **Nothing is replaced silently:** the hub asks first and shows what changes for other actions.
 - **F13 to F24** don't exist on normal keyboards. Park actions there that should never get in the way.
-- **Graphics:** resolution, FPS limit, display mode, VSync and ray tracing come first, followed by every value of `settings.xml`.
-- **Mouse, camera, sound:** all menu settings with readable names and search.
+- **Mouse, camera, sound and graphics:** sorted lists like in GTA's menu, with sliders, switches and search. Graphics includes
+  every value of `settings.xml`.
+- **Your old value stays visible:** for settings such as mouse sensitivity the hub asks before the first change, marks the old
+  value on the slider and brings it back with one click.
 - Everything applies to all profiles and reaches GTA as soon as GTA is closed.
 
 ### 👥 Accounts and 🖥️ window position
@@ -156,7 +158,7 @@ All of these live on the **Scripts** page and stay off unless you start them. AF
 GTA Online while you're away from the keyboard, Anti-Save is an exploit. That's against Rockstar's terms of service and
 can cost you your account – use at your own risk. At the top is one panel with four tabs: **AFK**, **Cashflow**,
 **Arena Grind** and **Bot**, each with its status and start button. Below are the window position, background mode,
-“Your own controller” and Anti-Save.
+the “Your own hardware controller stays with GTA” tick box and Anti-Save.
 
 - **AFK** (no GTA+ needed): just keeps you online. Every 45–75 seconds your character moves a little, nothing is collected.
   You choose for how long (no end, 1, 2, 4 or 8 hours) and whether GTA should close afterwards. If GTA is closed, AFK starts it.
@@ -214,8 +216,8 @@ If Valve changes it, background mode stops working, the keyboard way doesn't.
 **What the hub does with it:**
 - **Background mode:** when a script starts, the hub sends the command and plugs in a virtual controller. It resets Steam when
   you stop, when the hub closes and, after a crash, at the next start.
-- **Your own controller:** holds the layout while GTA runs. You keep playing with your controller while you use the browser or
-  Discord. This needs no driver.
+- **Your own hardware controller stays with GTA:** a small tick box on the Scripts page, ticked from the start. You keep playing with your controller while you use the browser or
+  Discord. This needs no driver. Untick it if you want to play another game with the controller while GTA runs.
 - **Minimized:** the anti-AFK move works then too. To read menus (Cashflow run, cars) the hub needs a picture and puts GTA
   behind all other windows for that time.
 

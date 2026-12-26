@@ -943,6 +943,54 @@ class NachtWahl(QWidget):
         p.end()
 
 
+class Haken(QWidget):
+    """Kleiner Ankreuzhaken mit Text daneben (1.4.1); ein Klick auf den Text zählt auch."""
+    umgeschaltet = Signal(bool)
+
+    def __init__(self, eltern, x, y, w, h, text: str, an: bool = False, gr: float = 9):
+        super().__init__(eltern)
+        self.setGeometry(int(x), int(y), int(w), int(h))
+        self.text, self.an, self.gr, self._hover = text, an, gr, False
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def setzen(self, an: bool) -> None:
+        if an != self.an:
+            self.an = an
+            self.update()
+
+    def enterEvent(self, e) -> None:
+        self._hover = True
+        self.update()
+
+    def leaveEvent(self, e) -> None:
+        self._hover = False
+        self.update()
+
+    def mousePressEvent(self, e) -> None:
+        if e.button() == Qt.MouseButton.LeftButton:
+            self.setzen(not self.an)
+            self.umgeschaltet.emit(self.an)
+
+    def paintEvent(self, e) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        d = 16.0
+        r = QRectF(1.5, (self.height() - d) / 2, d, d)
+        p.setPen(QPen(paar_verlauf(r, 255, 255), 1.3) if self.an else QPen(QColor(255, 255, 255, 130 if self._hover else 70), 1.2))
+        p.setBrush(paar_verlauf(r, 90, 60) if self.an else QColor(255, 255, 255, 10))
+        p.drawRoundedRect(r, 4.5, 4.5)
+        if self.an:
+            p.setPen(QPen(QColor("#FFFFFF"), 1.9, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+            p.drawPolyline([QPointF(r.left() + 4, r.center().y() + 0.3), QPointF(r.left() + 7, r.center().y() + 3.4),
+                            QPointF(r.right() - 3.6, r.center().y() - 3.6)])
+        f = schrift(self.gr, 600)
+        p.setFont(f)
+        p.setPen(qf(F.WEISS if self._hover else F.TEXT))
+        t = QRectF(r.right() + 9, 0, self.width() - r.right() - 11, self.height())
+        p.drawText(t, int(Qt.AlignmentFlag.AlignVCenter), QFontMetricsF(f).elidedText(self.text, Qt.TextElideMode.ElideRight, t.width()))
+        p.end()
+
+
 class SuchFeld(QLineEdit):
     """1.2.9: Suchfeld mit Lupe und ✕ (Klick oder Esc leert es). Holt sich nie von selbst den Fokus."""
 
