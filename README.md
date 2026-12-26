@@ -179,6 +179,8 @@ the “Your own hardware controller stays with GTA” tick box and Anti-Save.
 - **Background mode:** AFK, Cashflow, the Bot's anti-AFK move and the Cars page control GTA through a virtual Xbox controller
   instead of the keyboard. GTA never comes to the front for it, mouse and keyboard stay free. How it works is under
   [Background mode and Steam](#background-mode-and-steam).
+- **Small 60 FPS window:** GTA renders at full frame rate even in the background. If you like, the hub switches it to a small
+  60 FPS window for AFK and Cashflow and back to fullscreen afterwards, with the keyboard and in background mode.
 - **Anti-Save:** a firewall rule keeps GTA away from the save server so you can replay a heist finale. Steps and
   heist list are on the page. According to VaultOps, frequent use can lead to action against the account.
 

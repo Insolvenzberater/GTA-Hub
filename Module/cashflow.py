@@ -379,6 +379,7 @@ def loslegen(mindestens: float) -> bool:
         protokoll(f"Cashflow: zuletzt eingesammelt {_utc_text(letzter_lauf)} -> "
                   + ("Cooldown schon um" if rest <= 1 else f"noch {round(rest / 60000)} min Cooldown"))
     skip_wartet = erster_run_in > mindestens
+    globals()["_los_um"] = zeit.jetzt()
     gestartet = True
     status = "bereit"
     tasten.kuerzel.entsperren("cashflow")    # nach dem GTA-Start: bis zum ersten Run frei (12.12.)
@@ -523,16 +524,25 @@ def einmal_fertig() -> None:
 def _fenster_rein_starten() -> None:
     global fenster_aktiv
     from Module import gtafenster
-    if modus != "tastatur" or not gtafenster.ziel() or gtafenster.verschoben():
+    if not gtafenster.ziel() or gtafenster.verschoben():
         return                               # verschoben: kam beim GTA-Start schon klein an seinen Platz
     fenster_aktiv = True                     # sofort: ein Run/Anti-AFK wartet, bis das Fenster steht
     threading.Thread(target=_fenster_rein, name="GTA-Fenster", daemon=True).start()
 
 
 def _fenster_rein() -> None:
-    """Cashflow-Start (Tastatur): GTA in den Fenstermodus auf den 2. Monitor (Wunsch 12.12.)."""
+    """Cashflow-/AFK-Start: GTA in den Fenstermodus auf den 2. Monitor (Wunsch 12.12.). Seit 1.4.4 auch im
+    Hintergrundmodus – über den Controller, ohne Sperre und ohne GTA nach vorne zu holen."""
     global fenster_aktiv
     from Module import gtafenster
+    if modus == "controller":
+        try:
+            _fenster_hinten(lambda: gtafenster.einrichten(lambda: gestartet and not pausiert, pad))
+        except Exception as e:
+            protokoll(f"Cashflow: GTA-Fenster nicht eingerichtet ({e!r})")
+        finally:
+            fenster_aktiv = False
+        return
     try:
         _sperren(leise=True)
         if gestartet and not pausiert and focus_gta():
@@ -544,6 +554,26 @@ def _fenster_rein() -> None:
         winapi.eingaben_sperren(False)
         fenster_aktiv = False
         _nach_eingaben()
+
+
+def _fenster_hinten(tun) -> None:
+    """Hintergrundmodus: GTA im Hintergrund umstellen. War es minimiert, kommt es solange ohne Fokus hinter alle Fenster
+    (minimiert zeichnet es nichts, dann liest der Hub das Menü nicht) und verschwindet danach wieder."""
+    if not pad:
+        return
+    steamfest.festhalten("fenster")
+    war_klein = _hinten_zeigen()
+    try:
+        tun()
+    finally:
+        try:
+            pad.reset()
+        except Exception:
+            pass
+        steamfest.loslassen("fenster")
+        if war_klein:
+            zeit.schlafen(500)               # das Verschieben läuft asynchron
+            winapi.gta_wegpacken()
 
 
 vor_rueckweg = lambda: None                  # vom Hub gesetzt: kanal.nach_afk_warten
@@ -567,6 +597,14 @@ def _fenster_zurueck() -> None:
         vor_rueckweg()                       # Chat startet zuerst, sonst nähme er GTA gleich danach den Fokus
     if aktiv() or not gtafenster.verschoben():
         return                               # schon wieder gestartet / GTA weg
+    if modus == "controller":
+        try:
+            if pad_verbinden():
+                _fenster_hinten(lambda: gtafenster.zuruecksetzen(lambda: not aktiv(), pad))
+        except Exception as e:
+            protokoll(f"Cashflow: GTA-Fenster nicht zurückgesetzt ({e!r})")
+        signale_aktualisieren()
+        return
     tasten.kuerzel.sperren("gtafenster", lambda: setattr(gtafenster, "abbruch", True))
     try:
         if focus_gta():
@@ -620,7 +658,7 @@ def _gta_hochfahren(laeuft_schon: bool = False) -> None:
             return
         p = pad
     # 25.12.: GTA lädt im Hintergrund, bei „Fenster“ gleich klein mit 60 FPS an deinem Platz (kein Umstellen danach)
-    ok = gtastart.ausfuehren(arenagrind.launcher(), p, als_fenster=fenster_beim_afk and modus == "tastatur",
+    ok = gtastart.ausfuehren(arenagrind.launcher(), p, als_fenster=fenster_beim_afk,
                              bei_esc=esc_abbruch, laeuft_schon=laeuft_schon)
     if not hochfahren:                   # zwischendurch gestoppt
         if not gestartet:
@@ -706,7 +744,8 @@ def stopp() -> None:
 
 def set_modus(m: str) -> bool:
     global modus
-    if aktiv():
+    from Module import gtafenster
+    if aktiv() or gtafenster.laeuft:         # GTA geht gerade ins Fenster/zurück: Den Controller nicht wegnehmen
         return False
     modus = m
     pfade.daten_anlegen()
@@ -1109,7 +1148,9 @@ def _safes_abspielen(schritte: list) -> None:
 
 def _noch_online() -> bool:
     """Vor jedem AFK-Run (GTA vorne, Menüs zu): Steht GTA wirklich noch in GTA Online? Nachts kann die Verbindung weg
-    sein – dann tippte der Run sonst im Story-Modus oder Hauptmenü herum. Esc auf, Titel lesen, Esc zu (~1,5 s).
+    sein – dann tippte der Run sonst im Story-Modus oder Hauptmenü herum. Esc auf, Titel lesen, mit der Rücktaste zu
+    (~1,5 s; zuverlässiger als Esc, das ein schon geschlossenes Menü wieder aufmacht – Nutzer 26.12.).
+    Gleich nach dem Start (FRISCH) ohne Menü: Da hast du gerade geklickt bzw. der GTA-Start hat schon nachgesehen.
     Nicht zu erkennen = ja (weiter wie bisher)."""
     def sicht():
         b = bild.fenster(_gta())
@@ -1126,25 +1167,30 @@ def _noch_online() -> bool:
             zeit.schlafen(100)
         return False
 
-    def esc():
+    def druecken(name):
         if modus == "controller":
             if pad:
-                pad.tap(PADTASTE["Esc"], PAD_HALTEN)
+                pad.tap(PADTASTE[name], PAD_HALTEN)
             return
-        eingabe.send(KEY["Esc"], False)
+        eingabe.send(KEY[name], False)
         zeit.schlafen(60)
-        eingabe.send(KEY["Esc"], True)
+        eingabe.send(KEY[name], True)
     if not leiste(3000):
         s = sicht()
         return not (gtabild.hauptmenue(s) or gtabild.hinweisseite(s))
-    esc()
+    if zeit.jetzt() - _los_um < FRISCH:
+        return True
+    druecken("Esc")
     wo, bis = "", zeit.jetzt() + 2500
     while not wo and not abbruch and zeit.jetzt() < bis:
         zeit.schlafen(150)
         wo = gtabild.pausenmenue(sicht())
-    if wo or not leiste(0):
-        esc()
-        leiste(2000)
+    for _ in range(4):                       # eine Ebene je Druck; im Spiel macht die Rücktaste nichts
+        if abbruch or (leiste(0) and not wo):
+            break
+        druecken("BackSpace")
+        if leiste(900):
+            break
     return wo != "story"
 
 
@@ -1159,6 +1205,10 @@ def _hinten_zeigen() -> bool:
 
 
 _draussen = 0                    # so oft hintereinander stand GTA beim Anti-AFK im Hauptmenü / auf einer Hinweisseite
+
+
+FRISCH = 120000                  # ms nach dem Start: noch sicher in GTA Online, kein Blick ins Pausenmenü nötig
+_los_um = -FRISCH
 
 
 def _rauswurf() -> bool:

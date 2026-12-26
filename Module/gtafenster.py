@@ -18,6 +18,9 @@ zu träge und unzuverlässig. GTA rechnet auch minimiert/ohne Fokus mit voller B
 Während das Fenster im Fenstermodus ist, liegt ein Marker (gtastart.MARKER): So übernimmt der Hub
 1024×768 nicht als deine Einstellung, und geht GTA zu (Absturz), schreibt er deine settings.xml
 zurück (gtastart.nach_gta_ende).
+
+Hintergrundmodus (1.4.4, Wunsch 26.12.): dieselben Folgen über den virtuellen Controller (pad), GTA bleibt hinten. Es
+rechnet auch dort mit voller Bildrate, die 60 FPS sparen also genauso.
 """
 import ctypes
 import os
@@ -41,6 +44,11 @@ HALTEN = 65                      # ms je Tastendruck (Leertaste/Enter beim Über
 # es kann zu Verbindungsabbrüchen kommen …“ (Enter) – erst danach stellt es um und fragt ~0,5 s später
 # „Einstellungen beibehalten?“ (Enter). Der Hub prüft, ob schon umgestellt ist (Nutzer 12.12.).
 # Wie oft geprüft wird und wie lange GTA zum Umstellen brauchen darf: Systemzeiten fenster.sys_takt / sys_limit
+# Hintergrundmodus: Taste der Folge -> Knopf am Controller. Esc öffnet das Menü mit Start, zurück geht es mit B (Start
+# würde es nur wieder auf- und zumachen).
+PADTASTE = {"BackSpace": "B", "Esc": "B", "q": "LB", "Enter": "A", "Space": "X", "w": "Up", "s": "Down", "a": "Left", "d": "Right"}
+PAD_HALTEN = 100                 # wie Cashflow und GTA-Start
+PAD_PAUSE = 1.5                  # im Hintergrund etwas mehr Luft: Hier hat es keiner eilig
 MARKER_TEXT = "Cashflow: GTA im Fenstermodus"
 # Sichtbare Größe des Fensters 1024×768 (mit Titelleiste, ohne Windows' unsichtbaren Rand) – am 12.12.
 # gemessen: Fensterrechteck 1040×807, davon links/rechts/unten je 7 px unsichtbar
@@ -52,6 +60,8 @@ alt_pos = None                   # (x, y) vorher
 umgestellt = False               # per Tastenfolge in den Fenstermodus gebracht
 laeuft = ""                      # "rein" / "raus" während einer Folge (Anzeige im Hub)
 abbruch = False
+pad = None                       # vigem.Pad = Hintergrundmodus (setzt der Aufrufer), None = Tastatur
+_davor = 0                       # Hintergrundmodus: Fenster, das vor dem Umstellen vorne war
 
 
 _haupt = None                    # (b, h) des Hauptmonitors beim Einrichten
@@ -259,9 +269,36 @@ def _marker_weg() -> None:
 # Folgen
 # ------------------------------------------------------------------------------
 
-def _folge(folge: list, weiter) -> bool:
+def _folge_pad(folge: list, weiter, menue_auf: bool) -> bool:
+    """Dieselbe Folge über den Controller, GTA bleibt hinten. Baut GTA sein Fenster gerade neu, wird kurz gewartet statt
+    abgebrochen – sonst bliebe „Einstellungen beibehalten?“ unbeantwortet und GTA nähme alles zurück."""
+    for name, mal, halten, pause in folge:
+        for _ in range(mal):
+            ende = zeit.jetzt() + 4000
+            while not winapi.gta_fenster() and zeit.jetzt() < ende:
+                zeit.schlafen(100)
+            h = winapi.gta_fenster()
+            if abbruch or not weiter() or not h or winapi.minimiert(h):
+                return False
+            if name:
+                pad.tap("Start" if name == "Esc" and menue_auf else PADTASTE[name], max(halten, PAD_HALTEN))
+            zeit.schlafen(pause * PAD_PAUSE)
+    return True
+
+
+def _hinten_lassen() -> None:
+    """Hintergrundmodus: Beim Umstellen baut GTA sein Fenster neu und holt sich dabei evtl. den Fokus -> gleich zurück."""
+    h = winapi.gta_fenster()
+    if pad and _davor and h and _davor != h and winapi.ist_aktiv(h) and winapi.existiert(_davor):
+        winapi.aktivieren(_davor)
+        winapi.ganz_hinten(h)
+
+
+def _folge(folge: list, weiter, menue_auf: bool = False) -> bool:
     """Tastenfolge an GTA. weiter() = darf es weitergehen? GTA muss vorne sein (BlockInput hält der
-    Aufrufer). False = abgebrochen."""
+    Aufrufer), außer im Hintergrundmodus. menue_auf: Esc öffnet hier das Menü. False = abgebrochen."""
+    if pad:
+        return _folge_pad(folge, weiter, menue_auf)
     for name, mal, halten, pause in folge:   # [Taste, Anzahl, Halten, Pause]; Taste "" = nur warten
         for _ in range(mal):
             if abbruch or not weiter() or not winapi.gta_aktiv():
@@ -307,7 +344,7 @@ def _zum_bildschirmtyp(satz: str, weiter) -> bool:
     from Lib import bild
     folge = timings.folge("fenster.anfang", satz)
     for langsam in (1, 2):
-        if not _folge([[n, m, h, p * langsam] for n, m, h, p in folge], weiter):
+        if not _folge([[n, m, h, p * langsam] for n, m, h, p in folge], weiter, True):
             return False
         for _ in range(3):                     # der Balken ist evtl. noch unterwegs
             a = bild.fenster(winapi.gta_fenster())
@@ -328,6 +365,7 @@ def _warte_art(fertig, satz: str) -> str:
     while True:
         h = winapi.gta_fenster()
         a = art(h) if h else ""
+        _hinten_lassen()
         if fertig(a) or zeit.jetzt() >= ende:
             return a
         zeit.schlafen(takt)
@@ -336,9 +374,11 @@ def _warte_art(fertig, satz: str) -> str:
 def umstellen(richtung: str, fertig, weiter) -> str:
     """richtung "rein" (Fenster) / "raus" (Vollbild): Menü-Folge bis vor das Übernehmen, Leertaste, ggf.
     Hinweis bestätigen, warten bis GTA umgestellt hat, dann erst Enter („beibehalten“). Stellt GTA nicht
-    um, nur raus mit Esc – ohne Enter, das im Grafikmenü sonst etwas anderes auslösen könnte.
+    um, nur raus mit der Rücktaste – ohne Enter, das im Grafikmenü sonst etwas anderes auslösen könnte.
     Zeiten: rein = 120-FPS-Satz (startet im Vollbild mit 120), raus = 60-FPS-Satz (startet im Fenster mit 60).
     -> Art am Ende ("" = abgebrochen)."""
+    global _davor
+    _davor = winapi.vordergrund() if pad else 0
     satz = timings.FENSTER_SATZ[richtung]
     if not _zum_bildschirmtyp(satz, weiter):
         return ""
@@ -355,10 +395,13 @@ def umstellen(richtung: str, fertig, weiter) -> str:
         _folge(timings.folge("fenster.verwerfen", satz), lambda: True)
         return a
     zeit.schlafen(timings.wert("fenster.nach_umstellen", satz))
-    if not winapi.gta_aktiv():                # das neu gebaute Fenster wieder nach vorne
+    if pad:
+        _hinten_lassen()
+    elif not winapi.gta_aktiv():              # das neu gebaute Fenster wieder nach vorne
         winapi.aktivieren(winapi.gta_fenster())
         zeit.schlafen(timings.wert("fenster.sys_zurueck", satz))
     _folge(timings.folge("fenster.behalten", satz), lambda: True)
+    _hinten_lassen()
     return a
 
 
@@ -370,12 +413,12 @@ def _ist_vollbild(a: str) -> bool:
     return a == "vollbild"
 
 
-def einrichten(weiter=lambda: True) -> bool:
-    """Cashflow-Start (GTA vorne, Eingaben gesperrt): ggf. Fenstermodus, dann auf den 2. Monitor.
+def einrichten(weiter=lambda: True, padd=None) -> bool:
+    """Cashflow-Start (GTA vorne, Eingaben gesperrt – oder mit padd über den Controller im Hintergrund): ggf. Fenstermodus, dann auf den 2. Monitor.
     True = GTA liegt jetzt auf dem 2. Monitor."""
-    global hwnd, alt_pos, umgestellt, laeuft, abbruch, _haupt
+    global hwnd, alt_pos, umgestellt, laeuft, abbruch, _haupt, pad
     from Module import gtastart
-    hwnd, alt_pos, umgestellt, abbruch = 0, None, False, False
+    hwnd, alt_pos, umgestellt, abbruch, pad = 0, None, False, False, padd
     zp = ziel()
     h = winapi.gta_fenster()
     if not zp or not h:
@@ -389,7 +432,8 @@ def einrichten(weiter=lambda: True) -> bool:
     r = winapi.fenster_rechteck(h)
     x = xml_werte()
     if _ist_basis(h, x):
-        protokoll("GTA-Fenster: randloses Vollbild -> Fenstermodus 1024x768, 60 FPS (Pausenmenü)")
+        protokoll("GTA-Fenster: randloses Vollbild -> Fenstermodus 1024x768, 60 FPS (Pausenmenü"
+                  f"{', im Hintergrund' if pad else ''})")
         _marker_setzen()
         laeuft = "rein"
         try:
@@ -469,11 +513,12 @@ def platz_einnehmen(h, auch_voll: bool = False) -> bool:
     return True
 
 
-def zuruecksetzen(weiter=lambda: True) -> bool:
-    """Cashflow-Stopp (GTA vorne, Eingaben gesperrt): Fenster zurück an den alten Platz und – wenn der
+def zuruecksetzen(weiter=lambda: True, padd=None) -> bool:
+    """Cashflow-Stopp (GTA vorne, Eingaben gesperrt – oder mit padd im Hintergrund): Fenster zurück an den alten Platz und – wenn der
     Hub umgestellt hat – zurück ins randlose Vollbild mit 120 FPS. True = erledigt, False = nichts
     verschoben oder das Zurückstellen hat nicht geklappt."""
-    global hwnd, umgestellt, laeuft, abbruch
+    global hwnd, umgestellt, laeuft, abbruch, pad
+    pad = padd
     if not verschoben():
         hwnd, umgestellt = 0, False
         return False
@@ -526,8 +571,8 @@ def _ist_afk_fenster(h, x: dict) -> bool:
 def von_hand(wohin: str, weiter=lambda: True) -> str:
     """wohin "fenster" oder "vollbild". GTA vorne, Eingaben gesperrt (macht der Aufrufer).
     -> "" = geklappt, sonst der Grund (für die Meldung im Hub)."""
-    global laeuft, abbruch, hwnd, umgestellt
-    abbruch = False
+    global laeuft, abbruch, hwnd, umgestellt, pad
+    abbruch, pad = False, None                # der Knopf nimmt immer die Tastatur: Du sitzt ja davor
     h = winapi.gta_fenster()
     if not h:
         return "GTA läuft nicht"

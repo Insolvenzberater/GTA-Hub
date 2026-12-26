@@ -2813,6 +2813,13 @@ class HubFenster(QWidget):
 
         # Fensterplatz: stand bis 1.3.4 als „GTA-Fenster beim Cashflow“ in den Einstellungen
         P, KOPF, rw = 14, je(40, 44), je(34, 120)
+        luecke, hh = je(8, 12), je(24, 28)                   # unter beiden Spalten eine Zeile mit einem Haken
+        ganz, hoch = hoch, hoch - hh - luecke
+        self.sk_klein = Haken(s, CX - s.OX + 2, y + ganz - hh, HALB - 4, hh, ue("AFK und Cashflow im kleinen Fenster (60 FPS)"),
+                              cashflow.fenster_beim_afk, je(9, 10))
+        self.sk_klein.umgeschaltet.connect(lambda _an: self.hub.fenster_afk_klick())
+        self.sk_klein.setToolTip(ue("Beim Start geht GTA ins Fenster 1024 × 768 mit 60 FPS an deinen Platz, danach zurück ins Vollbild.\n"
+                                    "Spart Strom: GTA rechnet auch im Hintergrund mit voller Bildrate."))
         self.es_k_mon = s.karte(CX, y, HALB, hoch, ue("Fensterposition"), "🖥️", F.BLAU)
         self.es_k_mon.lower()
         self.es_mon_reset = s.text(CX + HALB - P - rw, y + 10, rw, 26, "↺" if GROESSE == "klein" else ue("Zurücksetzen"),
@@ -2823,9 +2830,8 @@ class HubFenster(QWidget):
         self.es_mon.verschoben.connect(self.hub.gta_platz_setzen)
         self.es_mon_text = s.text(CX + P, y + KOPF + mh + je(2, 4), HALB - 2 * P, 20, "", groesse=8.5, fg=F.LEISE, mitte=True, kuerzen=True)
 
-        luecke = je(8, 12)
-        hh = je(24, 28)                                      # unten der Haken für den eigenen Controller
-        eh = (hoch - 2 * luecke - hh) // 2
+        hoch = ganz
+        eh = (hoch - 2 * luecke - hh) // 2                   # unten der Haken für den eigenen Controller
         teile = []
         for i, (titel, symbol, farbe) in enumerate(((ue("Hintergrundmodus"), "⚡", F.BLAU), ("Anti-Save", "🛡️", F.ROT))):
             teile.append(MenueKachel(s, XH - s.OX, y + i * (eh + luecke), HALB, eh, titel, symbol, farbe))
@@ -2924,6 +2930,8 @@ class HubFenster(QWidget):
         self.sk_bot_an.setzen(ue("■  Bot aus") if bot.an else ue("▶  Bot an"))
 
         self.sk_echt.setzen(steamfest.echt)
+        self.sk_klein.setzen(cashflow.fenster_beim_afk)
+        self.sk_klein.setEnabled(not lauf)                   # läuft es schon, gilt es erst beim nächsten Start
         self.sk_anti.stand_setzen([(F.GRUEN if an else None, ue("Heist-Finale nochmal spielen"))], ue("an") if an else "")
 
     def _seite_cashflow(self) -> None:
@@ -4886,7 +4894,7 @@ class HubFenster(QWidget):
         self.btn_einmal.setzen(ue("●  Sammelt ein …") if l_einmal else ue("💸  Einmal einsammeln"))
         self.btn_selbst.farbe((F.TEXT if MODERN else F.VIOLETT_HELL) if not lauf else F.AUS,
                               F.BG2 if MODERN or lauf else F.VIOLETT_BG)
-        f_geht = cashflow.modus == "tastatur" and not lauf and bool(gtafenster.ziel())
+        f_geht = not lauf and bool(gtafenster.ziel())
         an = cashflow.fenster_beim_afk
         self.btn_fenster_afk.setzen(ue("🖥  Fenster beim AFK: {1}", ue("an") if an else ue("aus")))
         self.btn_fenster_afk.farbe((F.GRUEN if an else F.LEISE) if f_geht else F.AUS,
@@ -6277,8 +6285,9 @@ class Hub(QObject):
     def fenster_afk_klick(self) -> None:
         if cashflow.aktiv():
             return
-        if cashflow.modus != "tastatur" or not gtafenster.ziel():
-            self.info(ue("Geht nur mit Tastatur und einem Platz fürs Fenster (Skripte → Fensterposition)"))
+        if not gtafenster.ziel():
+            self.fenster.aktualisieren()                     # Haken wieder raus
+            self.info(ue("Dafür braucht GTA erst einen Platz: Zieh es unter Skripte → Fensterposition dahin, wo es stehen soll"), 5000)
             return
         cashflow.fenster_setzen(not cashflow.fenster_beim_afk)
         self.fenster.aktualisieren()

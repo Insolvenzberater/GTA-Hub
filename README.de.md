@@ -183,6 +183,8 @@ Hintergrundmodus, der Haken „Eigener Hardware-Controller bleibt bei GTA“ und
 - **Hintergrundmodus:** AFK, Cashflow, die AFK-Bewegung des Bots und die Seite Autos steuern GTA über einen virtuellen
   Xbox-Controller statt der Tastatur. GTA kommt dafür nie nach vorne, Maus und Tastatur bleiben frei. Wie das geht, steht
   unter [Hintergrundmodus und Steam](#hintergrundmodus-und-steam).
+- **Kleines Fenster mit 60 FPS:** GTA rechnet auch im Hintergrund mit voller Bildrate. Auf Wunsch stellt der Hub es für AFK
+  und Cashflow auf ein kleines Fenster mit 60 FPS um und danach zurück ins Vollbild, mit Tastatur und im Hintergrundmodus.
 - **Anti-Save:** eine Firewall-Regel hält GTA vom Speicher-Server fern, damit du ein Heist-Finale wiederholen
   kannst. Ablauf und Heist-Liste stehen auf der Seite. Häufige Nutzung kann laut VaultOps zu Maßnahmen gegen
   das Konto führen.

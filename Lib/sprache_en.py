@@ -784,7 +784,6 @@ EN.update({
     '✋ Gemerkt – ich erinnere dich um {1} Uhr': '✋ Noted – I will remind you at {1}',
     'GTA ist zu – „Einmal einsammeln“ braucht ein laufendes GTA': 'GTA is closed – “Collect once” needs GTA running',
     'Noch nicht fällig (noch {1}) – ich erinnere dich um {2} Uhr': 'Not due yet ({1} left) – I will remind you at {2}',
-    'Geht nur mit Tastatur und einem Platz fürs Fenster (Einstellungen → Hub)': 'Only with keyboard and a window position (Settings → Hub)',
     '💸 Cashflow ist fällig': '💸 Cashflow is due',
     'Die {1} min sind um – deine Crew kann wieder los.': 'The {1} min are up – your crew can go again.',
     'fällig {1} Uhr': 'due {1}',
@@ -813,7 +812,7 @@ EN.update({
     'Bis GTA nach dem Holen Tasten annimmt – nur wenn es nicht schon vorne war': "Until GTA takes keys after being brought up – only if it wasn't in front",
     'Nach dem Schieben des Fensters auf den Hauptmonitor': 'After moving the window to the main monitor',
     'So oft schaut der Hub, ob GTA umgestellt hat': 'How often the hub checks whether GTA has switched',
-    'So lange darf GTA zum Umstellen brauchen, sonst raus mit Esc': 'How long GTA may take to switch, otherwise out with Esc',
+    'So lange darf GTA zum Umstellen brauchen, sonst raus mit der Rücktaste': 'How long GTA may take to switch, otherwise out with Backspace',
     'Nur falls GTA dabei den Fokus verliert: nach dem Zurückholen': 'Only if GTA loses focus meanwhile: after bringing it back',
     'Nach dem Aktivieren von GTA (holt es auch aus dem Minimieren)': 'After activating GTA (also restores it from minimized)',
     'Nachdem GTA wirklich vorne ist': 'Once GTA is really in front',
@@ -2029,8 +2028,6 @@ EN.update({
     'Zieh GTA dahin, wo es bei AFK-Skripten stehen soll': 'Drag GTA to where it should sit during AFK scripts',
     'Für Cashflow, statt der Tastatur': 'For cashflow, no keyboard needed',
     'Gerade {1} × {2}': 'Now {1} × {2}',
-    'Geht nur mit Tastatur und einem Platz fürs Fenster (Skripte → Fensterposition)':
-        'Only works with the keyboard and a place for the window (Scripts → Window position)',
     'Dafür brauchst du das kostenlose Programm {1}. Der Hub zeigt dir Schritt für Schritt, wie du es einrichtest.':
         'This needs the free program {1}. The hub shows you step by step how to set it up.',
     '↺  Holen': '↺  Restore',
@@ -2215,4 +2212,7 @@ EN.update({
     "War der Bot an, geht er nach einem Neustart des Hubs von selbst wieder an.": "If the bot was on, it comes back on by itself after the hub restarts.",
     "Bot an – {1} von {2} Modulen aktiv": "Bot on – {1} of {2} modules active",
     "Bot an, aber alle Module sind aus – schalte im Reiter Bot ein, was er machen soll": "Bot on, but all modules are off – turn on what it should do in the Bot tab",
+    "Dafür braucht GTA erst einen Platz: Zieh es unter Skripte → Fensterposition dahin, wo es stehen soll": "GTA needs a place first: drag it to where it should sit under Scripts → Window position",
+    "AFK und Cashflow im kleinen Fenster (60 FPS)": "AFK and Cashflow in a small window (60 FPS)",
+    "Beim Start geht GTA ins Fenster 1024 × 768 mit 60 FPS an deinen Platz, danach zurück ins Vollbild.\nSpart Strom: GTA rechnet auch im Hintergrund mit voller Bildrate.": "On start GTA goes into a 1024 × 768 window at 60 FPS in your place, afterwards back to fullscreen.\nSaves power: GTA renders at full frame rate even in the background.",
 })

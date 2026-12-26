@@ -51,8 +51,8 @@ fenster_seit = 0.0
 nutzer_drin = False
 beginn = 0.0
 
-PADTASTE = {"Enter": "A", "Esc": "Start", "E": "RB", "Right": "Right", "Up": "Up", "Down": "Down"}
-TASTE = {"Enter": "vk0Dsc1C", "Esc": "vk1Bsc01", "E": "vk45sc12", "Right": "vk27sc14D", "Up": "vk26sc148",
+PADTASTE = {"Enter": "A", "Esc": "Start", "BackSpace": "B", "E": "RB", "Right": "Right", "Up": "Up", "Down": "Down"}
+TASTE = {"Enter": "vk0Dsc1C", "Esc": "vk1Bsc01", "BackSpace": "vk08sc0E", "E": "vk45sc12", "Right": "vk27sc14D", "Up": "vk26sc148",
          "Down": "vk28sc150"}
 PAD_HALTEN = 100                 # wie Cashflow: GTA im Hintergrund hat weniger FPS
 RB_MAX = 20                      # Controller: so oft RB, bevor "kommt nicht an"
@@ -428,10 +428,10 @@ def _sitzung_waehlen(online: bool = False) -> None:
                             log("Einladungssitzung gewählt")
                             return
             log("Pausenmenü reagiert anders als erwartet – Menü zu und nochmal")
-            for _ in range(4):                         # alles zu
+            for _ in range(4):                         # alles zu – mit der Rücktaste, Esc macht es sonst wieder auf
                 if gtabild.leiste(bild_jetzt()):
                     break
-                taste("Esc", 60, 700)
+                taste("BackSpace", 60, 700)
     raise Nochmal("Die Einladungssitzung lässt sich nicht auswählen")
 
 
@@ -448,7 +448,7 @@ def _wo_bin_ich() -> str:
         for _ in range(3):
             if gtabild.leiste(bild_jetzt()):
                 break
-            taste("Esc", 60, 500)
+            taste("BackSpace", 60, 500)
     log({"online": "Kontrolle: GTA Online", "story": "Kontrolle: Story-Modus"}.get(wo, "Kontrolle: Pausenmenü nicht zu lesen"))
     return wo
 
