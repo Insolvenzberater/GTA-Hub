@@ -390,9 +390,16 @@ def _zeile_markieren(muster: str, richtung: str, blind, oben: float = 0.0, unten
         if s.markiert(muster, oben, unten):
             return True
         if i == 0 and s.gelesen and s.zeilen and not s.hat(muster, oben, unten):
-            schlaf(250)                                # evtl. noch nicht gezeichnet
-            if not sicht().hat(muster, oben, unten):
-                if blind is None:
+            for _ in range(4):                         # evtl. noch nicht gezeichnet
+                schlaf(250)
+                s = sicht()
+                if s.hat(muster, oben, unten):
+                    break
+            else:
+                if blind is None or gtabild.laden(s) or s.hat(gtabild.LESBAR):
+                    # 26.12.2026: Das Menü war lesbar, nur der Reiter nicht – blind landete er im Rockstar-Store
+                    log(f"Text „{muster}“ nicht gefunden – drücke nicht blind weiter")
+                    kontrollbild("nicht gefunden")
                     return False
                 log(f"Text „{muster}“ nicht gefunden – gehe nach der Reihenfolge")
                 for _ in range(blind):
@@ -513,6 +520,9 @@ def _warten_leiste(weg: float, stabil: float, ms: float, grund: str) -> None:
             if jetzt >= naechster_text:
                 naechster_text = jetzt + 1500
                 s = sicht()
+                if gtabild.laden(s):
+                    with Vorne():
+                        _laden_zu()
                 if gtabild.hinweisseite(s):
                     log("Hinweis von GTA: " + s.text())
                     kontrollbild("Hinweis")
@@ -622,9 +632,22 @@ def aufnahme():
     return bild.fenster(h) if h else None
 
 
+def _laden_zu() -> None:
+    """Rockstar-Store offen: nur schließen, nie etwas bestätigen, dann den ganzen Versuch abbrechen."""
+    kontrollbild("Rockstar-Store offen")
+    for k in ("BackSpace", "BackSpace", "BackSpace") + (() if pad else ("Esc",)):
+        taste(k, 60, 900)
+        if not gtabild.laden(sicht()):
+            break
+    raise Nochmal("Der Rockstar-Store ist aufgegangen – geschlossen, nichts bestätigt")
+
+
 def taste(k: str, halten: float, warten: float) -> None:
     """Tastatur: Send {k Down}, Pause, Send {k Up}, RSleep(warten).
-    Controller: gleicher Knopf am virtuellen Controller (mind. 100 ms), dann RSleep(warten)."""
+    Controller: gleicher Knopf am virtuellen Controller (mind. 100 ms), dann RSleep(warten).
+    Vor jedem Enter: Ist der Rockstar-Store offen? Dann wird nichts bestätigt."""
+    if k == "Enter" and gtabild.laden(sicht()):
+        _laden_zu()
     if pad:
         try:
             pad.tap(PADTASTE[k], max(zeit.zufall(halten), PAD_HALTEN))

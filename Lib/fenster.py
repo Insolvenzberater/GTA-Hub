@@ -2755,7 +2755,7 @@ class HubFenster(QWidget):
 
         # AFK: nur online bleiben – geht ohne GTA+
         kopf("afk", ue("Online bleiben"), ue("Ohne GTA+"), False,
-             ue("Bewegt dich alle 45–75 s ein Stück, damit GTA dich nicht rauswirft. Sammelt nichts ein."),
+             ue("Bewegt dich etwa jede Minute ein Stück, damit GTA dich nicht rauswirft. Sammelt nichts ein."),
              (("LÄUFT SEIT", F.GRUEN), ("NOCH", F.BLAU), ("BEWEGUNGEN", F.TEXT)))
         oy, oh = ny - je(28, 32) - je(8, 12), je(28, 32)
         lb = dazu("afk", s.text(ix, oy, je(46, 60), oh, ue("Dauer"), groesse=9, gewicht=600, fg=F.TEXT, mitte=True))

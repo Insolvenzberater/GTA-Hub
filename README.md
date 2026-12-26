@@ -160,7 +160,7 @@ can cost you your account – use at your own risk. At the top is one panel with
 **Arena Grind** and **Bot**, each with its status and start button. Below are the window position, background mode,
 the “Your own hardware controller stays with GTA” tick box and Anti-Save.
 
-- **AFK** (no GTA+ needed): just keeps you online. Every 45–75 seconds your character moves a little, nothing is collected.
+- **AFK** (no GTA+ needed): just keeps you online. Every 45–75 seconds (30–45 in background mode) your character moves a little, nothing is collected.
   You choose for how long (no end, 1, 2, 4 or 8 hours) and whether GTA should close afterwards. If GTA is closed, AFK starts it.
 - **Kicked anyway?** If GTA shows its “kicked for being idle” screen, AFK, Cashflow and Bot confirm it and go back to GTA Online
   by themselves (AFK and Cashflow to an invite-only session). F10 does the same before joining.

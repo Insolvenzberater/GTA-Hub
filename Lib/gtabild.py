@@ -87,6 +87,20 @@ def hauptmenue(s: Sicht) -> bool:
                                    or bool(s.markiert(STORY, 0, .35)))
 
 
+# Rockstar-Overlay mit dem Store (echtes Geld). 26.12.2026 im Live-Test beim blinden Drücken im Pausenmenü aufgegangen.
+_PREIS = re.compile(r"\d[.,]\d{2}\s*(?:€|£|\$|EUR|USD|GBP|PLN|zł)|[€£$]\s*\d+[.,]\d{2}\b", re.I)
+_OVERLAY = re.compile(r"overlay\s*sch|close\s*overlay|aktivierungscode|activation\s*code", re.I)
+# Wörter, die in lateinischen Spielsprachen im Pausenmenü stehen: Dann ist es lesbar, und blind wird nie gedrückt
+LESBAR = r"einstellung|setting|param[eè]tr|ajust|impost|ustawien|stat|brief|karte|\bmap|carte|store|shop|sitzung|session|sesi"
+
+
+def laden(s) -> bool:
+    """Ist der Rockstar-Store / das Rockstar-Overlay offen? Dort darf der Hub nie etwas bestätigen."""
+    t = [z[0] for z in s.zeilen]
+    return any(_OVERLAY.search(x) for x in t) or sum(bool(_PREIS.search(x)) for x in t) >= 2 \
+        or sum("cashcard" in x.lower().replace(" ", "") for x in t) >= 3
+
+
 def pausenmenue(s: Sicht) -> str:
     """"online" / "story" = Pausenmenü offen (Titel „Grand Theft Auto Online“ bzw. „… V“), "" = nicht offen."""
     z = s.hat(r"grand\s*theft\s*auto", 0, .35)

@@ -28,7 +28,7 @@ import re
 import time
 from ctypes import wintypes
 
-from Lib import eingabe, gta, pfade, timings, winapi, zeit
+from Lib import eingabe, gta, gtabild, pfade, timings, winapi, zeit
 from Lib.protokoll import protokoll
 
 KEY = timings.TASTEN
@@ -269,6 +269,31 @@ def _marker_weg() -> None:
 # Folgen
 # ------------------------------------------------------------------------------
 
+def _sicht():
+    from Lib import bild
+    a = bild.fenster(winapi.gta_fenster())
+    return gtabild.Sicht(a.bgra if a is not None else None)
+
+
+def _im_laden() -> bool:
+    """Vor jedem Enter: Rockstar-Store offen (echtes Geld)? Dann wird nichts bestätigt (Live-Test 26.12.2026)."""
+    if not gtabild.laden(_sicht()):
+        return False
+    protokoll("GTA-Fenster: Der Rockstar-Store ist offen – nichts bestätigt, Menü zu")
+    return True
+
+
+def reiter_stimmt(s):
+    """Ist im Pausenmenü der Reiter „Einstellungen“ markiert? None = nicht sicher zu lesen (fremde Schrift, oder die
+    Texterkennung hat genau den weiß markierten Reiter ausgelassen – kommt vor)."""
+    if s.markiert(EINSTELLUNGEN, 0, .35):
+        return True
+    if s.hat(r"^\W*(statist|stats)", 0, .35) and s.hat(r"^\W*(spiel|game|online)", 0, .35) \
+            and not s.hat(EINSTELLUNGEN, 0, .35) and not s.markiert("", 0, .35):
+        return None
+    return False if s.hat(gtabild.LESBAR, 0, .35) or not s.zeilen else None
+
+
 def _folge_pad(folge: list, weiter, menue_auf: bool) -> bool:
     """Dieselbe Folge über den Controller, GTA bleibt hinten. Baut GTA sein Fenster gerade neu, wird kurz gewartet statt
     abgebrochen – sonst bliebe „Einstellungen beibehalten?“ unbeantwortet und GTA nähme alles zurück."""
@@ -278,7 +303,7 @@ def _folge_pad(folge: list, weiter, menue_auf: bool) -> bool:
             while not winapi.gta_fenster() and zeit.jetzt() < ende:
                 zeit.schlafen(100)
             h = winapi.gta_fenster()
-            if abbruch or not weiter() or not h or winapi.minimiert(h):
+            if abbruch or not weiter() or not h or winapi.minimiert(h) or (name == "Enter" and _im_laden()):
                 return False
             if name:
                 pad.tap("Start" if name == "Esc" and menue_auf else PADTASTE[name], max(halten, PAD_HALTEN))
@@ -301,7 +326,7 @@ def _folge(folge: list, weiter, menue_auf: bool = False) -> bool:
         return _folge_pad(folge, weiter, menue_auf)
     for name, mal, halten, pause in folge:   # [Taste, Anzahl, Halten, Pause]; Taste "" = nur warten
         for _ in range(mal):
-            if abbruch or not weiter() or not winapi.gta_aktiv():
+            if abbruch or not weiter() or not winapi.gta_aktiv() or (name == "Enter" and _im_laden()):
                 return False
             if not name:
                 zeit.schlafen(pause)
@@ -314,6 +339,7 @@ def _folge(folge: list, weiter, menue_auf: bool = False) -> bool:
     return True
 
 
+EINSTELLUNGEN = r"einstellung|setting|param[eè]tr|ajust|impost|ustawien|configura"
 _BILDSCHIRMTYP = re.compile(r"bildschirmtyp|screen\s*type", re.IGNORECASE)
 _EINSTELLUNGEN = re.compile(r"einstellungen|settings", re.IGNORECASE)
 _GRAFIKSEITE = re.compile(r"grafikspeicher|video memory|ausgabe-?\s*monitor|output monitor|vsync|bildwiederhol|refresh rate",
@@ -344,7 +370,22 @@ def _zum_bildschirmtyp(satz: str, weiter) -> bool:
     from Lib import bild
     folge = timings.folge("fenster.anfang", satz)
     for langsam in (1, 2):
-        if not _folge([[n, m, h, p * langsam] for n, m, h, p in folge], weiter, True):
+        teil = [[n, m, h, p * langsam] for n, m, h, p in folge]
+        bis = next((i for i, z in enumerate(teil) if z[0] == "Enter"), len(teil))
+        if not _folge(teil[:bis], weiter, True):       # nur bis zum Reiter – erst nachsehen, dann Enter
+            return False
+        for _ in range(4):
+            am_reiter = reiter_stimmt(_sicht())
+            if am_reiter is not False:
+                break
+            zeit.schlafen(200)
+        if am_reiter is False:
+            protokoll("GTA-Fenster: Der Reiter „Einstellungen“ ist nicht markiert – Menü zu, ohne Enter"
+                      + (", nochmal langsamer" if langsam == 1 else ""))
+            if not _folge(timings.folge("fenster.verwerfen", satz), weiter):
+                return False
+            continue
+        if not _folge(teil[bis:], weiter):
             return False
         for _ in range(3):                     # der Balken ist evtl. noch unterwegs
             a = bild.fenster(winapi.gta_fenster())

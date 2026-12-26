@@ -40,6 +40,9 @@ AFK_MIN = 45000
 AFK_MAX = 75000
 AFK_GRENZE = 90000
 assert AFK_MAX + 5000 < AFK_GRENZE
+# Hintergrundmodus: öfter und länger. 26.12.2026 in der Crew-Lobby rausgeflogen, obwohl GTA 5 min lang alle 45–75 s eine
+# halbe Sekunde Stick bekam – durchgehend minimiert.
+AFK_HINTEN = (30000, 45000)
 # Dropdown „Anti-AFK“ (Wunsch 18.12.): 0 = Standard 45–75 s, GTA im Hintergrund. Über 90 s darf GTA nicht in
 # den Hintergrund (sonst AFK-Kick nach ~90 s): GTA bleibt vorne. Vorne kickt GTA erst nach ~15 min -> max 14:30.
 AFK_STUFEN = (0, 120, 180, 300, 450, 600, 750, 870)      # Sekunden
@@ -52,6 +55,7 @@ AFK_BEWEGUNG = 1000
 # kurz vorne. Vorher (Zeiten aus dem Skript deines Kollegen): 1 s vor, 1 s zurück, 2 s Pause, 1 s links,
 # 1 s rechts. Kickt GTA wieder, hierher zurück. Gilt für Controller (Stick) UND Tastatur (W/S).
 AFK_SCHRITT = 500
+AFK_SCHRITT_HINTEN = 1000
 NEUSTARTS_MAX = 3                # GTA weg -> so oft hintereinander neu starten, dann aufgeben
 # Alle Pausen der Runs/Safes/Anti-AFK stehen in Lib\timings.py (Seite Debug, je 60/120 FPS). Standard:
 #   Menü-Tasten 1,5 s (nach hoch/runter muss der Eintrag ~1,5 s markiert sein, bevor A ankommt – 06.12.),
@@ -134,7 +138,6 @@ if afk_stunden not in AFK_DAUER:
 afk_gta_zu = ini.lesen(INI, "AFK", "GtaZu", "0") == "1"      # nach der Dauer GTA schließen
 _afk_online = 0.0                # seit wann er (wieder) online ist
 AFK_STABIL = 600000              # ms: so lange gut gelaufen -> die Neustart-Versuche zählen von vorn
-SICHT_JEDES = 8                  # GTA minimiert: jede 8. Bewegung kurz hinten zeigen und nachsehen, ob es noch online ist
 
 _lock = threading.RLock()        # Run und Anti-AFK nicht gleichzeitig beginnen
 _nacht_lock = threading.Lock()
@@ -426,7 +429,7 @@ def vorne_bleiben() -> bool:
 def afk_text(s: int = -1) -> str:
     s = afk_abstand if s < 0 else s
     if not s:
-        return ue("45–75 s")
+        return ue("30–45 s") if modus == "controller" else ue("45–75 s")
     return f"{s // 60}:{s % 60:02d} min"
 
 
@@ -1397,7 +1400,7 @@ def plan_anti_afk() -> None:
         naechster_afk = zeit.jetzt() + random.randint(ms - AFK_STREUUNG, ms)
         timer.starten("Cashflow-AFK", min(AFK_TAKT, naechster_afk - zeit.jetzt()), _afk_takt)
         return
-    delay = random.randint(AFK_MIN, AFK_MAX)
+    delay = random.randint(*(AFK_HINTEN if modus == "controller" else (AFK_MIN, AFK_MAX)))
     naechster_afk = zeit.jetzt() + delay
     timer.starten("Cashflow-AFK", delay, anti_afk)
 
@@ -1451,13 +1454,14 @@ def anti_afk() -> None:
         return
     _nacht_pruefen()
     if modus == "controller":
-        B = AFK_SCHRITT
+        B = AFK_SCHRITT_HINTEN
         # [x, y, Dauer] – vor, zurück (endet wieder am Startpunkt)
         ablauf = [(0, 32767, B), (0, -32768, B)]
         protokoll("Cashflow: Anti-AFK-Bewegung" if not nur_afk else "AFK: Bewegung")
-        p, draussen = pad, False
+        p, draussen, klein = pad, False, False
         try:
             steamfest.festhalten("cashflow")
+            klein = _hinten_zeigen()         # minimiert: für die Bewegung ohne Fokus hinter alle Fenster
             for _ in range(3):               # offene Menüs zu (B = Rücktaste), sonst landet der Stick darin
                 if not gestartet or pausiert or not pad or sequenz_aktiv:
                     break
@@ -1468,12 +1472,8 @@ def anti_afk() -> None:
                     break
                 p.stick(x, y, d)
             afk_bewegungen += 1
-            klein = winapi.minimiert(_gta())
-            if gestartet and not pausiert and not sequenz_aktiv and (not klein or afk_bewegungen % SICHT_JEDES == 0):
-                klein = _hinten_zeigen()
+            if gestartet and not pausiert and not sequenz_aktiv:
                 draussen = _draussen_pruefen() or (klein and _draussen_pruefen())   # minimiert: gleich zweimal
-                if klein:
-                    winapi.gta_wegpacken()
         except Exception as e:
             pad_fehler = str(e)
             protokoll("Cashflow: Controller-Fehler bei Anti-AFK – " + str(e))
@@ -1482,6 +1482,8 @@ def anti_afk() -> None:
                 p.reset()
             except Exception:
                 pass
+            if klein and not winapi.gta_aktiv():     # wieder klein – außer du hast GTA inzwischen selbst geholt
+                winapi.gta_wegpacken()
             afk_aktiv = False
             if not gestartet:
                 pad_trennen()

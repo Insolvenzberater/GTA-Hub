@@ -163,7 +163,7 @@ und kann dich dein Konto kosten – Nutzung auf eigenes Risiko. Oben ist ein Fel
 **Cashflow**, **Arena-Grind** und **Bot**, jeder mit Stand und Startknopf. Darunter sind die Fensterposition, der
 Hintergrundmodus, der Haken „Eigener Hardware-Controller bleibt bei GTA“ und Anti-Save.
 
-- **AFK** (geht ohne GTA+): hält dich nur online. Alle 45–75 Sekunden bewegt sich deine Figur kurz, eingesammelt wird nichts.
+- **AFK** (geht ohne GTA+): hält dich nur online. Alle 45–75 Sekunden (im Hintergrundmodus alle 30–45) bewegt sich deine Figur kurz, eingesammelt wird nichts.
   Du wählst, wie lange (ohne Ende, 1, 2, 4 oder 8 Stunden) und ob GTA danach zugehen soll. Ist GTA zu, startet AFK es mit.
 - **Doch rausgeworfen?** Zeigt GTA „Wegen zu langer Untätigkeit aus der Sitzung geworfen“, bestätigen AFK, Cashflow und Bot das
   selbst und gehen zurück zu GTA Online (AFK und Cashflow in eine Einladungssitzung). F10 macht das vor dem Beitreten auch.

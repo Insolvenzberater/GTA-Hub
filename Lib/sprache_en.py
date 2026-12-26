@@ -1379,6 +1379,7 @@ EN.update({
     '📌  Angeheftet': '📌  Pinned',
     '⠿  ziehen = verschieben': '⠿  drag = move',
     '45–75 s': '45–75 s',
+    '30–45 s': '30–45 s',
     'Anti-AFK-Abstand. Bis 90 s geht GTA dazwischen in den Hintergrund, darüber bleibt GTA vorne (im Hintergrund wirft GTA dich nach ~90 s raus)': 'Anti-AFK interval. Up to 90 s GTA goes to the background in between, above that GTA stays in front (in the background GTA kicks you after ~90 s)',
     'Alle {1} min ein Run  ·  Safes jeden {2}. Run  ·  Anti-AFK bis 90 s: GTA im Hintergrund, darüber bleibt GTA vorne': 'A run every {1} min  ·  Safes every {2}th run  ·  Anti-AFK up to 90 s: GTA in the background, above that GTA stays in front',
     'Hintergrund': 'Background',
@@ -2089,8 +2090,8 @@ EN.update({
         'No GTA+ needed',
     'Braucht GTA+':
         'Needs GTA+',
-    'Bewegt dich alle 45–75 s ein Stück, damit GTA dich nicht rauswirft. Sammelt nichts ein.':
-        "Moves you a little every 45–75 s so GTA doesn't kick you. Collects nothing.",
+    'Bewegt dich etwa jede Minute ein Stück, damit GTA dich nicht rauswirft. Sammelt nichts ein.':
+        "Moves you a little about every minute so GTA doesn't kick you. Collects nothing.",
     'Dauer':
         'Duration',
     'Nach {1} h ist Schluss':
