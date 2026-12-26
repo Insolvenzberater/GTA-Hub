@@ -105,8 +105,27 @@ def pausenmenue(s: Sicht) -> str:
     """"online" / "story" = Pausenmenü offen (Titel „Grand Theft Auto Online“ bzw. „… V“), "" = nicht offen."""
     z = s.hat(r"grand\s*theft\s*auto", 0, .35)
     if not z:
-        return ""
+        return _an_reitern(s)
     return "online" if re.search(r"online", z[0], re.I) else "story"
+
+
+_REITER = r"^\W*(karte|map|mapa|carte|mappa|online|info|brief|freunde|friends|store|shop|statisti|stats|einstellungen|settings|spiel|game)"
+_KARRIERE = r"^\W*(karriere|career|carri[eè]r|carrera|carreira|kariera)"
+
+
+def _an_reitern(s) -> str:
+    """Titel nicht zu lesen (weiße Schrift vor hellem Hintergrund, 26.12.2026 vor einer Lampe): an der Reiterleiste erkennen.
+    Mindestens drei bekannte Reiter auf gleicher Höhe, einer davon weiß markiert. „Karriere“ gibt es nur in GTA Online,
+    „Spiel“ nur im Story-Modus."""
+    oben = [z for z in s.zeilen if .1 < z[2] < .3 and re.search(_REITER + "|" + _KARRIERE, z[0], re.I)]
+    for m in (z for z in oben if z[5]):
+        reihe = [z for z in oben if abs(z[2] - m[2]) < .015]
+        if len(reihe) >= 3:
+            if any(re.search(_KARRIERE, z[0], re.I) for z in reihe):
+                return "online"
+            if any(re.search(r"^\W*(spiel|game)\W*$", z[0], re.I) for z in reihe):
+                return "story"
+    return ""
 
 
 # 1.4.2 (Bild 26.12.): „Wegen zu langer Untätigkeit aus der Sitzung geworfen. Kehre zurück zu GTA Online.“ + Fortfahren.

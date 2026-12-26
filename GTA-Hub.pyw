@@ -469,6 +469,7 @@ def main() -> int:
         except Exception:
             pass
         cashflow.pad_trennen(True)
+        winapi.park_ende()                   # GTA nie ohne Hub neben dem Bildschirm stehen lassen
         steamfest.alles_los()                # Steam wählt den Controller wieder selbst
         if antisave.aktiv():
             antisave.aus("Hub beendet")     # sonst speichert GTA nie mehr
@@ -477,6 +478,7 @@ def main() -> int:
         except Exception as e:
             protokoll(f"Nacht zurück: Fehler {e!r}")
     app.aboutToQuit.connect(aufraeumen)
+    winapi.park_start()                      # nach einem Absturz: GTA zurück an seinen Platz
     try:
         from Module import bot
         if bot.gemerkt():                      # Zweit-PC: war der Bot an, geht er nach dem Neustart wieder an

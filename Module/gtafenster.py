@@ -62,6 +62,7 @@ laeuft = ""                      # "rein" / "raus" während einer Folge (Anzeige
 abbruch = False
 pad = None                       # vigem.Pad = Hintergrundmodus (setzt der Aufrufer), None = Tastatur
 _davor = 0                       # Hintergrundmodus: Fenster, das vor dem Umstellen vorne war
+_davor_geparkt = False           # … und GTA stand dabei unsichtbar neben dem Bildschirm
 
 
 _haupt = None                    # (b, h) des Hauptmonitors beim Einrichten
@@ -126,7 +127,7 @@ def haupt_monitor():
 def art(h) -> str:
     """"fenster" (mit Titelleiste), "vollbild" (randlos über den ganzen Monitor), "randlos" (randlos,
     kleiner als der Monitor) oder "" (unbekannt)."""
-    r = winapi.fenster_rechteck(h)
+    r = winapi.platz(h)
     if not r:
         return ""
     if winapi.user32.GetWindowLongPtrW(h, -16) & 0x00C00000 == 0x00C00000:     # WS_CAPTION
@@ -185,6 +186,8 @@ def ziel():
 
 
 def schieben(h, x: int, y: int) -> None:
+    if winapi.platz_setzen(h, x, y):                          # geparkt: dahin kommt es, wenn es wieder ins Bild darf
+        return
     winapi.user32.SetWindowPos(h, None, x, y, 0, 0, 0x4015)   # ASYNC|NOACTIVATE|NOZORDER|NOSIZE
 
 
@@ -316,7 +319,8 @@ def _hinten_lassen() -> None:
     h = winapi.gta_fenster()
     if pad and _davor and h and _davor != h and winapi.ist_aktiv(h) and winapi.existiert(_davor):
         winapi.aktivieren(_davor)
-        winapi.ganz_hinten(h)
+        if not (_davor_geparkt and winapi.parken(h)):
+            winapi.ganz_hinten(h)
 
 
 def _folge(folge: list, weiter, menue_auf: bool = False) -> bool:
@@ -418,8 +422,9 @@ def umstellen(richtung: str, fertig, weiter) -> str:
     um, nur raus mit der Rücktaste – ohne Enter, das im Grafikmenü sonst etwas anderes auslösen könnte.
     Zeiten: rein = 120-FPS-Satz (startet im Vollbild mit 120), raus = 60-FPS-Satz (startet im Fenster mit 60).
     -> Art am Ende ("" = abgebrochen)."""
-    global _davor
+    global _davor, _davor_geparkt
     _davor = winapi.vordergrund() if pad else 0
+    _davor_geparkt = bool(pad) and winapi.geparkt(winapi.gta_fenster())
     satz = timings.FENSTER_SATZ[richtung]
     if not _zum_bildschirmtyp(satz, weiter):
         return ""
@@ -470,7 +475,7 @@ def einrichten(weiter=lambda: True, padd=None) -> bool:
     # Platz ab deiner Ecke bis zum Rand dieses Monitors (für ein randloses Fenster vom Hub-Start, 1920×1080)
     mon = (zp[0], zp[1], m[0] + m[2] - zp[0], m[1] + m[3] - zp[1]) if m else (zp[0], zp[1], FENSTER_B, FENSTER_H)
     a = art(h)
-    r = winapi.fenster_rechteck(h)
+    r = winapi.platz(h)
     x = xml_werte()
     if _ist_basis(h, x):
         protokoll("GTA-Fenster: randloses Vollbild -> Fenstermodus 1024x768, 60 FPS (Pausenmenü"
@@ -523,7 +528,7 @@ def vom_start(h) -> None:
 def an_platz(h) -> bool:
     """Fenster an deinen Platz, falls es dort nicht liegt (GTA rückt es beim Hochfahren evtl. selbst). True = geschoben."""
     zp = ziel()
-    r = winapi.fenster_rechteck(h)
+    r = winapi.platz(h)
     if not zp or not r or winapi.minimiert(h) or art(h) == "vollbild":
         return False
     dx, dy = _sichtbarer_rand(h)
@@ -538,7 +543,7 @@ def platz_einnehmen(h, auch_voll: bool = False) -> bool:
     stellen GTA nicht um, also nur schieben – und zwar so, dass das ganze Bild auf den Monitor deines Platzes passt (sonst
     findet die Bilderkennung nichts). Vollbild (außer auch_voll: der Arena-Grind stellt GTA selbst randlos auf 1920 × 1080,
     das füllt manchen Monitor genau) oder zu groß für den Monitor: bleibt, wo es ist."""
-    zp, r = ziel(), winapi.fenster_rechteck(h) if h else None
+    zp, r = ziel(), winapi.platz(h) if h else None
     if not zp or not r or winapi.minimiert(h) or not (art(h) in ("fenster", "randlos") or auch_voll and art(h)):
         return False
     m = next((m for m in monitore() if m[0] <= zp[0] < m[0] + m[2] and m[1] <= zp[1] < m[1] + m[3]), None)

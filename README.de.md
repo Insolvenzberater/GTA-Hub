@@ -229,8 +229,10 @@ benutzen den Befehl auch. Ändert Valve etwas daran, geht der Hintergrundmodus n
 - **Eigener Hardware-Controller bleibt bei GTA:** kleiner Haken auf der Seite Skripte, von Anfang an gesetzt. Du spielst mit deinem Controller weiter, während du
   nebenbei Browser oder Discord bedienst. Dafür braucht es keinen Treiber. Haken raus, wenn du neben GTA ein anderes
   Spiel mit dem Controller spielen willst.
-- **Minimiert:** Die AFK-Bewegung geht auch dann. Zum Lesen der Menüs (Cashflow-Run, Autos) braucht der Hub ein Bild und
-  stellt GTA solange hinter alle anderen Fenster.
+- **Minimiert reicht nicht:** Ist GTA 120 Sekunden am Stück minimiert, wirft es dich wegen Untätigkeit aus der Sitzung
+  (zweimal gemessen: 117 s noch drin, 123 s raus). Der Hub stellt ein minimiertes GTA deshalb offen, aber unsichtbar neben
+  deine Bildschirme, solange ein Skript läuft. Klickst du es an, rückt es sofort an seinen Platz zurück, danach ist es wieder
+  minimiert.
 
 **Was du brauchst:** Steam Input für GTA an, GTA über Steam gestartet und einmalig den Treiber ViGEmBus. Fehlt er, bietet der
 Hub ihn beim Einschalten an. Der Befehl gilt für alle Controller an deinem PC: Solange er aktiv ist, steuert keiner davon den

@@ -764,7 +764,7 @@ def _hinten_ablauf(g, arbeit) -> bool:
     try:
         steamfest.festhalten("autos")
         if klein:                                # minimiert gibt es kein Bild zum Lesen
-            winapi.ganz_hinten(g)
+            winapi.parken(g)
             zeit.schlafen(900)
         _pad = cashflow.pad
         arbeit(g)

@@ -32,6 +32,9 @@ def _ist_unsichtbar(h) -> bool:
 def wechsel(h) -> None:
     """Fenster h ist gerade nach vorne gekommen."""
     global _vorher
+    if h and winapi.geparkt(h):                          # GTA stand neben dem Bildschirm und wurde angeklickt: sofort zurück
+        winapi.entparken(h)
+        protokoll("GTA-Fenster: angeklickt – aus dem Hintergrund zurück an seinen Platz")
     if not h or h == _vorher:
         return
     vorher = _vorher

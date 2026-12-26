@@ -409,7 +409,7 @@ def _lauf() -> None:
                 continue
             if winapi.minimiert(g):
                 if _im_hintergrund():                  # nur sichtbar machen, nicht nach vorne holen
-                    winapi.ganz_hinten(g)
+                    winapi.parken(g)
                 else:
                     eingabe.win_activate(g)
                 zeit.schlafen(1500)

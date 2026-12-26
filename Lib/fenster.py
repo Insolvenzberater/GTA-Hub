@@ -1076,7 +1076,7 @@ class EinrichtLeiste(QWidget):
             return
         self.zeigen_schritt(e)
         h = webkanal.fenster() if webkanal.gezeigt else 0
-        r = winapi.fenster_rechteck(h) if h and not winapi.minimiert(h) else None
+        r = winapi.fenster_rechteck(h) if h and not winapi.weg(h) else None
         if not r:
             self.hide()
             return
@@ -5362,9 +5362,16 @@ class Hub(QObject):
             self.kanal_overlay()
             self.minimap_takt()
             self.update_takt()
+            self.park_takt()
             sicherung.takt()                     # Wunsch 19.12.: Daten in den Drive-Ordner spiegeln
         except Exception as e:
             protokoll(f"Anzeige: Fehler {e!r}")
+
+    def park_takt(self) -> None:
+        """1.4.6: GTA steht nur so lange neben dem Bildschirm, wie ein Skript es im Hintergrund braucht – danach wieder minimiert."""
+        from Module import autos, bot
+        if winapi.geparkt_da() and not (cashflow.aktiv() or bot.an or autos.laeuft or gtastart.laeuft or gtafenster.laeuft):
+            winapi.park_ende()
 
     # --- Cloud-Sicherung (Wunsch 19.12.) --------------------------------------------
     def sicherung_zeigen(self) -> None:
@@ -5525,7 +5532,7 @@ class Hub(QObject):
                 # anderes Fenster über der Chat-Fläche liegt
                 g = winapi.gta_fenster()
                 r0 = winapi.innen_rechteck(g) if g else None
-                if not g or not r0 or winapi.minimiert(g):
+                if not g or not r0 or winapi.weg(g):
                     g = 0
                 elif winapi.verdeckt(g, self.chat_overlay.flaeche(r0), self._eigene_overlays()):
                     # kurz aufpoppende Fenster (Tooltip, Benachrichtigung) lassen den Chat nicht flackern
@@ -5535,7 +5542,7 @@ class Hub(QObject):
                         g = 0
                 else:
                     self._verdeckt_seit = 0
-            soll = bool(g) and winapi.existiert(g) and not winapi.minimiert(g)
+            soll = bool(g) and winapi.existiert(g) and not winapi.weg(g)
             if g and g == winapi.vordergrund():
                 # Wunsch 18.12.: exklusives Vollbild -> Windows zeigt nichts darüber; Hinweis auf der Seite Crew
                 self.gta_exklusiv = winapi.vollbild_exklusiv()
@@ -5808,7 +5815,7 @@ class Hub(QObject):
         """Wunsch 20.12.: Hinweise nie am Mauszeiger. GTA vorne (oder die T-Eingabe offen) -> Karte über GTA im Stil
         der Commend-Meldung; sonst unten im Hub-Fenster."""
         g = self.chat_eingabe.gta if self.chat_eingabe.isVisible() else (winapi.vordergrund() if winapi.gta_aktiv() else 0)
-        r = winapi.innen_rechteck(g) if g and winapi.existiert(g) and not winapi.minimiert(g) else None
+        r = winapi.innen_rechteck(g) if g and winapi.existiert(g) and not winapi.weg(g) else None
         if r and r[2] >= 400 and r[3] >= 300:
             unter = self.commend_karte.height() + 10 if self.commend_karte.isVisible() else 0
             self.info_karte.zeigen(r, text, ms, unter)
@@ -5985,14 +5992,14 @@ class Hub(QObject):
     def karte_laden(self, titel: str, text: str, quelle, laeuft, ohne_ende: bool = False) -> None:
         """1.1.5: Karte mit Ladeschnecke oben über GTA (Commenden, Lobby beitreten) – das Ergebnis ersetzt sie."""
         g = winapi.gta_fenster()
-        r = winapi.innen_rechteck(g) if g and not winapi.minimiert(g) else None
+        r = winapi.innen_rechteck(g) if g and not winapi.weg(g) else None
         if r and r[2] >= 400 and r[3] >= 300:
             self.commend_karte.laden(r, titel, text, quelle, laeuft, ohne_ende)
 
     def commend_laeuft_zeigen(self) -> None:
         """Wunsch 21.12.: gleich beim Start die Commend-Karte mit Ladeschnecke – das Ergebnis ersetzt sie."""
         g = winapi.gta_fenster()
-        r = winapi.innen_rechteck(g) if g and not winapi.minimiert(g) else None
+        r = winapi.innen_rechteck(g) if g and not winapi.weg(g) else None
         if r and r[2] >= 400 and r[3] >= 300:
             self.commend_karte.laden(r, ue("Commende …"), ue("Spielerliste wird gelesen"),
                                      lambda: (crew.commend_meldung or "").lstrip("✓ ").strip(),
@@ -6033,7 +6040,7 @@ class Hub(QObject):
     def gta_karte(self, ok: bool, titel: str, text: str) -> bool:
         """Karte über GTA (Stil der Commend-Meldung). False = GTA nicht sichtbar."""
         g = winapi.gta_fenster()
-        r = winapi.innen_rechteck(g) if g and not winapi.minimiert(g) else None
+        r = winapi.innen_rechteck(g) if g and not winapi.weg(g) else None
         if r and r[2] >= 400 and r[3] >= 300:
             self.commend_karte.zeigen(r, ok, titel, text)
             return True
@@ -6106,7 +6113,7 @@ class Hub(QObject):
         über GTA (Wunsch 20.12.). Ist GTA minimiert oder zu, bleibt es beim Ton und der Meldung auf der Seite Crew."""
         (ton or klang.commend)(ok)
         g = winapi.gta_fenster()
-        r = winapi.innen_rechteck(g) if g and not winapi.minimiert(g) else None
+        r = winapi.innen_rechteck(g) if g and not winapi.weg(g) else None
         if r and r[2] >= 400 and r[3] >= 300:
             self.commend_karte.zeigen(r, ok, titel, text, frist)
         self.fenster.aktualisieren()
@@ -6526,7 +6533,7 @@ class Hub(QObject):
         """-> (Vollbild geht, Fenster geht) – erkannt am GTA-Fenster selbst (Rahmen/Größe)."""
         h = winapi.gta_fenster()
         if not h or self.gta_modus_laeuft or self.db_test_laeuft or cashflow.aktiv() or arenagrind.laeuft() \
-                or makros.laeuft or gtastart.laeuft or winapi.minimiert(h):
+                or makros.laeuft or gtastart.laeuft or winapi.weg(h):
             return False, False
         a = gtafenster.art(h)
         return a in ("fenster", "randlos"), a == "vollbild"
@@ -6839,7 +6846,7 @@ class Hub(QObject):
         h = winapi.gta_fenster()
         if not h:
             return ue("GTA läuft nicht")
-        if winapi.minimiert(h):
+        if winapi.weg(h):
             return ue("GTA ist schon minimiert")
         if (cashflow.sequenz_aktiv or arenagrind.laeuft() or makros.laeuft or gtastart.laeuft or gtafenster.laeuft
                 or getattr(self, "gta_modus_laeuft", False) or getattr(self, "db_test_laeuft", False)):

@@ -25,7 +25,7 @@ GEMESSEN (26.12.2026, virtueller Xbox-Controller über ViGEm, GTA nie vorne, Än
   GTA hinter anderen Fenstern, Kamera, mit Befehl      43   (ohne Drehen: 1)
   GTA minimiert, Kamera, mit Befehl                    43   (nur minimieren und wieder zeigen: 4)
 Das Fenster, das vorne war, blieb jedes Mal vorne. Minimiert liefert GTA aber kein Bild: Wer Menüs lesen muss (Cashflow-Run,
-Autos), stellt GTA vorher ohne Fokus hinter alle Fenster (winapi.ganz_hinten). Die reine AFK-Bewegung geht auch minimiert.
+Autos), stellt GTA vorher ohne Fokus neben die Bildschirme (winapi.parken). Auch AFK braucht das: 120 s minimiert = Rauswurf.
 
 WAS ES BRAUCHT
   Steam Input für GTA an (Steam → GTA V Enhanced → Eigenschaften → Controller) und für Eingaben vom Hub den Treiber

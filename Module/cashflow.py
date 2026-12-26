@@ -1198,11 +1198,14 @@ def _noch_online() -> bool:
 
 
 def _hinten_zeigen() -> bool:
-    """Hintergrundmodus: minimiertes GTA ohne Fokus hinter alle Fenster stellen. True = war minimiert."""
+    """Hintergrundmodus: minimiertes GTA ohne Fokus unsichtbar neben den Bildschirm stellen (dort bleibt es, bis kein Skript
+    mehr läuft – minimiert wirft GTA nach 120 s raus). True = war minimiert."""
     h = _gta()
-    if not h or not winapi.minimiert(h):
+    if not h or not (winapi.minimiert(h) or winapi.geparkt(h)):
         return False
-    winapi.ganz_hinten(h)
+    war = winapi.minimiert(h)
+    if not winapi.parken(h) or not war:                  # stand schon da (oder ist zurück ins Bild gerückt)
+        return False
     zeit.schlafen(timings.wert("cashflow.fokus_minimiert"))
     return True
 

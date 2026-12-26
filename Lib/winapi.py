@@ -45,6 +45,7 @@ user32.GetWindowLongPtrW.restype = ctypes.c_ssize_t
 user32.SetWindowLongPtrW.argtypes = [HWND, ctypes.c_int, ctypes.c_ssize_t]
 user32.SetWindowLongPtrW.restype = ctypes.c_ssize_t
 user32.SetWindowPlacement.argtypes = [HWND, ctypes.c_void_p]
+user32.GetWindowPlacement.argtypes = [HWND, ctypes.c_void_p]
 user32.PostMessageW.argtypes = [HWND, wintypes.UINT, wintypes.WPARAM, LPARAM]
 user32.EnumChildWindows.argtypes = [HWND, WNDENUMPROC, LPARAM]
 user32.ScreenToClient.argtypes = [HWND, ctypes.POINTER(wintypes.POINT)]
@@ -266,6 +267,7 @@ def aktivieren(hwnd) -> bool:
     if not existiert(hwnd):
         return False
     gewollt = hwnd
+    entparken(hwnd)
     if minimiert(hwnd):
         user32.ShowWindow(hwnd, 9)                      # SW_RESTORE
     if vordergrund() == hwnd:
@@ -299,6 +301,7 @@ def zurueckgeben(hwnd, ms: int = 400) -> bool:
     if not existiert(hwnd):
         return False
     gewollt = hwnd
+    entparken(hwnd)
     if not minimiert(hwnd):
         ende = _t.monotonic() + ms / 1000
         if vordergrund() != hwnd:
@@ -357,6 +360,8 @@ def gta_wegpacken(zurueck: int = 0) -> bool:
     g = gta_fenster()
     if not g or minimiert(g):
         return False
+    if geparkt(g) and vordergrund() != g:
+        return True                                     # steht schon unsichtbar neben dem Bildschirm
     if vordergrund() == g:
         gta_passiv(zurueck)
     # Noch vorne: SW_MINIMIZE (Windows gibt den Fokus ans nächste Fenster), sonst ohne Fokuswechsel
@@ -485,14 +490,152 @@ class _WINDOWPLACEMENT(ctypes.Structure):
                 ("ptMinPosition", wintypes.POINT), ("ptMaxPosition", wintypes.POINT), ("rcNormalPosition", wintypes.RECT)]
 
 
-def platzieren(hwnd, x: int, y: int, b: int, h: int, zeigen: int = 4) -> bool:
+def platzieren(hwnd, x: int, y: int, b: int, h: int, zeigen: int = 4, flags: int = 0) -> bool:
     """Normale Lage + Zustand setzen (SetWindowPlacement) – geht auch aus minimiert/versteckt heraus.
-    zeigen: 4 = SW_SHOWNOACTIVATE (ohne Fokus), 1 = SW_SHOWNORMAL."""
+    zeigen: 4 = SW_SHOWNOACTIVATE (ohne Fokus), 1 = SW_SHOWNORMAL. flags 4 = nicht auf das Fenster warten."""
     wp = _WINDOWPLACEMENT()
     wp.length = ctypes.sizeof(_WINDOWPLACEMENT)
     wp.showCmd = zeigen
+    wp.flags = flags
     wp.rcNormalPosition = wintypes.RECT(int(x), int(y), int(x + b), int(y + h))
     return bool(user32.SetWindowPlacement(hwnd, ctypes.byref(wp)))
+
+
+# --- GTA parken (1.4.6, Idee 26.12.) -----------------------------------------------------------------------------------
+# GTA wirft nach 120 s am Stück minimiert raus (27.12. gemessen: 117 s drin, 123 s raus), Bewegungen zählen dann nicht. Im Hintergrundmodus steht ein minimiertes
+# GTA deshalb offen, aber komplett neben allen Bildschirmen: Es zeichnet weiter, und man sieht es nicht.
+_park = {}                           # hwnd -> (x, y, b, h): sein Platz davor
+
+
+def _park_datei() -> str:
+    from . import pfade
+    return pfade.daten("gta-geparkt.json")
+
+
+def _park_merken() -> None:
+    """Auf der Platte, damit GTA auch nach einem Absturz des Hubs nicht draußen stehen bleibt (park_start)."""
+    import json
+    import os
+    try:
+        if _park:
+            with open(_park_datei(), "w", encoding="utf-8") as f:
+                json.dump({str(k): v for k, v in _park.items()}, f)
+        elif os.path.exists(_park_datei()):
+            os.remove(_park_datei())
+    except OSError:
+        pass
+
+
+def _daneben(r) -> bool:
+    """Liegt das Rechteck ganz neben allen Bildschirmen?"""
+    x, y, b, h = bildschirm()
+    return r[0] >= x + b or r[1] >= y + h or r[0] + r[2] <= x or r[1] + r[3] <= y
+
+
+def geparkt(hwnd) -> bool:
+    return bool(hwnd) and int(hwnd) in _park
+
+
+def geparkt_da() -> bool:
+    return bool(_park)
+
+
+def weg(hwnd) -> bool:
+    """Für den Nutzer nicht zu sehen: minimiert oder geparkt."""
+    return minimiert(hwnd) or geparkt(hwnd)
+
+
+def platz(hwnd):
+    """Wie fenster_rechteck, bei einem geparkten Fenster aber sein eigentlicher Platz (mit der jetzigen Größe)."""
+    r = fenster_rechteck(hwnd)
+    if r and geparkt(hwnd) and _daneben(r):
+        p = _park[int(hwnd)]
+        return p[0], p[1], r[2], r[3]
+    return r
+
+
+def platz_setzen(hwnd, x: int, y: int) -> bool:
+    """Geparkt: nur den gemerkten Platz ändern. False = nicht geparkt."""
+    if not geparkt(hwnd):
+        return False
+    r = platz(hwnd) or _park[int(hwnd)]
+    _park[int(hwnd)] = (int(x), int(y), r[2], r[3])
+    _park_merken()
+    return True
+
+
+def parken(hwnd) -> bool:
+    """Ohne Fokus neben alle Bildschirme, auch direkt aus dem Minimieren (nichts blitzt auf). Nie, wenn es gerade vorne ist."""
+    if not existiert(hwnd) or vordergrund() == hwnd:
+        return False
+    klein = minimiert(hwnd)
+    if klein:
+        wp = _WINDOWPLACEMENT()
+        wp.length = ctypes.sizeof(_WINDOWPLACEMENT)
+        user32.GetWindowPlacement(HWND(int(hwnd)), ctypes.byref(wp))
+        n = wp.rcNormalPosition
+        r = (n.left, n.top, n.right - n.left, n.bottom - n.top)
+    else:
+        r = fenster_rechteck(hwnd)
+    if not r or r[2] <= 0 or r[3] <= 0:
+        return False
+    if _daneben(r):
+        if geparkt(hwnd) and not klein:
+            return True
+        r = (*(_park.get(int(hwnd)) or hauptbildschirm_ecke())[:2], r[2], r[3])
+    for alt in [k for k in _park if not existiert(k)]:
+        del _park[alt]
+    _park[int(hwnd)] = r
+    _park_merken()
+    x, y, b, h = bildschirm()
+    if klein:
+        platzieren(hwnd, x + b + 50, y + h + 50, r[2], r[3], 4, 4)
+    user32.SetWindowPos(HWND(int(hwnd)), HWND(1), x + b + 50, y + h + 50, 0, 0, 0x4011)   # BOTTOM; NOSIZE|NOACTIVATE|ASYNC
+    return True
+
+
+def hauptbildschirm_ecke() -> tuple:
+    return tuple(hauptbildschirm()[:2])
+
+
+def entparken(hwnd, klein: bool = False) -> bool:
+    """Zurück an seinen Platz – offen oder (klein) gleich minimiert."""
+    if not geparkt(hwnd):
+        return False
+    r = platz(hwnd)
+    p = _park.pop(int(hwnd))
+    _park_merken()
+    if not existiert(hwnd):
+        return False
+    r = r or p
+    if klein:
+        platzieren(hwnd, *r, 7, 4)
+    elif minimiert(hwnd):
+        platzieren(hwnd, *p, 7, 4)                      # selbst minimiert worden: nur den Platz richtigstellen
+    else:
+        user32.SetWindowPos(HWND(int(hwnd)), None, r[0], r[1], 0, 0, 0x4015)   # ASYNC|NOACTIVATE|NOZORDER|NOSIZE
+    return True
+
+
+def park_ende() -> None:
+    """Kein Skript braucht GTA mehr im Hintergrund: wieder minimiert wie vorher (vorne: bleibt offen, an seinem Platz)."""
+    for h in list(_park):
+        entparken(h, klein=vordergrund() != h)
+
+
+def park_start() -> None:
+    """Hub-Start: Hat ein abgestürzter Hub GTA draußen stehen lassen?"""
+    import json
+    try:
+        with open(_park_datei(), encoding="utf-8") as f:
+            alt = {int(k): tuple(v) for k, v in json.load(f).items()}
+    except (OSError, ValueError):
+        return
+    g = gta_fenster()
+    if g and int(g) in alt and len(alt[int(g)]) == 4:
+        _park[int(g)] = alt[int(g)]
+    park_ende()
+    _park_merken()
 
 
 def ausblenden(hwnd) -> None:
