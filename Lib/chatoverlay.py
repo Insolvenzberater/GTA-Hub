@@ -480,8 +480,8 @@ class ChatOverlay(_Zeiger, QWidget):
     KANTE_WEICH = 34             # px (× Skalierung): oben/unten blenden Nachrichten so weich aus statt abzureißen
     OBEN_OFFEN = 13              # % der GTA-Höhe: mit T ragt der Chat bis hier hinauf (sonst „oben“ = 26 %)
     KARTE_LUFT = 7               # Karte „Sucht Hilfe“ / Rahmen „Antwort an dich“: Luft oben/unten (× Maßstab)
-    EINZUG = 31                          # „Sucht Hilfe“ und Antworten an dich: so weit eingerückt …
-    ZEICHEN = 24                         # … und so groß ist das Zeichen davor
+    EINZUG = 18                          # „Sucht Hilfe“ und Antworten an dich: so weit eingerückt …
+    ZEICHEN = 16                         # … und so groß ist das Zeichen davor
     ZITAT_BREITE = 0.92          # Antwort-Zitat / Name höchstens so breit (Anteil)
     KANTE_ZEIT = 200             # ms: breitere Nachricht kommt -> linke Kante schnellt in dieser Zeit hin und steht
     PUNKT_PULS = 4000            # eingeklappt (F7): so lange pulsiert der Punkt nach einer neuen Nachricht
@@ -1443,7 +1443,7 @@ class ChatOverlay(_Zeiger, QWidget):
         if karte or dich:
             k = self.ZEICHEN * s
             mitte = oben + ((h - 1 * s if karte else h - 3 * s) - oben) / 2
-            teile.append(("zeichen", QRectF(rand_links - 10 * s, mitte - k / 2, k, k), "antwort" if dich else "hand"))
+            teile.append(("zeichen", QRectF(rand_links - 11 * s, mitte - k / 2, k, k), "antwort" if dich else "hand"))
         return {"key": schluessel(n), "n": n, "h": h, "teile": teile, "farbe": farbe,
                 "waehlbar": bool(autor and n.get("id")), "y": 0, "einladung": False, "folge": folge, "inhalt": inhalt, "laedt": laedt,
                 "gifs": [t for t in teile if t[0] == "gif"]}
