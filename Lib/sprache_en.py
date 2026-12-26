@@ -2044,4 +2044,13 @@ EN.update({
     'Blättert in der Fahndungsliste …': 'Flipping through the wanted list …',
     'Sortiert die Crew nach Rang …': 'Sorting the crew by rank …',
     'Gleich wissen wir mehr …': 'Almost there …',
+    'Töne über GTA bei neuen Nachrichten und wenn dich jemand erwähnt oder dir antwortet – Klick: an/aus, Töne auswählen und anhören, Bilder, Smileys und GIFs im Chat': 'Sounds over GTA for new messages and when someone mentions you or replies to you – click: on/off, pick and preview sounds, pictures, emojis and GIFs in the chat',
+    'bei neuen Nachrichten': 'for new messages',
+    'gepostete Fotos': 'posted photos',
+    'Smileys': 'Emojis',
+    'die des Servers': 'from the server',
+    'GIFs': 'GIFs',
+    'bewegt': 'animated',
+    'Bilder': 'Pictures',
+    'NEULING': 'ROOKIE',
 })

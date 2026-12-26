@@ -20,7 +20,7 @@ NAH = 2                              # so weit darf jeder Farbkanal abweichen. E
 class Rang(NamedTuple):
     name: str                        # wie in Discord
     lv: int                          # ab diesem Level gibt es die Rolle (aus der Rollenliste in Discord)
-    stufe: int                       # 1 … 6: wie auffällig
+    stufe: int                       # 0 (Neuling) … 6: wie auffällig
     farbe: str                       # im Overlay
     farbe2: str = ""                 # zweite Farbe für den Verlauf ab Stufe 5
     form: str = "pille"
@@ -38,6 +38,8 @@ RAENGE = {"B57171": Rang("THUG", 5, 1, "BE7E7E"),
           "FF00A0": Rang("STREET BOSS", 80, 5, "FF2BB0", "B44DFF", "banner"),
           "FFA000": Rang("KINGPIN", 90, 5, "FFA31A", "FF4D2E", "krone"),
           "FFFA00": Rang("FIB MOST WANTED", 100, 6, "FFF43A", "FF3B3B", "schwingen")}
+# 1.3.8 (Wunsch 26.12.): Die erste Rolle gibt es ab Level 5. Wer sicher gar keine Rollenfarbe hat, ist neu dabei.
+NEULING = Rang("NEULING", 1, 0, "9AA5B4")
 SEITE = {"pille": 6, "schraeg": 9, "spitz": 10, "banner": 12, "krone": 11, "schwingen": 16}   # Platz links/rechts vom Text
 
 
@@ -46,8 +48,9 @@ DEZENT = 0.75                        # Rahmen, Füllung und Schein treten zurüc
 
 
 def groesse(r: Rang) -> float:
-    """Wunsch 23.12.: Die Namen sind die Hauptsache, das Abzeichen ist nur Info – klein, aber lesbar. Thug am kleinsten."""
-    return GROESSE * (0.95 if r.lv == 5 else 1.0)
+    """Wunsch 23.12.: Die Namen sind die Hauptsache, das Abzeichen ist nur Info – klein, aber lesbar.
+    Neuling und Thug am kleinsten."""
+    return GROESSE * {1: 0.9, 5: 0.95}.get(r.lv, 1.0)
 
 
 def seite(r: Rang) -> float:
@@ -151,17 +154,17 @@ def malen(p: QPainter, r: QRectF, rg: Rang, texte, s: float, text_malen) -> None
         st.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
         return st
     p.save()
-    dick = {1: 1.0, 2: 1.0, 3: 1.1, 4: 1.3, 5: 1.5, 6: 1.7}[stufe] * s
+    dick = {0: 0.9, 1: 1.0, 2: 1.0, 3: 1.1, 4: 1.3, 5: 1.5, 6: 1.7}[stufe] * s
     pfad = umriss(rg.form, r.adjusted(dick / 2, dick / 2, -dick / 2, -dick / 2), s)
     p.setBrush(Qt.BrushStyle.NoBrush)
     if stufe >= 5:                                       # weicher Schein nach außen
         for d, a in ((9.0, 16), (6.0, 26), (3.2, 40)):
             a = round((a + 12 * (stufe - 5)) * DEZENT * 0.7)
             p.strokePath(pfad, stift(verlauf(a, a), d * s))
-    p.fillPath(pfad, _a("0B1220", {1: 90, 2: 110, 3: 160}.get(stufe, 205)))
+    p.fillPath(pfad, _a("0B1220", {0: 70, 1: 90, 2: 110, 3: 160}.get(stufe, 205)))
     if stufe >= 4:
         p.fillPath(pfad, verlauf(round(60 * DEZENT), round((60 if rg.farbe2 else 35) * DEZENT)))
-    p.setOpacity({1: 0.45, 2: 0.55, 3: 0.85}.get(stufe, 1.0) * DEZENT)
+    p.setOpacity({0: 0.32, 1: 0.45, 2: 0.55, 3: 0.85}.get(stufe, 1.0) * DEZENT)
     p.strokePath(pfad, stift(verlauf(255, 255), dick))
     p.restore()
     for x in texte:

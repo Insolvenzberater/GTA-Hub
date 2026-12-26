@@ -55,11 +55,12 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 - **Commenden (F11):** liest die Spielerliste in GTA und schickt den `/commend` für alle in deiner CEO/MC. Wer in Discord anders heißt, den findet der Hub oft selbst über den Benutzernamen und merkt ihn sich. Sonst trägst du ihn einmal in der Liste in der Commend-Kachel ein, und der Hub holt den Commend gleich nach.
 - **Du siehst immer, was passiert:** eine kleine Karte über GTA zeigt den aktuellen Schritt und danach das Ergebnis, mit
   Ton.
-- **Helfer-Gesuche fallen auf:** „LF3 coke“ oder „can we sell acid lab?“ bekommen einen bernsteinfarbenen Chip „SUCHT
-  HILFE“ und einen eigenen Ton; Antworten an dich sind ebenfalls markiert.
-- **Bilder und Server-Smileys** erscheinen direkt im Chat.
+- **Helfer-Gesuche fallen auf:** „LF3 coke“ oder „can we sell acid lab?“ bekommen eine bernsteinfarbene Karte mit
+  „SUCHT HILFE“ und einen eigenen Ton; Antworten an dich haben einen dezenten Rahmen.
+- **Bilder, Server-Smileys und GIFs** erscheinen direkt im Chat, GIFs klein und bewegt. Jedes davon lässt sich unter
+  „Töne & Bilder“ einzeln ausschalten.
 - **Server-Smileys verschicken:** auf das Gesicht im Eingabefeld klicken oder `:kek` tippen und Tab drücken.
-- **Crew-Ränge (HeistTeams):** Ein Abzeichen neben dem Namen zeigt den Rang. Bei Namen mit Sonderfarbe öffnet der Hub
+- **Crew-Ränge (HeistTeams):** Ein Abzeichen neben dem Namen zeigt den Rang, wer noch keinen hat, ist „Neuling“. Bei Namen mit Sonderfarbe öffnet der Hub
   einmal das Profil im unsichtbaren Browser und liest die Rollen – nur in ruhigen Momenten, nie während du spielst.
 
 <details>

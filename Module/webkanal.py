@@ -24,7 +24,7 @@ import winreg
 import psutil
 from _ctypes import COMError
 
-from Lib import emojis, smileys, winapi, zeit
+from Lib import emojis, gifs, smileys, winapi, zeit
 from Lib.protokoll import protokoll
 from Module import botfilter
 
@@ -757,7 +757,7 @@ def nachricht(li: Knoten, knopf_arten: dict, texte: dict, vorher: str = "") -> d
         texte_n = [k.name for k in zubehoer.alle() if k.typ == T_TEXT and k.name] if zubehoer else []
         if botfilter.ist_sitzung(texte_n):
             erg["sitzung"] = True
-        elif autor_k and any(k.typ == T_BILD and "," not in k.name and botfilter.APP.search(k.name) for k in autor_k.alle()):
+        elif autor_k and ist_bot(autor_k):
             abdruck = botfilter.abdruck(texte_n + text)
             if abdruck and not any(t.startswith("🎮") for t in text):
                 erg["aushang"] = abdruck
@@ -766,6 +766,7 @@ def nachricht(li: Knoten, knopf_arten: dict, texte: dict, vorher: str = "") -> d
 
 KARTE_WARTEN = 2500                          # ms: so lange darf ein Bild in einer Bot-Karte noch nachkommen
 BILD_NAMEN = {"Bild", "Image", "Afbeelding", "Imagen", "Immagine"}
+GRAU_SICHER = 4                              # so oft ohne Farbe gemessen = wirklich keine (nach dem Laden ist jeder kurz grau)
 GIF_NAME = "GIF"                             # heißt in jeder Sprache so
 
 
@@ -774,6 +775,11 @@ TON = re.compile(r"\.(mp3|ogg|wav|m4a|flac)\b|sprachnachricht|voice message", re
 DATEIGROESSE = re.compile(r"^\s*\d+([.,]\d+)?\s*(bytes?|[KMG]i?B)\s*$", re.IGNORECASE)
 STICKER = re.compile(r"^\s*sticker\b", re.IGNORECASE)
 ANTWORT_ANHANG = re.compile(r"\b(klick|click)\w*\b.*\b(anhang|anhänge|attachments?)\b.*", re.IGNORECASE)
+
+
+def ist_bot(kopf: Knoten) -> bool:
+    """Trägt der Name im Kopf der Nachricht Discords Schild „APP“?"""
+    return any(k.typ == T_BILD and "," not in k.name and botfilter.APP.search(k.name) for k in kopf.alle())
 
 
 def _ist_gif(k: Knoten) -> bool:
@@ -935,6 +941,7 @@ class Leser:
         self.emoji_zuletzt = -10 ** 9            # wann zuletzt Server-Smileys abfotografiert wurden
         self.anhang_zuletzt = -10 ** 9           # wann zuletzt Bilder in Nachrichten abfotografiert wurden
         self.anhang_neu = set()                  # Bild gerade erst entdeckt: erst die Nachricht zeigen, dann hinrollen
+        self.bots = set()                        # Namen mit Schild „APP“
         self.foto_fertig = {}                    # Nachricht -> (Zahl ihrer Bilder beim Foto, ganze Karte?)
         self.karte_seit = {}                     # Nachricht -> wann zuerst als Karte ohne Bild gelesen
         self.rollen_erlaubt = lambda: not gezeigt   # darf fürs Foto gerade gerollt werden? (kanal.py setzt mehr)
@@ -1009,6 +1016,9 @@ class Leser:
                             m = nachricht(k, knopf_arten, texte, vorher)
                             erg["nachrichten"].append(m)
                             vorher = m["autor"] or vorher
+                            if m["autor"] and not m.get("folge") and m["autor"] not in self.bots \
+                                    and any(ist_bot(x) for x in k.alle() if x.aid.startswith("message-username-")):
+                                self.bots.add(m["autor"])
                             if m["autor"] and not m.get("folge") and self._farbe_faellig(m["autor"]):
                                 ohne_farbe.append((el, m["autor"]))
                     erg["nachrichten"] = erg["nachrichten"][-max_n:]
@@ -1017,7 +1027,10 @@ class Leser:
                         self._farben_lesen(h, ohne_farbe)
                     self._smileys_pruefen(uia, h, erg["nachrichten"])
                     self._anhaenge_pruefen(uia, h, erg["nachrichten"])
+                    self._gifs_pruefen(uia, h, erg["nachrichten"])
                     erg["farben"], erg["verlaeufe"] = dict(self.farben), dict(self.verlaeufe)
+                    erg["grau"] = {a for a, p in self.farb_proben.items() if len(p) >= GRAU_SICHER and not any(p)
+                                   and not self.farben.get(a) and a not in self.bots}
                     erg["ich"] = self.ich
                 elif "/channels/" in erg["url"] and versuch == 0:
                     raise LookupError("Liste fehlt")           # vielleicht neu gezeichnet – einmal neu suchen
@@ -1055,7 +1068,7 @@ class Leser:
     # --- Bilder in Nachrichten abfotografieren (Wunsch 20.12.) -----------------------------------------------------
     def _anhaenge_pruefen(self, uia, h, nachrichten) -> None:
         """Nachrichten mit Bild ohne Foto? Höchstens alle 1,5 s die sichtbaren abfotografieren (jedes nur einmal)."""
-        if not emojis.an():
+        if not emojis.bilder_an():
             return
         # 1.1.105: dem Overlay sagen, wo noch ein Bild kommt (Ladeschnecke neben „📎 Anhang“)
         for n in nachrichten[-25:]:
@@ -1084,6 +1097,43 @@ class Leser:
         except (OSError, COMError, AttributeError, ValueError) as e:
             protokoll(f"Bilder: Foto ging nicht ({e!r})")
 
+    def _gifs_pruefen(self, uia, h, nachrichten) -> None:
+        """1.3.8 (Wunsch 26.12.): bewegte GIFs. Das Video hat der Browser schon geladen, gifs.py sucht es im Hintergrund
+        heraus. Hier nur: wie groß ist es (Seitenverhältnis) und – falls nicht eindeutig – ein Foto davon."""
+        if not gifs.an():
+            return
+        alle = [n["id"] for n in nachrichten if n.get("art") == "gif" and n.get("id", "").isdigit()]
+        for n in reversed(nachrichten[-25:]):            # je Durchgang eins, neueste zuerst
+            if n.get("art") != "gif" or n.get("weg") or not gifs.faellig(n.get("id", "")):
+                continue
+            try:
+                self._gif_holen(uia, h, dict(n, nur_gif=True), alle)
+            except (OSError, COMError, AttributeError, ValueError) as e:
+                protokoll(f"GIF: Lage nicht lesbar ({e!r})")
+            return
+
+    def _gif_holen(self, uia, h, n, alle) -> None:
+        el = self.liste.FindFirst(4, uia.CreatePropertyCondition(AUTO_ID, f"chat-messages-{n.get('kanal_id', '')}-{n['id']}"))
+        felder = self._felder(uia, el, n) if el else []
+        if not felder:
+            gifs.nicht_da(n["id"])
+            return
+        foto = None
+        if gifs.will_foto(n["id"]) and self.rollen_erlaubt():
+            from Lib import bild
+            gifs.foto_gemacht(n["id"])
+            if self._ganz_da(felder[0], self._sichtbar(uia)):
+                aufnahme = bild.fenster(h)
+                foto = self._ausschnitt(aufnahme, felder[0], False) if aufnahme else None
+                if foto is not None and not self._unverrutscht(uia, el, n, felder):
+                    foto = None
+            else:
+                try:
+                    foto = self._hinrollen(uia, el, n, 0)
+                finally:
+                    self._rollen(100.0)
+        gifs.holen(n["id"], felder[0][2] / felder[0][3], profil(), alle, foto)
+
     def _sichtbar(self, uia):
         """1.1.55: sichtbarer Ausschnitt der Nachrichtenliste. Die Liste selbst ist viel höher als das Fenster
         (Discord scrollt sie) – nur gegen sie geprüft, wurden halb rausgescrollte Bilder/Karten mit fotografiert."""
@@ -1108,6 +1158,12 @@ class Leser:
 
     def _felder(self, uia, el, n) -> list:
         """Lage der Bilder einer Nachricht (bzw. der ganzen Bot-Karte) -> [(x, y, b, h)] in Discords Reihenfolge."""
+        if n.get("nur_gif"):                             # Knopf „GIF“ um das kleine Video (nicht das Wort im Text)
+            g = el.FindFirst(4, uia.CreateAndCondition(uia.CreatePropertyCondition(NAME, GIF_NAME),
+                                                       uia.CreatePropertyCondition(TYP, T_KNOPF)))
+            r = g.CurrentBoundingRectangle if g else None
+            return [(r.left, r.top, r.right - r.left, r.bottom - r.top)] \
+                if r and r.right - r.left >= 32 and r.bottom - r.top >= 32 else []
         if n.get("karte"):                               # 1.1.55: ganze Bot-Karte als ein Bild
             kr = uia.CreateCacheRequest()                # der Karten-Rahmen steht nur in der Roh-Ansicht
             kr.AddProperty(30011)

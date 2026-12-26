@@ -81,6 +81,7 @@ _leiste_log = False          # Feld-Umgebung nur einmal pro Lauf ins Protokoll
 _archiv = {}                 # Nachrichten-ID -> Nachricht (Browser): Verlauf fürs Overlay
 _archiv_kanal = ""
 _verlaeufe = {}              # Name -> Farben seines Verlaufs von links nach rechts (Nitro/Sonderrollen)
+_neulinge = set()            # Namen, die sicher keine Rollenfarbe haben
 _farben = {}                 # Name -> Discord-Rollenfarbe "RRGGBB" (Browser; "" = keine)
 ich = ""                     # eigener Discord-Name (Browser, Benutzerbereich unten links) – für den Chat-Ton
 _war_login = False           # der Browser stand auf der Discord-Anmeldeseite (danach einmal neu starten)
@@ -497,6 +498,10 @@ def _ziel_daten(d: dict) -> None:
                     _verlaeufe.pop(k, None)
             neu = True
             _aussehen_neu()
+        if not _neulinge >= (d.get("grau") or set()):    # wer später eine Farbe bekommt: neuling() sieht die Farbe zuerst
+            _neulinge.update(d["grau"])
+            neu = True
+            _aussehen_neu()
         ich = d.get("ich") or ich
     _setzen_daten(kanal=d["kanal"], nachrichten=d["nachrichten"][-NACHRICHTEN_MAX:], hinweis="", art="info",
                   anmelden=False, gelesen=zeit.jetzt())
@@ -653,11 +658,14 @@ def _farben_laden() -> None:
         try:
             with open(FARBEN_DATEI, encoding="utf-8") as f:
                 alt = {str(k): str(v) for k, v in json.load(f).get(FARBEN_STAND + s, {}).items()
-                       if re.fullmatch("[0-9A-F]{6}( [0-9A-F]{6})*", str(v))}
+                       if re.fullmatch("[0-9A-F]{6}( [0-9A-F]{6})*|-", str(v))}
         except (OSError, ValueError, AttributeError):
             alt = {}
         _farben_fuer[:] = [s, dict(alt), zeit.jetzt()]
         for k, v in alt.items():
+            if v == "-":                                 # 1.3.8: beim letzten Mal sicher ohne Farbe
+                _neulinge.add(k)
+                continue
             v, *teile = v.split()
             _farben.setdefault(k, v)
             _leser.farb_proben.setdefault(k, [v, v])     # zählt wie zwei Messungen
@@ -668,6 +676,7 @@ def _farben_laden() -> None:
             _aussehen_neu()
         return
     jetzt = {k: " ".join((v, *_verlaeufe.get(k, ()))) for k, v in _farben.items() if v}
+    jetzt.update({k: "-" for k in _neulinge if k not in jetzt})
     if not s or jetzt == _farben_fuer[1] or zeit.jetzt() - _farben_fuer[2] < FARBEN_TAKT:
         return
     _farben_fuer[1:] = [jetzt, zeit.jetzt()]
@@ -714,7 +723,13 @@ def rang(autor: str):
     """Rang fürs Abzeichen: aus der Farbe – bei einer Sonderfarbe der aus dem Profil (1.1.92), sonst None."""
     if not _rang_hier():
         return None
-    return farb_rang(autor) or profilrang.rang((autor or "").strip())
+    return farb_rang(autor) or profilrang.rang((autor or "").strip()) or (raenge.NEULING if neuling(autor) else None)
+
+
+def neuling(autor: str) -> bool:
+    """1.3.8 (Wunsch 26.12.): sicher keine Rollenfarbe, also noch unter Level 5."""
+    a = (autor or "").strip()
+    return a in _neulinge and not farbe(a) and quelle() == "browser"
 
 
 def farblos(autor: str) -> bool:
@@ -1820,6 +1835,9 @@ class _AppLeser(webkanal.Leser):
         pass
 
     def _anhaenge_pruefen(self, uia, h, nachrichten) -> None:
+        pass
+
+    def _gifs_pruefen(self, uia, h, nachrichten) -> None:
         pass
 
 

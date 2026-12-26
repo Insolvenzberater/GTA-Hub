@@ -4,7 +4,7 @@ Menüs sind eigene Popup-Fenster: sie können am Bildschirmrand abgeschnitten we
 fühlen sich fremd an. Diese Karten sind ein Teil des Hub-Fensters, im Stil der Commend-Meldung (dunkles Glas,
 Verlaufsrahmen Türkis → Blau), blenden weich ein und lassen sich mit Klick daneben, ✕ oder Esc schließen.
 
-- TonBlatt: Chat-Töne an/aus, Server-Smileys/Bilder an/aus und für jede Art (neue Nachricht, Erwähnung,
+- TonBlatt: Chat-Töne, Bilder, Smileys und GIFs einzeln an/aus und für jede Art (neue Nachricht, Erwähnung,
   sucht Hilfe) die Ton-Auswahl als Spalte. Klick wählt und spielt vor, ▶ spielt nur vor.
 - ListenAuswahl: schlanke Liste unter einem Feld (z. B. die gespeicherten Discord-Kanäle).
 """
@@ -161,14 +161,15 @@ EIGEN_SICHTBAR = 4            # so viele eigene Töne sind ohne Scrollen zu sehe
 
 
 class TonBlatt(_Blatt):
-    """Chat-Töne & Bilder: zwei Schalter oben, darunter je Art eine Spalte mit allen Tönen."""
+    """Chat-Töne & Bilder: vier Schalter oben, darunter je Art eine Spalte mit allen Tönen."""
 
-    def __init__(self, eltern: QWidget, ton_an, ton_umschalten, smileys_an, smileys_umschalten, eigene_datei,
+    def __init__(self, eltern: QWidget, ton_an, ton_umschalten, sicht_an, sicht_umschalten, eigene_datei,
                  nach_aenderung=None):
-        """eigene_datei(art) öffnet den Datei-Dialog und liefert den neuen Schlüssel (oder "")."""
+        """sicht_an(art) / sicht_umschalten(art): „Bilder“, „Smileys“, „GIFs“ (1.3.8, Wunsch 26.12.: einzeln).
+        eigene_datei(art) öffnet den Datei-Dialog und liefert den neuen Schlüssel (oder "")."""
         super().__init__(eltern)
         self.ton_an, self.ton_umschalten = ton_an, ton_umschalten
-        self.smileys_an, self.smileys_umschalten = smileys_an, smileys_umschalten
+        self.sicht_an, self.sicht_umschalten = sicht_an, sicht_umschalten
         self.eigene_datei, self.nach_aenderung = eigene_datei, nach_aenderung
         self._ziele = []                                  # (rect, ziel) – beim Zeichnen gesammelt
         self._regler = {}                                 # art -> Schiene (QRectF) der Lautstärke
@@ -380,8 +381,8 @@ class TonBlatt(_Blatt):
             self.schliessen()
         elif art == "ton_an":
             self.ton_umschalten()
-        elif art == "smileys":
-            self.smileys_umschalten()
+        elif art == "sicht":
+            self.sicht_umschalten(ziel[1])
         elif art == "stumm":
             klang.stumm_setzen(ziel[1], not klang.stumm(ziel[1]))
             if not klang.stumm(ziel[1]):
@@ -456,13 +457,16 @@ class TonBlatt(_Blatt):
 
         # Schalter-Karten
         gap = 12 * s
-        sb = (innen - gap) / 2
         an = self.ton_an()
+        sb = (innen - 3 * gap) / 4.4                      # vier nebeneinander, die Töne etwas breiter
+        kx = x0
         for i, (ziel, titel, unter, wert) in enumerate((
-                (("ton_an",), ue("Töne über GTA"), ue("Leiser Ton bei neuen Nachrichten, markanter bei @dich"), an),
-                (("smileys",), ue("Server-Smileys & Bilder"), ue("Eigene Smileys und gepostete Bilder im Chat zeigen"),
-                 self.smileys_an()))):
-            sr = QRectF(x0 + i * (sb + gap), y, sb, 52 * s)
+                (("ton_an",), ue("Töne über GTA"), ue("bei neuen Nachrichten"), an),
+                (("sicht", "Bilder"), ue("Bilder"), ue("gepostete Fotos"), self.sicht_an("Bilder")),
+                (("sicht", "Smileys"), ue("Smileys"), ue("die des Servers"), self.sicht_an("Smileys")),
+                (("sicht", "GIFs"), ue("GIFs"), ue("bewegt"), self.sicht_an("GIFs")))):
+            sr = QRectF(kx, y, sb * (1.4 if i == 0 else 1.0), 52 * s)
+            kx = sr.right() + gap
             self._schalter_karte(p, sr, s, titel, unter, wert, hv == ziel)
             self._ziele.append((sr, ziel))
         y += 64 * s

@@ -21,19 +21,41 @@ _versucht = {}                           # Name -> Zeitpunkt des letzten Fehlver
 _lock = threading.Lock()
 
 
-def an() -> bool:
+def schalter(name: str) -> bool:
+    """1.3.8 (Wunsch 26.12.): Smileys, Bilder und GIFs einzeln. Vorher gab es nur „Smileys“ für alles – das gilt weiter,
+    bis der einzelne Schalter zum ersten Mal gedrückt wird."""
     from Lib import ini
     from Module import crew
-    return ini.lesen(crew.INI, "Crew", "Smileys", "1") != "0"
+    wert = ini.lesen(crew.INI, "Crew", name, "")
+    return (wert or ini.lesen(crew.INI, "Crew", "Smileys", "1")) != "0"
 
 
-def an_setzen(wert: bool) -> None:
+def schalter_setzen(name: str, wert: bool) -> None:
     from Lib import ini
     from Module import crew
     pfade.daten_anlegen()
-    ini.schreiben(crew.INI, "Crew", "Smileys", "1" if wert else "0")
+    if name == "Smileys":                                # die anderen beiden behalten, was sie gerade sind
+        for x in ("Bilder", "GIFs"):
+            ini.schreiben(crew.INI, "Crew", x, "1" if schalter(x) else "0")
+    ini.schreiben(crew.INI, "Crew", name, "1" if wert else "0")
     global stand
     stand += 1
+
+
+def an() -> bool:
+    return schalter("Smileys")
+
+
+def an_setzen(wert: bool) -> None:
+    schalter_setzen("Smileys", wert)
+
+
+def bilder_an() -> bool:
+    return schalter("Bilder")
+
+
+def bilder_setzen(wert: bool) -> None:
+    schalter_setzen("Bilder", wert)
 
 
 def _datei(name: str) -> str:
@@ -654,7 +676,7 @@ def anhang_sucht(nid: str, dauer: int = ANHANG_LADEN) -> bool:
 def anhang_laedt(nid: str) -> bool:
     """Ladeschnecke neben „📎 Anhang“ zeigen? Nie endlos: nach der Zeit oder dem letzten Versuch ist Schluss."""
     nid, jetzt = str(nid), zeit.jetzt()
-    return an() and _anh_fehl.get(nid, (0, 0))[0] < ANHANG_VERSUCHE \
+    return bilder_an() and _anh_fehl.get(nid, (0, 0))[0] < ANHANG_VERSUCHE \
         and any(_anh_bis.get((nid, d), 0) > jetzt for d in (ANHANG_LADEN, ANHANG_LEER))
 
 

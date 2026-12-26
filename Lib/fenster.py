@@ -1646,7 +1646,7 @@ class HubFenster(QWidget):
         # Wunsch 20.12.: einladender – ein normaler Klick öffnet das Menü mit allem (an/aus + beide Ton-Listen)
         self.cr_ton.geklickt.connect(lambda: self.crew_ton_menue(None))
         self.cr_ton.setToolTip(ue("Töne über GTA bei neuen Nachrichten und wenn dich jemand erwähnt oder dir antwortet – "
-                                  "Klick: an/aus, Töne auswählen und anhören, Server-Smileys und Bilder im Chat"))
+                                  "Klick: an/aus, Töne auswählen und anhören, Bilder, Smileys und GIFs im Chat"))
         self.cr_ton.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.cr_ton.customContextMenuRequested.connect(self.crew_ton_menue)
         y += 18 + hk + 6
@@ -2060,15 +2060,15 @@ class HubFenster(QWidget):
         self.aktualisieren()
 
     def crew_ton_menue(self, pos=None) -> None:
-        """Wunsch 20.12.: Chat-Töne & Bilder als eigene Karte im Hub-Fenster statt Menü: zwei Schalter oben, darunter
+        """Wunsch 20.12.: Chat-Töne & Bilder als eigene Karte im Hub-Fenster statt Menü: vier Schalter oben, darunter
         für neue Nachricht / Erwähnung / sucht Hilfe je eine Spalte mit allen Tönen (Klick wählt + spielt vor)."""
         from .tonblatt import TonBlatt
         from Lib import emojis
         if getattr(self, "_tonblatt", None) is None:
-            def smileys_um():
-                emojis.an_setzen(not emojis.an())
-                protokoll(f"Smileys: Server-Smileys als Bild {'an' if emojis.an() else 'aus'}")
-            self._tonblatt = TonBlatt(self, kanal.ton_an, self.crew_ton_klick, emojis.an, smileys_um,
+            def sicht_um(art):                           # „Bilder“, „Smileys“ oder „GIFs“
+                emojis.schalter_setzen(art, not emojis.schalter(art))
+                protokoll(f"Chat: {art} {'an' if emojis.schalter(art) else 'aus'}")
+            self._tonblatt = TonBlatt(self, kanal.ton_an, self.crew_ton_klick, emojis.schalter, sicht_um,
                                       self._ton_waehlen, self.aktualisieren)
         self._tonblatt.zeigen()
 

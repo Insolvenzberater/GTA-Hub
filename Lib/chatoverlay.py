@@ -21,12 +21,12 @@ import unicodedata
 import zlib
 
 from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, QTimer
-from PySide6.QtGui import (QBrush, QColor, QConicalGradient, QCursor, QFont, QFontDatabase, QFontMetricsF, QLinearGradient, QPainter, QPainterPath, QPen,
+from PySide6.QtGui import (QBrush, QColor, QConicalGradient, QCursor, QFont, QFontDatabase, QFontMetricsF, QImage, QLinearGradient, QPainter, QPainterPath, QPen,
                            QPixmap, QTextLayout)
 from PySide6.QtWidgets import QLineEdit, QWidget
 
 from Module import kanal
-from . import emojis, raenge, smileys, winapi, zeit
+from . import emojis, gifs, raenge, smileys, winapi, zeit
 from .sprache import ue
 
 # GTA-HUD-Farben (blau, grün, gelb, orange, lila, pink, türkis, rot) – je Name fest eine davon
@@ -59,6 +59,7 @@ ERWAEHNUNG_DECKUNG = 150                         # Füllung der Pille (0–255):
 ERWAEHNUNG_STIL = "glas"                         # Wunsch 20.12.: wie die Commend-Karte – "glas", "glas_at" oder "voll"
 
 
+GESUCH_RAHMEN = ("F5B642", "E0992A", "B9781F")   # Rahmen der Karte „Sucht Hilfe“
 FARBLOS = "D3DAE3"                               # Name ohne Rollenfarbe (in Discord grau-weiß)
 HELL_MIN = 170                                   # so hell muss ein Name mindestens sein (mit schwarzer Kontur über GTA)
 
@@ -296,34 +297,52 @@ def pille_malen(p: QPainter, r: QRectF, f1: str, f2: str, alpha: int = 235, rand
 KARTE_DICH = (TUERKIS, "9D86F0", "E0559F")        # 1.1.77: Verlauf der Karte „Antwort an dich“ = Rahmen des Eingabefelds
 
 
-def dich_karte_malen(p: QPainter, r: QRectF, s: float) -> None:
-    """Glaskarte hinter einer Antwort an dich: dunkles Glas, feiner Verlaufsrahmen, leiser Schein außen und von links."""
+def dich_rahmen_malen(p: QPainter, r: QRectF, s: float) -> None:
+    """1.3.8 (Wunsch 26.12.): Antwort an dich – kein Block mehr, nur ein leiser Schimmer und ein dezenter Rahmen."""
+    rund, rr = 8 * s, r.adjusted(0.5, 0.5, -0.5, -0.5)
+
+    def verlauf(alpha: tuple) -> QLinearGradient:
+        g = QLinearGradient(rr.left(), 0, rr.right(), 0)
+        for ort, farbe, a in zip((0, 0.55, 1), KARTE_DICH, alpha):
+            g.setColorAt(ort, farbe_a(farbe, a))
+        return g
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QBrush(verlauf((46, 18, 8))))
+    p.drawRoundedRect(rr, rund, rund)
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.setPen(QPen(QBrush(verlauf((150, 90, 60))), max(1.0, 1.0 * s)))
+    p.drawRoundedRect(rr, rund, rund)
+
+
+def gesuch_karte_malen(p: QPainter, r: QRectF, s: float) -> None:
+    """1.3.8 (Wunsch 26.12.): Glaskarte hinter „Sucht Hilfe“ (hatten vorher die Antworten an dich), etwas ruhiger:
+    dunkles Glas, bernsteinfarbener Rahmen, Hauch Farbe von links oben."""
     rund = 10 * s
     rr = r.adjusted(1.5 * s, 1.5 * s, -1.5 * s, -1.5 * s)
 
     def verlauf(alpha: tuple) -> QLinearGradient:
         g = QLinearGradient(rr.left(), rr.top(), rr.right(), rr.bottom())
-        for ort, farbe, a in zip((0, 0.5, 1), KARTE_DICH, alpha):
+        for ort, farbe, a in zip((0, 0.5, 1), GESUCH_RAHMEN, alpha):
             g.setColorAt(ort, farbe_a(farbe, a))
         return g
     p.setBrush(Qt.BrushStyle.NoBrush)
-    for dick, a in ((5.5, 20), (3.2, 38)):                       # Schein nach außen
+    for dick, a in ((4.0, 20),):                                 # Schein nach außen
         p.setPen(QPen(QBrush(verlauf((a, a, a))), dick * s))
         p.drawRoundedRect(rr, rund, rund)
     glas = QLinearGradient(0, rr.top(), 0, rr.bottom())
-    glas.setColorAt(0, QColor(30, 30, 46, 236))
-    glas.setColorAt(1, QColor(13, 14, 23, 242))
+    glas.setColorAt(0, QColor(36, 32, 26, 205))
+    glas.setColorAt(1, QColor(17, 15, 13, 215))
     p.setPen(Qt.PenStyle.NoPen)
     p.setBrush(QBrush(glas))
     p.drawRoundedRect(rr, rund, rund)
-    p.setBrush(QBrush(verlauf((44, 20, 26))))                    # Hauch Farbe im Glas
+    p.setBrush(QBrush(verlauf((34, 12, 8))))                    # Hauch Farbe im Glas
     p.drawRoundedRect(rr, rund, rund)
     p.setBrush(Qt.BrushStyle.NoBrush)
-    p.setPen(QPen(QBrush(verlauf((250, 235, 225))), max(1.2, 1.4 * s)))
+    p.setPen(QPen(QBrush(verlauf((225, 150, 110))), max(1.1, 1.2 * s)))
     p.drawRoundedRect(rr, rund, rund)
     innen = rr.adjusted(1.8 * s, 1.8 * s, -1.8 * s, -1.8 * s)    # feine Lichtkante, oben am hellsten
     licht = QLinearGradient(0, innen.top(), 0, innen.bottom())
-    licht.setColorAt(0, QColor(255, 255, 255, 46))
+    licht.setColorAt(0, QColor(255, 255, 255, 30))
     licht.setColorAt(0.45, QColor(255, 255, 255, 6))
     licht.setColorAt(1, QColor(255, 255, 255, 12))
     p.setPen(QPen(QBrush(licht), 1.0))
@@ -478,7 +497,7 @@ class ChatOverlay(_Zeiger, QWidget):
     TASTE_TAKT = 75              # ms: gehaltene Taste wandert höchstens so oft, solange nichts gleitet
     KANTE_WEICH = 34             # px (× Skalierung): oben/unten blenden Nachrichten so weich aus statt abzureißen
     OBEN_OFFEN = 13              # % der GTA-Höhe: mit T ragt der Chat bis hier hinauf (sonst „oben“ = 26 %)
-    KARTE_LUFT = 7               # Karte „Antwort an dich“: Luft oben/unten (× Maßstab)
+    KARTE_LUFT = 7               # Karte „Sucht Hilfe“ / Rahmen „Antwort an dich“: Luft oben/unten (× Maßstab)
     ZITAT_BREITE = 0.92          # Antwort-Zitat / Name höchstens so breit (Anteil)
     KANTE_ZEIT = 200             # ms: breitere Nachricht kommt -> linke Kante schnellt in dieser Zeit hin und steht
     PUNKT_PULS = 4000            # eingeklappt (F7): so lange pulsiert der Punkt nach einer neuen Nachricht
@@ -1212,11 +1231,15 @@ class ChatOverlay(_Zeiger, QWidget):
             abstand = 2 * s
         y = abstand
         an_dich = kanal.antwort_an_mich(n)
-        karte = bool(n.get("antwort") and an_dich)
-        if karte:
-            # 1.1.77 (Wunsch 22.12.: „noch edler, nicht so ähnlich wie das Gelbe“): eigene Glaskarte mit Verlaufsrahmen
-            # wie das Eingabefeld – Titel im Verlauf, dahinter leise, was von dir zitiert wird
-            y += self.KARTE_LUFT * s
+        dich = bool(n.get("antwort") and an_dich)
+        gesuch = kanal.sucht_hilfe(n)
+        # 1.3.8 (Wunsch 26.12.: Aussehen getauscht, Farben gleich): „Sucht Hilfe“ hat die Karte mit Rahmen, eine Antwort
+        # an dich nur Schimmer und feinen Rahmen. Beides zugleich: die Antwort an dich geht vor.
+        karte = bool(gesuch and not dich)
+        luecke = 4 * s if folge and (karte or dich) else 0.0   # Rahmen nicht an die Zeile darüber kleben
+        if karte or dich:
+            y += luecke + self.KARTE_LUFT * s
+        if dich:                                         # Titel im Verlauf, dahinter leise, was von dir zitiert wird
             fk, fm_c = QFontMetricsF(f["klein"]), QFontMetricsF(f["kopf"])
             zeile_h = max(fk.height(), fm_c.height())
             mitte_z = y + zeile_h / 2
@@ -1238,7 +1261,6 @@ class ChatOverlay(_Zeiger, QWidget):
             y += fk.ascent()
             teile.append(("t", _T(links, y, t, f["klein"], "C3CBD6")))
             y += fk.descent() + 2 * s
-        gesuch = kanal.sucht_hilfe(n)
         if autor and not folge:
             fn, fz = QFontMetricsF(f["name"]), QFontMetricsF(f["zeit"])
             y += fn.ascent()
@@ -1259,7 +1281,7 @@ class ChatOverlay(_Zeiger, QWidget):
                     + (fm_c.horizontalAdvance(ue("SUCHT HILFE")) + 12 * s if gesuch else 0)
                 # wird es eng, haben Uhrzeit und „SUCHT HILFE“ Vorrang: erst nur noch das Level, dann gar kein Abzeichen
                 lv, rf = f"LV {rg.lv}", raenge.schrift_farbe(rg)
-                for stuecke in (((rg.name, fr, rf), (lv, fl, raenge.level_farbe(rg))), ((lv, fr, rf),)):
+                for stuecke in (((ue("NEULING") if rg is raenge.NEULING else rg.name, fr, rf), (lv, fl, raenge.level_farbe(rg))), ((lv, fr, rf),)):
                     weiten = [QFontMetricsF(x[1]).horizontalAdvance(x[0]) for x in stuecke]
                     rb = sum(weiten) + 5 * sr * (len(weiten) - 1) + 2 * raenge.seite(rg) * sr
                     if xr + rb + rest > links + breite:
@@ -1291,13 +1313,17 @@ class ChatOverlay(_Zeiger, QWidget):
         ft = QFontMetricsF(f["text"])
         zeilen_n = 0
         letzte = None                                    # (x hinter dem letzten Wort, Grundlinie) – für „(bearbeitet)“
-        fotos = emojis.anhang_pfade(n.get("id", ""), bool(n.get("karte")), True) if n.get("bilder") and emojis.an() else []
+        fotos = emojis.anhang_pfade(n.get("id", ""), bool(n.get("karte")), True) if n.get("bilder") and emojis.bilder_an() else []
         foto = fotos[0] if fotos else ""
         texte_n = list(n.get("text") or [])
         if foto:                                         # Bild da: der Platzhalter „📎 Anhang“ entfällt
             texte_n = [z for z in texte_n if z != kanal._texte()["anhang"]]
-        elif n.get("bilder") and emojis.an() and kanal._texte()["anhang"] not in texte_n:
+        elif n.get("bilder") and emojis.bilder_an() and kanal._texte()["anhang"] not in texte_n:
             texte_n.append(kanal._texte()["anhang"])     # 1.1.105: Text schon da, Bild kommt noch
+        nid = str(n.get("id", ""))
+        gif = gifs.masse(nid) if n.get("art") == "gif" and gifs.an() else None
+        if gif:                                          # 1.3.8: das GIF selbst statt „🎬 GIF“
+            texte_n = [z for z in texte_n if z != kanal._texte()["anhang"]]
         platzhalter = kanal.anhang_text(n)               # 1.2.0: „🖼 Bild“, „🎬 GIF“ … statt „📎 Anhang“
         texte_n = [platzhalter if z == kanal._texte()["anhang"] else z for z in texte_n]
         laedt = None                                     # Platz der Ladeschnecke dahinter
@@ -1375,6 +1401,12 @@ class ChatOverlay(_Zeiger, QWidget):
                     y += ek - ft.height() + 3 * s
             if z == platzhalter and letzte and not foto:
                 laedt = (letzte[0] + 15 * s, letzte[1] - (ft.ascent() - ft.descent()) / 2)
+        if gif:                                          # Wunsch 26.12.: so groß wie Smileys – allein geschickt wie die großen
+            hoch = ft.height() * (1.45 if texte_n else 2.4)
+            r = QRectF(links, y + 2 * s, gif[0] / gif[1] * hoch, hoch)
+            teile.append(("gif", r, nid))
+            y += hoch + 5 * s
+            letzte = None
         masse = [(p_, m_) for p_ in fotos for m_ in [self._foto_masse(p_)] if m_]
         if masse:
             # Wunsch 20.12.: Bild als Vorschau unter dem Text – zu: höchstens ~5 Zeilen hoch, mit T größer.
@@ -1404,12 +1436,12 @@ class ChatOverlay(_Zeiger, QWidget):
                 y += fme.ascent()
                 teile.append(("t", _T(links, y, tb, fe, "9AA3AF")))
                 y += fme.descent() + 1 * s
-        if karte:
+        if karte or dich:
             y += self.KARTE_LUFT * s
         h = math.ceil(y + 2 * s)
         inhalt = max([t[1].x + t[1].breite for t in teile if t[0] == "t"]
-                     + [t[1].right() for t in teile if t[0] in ("bild", "erw", "foto")], default=links) + 4 * s
-        oben = 0.0 if folge else abstand + 1 * s
+                     + [t[1].right() for t in teile if t[0] in ("bild", "erw", "foto", "gif", "chip", "rang")], default=links) + 4 * s
+        oben = luecke if folge else abstand + 1 * s
         unten = float(h) if weiter else h - 1 * s
         if karte:                                        # Karte so breit wie ihr Inhalt, nie über den Chat hinaus
             rechts = min(self.width() - 2 * s, max(inhalt + 8 * s, links + 0.45 * breite))
@@ -1417,10 +1449,13 @@ class ChatOverlay(_Zeiger, QWidget):
             inhalt = rechts
         else:
             teile.insert(0, ("schiene", QRectF(links - 11 * s, oben, 3 * s, max(4 * s, unten - oben)), farbe, folge, weiter))
-        if gesuch and not karte:                         # ganz leiser Schimmer hinter der Nachricht (bernstein)
-            teile.insert(0, ("gesuch", QRectF(links - 6 * s, oben - 1 * s, breite + 4 * s, max(6 * s, h - oben)), GESUCH))
+        if dich:                                         # so breit wie der Inhalt, die Schiene links bleibt
+            rechts = min(self.width() - 2 * s, max(inhalt + 8 * s, links + 0.45 * breite))
+            teile.insert(0, ("dich", QRectF(links - 6 * s, oben + 1 * s, rechts - links + 6 * s, max(6 * s, h - oben - 4 * s))))
+            inhalt = rechts
         return {"key": schluessel(n), "n": n, "h": h, "teile": teile, "farbe": farbe,
-                "waehlbar": bool(autor and n.get("id")), "y": 0, "einladung": False, "folge": folge, "inhalt": inhalt, "laedt": laedt}
+                "waehlbar": bool(autor and n.get("id")), "y": 0, "einladung": False, "folge": folge, "inhalt": inhalt, "laedt": laedt,
+                "gifs": [t for t in teile if t[0] == "gif"]}
 
     # --- Zeit / Ausblenden --------------------------------------------------------------------------------------
     def _alpha(self, b: dict, jetzt: float) -> tuple:
@@ -1587,13 +1622,22 @@ class ChatOverlay(_Zeiger, QWidget):
                round(self._scroll_rest(jetzt), 1), self._scroll_alt is not None,
                kanal.daten["kanal"], kanal.daten["hinweis"])
         arbeit = () if zu else kanal.rang_arbeit()       # 1.3.7: liest gerade Ränge nach
-        laden = not zu and any(b.get("laedt") and w[0] and emojis.anhang_laedt(b["n"].get("id", ""))
+        laden = not zu and any(b.get("laedt") and w[0] and self._laedt(b["n"])
                                for b, w in zip(self._bloecke, werte))   # 1.1.105: Bild kommt noch
         laden = laden or bool(arbeit)
-        sig += (laden,)
+        # 1.3.8: GIFs laufen nur, solange die Nachricht frisch ist (oder T offen) – ausgeblasst bleiben sie stehen
+        spielt = [] if zu or not self.isVisible() else [
+            (t, b, gifs.takt(t[2])) for b, w in zip(self._bloecke, werte) if b.get("gifs") and w[0] and b.get("hs", 1)
+            and self._zustand(b, jetzt)[2] >= 0.999 for t in b["gifs"]]
+        gif_sig = tuple(int(jetzt / ms) for _t, _b, ms in spielt)
+        sig += (laden, len(spielt))
         if erzwingen or sig != self._sig or self._warte or self._landung or self._schub or laden:
             self._sig = sig
             self.update()
+        elif spielt and gif_sig != self._gif_sig:        # nur die GIFs neu malen, nicht den ganzen Chat
+            for t, b, _ms in spielt:
+                self.update(self._gif_feld(t[1], b).toAlignedRect().adjusted(-1, -1, 1, 1))
+        self._gif_sig = gif_sig
         dunkel = self._dunkel(jetzt)
         if self._warte and self._warte_pruefen(self._n, jetzt):
             self._bauen()
@@ -1604,7 +1648,7 @@ class ChatOverlay(_Zeiger, QWidget):
             self._sig = None
         animiert = bewegt or kanal.sendet or bool(self._warte or self._landung) or bool(self._lade_bis) or 0 < meld < 255 \
             or 0 < info < 255 or 0 < dunkel < 1
-        soll = 16 if animiert else 33 if laden else 250
+        soll = 16 if animiert else 33 if laden or spielt else 250
         if self._uhr.isActive() and self._uhr.interval() != soll:
             self._uhr.setInterval(soll)
         if not animiert and not self.offen:
@@ -1742,8 +1786,10 @@ class ChatOverlay(_Zeiger, QWidget):
                     h0 = pm.height() / pm.devicePixelRatio()
                     p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
                     p.drawPixmap(QRectF(x0, y - b["rand"] * sk, w0 * sk, h0 * sk), pm, QRectF(pm.rect()))
-            if b.get("laedt") and emojis.anhang_laedt(b["n"].get("id", "")):
+            if b.get("laedt") and self._laedt(b["n"]):
                 self._schnecke(p, QPointF(x0 + b["laedt"][0] * sk, y + b["laedt"][1] * sk), a, jetzt)
+            for t in b.get("gifs", ()):
+                self._gif_malen(p, t, b, a * (0.5 if wartet else 1.0), f, jetzt, x0, y, sk)
             if wartet:
                 self._schnecke(p, QPointF(x0 + min(b.get("inhalt", 0) * sk, self.width() - 30 * self._s) + 14 * self._s,
                                           y + b["hs"] - 13 * self._s), a, jetzt)
@@ -1771,6 +1817,44 @@ class ChatOverlay(_Zeiger, QWidget):
         p.translate(0, rand)
         self._kopf_malen(p, 1.0, jetzt)
         p.end()
+
+    # --- 1.3.8 (Wunsch 26.12.): GIFs, klein und bewegt ---------------------------------------------------------------
+    _gif_sig = ()
+
+    @staticmethod
+    def _laedt(n: dict) -> bool:
+        return gifs.laedt(n.get("id", "")) if n.get("art") == "gif" else emojis.anhang_laedt(n.get("id", ""))
+
+    def _gif_feld(self, r: QRectF, b: dict) -> QRectF:
+        """Wo das GIF gerade steht (zuletzt gemalt)."""
+        x0, y, sk = b.get("gif_lage", (0.0, b.get("y", 0), 1.0))
+        return QRectF(x0 + r.x() * sk, y + r.y() * sk, r.width() * sk, r.height() * sk)
+
+    def _gif_malen(self, p, t, b, a: float, f: float, jetzt: float, x0: float, y: float, sk: float) -> None:
+        b["gif_lage"] = (round(x0), round(y), sk) if sk >= 0.999 else (x0, y, sk)
+        r, dpr = self._gif_feld(t[1], b), self.devicePixelRatioF() or 1.0
+        bilder = gifs.bilder(t[2], round(t[1].width() * dpr), round(t[1].height() * dpr))
+        rad = 5 * self._s * sk
+        pfad = QPainterPath()
+        pfad.addRoundedRect(r, rad, rad)
+        p.save()
+        p.setOpacity(a)
+        if not bilder:                                   # die Bildchen entstehen gerade (Sekundenbruchteil)
+            p.fillPath(pfad, QColor(255, 255, 255, 20))
+            QTimer.singleShot(60, self.update)
+        else:
+            if f >= 0.999:
+                b["gif_bild"] = int(jetzt / gifs.takt(t[2]))
+            img = bilder[b.get("gif_bild", 0) % len(bilder)]
+            p.setClipPath(pfad, Qt.ClipOperation.IntersectClip)
+            p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, sk < 0.999)
+            if f > 0.01:
+                p.setOpacity(a * f)
+                p.drawImage(r, img)
+            if f < 0.999:                                # alte Nachricht: grau wie der Text
+                p.setOpacity(a * (1 - f))
+                p.drawImage(r, img.convertToFormat(QImage.Format.Format_Grayscale8))
+        p.restore()
 
     def _schnecke(self, p: QPainter, m: QPointF, a: float, jetzt: float) -> None:
         """Kleine Ladeschnecke (Wunsch 21.12.): Kreisbogen Türkis → Blau, dreht sich."""
@@ -1869,16 +1953,10 @@ class ChatOverlay(_Zeiger, QWidget):
                 q.drawPath(pfad.simplified())
             elif t[0] == "erw":                                    # @Erwähnung: Chip wie „EINLADUNG“
                 erw_pille_malen(q, t[1], t[2], self._s)
-            elif t[0] == "gesuch":
-                gg = QLinearGradient(t[1].left(), 0, t[1].right(), 0)
-                gg.setColorAt(0, farbe_a(t[2], 46))
-                gg.setColorAt(0.55, farbe_a(t[2], 16))
-                gg.setColorAt(1, farbe_a(t[2], 0))
-                q.setPen(Qt.PenStyle.NoPen)
-                q.setBrush(QBrush(gg))
-                q.drawRoundedRect(t[1], 8 * self._s, 8 * self._s)
+            elif t[0] == "dich":
+                dich_rahmen_malen(q, t[1], self._s)
             elif t[0] == "karte":
-                dich_karte_malen(q, t[1], self._s)
+                gesuch_karte_malen(q, t[1], self._s)
             elif t[0] == "strich":
                 q.fillRect(t[1], farbe_a(KARTE_DICH[1], 150))
             elif t[0] == "rang":
