@@ -238,6 +238,10 @@ If Valve changes it, background mode stops working, the keyboard way doesn't.
 offers it when you switch the mode on. The command applies to every controller on your PC: while it is active, none of them
 controls the desktop or another game. If something gets mixed up afterwards, `steam://forceinputappid/0` helps.
 
+Windows 11 itself can be used with a controller whenever the taskbar, tray, Start menu or a Windows app is in front. The virtual
+controller therefore never presses anything while one of them has the focus: the hub waits until you are done. After 5 seconds
+without mouse or keyboard, 30 at the latest, it takes the focus away from the menu. See [`Lib/padguard.py`](Lib/padguard.py).
+
 In the code it's all in [`Lib/steamhold.py`](Lib/steamhold.py).
 
 </details>

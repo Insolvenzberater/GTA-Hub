@@ -8,7 +8,7 @@ import os
 import threading
 from ctypes import wintypes
 
-from . import winapi
+from . import padguard, winapi
 from .log import protokoll
 
 _VORNE = 0x0003                          # EVENT_SYSTEM_FOREGROUND
@@ -81,6 +81,7 @@ def _lauf() -> None:
             wechsel(h or 0)
         except Exception as e:
             protokoll(f"Fokus: Fehler {e!r}")
+    padguard.fenster_anlegen()
     _vorher = winapi.vordergrund()
     _vorher_exe = winapi.prozess_name(winapi.fenster_pid(_vorher)).lower()
     _proc = _PROC(ruf)
