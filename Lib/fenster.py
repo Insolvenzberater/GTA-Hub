@@ -6569,7 +6569,11 @@ class Hub(QObject):
             return
         an = not nacht.angehakt(wer, was)
         nacht.setzen(wer, was, an)
-        if was == "luefter":
+        if nacht.aktiv(wer):                             # Skript läuft schon: der Haken wirkt sofort
+            nacht.nachziehen(wer)
+            t = ((ue("Die Lüfter werden jetzt leise") if an else ue("Die Lüfter gehen jetzt zurück")) if was == "luefter"
+                 else ue("Das RGB-Licht geht jetzt aus") if an else ue("Das RGB-Licht geht jetzt wieder an"))
+        elif was == "luefter":
             t = (ue("Beim Skript-Start werden die Lüfter leise, beim Stoppen ist alles wie vorher")
                  if an else ue("FanControl bleibt, wie es ist"))
         else:

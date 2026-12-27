@@ -122,10 +122,11 @@ class GtaSeite(QObject):
             self.gewechselt.emit(k)
             return
         self.reiter.resize(self.reiter.width(), self.voll)
-        self.gewechselt.emit(k)
-        if k == self.art and not war:
+        gleich = k == self.art and not war
+        self.art, self.nur_taste = k, self.nur_taste if gleich else ""
+        self.gewechselt.emit(k)                          # zeichnet die Seite neu -> art muss schon stimmen
+        if gleich:
             return
-        self.art, self.nur_taste = k, ""
         t = k == "tasten"
         for w in (self.tastatur, self.info, self.k_standard):
             w.setVisible(t)

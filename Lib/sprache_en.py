@@ -2414,4 +2414,8 @@ EN.update({
     'am Controller die Home-Taste': 'Home button on the controller',
     'Alle Schritte': 'All steps',
     "Eigene baust du unter „Debug“. Aus = die Tasten gehören wieder ganz GTA": "Build your own under “Debug”. Off = the keys belong to GTA again",
+    "Die Lüfter werden jetzt leise": "The fans are going quiet now",
+    "Die Lüfter gehen jetzt zurück": "The fans are going back to normal now",
+    "Das RGB-Licht geht jetzt aus": "The RGB lights are going off now",
+    "Das RGB-Licht geht jetzt wieder an": "The RGB lights are coming back on now",
 })

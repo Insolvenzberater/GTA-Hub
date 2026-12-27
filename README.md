@@ -384,7 +384,8 @@ switcher: close Steam, set `AutoLoginUser` (registry) and `AutoLogin` in `config
 
 The switches are on the Scripts page in the AFK and Arena Grind tabs, separate for each script. If a program is still missing, it shows a “?” and a click explains step by step how to get it.
 
-Only what was actually changed is reset – and only once no running script still has it ticked.
+Only what was actually changed is reset – and only once no running script still has it ticked. If the script is already
+running, the tick takes effect right away.
 
 </details>
 

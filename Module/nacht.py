@@ -92,6 +92,9 @@ def _luefter_leise() -> bool:
 def _luefter_zurueck() -> None:
     if not os.path.exists(erweiterungen.FC_EXE):
         return
+    if not erweiterungen.laeuft("luefter"):                    # PC war aus oder du hast es selbst geschlossen: „-e“ und
+        protokoll("Nacht: FanControl ist schon zu")            # „-c“ würden es erst STARTEN (27.12. nach dem Hochfahren)
+        return
     vorher = ini.lesen(INI, "Nacht", "LuefterVorher", "")
     if vorher:                                                 # war schon offen: dein Profil von vorher
         _starten(erweiterungen.FC_EXE, "-c", vorher, "-m")
@@ -117,15 +120,44 @@ def _licht_zurueck() -> None:
     protokoll("Nacht: Licht zurück (SignalRGB zu)")
 
 
+def _anwenden(wer: str) -> None:
+    luefter, licht = (angehakt(wer, was) and erweiterungen.bereit(was) for was in ("luefter", "licht"))
+    _halter[wer] = (luefter, licht)
+    if luefter and not _umgestellt("Luefter") and _luefter_leise():
+        _merken("Luefter", True)
+    if licht and not _umgestellt("Licht") and _licht_aus():
+        _merken("Licht", True)
+
+
+def _zurueckstellen() -> None:
+    """Alles zurück, was kein laufendes Skript mehr angehakt hat."""
+    if _umgestellt("Luefter") and not any(lu for lu, _li in _halter.values()):
+        _luefter_zurueck()
+        _merken("Luefter", False)
+    if _umgestellt("Licht") and not any(li for _lu, li in _halter.values()):
+        _licht_zurueck()
+        _merken("Licht", False)
+
+
 def an(wer: str) -> None:
     """Beim Start eines Skripts (im Thread des Skripts)."""
     with _lock:
-        luefter, licht = (angehakt(wer, was) and erweiterungen.bereit(was) for was in ("luefter", "licht"))
-        _halter[wer] = (luefter, licht)
-        if luefter and not _umgestellt("Luefter") and _luefter_leise():
-            _merken("Luefter", True)
-        if licht and not _umgestellt("Licht") and _licht_aus():
-            _merken("Licht", True)
+        _anwenden(wer)
+
+
+def aktiv(wer: str) -> bool:
+    """Läuft das Skript und hat schon umgestellt? Dann wirkt ein Klick auf den Haken sofort."""
+    return wer in _halter
+
+
+def nachziehen(wer: str) -> None:
+    """Haken geändert, während das Skript läuft: gleich umstellen oder zurückstellen."""
+    def lauf() -> None:
+        with _lock:
+            if wer in _halter:                           # inzwischen gestoppt? Dann hat aus() alles erledigt
+                _anwenden(wer)
+                _zurueckstellen()
+    threading.Thread(target=lauf, name="Nacht Haken", daemon=True).start()
 
 
 def aus(wer: str = "") -> None:
@@ -136,12 +168,7 @@ def aus(wer: str = "") -> None:
             _halter.pop(wer, None)
         else:
             _halter.clear()
-        if _umgestellt("Luefter") and not any(lu for lu, _li in _halter.values()):
-            _luefter_zurueck()
-            _merken("Luefter", False)
-        if _umgestellt("Licht") and not any(li for _lu, li in _halter.values()):
-            _licht_zurueck()
-            _merken("Licht", False)
+        _zurueckstellen()
 
 
 def testen(was: str) -> str:

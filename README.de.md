@@ -395,7 +395,8 @@ die Steam mit „Angemeldet bleiben“ gespeichert hat.
 
 Die Schalter sind auf der Seite Skripte in den Reitern AFK und Arena-Grind, für jedes Skript eigen. Fehlt ein Programm noch, steht dort ein „?“, und ein Klick erklärt Schritt für Schritt, wie du es bekommst.
 
-Zurückgestellt wird nur, was wirklich umgestellt wurde – und erst, wenn kein laufendes Skript es mehr angehakt hat.
+Zurückgestellt wird nur, was wirklich umgestellt wurde – und erst, wenn kein laufendes Skript es mehr angehakt hat. Läuft
+das Skript schon, wirkt der Haken sofort.
 
 </details>
 
