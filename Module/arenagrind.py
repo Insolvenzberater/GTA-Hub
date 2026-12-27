@@ -1,13 +1,13 @@
 """Arena-Grind – Einstellungen + Start von Arena War.
 
-Der Hub ersetzt die Setup-GUI von Arena War: gleiche INI (Daten\\ARENA_AFK_<PC-Name>.ini,
+Der Hub ersetzt die Setup-GUI von Arena War: gleiche INI (data\\ARENA_AFK_<PC-Name>.ini,
 Abschnitt = PC-Name) und gleiche Schlüssel. Arena War selbst läuft in Module\\arenawar.py.
   Launcher: 0 Steam, 1 Epic
   Rolle:    helper = Mode 0 / WinnerVariant 0
             winner = Mode 1 / WinnerVariant 1
             winner2 = Mode 1 / WinnerVariant 2
   PlayerMode: 0 = 2 Spieler, 1 = 3 Spieler
-Gespeicherte Spieler: Daten\\ArenaWar-Spieler.ini [Spieler] Name=FindText-String
+Gespeicherte Spieler: data\\arena-players.ini [Spieler] Name=FindText-String
 """
 import glob
 import os
@@ -19,7 +19,7 @@ from Module import arenawar
 
 INI = arenawar.INI
 PC = arenawar.PC
-SPIELER_INI = pfade.daten("ArenaWar-Spieler.ini")
+SPIELER_INI = pfade.daten("arena-players.ini")
 FINDTEXT_V1 = os.path.join(pfade.LIB, "FindTextV1.ahk")       # FindText-Werkzeug (AutoHotkey v1)
 
 geaendert = False

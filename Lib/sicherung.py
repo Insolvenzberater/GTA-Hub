@@ -1,9 +1,9 @@
-"""Wunsch 19.12.: Nutzerdaten (Daten\\) in einen Cloud-Ordner spiegeln – z. B. Google Drive für den Desktop
+"""Wunsch 19.12.: Nutzerdaten (data\\) in einen Cloud-Ordner spiegeln – z. B. Google Drive für den Desktop
 („G:\\Meine Ablage\\…“), OneDrive oder Dropbox. Der Hub kopiert nur in einen normalen Ordner, das Hochladen macht
 das Drive-Programm. So überlebt alles ein Neuaufsetzen von Windows: Beim ersten Start ohne Daten sucht der Hub die
 Sicherung und bietet an, sie zurückzuholen.
 
-Ablage: <Ordner>\\Daten\\… (gleiche Struktur wie hier). Nicht mit: Protokolle und Test-/OCR-Bilder (ändern sich
+Ablage: <Ordner>\\data\\… (gleiche Struktur wie hier). Nicht mit: Protokolle und Test-/OCR-Bilder (ändern sich
 ständig bzw. sind wertlos). Gelöscht wird in der Sicherung nie etwas – nur hinzugefügt und aktualisiert."""
 import fnmatch
 import json
@@ -15,7 +15,7 @@ import time
 
 from Lib import dateien, ini, pfade
 
-AUSLASSEN = ("hub-protokoll*.txt", "ocr*.png", "overlay-vorschau.png", "*.tmp", "*.sync-tmp")
+AUSLASSEN = ("hub-log*.txt", "hub-protokoll*.txt", "ocr*.png", "overlay-preview.png", "overlay-vorschau.png", "*.tmp", "*.sync-tmp")
 TAKT = 60.0                  # alle 60 s nachsehen, ob sich etwas geändert hat (nur Größe/Zeit, kostet nichts)
 WURZELN = ("Meine Ablage", "My Drive", "Mi unidad", "Mon Drive", "Il mio Drive", "OneDrive", "Dropbox")
 
@@ -77,20 +77,29 @@ def _kopieren(quelle: str, ziel: str) -> None:
     dateien.tauschen(tmp, ziel)
 
 
+def _quelle(o: str) -> str:
+    """Sicherung in diesem Ordner: data, bis 1.4.9 hieß sie Daten. Beide da (zweiter PC noch alt)? Die frischere. Sonst ""."""
+    da = [os.path.join(o, n) for n in (pfade.ORDNER, pfade.ORDNER_ALT)]
+    da = [d for d in da if os.path.isfile(os.path.join(d, "hub.ini"))]
+    return max(da, key=lambda d: os.path.getmtime(os.path.join(d, "hub.ini")), default="")
+
+
 def _spiegeln(von: str, nach: str, nur_neuer: bool) -> int:
-    """Kopiert geänderte Dateien von -> nach. nur_neuer: nur, wenn Größe oder Zeit abweicht. -> Anzahl."""
+    """Kopiert geänderte Dateien von -> nach (dort immer unter dem neuen Namen). nur_neuer: nur, wenn Größe oder Zeit
+    abweicht. -> Anzahl."""
     hier, dort = _dateien(von), _dateien(nach)
     n = 0
     for rel, info in hier.items():
-        if nur_neuer and dort.get(rel) == info:
+        ziel = os.path.normpath(pfade.neuer_name(rel))
+        if nur_neuer and dort.get(ziel) == info:
             continue
-        _kopieren(os.path.join(von, rel), os.path.join(nach, rel))
+        _kopieren(os.path.join(von, rel), os.path.join(nach, ziel))
         n += 1
     return n
 
 
 def sichern(erzwingen: bool = False) -> int:
-    """Daten -> <Ordner>\\Daten, nur Geändertes. -> Anzahl kopierter Dateien (-1 = Fehler/aus)."""
+    """data -> <Ordner>\\data, nur Geändertes. -> Anzahl kopierter Dateien (-1 = Fehler/aus)."""
     global stand, fehler, zuletzt, _schnappschuss
     o = ordner()
     if not o or (not erzwingen and not an()):
@@ -108,7 +117,7 @@ def sichern(erzwingen: bool = False) -> int:
             stand, fehler = "fehler", "Laufwerk nicht da (Drive-Programm gestartet?)"
             return -1
         stand = "sichert"
-        n = _spiegeln(pfade.DATEN, os.path.join(o, "Daten"), True)
+        n = _spiegeln(pfade.DATEN, pfade.ordner_umziehen(o)[0], True)
         _schnappschuss, zuletzt, stand, fehler = jetzt, time.time(), "bereit", ""
         global _offen
         _offen = False
@@ -127,7 +136,7 @@ def finden() -> str:
     """Sicherung suchen (für den ersten Start ohne Daten): eingetragener Ordner, sonst auf allen Laufwerken
     unter „Meine Ablage“/„My Drive“/OneDrive/Dropbox …\\GTA-Hub bzw. …\\<Unterordner>\\GTA-Hub. -> Ordner oder ""."""
     def gueltig(p: str) -> bool:
-        return os.path.isfile(os.path.join(p, "Daten", "hub.ini"))
+        return bool(_quelle(p))
     o = ordner()
     if o and gueltig(o):
         return o
@@ -188,7 +197,7 @@ def _vorschlag_suchen() -> str:
 def _gta_werte_gelten() -> None:
     """Nach dem Zurückholen gelten DEINE GTA-Werte, nicht die von GTA auf diesem PC (25.12.2026): Ohne das hielte der
     Hub GTAs Standardtasten für eine Änderung von dir, und die frischere settings.xml würde deine Grafik überschreiben."""
-    p = pfade.daten("gta-einstellungen.json")              # Tasten + Menü: alle Profile bekommen den Stand nur
+    p = pfade.daten("gta-settings.json")              # Tasten + Menü: alle Profile bekommen den Stand nur
     try:
         with open(p, encoding="utf-8") as f:
             s = json.load(f)
@@ -199,22 +208,22 @@ def _gta_werte_gelten() -> None:
         os.replace(p + ".tmp", p)
     except (OSError, ValueError, TypeError):
         pass
-    if os.path.exists(pfade.daten("GTA-Einstellungen.xml")):           # Grafik: schreibt gtastart.nach_gta_ende
-        with open(pfade.daten("gta-settings-zurueckschreiben.txt"), "w", encoding="utf-8") as f:
+    if os.path.exists(pfade.daten("gta-graphics.xml")):           # Grafik: schreibt gtastart.nach_gta_ende
+        with open(pfade.daten("gta-settings-restore.txt"), "w", encoding="utf-8") as f:
             f.write("Aus der Sicherung zurückgeholt: " + time.strftime("%Y%m%d%H%M%S"))
 
 
 def wiederherstellen(quelle: str) -> int:
-    """<quelle>\\Daten -> Daten (überschreibt). Vorher wird der jetzige Stand nach Daten-vorher\\ gelegt.
+    """<quelle>\\data -> data (überschreibt). Vorher wird der jetzige Stand nach data-before\\ gelegt.
     Danach ist die Sicherung eingetragen und an. -> Anzahl Dateien (-1 = Fehler)."""
     global stand, fehler
-    q = os.path.join(quelle, "Daten")
-    if not os.path.isfile(os.path.join(q, "hub.ini")):
+    q = _quelle(quelle)
+    if not q:
         stand, fehler = "fehler", "Keine Sicherung in diesem Ordner"
         return -1
     try:
         if os.path.isdir(pfade.DATEN) and os.listdir(pfade.DATEN):
-            alt = os.path.join(pfade.HUB, "Daten-vorher")
+            alt = os.path.join(pfade.HUB, "data-before")
             shutil.rmtree(alt, ignore_errors=True)
             shutil.copytree(pfade.DATEN, alt)
         pfade.daten_anlegen()

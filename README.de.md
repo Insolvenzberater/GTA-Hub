@@ -75,8 +75,8 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 - **Abgeschickt = sofort zu sehen:** deine Nachricht steht gleich im Chat, blass mit kleiner Ladeschnecke, bis sie
   wirklich im Kanal angekommen ist. Klappt das Senden nicht, verschwindet sie wieder.
 - **Bilder:** mehrere in einer Nachricht stehen wie in Discord nebeneinander, mit T größer. Der unsichtbare Browser
-  fotografiert jedes ab, solange es zu sehen ist (`Daten\Anhaenge`, die neuesten 400 bleiben liegen).
-- **Server-Smileys:** einmal aus dem unsichtbaren Browser abfotografiert (`Daten\Smileys`), danach durch die scharfe
+  fotografiert jedes ab, solange es zu sehen ist (`data\Attachments`, die neuesten 400 bleiben liegen).
+- **Server-Smileys:** einmal aus dem unsichtbaren Browser abfotografiert (`data\Emojis`), danach durch die scharfe
   Fassung vom öffentlichen Discord-CDN ersetzt. Bis dahin steht ein passendes normales da.
 - **Chat bleibt beim Raustabben:** weg ist er nur, wenn GTA minimiert ist oder ein anderes Fenster über der Chat-Fläche
   liegt. F7 klappt ihn ganz ein.
@@ -110,6 +110,7 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 
 <p align="center"><img src="docs/de-debug.png" width="760" alt="Debug-Seite mit aufgeklappter Tastenfolge"></p>
 
+- Je ein Reiter für Hotkeys, Autos, Skripte und das GTA-Fenster, geordnet wie die Seitenleiste.
 - Alle Abläufe des Hubs als Liste: Taste, Anzahl, Halten und Pause je Schritt, in echten Millisekunden.
 - Schritte ändern, hinzufügen, verschieben – gilt ab dem nächsten Ablauf. Zwei Sätze für 60 und 120 FPS.
 - **Testen:** Schritte ankreuzen, „Wie oft“ eintragen, senden. Ein Fortschrittsbalken zeigt mit Strichen und
@@ -151,7 +152,7 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 | **Vollbild / Fenster** | Ein Klick schaltet GTA zwischen randlosem Vollbild und Fenster 1024 × 768 um (über GTAs eigenes Menü). |
 | **GTA stumm / minimieren** | Knöpfe in der Seitenleiste – stumm nur für GTA, im Windows-Lautstärkemixer. |
 | **Chat stumm** | Knopf mit der Sprechblase daneben – nur die Chat-Töne, Nachrichten kommen weiter. |
-| **Einstellungen** | Oben die drei Kacheln für **GTA**: Hotkeys, Maus/Kamera/Ton und Grafik. Darunter der Hub mit Updates, Fenstergröße, Farbe und Cloud-Sicherung. Dazwischen liegen der Haken „Eigener Hardware-Controller bleibt bei GTA“ und die Erweiterungen (FanControl, SignalRGB). Das Hub-Fenster hat eine eigene Titelleiste (ziehen, Doppelklick = maximieren) und lässt sich frei am Rand ziehen oder auf 860 × 620, 1600 × 900 bzw. 1920 × 1080 stellen. |
+| **Einstellungen** | Alles auf einer Seite mit Reitern. Drei für **GTA**: Hotkeys, Maus/Kamera/Ton und Grafik. Dann die Erweiterungen (FanControl, SignalRGB), der Hub selbst (Updates, Fenstergröße, Farbe, Sprache, Hardware-Controller) und die Cloud-Sicherung. Das Hub-Fenster hat eine eigene Titelleiste (ziehen, Doppelklick = maximieren) und lässt sich frei am Rand ziehen oder auf 860 × 620, 1600 × 900 bzw. 1920 × 1080 stellen. |
 | **Updates** | Der Hub sucht beim Start, jede Stunde und beim Wechsel in den Hub (höchstens alle 10 Minuten) nach einer neuen Version und lädt sie still im Hintergrund. Dann steht links statt der Versionsnummer ein goldener Knopf „Update“: ein Klick, Ladebalken, kurzer Neustart. „Was ist neu?“ darunter zeigt immer die Änderungen. Von selbst installiert der Hub nichts: nur auf Klick oder mit Umschalt+F12. Läuft gerade ein Skript, geht das erst danach. Geht etwas schief, bleibt deine alte Version. |
 
 <details>
@@ -228,8 +229,8 @@ benutzen den Befehl auch. Ändert Valve etwas daran, geht der Hintergrundmodus n
 **Was der Hub daraus macht:**
 - **Hintergrundmodus:** Startet ein Skript, schickt der Hub den Befehl und steckt einen virtuellen Controller ein. Beim
   Stoppen, beim Beenden und nach einem Absturz beim nächsten Start stellt er Steam zurück.
-- **Eigener Hardware-Controller bleibt bei GTA:** kleiner Haken in den Einstellungen, von Anfang an gesetzt. Du spielst mit deinem Controller weiter, während du
-  nebenbei Browser oder Discord bedienst. Dafür braucht es keinen Treiber. Haken raus, wenn du neben GTA ein anderes
+- **Eigener Hardware-Controller bleibt bei GTA:** in den Einstellungen unter „Hub“, von Anfang an an. Du spielst mit deinem Controller weiter, während du
+  nebenbei Browser oder Discord bedienst. Dafür braucht es keinen Treiber. Schalte es aus, wenn du neben GTA ein anderes
   Spiel mit dem Controller spielen willst.
 - **Minimiert reicht nicht:** Ist GTA 120 Sekunden am Stück minimiert, wirft es dich wegen Untätigkeit aus der Sitzung
   (zweimal gemessen: 117 s noch drin, 123 s raus). Eingaben helfen dagegen nicht: Bewegung, Y und Handy, je alle 25 s
@@ -252,8 +253,10 @@ Im Code steht alles in [`Lib/steamfest.py`](Lib/steamfest.py).
 - **Steam Input muss für GTA an bleiben** (Steam → GTA V Enhanced → Eigenschaften → Controller), sonst kommt der
   virtuelle Controller nicht im Spiel an
 - Für den Hintergrundmodus: der Treiber **ViGEmBus** – der Installer liegt in `Lib/`, der Hub bietet ihn an
-- Texterkennung (Safes, Personal, Crew, Autos): die in Windows eingebaute OCR mit der Sprache Deutsch – bei
-  deutschem Windows schon da. Gemacht für GTA auf Deutsch.
+- Texterkennung (Safes, Personal, Crew, Autos): die in Windows eingebaute OCR. Der Hub versteht GTA auf
+  **Deutsch und Englisch**; für deutsches GTA braucht Windows die Sprache Deutsch (bei deutschem Windows schon da). Die
+  englischen Texte von Safes, Personal und Garagen stammen aus den Spieltexten und liefen noch nicht in einem echten
+  englischen GTA – erkennt er etwas nicht, hilft ein [Issue](https://github.com/Insolvenzberater/GTA-Hub/issues) mit Bild.
 - Für den Crew-Chat nichts weiter (fehlt ein passender Browser ganz, bietet der Hub Google Chrome an), fürs Beitreten
   mit F10 die Discord-App
 
@@ -285,7 +288,7 @@ py -3.12 -m venv .venv
 - Beim ersten Öffnen zeigt der Hub die Seite **Konten** (was gerade los ist), danach immer die zuletzt offene Seite.
 - Der Hub startet sich als Admin neu (die Eingabe-Sperre braucht das) – Windows fragt einmal nach.
 - `GTA-Hub.pyw /hintergrund` startet unsichtbar, nur mit Tray-Symbol (für den Windows-Autostart).
-- Deine Daten (Einstellungen, Protokoll, Spielerliste, Kontonamen) liegen in `Daten/` – der Ordner ist nie im Repo.
+- Deine Daten (Einstellungen, Protokoll, Spielerliste, Kontonamen) liegen in `data/` – der Ordner ist nie im Repo.
 - Solange ein Skript läuft, bleibt der PC wach (Bildschirme dürfen ausgehen).
 - Läuft schon ein Hub, übernimmt der neue nur, wenn der alte gerade nichts tut. Sonst zeigt sich der laufende
   Hub, und nichts wird unterbrochen.
@@ -374,7 +377,7 @@ die Steam mit „Angemeldet bleiben“ gespeichert hat.
   (Tasten) ganz, und aus `pc_settings.bin` nur die Werte der echten Menü-Einstellungen – die Datei enthält auch
   Zeitstempel und Kennungen des Kontos, sie ganz zu kopieren führt zu „Dein Spielstand konnte nicht von den
   Rockstar-Cloud-Servern heruntergeladen werden“. Spielstände, `cfg.dat`, Caches usw. bleiben unberührt.
-  Originale beim ersten Mal in `Daten\konten-sicherung`. Änderungen von der Seite „GTA-Hotkeys und Grafik“ gehen denselben Weg.
+  Originale beim ersten Mal in `data\account-backup`. Änderungen von der Seite „GTA-Hotkeys und Grafik“ gehen denselben Weg.
 - ★ Hauptkonto: Steam Input und Startoptionen für GTA gelten für alle Konten (übertragen, solange Steam zu ist).
 
 </details>
@@ -407,14 +410,14 @@ Zurückgestellt wird nur, was wirklich umgestellt wurde – und erst, wenn kein 
 | Eingabe-Sperre | Low-Level-Hooks für Tastatur und Maus schlucken alles Unmarkierte, dazu `BlockInput` während des Sendens |
 | Controller | ViGEmBus + `ViGEmClient.dll` |
 | GTA stumm | pycaw (Windows-Audio-Sitzungen, nur GTA) |
-| Wartezeiten | echte Millisekunden (Halten = Taste runter bis hoch, Pause = hoch bis zur nächsten); Standardwerte in `Lib/timings.py`, deine Änderungen in `Daten\timings.json` |
+| Wartezeiten | echte Millisekunden (Halten = Taste runter bis hoch, Pause = hoch bis zur nächsten); Standardwerte in `Lib/timings.py`, deine Änderungen in `data\timings.json` |
 
 ```
 GTA-Hub.pyw     Hauptskript
 Lib/            Bausteine (Fenster, Overlay, Bilderkennung, Texterkennung, Eingaben, Hook, Sprache …)
 Module/         Crew, Kanal-Spiegel, Autos, Cashflow, Arena War, Makros, Konten, GTA-Start, GTA-Fenster …
 docs/           Bilder für dieses README
-Daten/          deine Einstellungen + Protokoll (nicht im Repo)
+data/           deine Einstellungen + Protokoll (nicht im Repo)
 ```
 
 Das FindText-Werkzeug (Spieler-Strings für Arena-Grind erfassen) liegt in `Lib\FindTextV1.ahk` und braucht

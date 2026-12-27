@@ -66,7 +66,7 @@ def link_setzen(text: str) -> bool:
 
 
 def minimap_datei() -> str:
-    return os.path.join(pfade.DATEN, "Minimap.png")
+    return pfade.daten("Minimap.png")
 
 
 def angeheftet() -> bool:

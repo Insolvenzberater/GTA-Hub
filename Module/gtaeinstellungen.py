@@ -1,6 +1,6 @@
 """GTA-Einstellungen – deine settings.xml, verewigt im Hub + bearbeiten.
 
-Daten\\GTA-Einstellungen.xml = DEINE Einstellungen (komplette Kopie der settings.xml).
+data\\gta-graphics.xml = DEINE Einstellungen (komplette Kopie der settings.xml).
   - Nach einem GTA-Start durch den Hub wird genau diese Datei zurückgeschrieben.
   - Auf der Seite "Einstellungen" bearbeitest du diese Datei. Ist GTA zu, landet sie beim
     Speichern sofort in der echten settings.xml, sonst sobald GTA zu ist.
@@ -17,7 +17,7 @@ import time
 from Lib import gta, pfade
 from Lib.protokoll import protokoll
 
-DATEI = pfade.daten("GTA-Einstellungen.xml")
+DATEI = pfade.daten("gta-graphics.xml")
 
 
 class Eintrag:

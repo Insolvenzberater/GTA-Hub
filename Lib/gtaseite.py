@@ -5,7 +5,7 @@ zurück). Ein Klick auf die Tastatur zeigt nur, was auf der Taste liegt – geä
 import os
 import subprocess
 
-from PySide6.QtCore import QObject
+from PySide6.QtCore import QObject, Signal
 
 from Module import antisave, gtaeinstellungen, gtagrafik, gtatasten as gt, kanal, konten, makros
 from . import gta, ini, pfade
@@ -39,20 +39,26 @@ def _kurz(w: str) -> str:
 
 
 class GtaSeite(QObject):
-    def __init__(self, fenster, s, x, y, w, unten, je):
-        """x/y/w/unten in Fenster-Koordinaten (s rechnet um), je(klein, sonst) = Layout-Wert"""
+    gewechselt = Signal(str)                               # Reiter gewählt (auch die eigenen)
+
+    def __init__(self, fenster, s, x, y, w, unten, je, mehr=()):
+        """x/y/w/unten in Fenster-Koordinaten (s rechnet um), je(klein, sonst) = Layout-Wert.
+        mehr = [(Kennung, Text)]: weitere Reiter im selben Feld (1.4.10), ihren Inhalt macht die Seite Einstellungen."""
         super().__init__(fenster)
         self.f, self.s, self.je, self.klein = fenster, s, je, je(True, False)
         o = s.OX
         th, ip = je(30, 38), je(10, 16)
         self.reiter = ReiterFeld(s, x - o, y, w, unten - y, [("tasten", "Hotkeys"), ("menue", je(ue("Maus und Menü"), ue("Maus, Kamera, Ton"))),
-                                                             ("grafik", ue("Grafik"))], th, je(9, 10.5))
+                                                             ("grafik", ue("Grafik")), *mehr], th, je(9, 10.5))
+        self.fremde, self.fremd, self.voll = {k for k, _ in mehr}, "", unten - y
         self.reiter.gewaehlt.connect(self.reiter_setzen)
         sb = je(150, 270)
-        self.suche = SuchFeld(s, x + w - sb - o, y, sb, th - je(6, 8), je(ue("Suchen …"), ue("Einstellung oder Taste suchen …")), je(9, 10))
+        sx, sy = (x + ip, y + th + 10) if self.klein else (x + w - sb, y)      # klein: über den Bereichen, oben ist es voll
+        self.suche = SuchFeld(s, sx - o, sy, je(140, sb), th - je(4, 8), je(ue("Suchen …"), ue("Einstellung oder Taste suchen …")), je(9, 10))
         self.suche.textChanged.connect(lambda *_: self._gesucht())
         mx = x + int(self.reiter.breit) + 10
-        self.status = s.text(mx, y, x + w - sb - 12 - mx, th - 2, "", groesse=je(8, 9), gewicht=600, fg=F.GEDIMMT, ausrichtung="rechts",
+        lage = (x + w - 230, 24, 230, 24) if self.klein else (mx, y, x + w - sb - 12 - mx, th - 2)
+        self.status = s.text(*lage, "", groesse=je(8, 9), gewicht=600, fg=F.GEDIMMT, ausrichtung="rechts",
                              mitte=True, kuerzen=True)
         ix, iw = x + ip, w - 2 * ip
         y += th + je(10, 16)
@@ -71,8 +77,9 @@ class GtaSeite(QObject):
         kw, kn = je(140, 210), je(26, 30)
         tx = ix + kw + je(8, 16)
         self.enden = {True: ky - je(26, 34), False: unten - ip}
-        self.y0, self.kn = y, kn
-        self.gruppen = GruppenWahl(s, ix - o, y, kw, self.enden[True] - y - kn - 8, je(26, 34), je(9, 10.5))
+        self.y1, self.kn = y, kn                           # y0 Bereiche links, y1 Liste rechts
+        self.y0 = y + je(th + 4, 0)
+        self.gruppen = GruppenWahl(s, ix - o, self.y0, kw, self.enden[True] - self.y0 - kn - 8, je(26, 34), je(9, 10.5))
         self.gruppen.gewaehlt.connect(self.gruppe_setzen)
         bw = (kw - 6) // 2
         self.k_zurueck = s.knopf(ix, 0, je(bw, bw), je("↺", ue("Rückgängig")), F.BG2, F.AUS, kn, 9)
@@ -102,7 +109,19 @@ class GtaSeite(QObject):
     def reiter_setzen(self, k: str, merken: bool = True) -> None:
         self.reiter.setzen(k)
         self.tastatur.aufnehmen(False)
-        if k == self.art:
+        war, self.fremd = self.fremd, k if k in self.fremde else ""
+        for w in (self.gruppen, self.liste, self.suche, self.status, self.k_zurueck):
+            w.setVisible(not self.fremd)
+        if self.fremd:
+            for w in (self.tastatur, self.info, self.k_standard, self.k_datei, self.leer):
+                w.hide()
+            if merken:
+                ini.schreiben(pfade.daten("hub.ini"), "GTA-Hotkeys", "Ansicht", k)
+            self.gewechselt.emit(k)
+            return
+        self.reiter.resize(self.reiter.width(), self.voll)
+        self.gewechselt.emit(k)
+        if k == self.art and not war:
             return
         self.art, self.nur_taste = k, ""
         t = k == "tasten"
@@ -113,7 +132,7 @@ class GtaSeite(QObject):
         for b in (self.k_zurueck, self.k_standard, self.k_datei):
             b.move(b.x(), ende - self.kn)
         self.gruppen.resize(self.gruppen.width(), ende - self.y0 - self.kn - 8)
-        self.liste.resize(self.tw, ende - self.y0)
+        self.liste.resize(self.tw, ende - self.y1)
         self.liste.hoch, self.liste.spalten = (je(32, 36), je(1, 2)) if t else (je(38, 46), 1)
         self.stand = None
         if merken:
@@ -498,6 +517,9 @@ class GtaSeite(QObject):
         self.stand = None
 
     def aktualisieren(self) -> None:
+        if self.fremd:
+            return
+
         def zeit(p):
             try:
                 return os.stat(p).st_mtime_ns if p else 0

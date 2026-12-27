@@ -1,7 +1,7 @@
 """Kleine Hub-Sounds, selbst erzeugt (keine Downloads): Geld – ein Bündel Scheine blättert unter dem
 Daumen durch, dann ein helles „Ka-tsching“. Chat – ein leiser Tropfen für neue Nachrichten und zwei
 Kristall-Glocken, wenn du erwähnt wirst oder dir jemand antwortet (plus Auswahl). Jeweils einmal als WAV in
-Daten\\ abgelegt."""
+data\\ abgelegt."""
 import math
 import os
 import random
@@ -48,7 +48,7 @@ def _geld_samples() -> list:
 
 
 def geld_datei() -> str:
-    pfad = os.path.join(pfade.DATEN, "geld.wav")
+    pfad = pfade.daten("money.wav")
     if not os.path.exists(pfad):
         pfade.daten_anlegen()
         with wave.open(pfad, "wb") as w:
@@ -266,8 +266,8 @@ def beitreten(ok: bool) -> None:
     def los():
         try:
             import winsound
-            pfad = (_datei("ton-beitritt-ok-2.wav", _beitritt_ok_samples) if ok
-                    else _datei("ton-beitritt-neutral-1.wav", lambda: tuple([v * 0.45 for v in k]
+            pfad = (_datei("sound-join-ok-2.wav", _beitritt_ok_samples) if ok
+                    else _datei("sound-join-neutral-1.wav", lambda: tuple([v * 0.45 for v in k]
                                                                             for k in _commend_neutral_samples())))
             winsound.PlaySound(pfad, winsound.SND_FILENAME | winsound.SND_NODEFAULT)
         except Exception:
@@ -287,7 +287,7 @@ def _commend_neutral_samples() -> tuple:
 
 def _datei(name: str, samples) -> str:
     """WAV einmal erzeugen und in Daten ablegen. samples() liefert eine Liste (mono) oder (links, rechts)."""
-    pfad = os.path.join(pfade.DATEN, name)
+    pfad = pfade.daten(name)
     if not os.path.exists(pfad):
         pfade.daten_anlegen()
         daten = samples()
@@ -308,12 +308,14 @@ TOENE = {
     "glocke": ("Kristall", _kristall_samples),
     "ruf": ("Ruf", _ruf_samples),
 }
-TON_STAND = 4                                     # Dateiname ton-<schlüssel>-<stand>.wav: hochzählen = neu erzeugen
+TON_DATEI = {"plopp": "drop", "glocke": "bell", "ruf": "call"}
+TON_STAND = 4                                     # Dateiname sound-<schlüssel>-<stand>.wav: hochzählen = neu erzeugen
 STANDARD = {"neu": "plopp", "erwaehnt": "glocke", "gesuch": "ruf"}
-EIGEN = "eigen"                                   # eigene Datei (Daten\\Töne\\<art>.wav/.mp3)
+EIGEN = "eigen"                                   # eigene Datei (data\\Sounds\\<art>.wav/.mp3)
 
 
-EIGEN_ORDNER = "Töne"
+EIGEN_ORDNER = "Sounds"
+ART_ORDNER = {"neu": "Sounds/new", "erwaehnt": "Sounds/mention", "gesuch": "Sounds/request"}
 EIGEN_ENDUNGEN = (".wav", ".mp3")
 EIGEN_VOR = "eigen:"                              # 1.1.15: eigene Töne als Bibliothek, Schlüssel „eigen:<Datei>“
 _mci_lock = threading.Lock()
@@ -321,11 +323,15 @@ _mci_nr = 0
 
 
 def _eigen_ordner() -> str:
-    return os.path.join(pfade.DATEN, EIGEN_ORDNER)
+    return pfade.daten(EIGEN_ORDNER)
 
 
-# 1.1.31 (Wunsch 21.12.): Jede Art (neu / erwähnt / gesuch) hat ihre EIGENEN Töne – Daten\\Töne\\<art>\\…,
-# Schlüssel „eigen:<art>/<Datei>“. Vorher lag alles gemeinsam in Daten\\Töne und stand in allen drei Spalten.
+def _art_ordner(art: str) -> str:
+    return pfade.darin(_eigen_ordner(), ART_ORDNER[art])
+
+
+# 1.1.31 (Wunsch 21.12.): Jede Art (neu / erwähnt / gesuch) hat ihre EIGENEN Töne – data\\Sounds\\<art>\\…,
+# Schlüssel „eigen:<art>/<Datei>“. Vorher lag alles gemeinsam in data\\Sounds und stand in allen drei Spalten.
 _umgezogen = False
 
 
@@ -347,8 +353,8 @@ def _umziehen() -> None:
                  or (_roh(a) == EIGEN and os.path.splitext(n)[0].lower() == a)]
         try:
             for a in arten or ["neu"]:
-                os.makedirs(os.path.join(_eigen_ordner(), a), exist_ok=True)
-                shutil.copyfile(quelle, os.path.join(_eigen_ordner(), a, n))
+                os.makedirs(_art_ordner(a), exist_ok=True)
+                shutil.copyfile(quelle, os.path.join(_art_ordner(a), n))
                 if a in arten:
                     wahl_setzen(a, f"{EIGEN_VOR}{a}/{n}")
             os.remove(quelle)
@@ -357,10 +363,10 @@ def _umziehen() -> None:
 
 
 def eigene_toene(art: str = "neu") -> list:
-    """Eigene Töne dieser Art aus Daten\\Töne\\<art>: [(schlüssel, anzeigename)], nach Name sortiert."""
+    """Eigene Töne dieser Art aus data\\Sounds\\<art>: [(schlüssel, anzeigename)], nach Name sortiert."""
     _umziehen()
     try:
-        ordner = os.path.join(_eigen_ordner(), art)
+        ordner = _art_ordner(art)
         namen = [n for n in os.listdir(ordner) if os.path.splitext(n)[1].lower() in EIGEN_ENDUNGEN]
     except OSError:
         return []
@@ -373,7 +379,7 @@ def eigen_pfad(schluessel: str) -> str:
     art, _s, name = schluessel[len(EIGEN_VOR):].partition("/")
     if not name or art not in STANDARD:
         return ""
-    p = os.path.join(_eigen_ordner(), art, os.path.basename(name))
+    p = os.path.join(_art_ordner(art), os.path.basename(name))
     return p if os.path.exists(p) else ""
 
 
@@ -387,7 +393,7 @@ def eigen_hinzufuegen(quelle: str, art: str) -> str:
     endung = endung.lower()
     if endung not in EIGEN_ENDUNGEN:
         raise ValueError(endung)
-    ordner = os.path.join(_eigen_ordner(), art)
+    ordner = _art_ordner(art)
     os.makedirs(ordner, exist_ok=True)
     name, i = stamm + endung, 2
     while os.path.exists(os.path.join(ordner, name)):
@@ -414,7 +420,7 @@ def _roh(art: str) -> str:
 def wahl(art: str) -> str:
     _umziehen()
     w = _roh(art)
-    if w == EIGEN:                                # alte Einzeldatei (bis 1.1.14): Daten\\Töne\\<art>.wav/.mp3
+    if w == EIGEN:                                # alte Einzeldatei (bis 1.1.14): data\\Sounds\\<art>.wav/.mp3
         for e in EIGEN_ENDUNGEN:
             if os.path.exists(os.path.join(_eigen_ordner(), art + e)):
                 w = EIGEN_VOR + art + e
@@ -540,7 +546,7 @@ def spielen(schluessel: str, art: str = "") -> None:
             if erzeuger is None:
                 return
             import winsound
-            pfad = _datei(f"ton-{schluessel}-{TON_STAND}.wav", erzeuger)
+            pfad = _datei(f"sound-{TON_DATEI[schluessel]}-{TON_STAND}.wav", erzeuger)
             if f >= 0.999:
                 winsound.PlaySound(pfad, winsound.SND_FILENAME | winsound.SND_NODEFAULT)
             else:
@@ -571,8 +577,8 @@ def commend(ok: bool) -> None:
     def los():
         try:
             import winsound
-            pfad = (_datei("ton-commend-ok-1.wav", _commend_ok_samples) if ok
-                    else _datei("ton-commend-neutral-1.wav", _commend_neutral_samples))
+            pfad = (_datei("sound-commend-ok-1.wav", _commend_ok_samples) if ok
+                    else _datei("sound-commend-neutral-1.wav", _commend_neutral_samples))
             winsound.PlaySound(pfad, winsound.SND_FILENAME | winsound.SND_NODEFAULT)
         except Exception:
             pass

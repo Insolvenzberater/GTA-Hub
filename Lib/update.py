@@ -33,7 +33,7 @@ SEITE = f"https://github.com/{REPO}/releases/latest"
 KOPF = {"User-Agent": "GTA-Hub-Updater", "Accept": "application/vnd.github+json"}
 ZEITLIMIT = 15                 # s je Anfrage
 PREFIX = "GTA-Hub/"            # so liegt alles in der Release-ZIP (git archive --prefix=GTA-Hub/)
-NIE = ("Daten/", ".venv/", ".git/", "__pycache__/")   # wird beim Entpacken nie angefasst
+NIE = ("data/", "Daten/", ".venv/", ".git/", "__pycache__/")   # wird beim Entpacken nie angefasst
 
 stand = "aus"                  # aus · sucht · aktuell · neu · laedt · fertig · fehler · git
 neueste = ""                   # z. B. "1.0.10"
@@ -47,7 +47,7 @@ _groesse = 0
 _paket = ("", b"")             # (Version, geprüfte ZIP) – fertig geladen, wartet auf den Klick
 _lock = threading.Lock()
 _lade_lock = threading.Lock()
-NEU_DATEI = "update-neu.json"  # nach dem Update: von, auf (für „Was ist neu?“)
+NEU_DATEI = "update-new.json"  # nach dem Update: von, auf (für „Was ist neu?“)
 NEU_TAGE = 1                   # so lange bleibt der Hinweis, wenn niemand klickt
 
 
@@ -323,7 +323,7 @@ def aufraeumen(hub: str = "") -> int:
         if rel_w != "." and any((rel_w + "/").startswith(n) for n in NIE if n != "__pycache__/"):
             dirs[:] = []
             continue
-        dirs[:] = [d for d in dirs if d not in (".git", ".venv", "Daten", "Daten-vorher")]
+        dirs[:] = [d for d in dirs if d not in (".git", ".venv", "data", "data-before", "Daten", "Daten-vorher")]
         for name in files:
             if name.endswith((".alt", ".neu")):
                 loeschen(os.path.join(wurzel, name))

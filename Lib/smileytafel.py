@@ -1,6 +1,6 @@
 """1.1.84 (Wunsch 23.12.): Smileys im Ingame-Chat auswählen und mitschicken.
 
-Die Tafel steht über der T-Eingabe und zeigt alle gesammelten Server-Smileys (Daten\\Smileys). Sie nimmt nie den Fokus –
+Die Tafel steht über der T-Eingabe und zeigt alle gesammelten Server-Smileys (data\\Emojis). Sie nimmt nie den Fokus –
 geschrieben wird weiter im Feld. Klick oder Tab setzt das Smiley ein, Mausrad blättert, Esc macht sie zu.
 1.1.104 (Wunsch 24.12.): Weiß der Hub noch nicht, was dein Konto verschicken darf, wackeln erst ein paar Smileys mit einer
 Ladeschnecke; danach steht gleich die endgültige Liste da – ohne Nitro-Smileys, außer du hast Nitro."""

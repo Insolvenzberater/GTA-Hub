@@ -2,7 +2,7 @@
 #
 # 1. Python 3.12 finden (sonst per winget für deinen Benutzer installieren)
 # 2. eigene Umgebung .venv im Hub-Ordner anlegen, Pakete aus requirements.txt installieren
-# 3. Sprache in Daten\hub.ini, Verknüpfungen mit Logo (Startmenü, optional Desktop)
+# 3. Sprache in data\hub.ini, Verknüpfungen mit Logo (Startmenü, optional Desktop)
 # 4. optional Autostart: Aufgabe „GTA Hub“ bei der Anmeldung (fragt einmal nach Adminrechten,
 #    danach startet der Hub ohne Rückfrage unsichtbar im Tray)
 #
@@ -19,8 +19,11 @@ $Pyw    = Join-Path $Root "GTA-Hub.pyw"
 $Venv   = Join-Path $Root ".venv"
 $VPy    = Join-Path $Venv "Scripts\python.exe"
 $VPyw   = Join-Path $Venv "Scripts\pythonw.exe"
-$Daten  = Join-Path $Root "Daten"
-$Log    = Join-Path $Daten "setup-protokoll.txt"
+$Daten  = Join-Path $Root "data"
+if ((Test-Path (Join-Path $Root "Daten\hub.ini")) -and -not (Test-Path (Join-Path $Daten "hub.ini"))) {
+    $Daten = Join-Path $Root "Daten"      # bis 1.4.9 - der Hub benennt den Ordner beim naechsten Start um
+}
+$Log    = Join-Path $Daten "setup-log.txt"
 New-Item -ItemType Directory -Force -Path $Daten | Out-Null
 # Aus dem Internet geladene Dateien entsperren (sonst fragt Windows bei jedem Start nach)
 Get-ChildItem -Path $Root -Recurse -File -ErrorAction SilentlyContinue |
@@ -47,7 +50,7 @@ $T = @{
     Auto       = 'Richte den Autostart ein …'
     AutoAus    = 'Autostart abgelehnt – stattdessen Verknüpfung im Autostart-Ordner (fragt bei jedem Start nach Adminrechten).'
     Fertig     = 'Fertig! Starte den Hub ab jetzt über das Startmenü oder die Desktop-Verknüpfung „GTA Hub“ (nicht über GTA-Hub.pyw). Er fragt beim Start nach Adminrechten – die braucht er für die Tastensperre.'
-    Fehler     = 'Fehler: {0} – Details: Daten\setup-protokoll.txt'
+    Fehler     = 'Fehler: {0} – Details: data\setup-log.txt'
   }
   en = @{
     Untertitel = 'Setup – takes a few minutes'
@@ -69,7 +72,7 @@ $T = @{
     Auto       = 'Setting up autostart …'
     AutoAus    = 'Autostart declined – using a shortcut in the Startup folder instead (asks for admin rights on every start).'
     Fertig     = 'Done! From now on start the hub from the Start menu or the desktop shortcut “GTA Hub” (not GTA-Hub.pyw). It asks for admin rights on start – it needs them for the input lock.'
-    Fehler     = 'Error: {0} – Details: Daten\setup-protokoll.txt'
+    Fehler     = 'Error: {0} – Details: data\setup-log.txt'
   }
 }
 $script:L = if ((Get-UICulture).TwoLetterISOLanguageName -eq "de") { "de" } else { "en" }

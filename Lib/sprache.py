@@ -2,8 +2,8 @@
 
 Im Code steht überall der deutsche Text, ue("…") holt bei "en" die Übersetzung.
 Platzhalter: ue("Run in {1}", zeit). Fehlt ein Eintrag, bleibt der deutsche Text.
-Wahl in Daten\\hub.ini [Hub] Sprache. Ohne Eintrag: Deutsch bei deutschem Windows, sonst
-English. Das Protokoll (Daten\\hub-protokoll.txt) bleibt immer deutsch.
+Wahl in data\\hub.ini [Hub] Sprache. Ohne Eintrag: Deutsch bei deutschem Windows, sonst
+English. Das Protokoll (data\\hub-log.txt) bleibt immer deutsch.
 """
 import ctypes
 import re

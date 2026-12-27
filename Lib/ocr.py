@@ -220,8 +220,17 @@ _LEER = re.compile(r"\b[lI1|i]ee?r\b", re.IGNORECASE)
 _VOLL = re.compile(r"aus\s*deinem\s*tresor|\bhole\s*[0-9.,]+\s*\$", re.IGNORECASE)   # „Hole 21000 $ aus deinem Tresor (…) ab.“
 
 
+# 1.4.10 (Wunsch 27.12.: „auch ein Engländer soll es verwenden können“) – englisches GTA, Wortlaut wie im Spiel:
+# „Claim $35720 from your Garment Factory safe.“ / „Your Bail Office safe is empty.“ („your“ kommt verlesen oder klebt an „from“)
+_SAFE_EN = re.compile(r"(?:\bfrom\s*\S{2,6}|\byour)\s+([A-Za-z][A-Za-z'’\- ]{2,40}?)\s*safe\b(.{0,25})", re.IGNORECASE)
+_LEER_EN = re.compile(r"\bsafe\s*(?:is|ls|1s)\s*empt", re.IGNORECASE)
+_VOLL_EN = re.compile(r"\bclaim\s*[$S]?\s*[0-9][0-9.,]*\s*\$?\s*from", re.IGNORECASE)
+
+
 def _leer_nach_tresor(flach: str) -> bool:
     """„leer“ irgendwo kurz nach „Tresor“ – auch wenn Klammer oder Name schief gelesen sind."""
+    if _LEER_EN.search(flach):
+        return True
     j = flach.lower().find("tresor")
     return j >= 0 and bool(_LEER.search(flach[j:j + 80]))
 
@@ -231,7 +240,7 @@ def tresor_lesen(t: str):
     if not t:
         return None
     flach = re.sub(r"\s*\|\s*", " ", t)        # „… ist | leer.“ über zwei Zeilen
-    m = _TRESOR.search(flach)
+    m = _TRESOR.search(flach) or _SAFE_EN.search(flach)
     if not m:
         return None
     rest = m.group(2)
@@ -249,7 +258,7 @@ def safe_status(bgra: np.ndarray):
         t = text(b) or ""
         texte.append(t)
         flach = re.sub(r"\s*\|\s*", " ", t)
-        if _VOLL.search(flach):
+        if _VOLL.search(flach) or _VOLL_EN.search(flach):
             voll = True
         elif _leer_nach_tresor(flach):
             return True
@@ -268,7 +277,8 @@ def safe_ergebnis(bgra: np.ndarray):
         e = tresor_lesen(t)
         if not e:
             continue
-        voll = bool(_VOLL.search(re.sub(r"\s*\|\s*", " ", t)))
+        flach = re.sub(r"\s*\|\s*", " ", t)
+        voll = bool(_VOLL.search(flach) or _VOLL_EN.search(flach))
         if e[1] and not voll:
             return e[0], True, False
         erstes = erstes or (e[0], False, voll)
@@ -286,6 +296,10 @@ def personal_lesen(t: str):
     if not t:
         return None
     flach = re.sub(r"\s*\|\s*", " ", t)
+    if re.search(r"staff\s*mem", flach, re.IGNORECASE):     # „Send your Hangar staff member out on a job.“ / „Your Hangar staff
+        if re.search(r"\bsend\s*y", flach, re.IGNORECASE):  # member is currently out on a job.“ – „out on a job“ steht in beiden
+            return False
+        return True if re.search(r"current[l1i]y\s*(?:out|busy)", flach, re.IGNORECASE) else None
     if "mitarbeiter" not in flach.lower():
         return None
     if _BESCHAEFTIGT.search(flach):
@@ -298,8 +312,8 @@ def personal_lesen(t: str):
 # Ganzer Teil erledigt (Screenshots 13.12.) – steht in der App unter dem markierten Eintrag, bevor man hineingeht:
 # „Personal verwalten“ ausgegraut + „Alle deine Mitarbeiter sind gerade beschäftigt.“ („Alle“ kommt als „Alie“ an),
 # „Einkünfte aus Unternehmen abholen“ ausgegraut + „Keine Einkünfte abzuholen.“
-_ALLE_BESCHAEFTIGT = re.compile(r"mitarbeiter\s*sind\s*gerade|all\s*(?:of\s*)?your\s*(?:staff|employees)\s*are", re.IGNORECASE)
-_KEINE_EINKUENFTE = re.compile(r"keine\s*eink[üu]nfte|no\s*(?:earnings|income)\s*to\s*collect", re.IGNORECASE)
+_ALLE_BESCHAEFTIGT = re.compile(r"mitarbeiter\s*sind\s*gerade|all\s*(?:of\s*)?your\s*staff\s*members?\s*are\s*current", re.IGNORECASE)
+_KEINE_EINKUENFTE = re.compile(r"keine\s*eink[üu]nfte|no\s*earnings\s*to\s*c[l1i]aim", re.IGNORECASE)
 
 
 def _menue_hat(bgra: np.ndarray, muster) -> bool:

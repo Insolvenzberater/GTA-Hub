@@ -13,10 +13,10 @@ from . import pfade, raenge
 from .dateien import tauschen
 from .protokoll import protokoll
 
-DATEI = pfade.daten("raenge.json")
+DATEI = pfade.daten("ranks.json")
 FRISCH = 3 * 86400                       # s: danach nochmal nachsehen (inzwischen aufgestiegen?)
 MAX = 400
-OFFEN_DATEI = pfade.daten("raenge-offen.json")
+OFFEN_DATEI = pfade.daten("ranks-pending.json")
 OFFEN_MAX = 40                           # so viele Namen warten höchstens
 OFFEN_ALT = 24 * 3600                    # s: ältere Nachrichten sind zu weit oben
 OFFEN_IDS = 4                            # Nachrichten je Name

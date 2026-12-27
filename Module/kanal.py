@@ -678,7 +678,7 @@ _rang_server = [-1e9, False]
 aussehen_stand = 0           # zählt hoch, wenn Farbe oder Rang von jemandem dazukommt (Overlay zeichnet dann neu)
 
 
-FARBEN_DATEI = pfade.daten("namensfarben.json")
+FARBEN_DATEI = pfade.daten("name-colors.json")
 FARBEN_TAKT = 20000          # ms: höchstens so oft speichern
 FARBEN_MAX = 400
 FARBEN_STAND = "2:"          # die Farben aus 1.2.1 nicht übernehmen: darunter kann das Blau von Discords Balken sein

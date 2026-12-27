@@ -15,7 +15,11 @@ try {
         $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
     function Warte($op, [Type]$typ) {
         $t = $asTask.MakeGenericMethod($typ).Invoke($null, @($op)); $t.Wait(-1) | Out-Null; $t.Result }
-    $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage([Windows.Globalization.Language]::new("de-DE"))
+    # Deutsch zuerst (liest auch Englisch und kennt Umlaute), sonst Englisch, sonst was da ist: Fuer ein englisches GTA reicht das
+    $engine = $null
+    foreach ($l in "de-DE", "en-US", "en-GB") {
+        if ($null -eq $engine) { $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage([Windows.Globalization.Language]::new($l)) }
+    }
     if ($null -eq $engine) { $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages() }
     if ($null -eq $engine) { Sag "FEHLER keine OCR-Sprache installiert"; exit 1 }
 } catch { Sag ("FEHLER " + $_.Exception.Message); exit 1 }

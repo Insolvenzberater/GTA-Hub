@@ -13,7 +13,7 @@ Das X schließt das Fenster nur – der Hub läuft im Tray weiter (Beenden: Rech
 Umschalt+F11: Hub öffnen bzw. wieder weg und zurück zu GTA.
 Umschalt+F12: Hub neu starten (lädt geänderten Code, nicht während Cashflow/GTA-Start/Makro/Arena).
 F7 / F10 / F11 (nur in GTA): Chat-Overlay ein/aus / Crew-Lobby beitreten / Crew commenden.
-Protokoll: Daten\\hub-protokoll.txt
+Protokoll: data\\hub-log.txt
 """
 import ctypes
 import os
@@ -28,7 +28,7 @@ sys.path.insert(0, HIER)
 os.chdir(HIER)
 
 ARGS = [a for a in sys.argv[1:]]
-VERSTECKT = "/hintergrund" in (a.lower() for a in ARGS)
+VERSTECKT = any(a.lower() in ("/hintergrund", "/background") for a in ARGS)
 SERVER = "GTA-Hub-Python"
 ALT_HUB_TITEL = ("\\GTA-Hub.ahk", "\\GTA-Hub.exe")       # egal, in welchem Ordner er liegt
 
@@ -110,7 +110,7 @@ def daten_uebernehmen() -> None:
         if not (l.endswith(".ini") or l in ("gta-einstellungen.xml", "gta-settings-zurueckschreiben.txt",
                                             "gta-stumm.txt")):
             continue
-        z = os.path.join(pfade.DATEN, name)
+        z = pfade.daten(pfade.neuer_name(next((a for a in pfade.UMBENANNT if a.lower() == l), name)))
         if not os.path.exists(z):
             shutil.copy2(q, z)
             kopiert.append(name)
@@ -134,9 +134,9 @@ def fehler_protokollieren() -> None:
     try:
         import faulthandler
         from Lib import pfade
-        p = pfade.daten("absturz.txt")
+        p = pfade.daten("crash.txt")
         if os.path.exists(p) and os.path.getsize(p):
-            os.replace(p, pfade.daten("absturz.alt.txt"))
+            os.replace(p, pfade.daten("crash.old.txt"))
         faulthandler._hub_datei = open(p, "w", encoding="utf-8")         # muss offen bleiben
         faulthandler.enable(faulthandler._hub_datei)
     except Exception as e:
@@ -203,6 +203,9 @@ def main() -> int:
         except Exception:
             pass
 
+    from Lib import pfade
+    umzug = pfade.umziehen()                             # 1.4.10: Daten -> data, bevor irgendetwas eine Datei öffnet
+
     if alter_ahk_hub():
         from Lib.ui import hinweis, palette_dunkel
         palette_dunkel(app)
@@ -221,6 +224,8 @@ def main() -> int:
     from Lib.protokoll import protokoll
     from Lib.ui import palette_dunkel
     import threading
+    if umzug:
+        protokoll("Umzug: " + umzug)
     sprache.laden()
     from Lib.fenster import Hub
     from Module import (antisave, arenagrind, arenawar, cashflow, gtaeinstellungen, gtafenster, gtastart, gtaton,
@@ -234,7 +239,7 @@ def main() -> int:
     antisave.reste_weg()                     # Firewall-Regel vom letzten Mal -> weg (sonst speichert GTA nie)
 
     gtastart.nach_gta_ende()                 # offenes Zurückschreiben erledigen, falls GTA schon zu ist
-    gtaeinstellungen.sicherstellen()         # deine GTA-Einstellungen im Hub (Daten\GTA-Einstellungen.xml)
+    gtaeinstellungen.sicherstellen()         # deine GTA-Einstellungen im Hub (data\gta-graphics.xml)
     arenagrind.form_laden()
 
     palette_dunkel(app)

@@ -15,7 +15,7 @@ import threading
 from Lib import pfade
 from Lib.protokoll import protokoll
 
-DATEI = pfade.daten("bot-aushaenge.json")
+DATEI = pfade.daten("bot-notices.json")
 WIEDER_NACH = 7 * 24 * 3600 * 1000       # ms: so lange gilt derselbe Aushang als schon gezeigt
 MERKEN = 300
 LANG_AB, GESAMT_AB = 20, 100             # nur richtige Texte vergleichen, nie „2 commendations sent“ & Co.

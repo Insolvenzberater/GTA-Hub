@@ -10,7 +10,7 @@
 
 Erkannt wird alles per Texterkennung auf dem GTA-Bild. Für Eingaben kommt GTA nach vorne – auf einem Zweit-PC
 sitzt ja niemand. Jeder Teil ist ein Modul und lässt sich einzeln ausschalten (1.4.3, MODULE). Was der Bot sieht und tut, steht im Protokoll; klappt die Einladung nicht, legt er ein Bild
-des Overlays in Daten\\bot-overlay.png ab (zum Nachbessern).
+des Overlays in data\\bot-overlay.png ab (zum Nachbessern).
 """
 import re
 import threading
@@ -248,7 +248,7 @@ def _einladung(g) -> None:
     text = " | ".join(t for t, *_ in letzte_zeilen)[:300]
     protokoll(f"Bot: Einladung nicht angenommen (Schritt {schritt}) – Overlay zeigte: {text}")
     _taste("home")
-    _merken(ue("Einladung: Knopf nicht gefunden – Bild in Daten\\bot-overlay.png"))
+    _merken(ue("Einladung: Knopf nicht gefunden – Bild in data\\bot-overlay.png"))
 
 
 def _wiederbeleben(g) -> None:
@@ -292,7 +292,7 @@ def _lobby(g):
 def _bereit(g, zeile) -> None:
     """Lobby: „Ready to Play“ / „Bereit zum Spielen“ markieren und Enter. 1.1.51 (Test 21.12.: „macht sich noch nicht
     bereit“): zuerst mit der Maus auf die Zeile zeigen (GTA markiert die Zeile unter dem Mauszeiger), dann mit ↓,
-    jeder Schritt steht im Protokoll; klappt es nicht, liegt ein Bild in Daten\\bot-lobby.png."""
+    jeder Schritt steht im Protokoll; klappt es nicht, liegt ein Bild in data\\bot-lobby.png."""
     global _bereit_um, zustand
     if zeit.jetzt() - _bereit_um < BEREIT_PAUSE:
         return
@@ -331,7 +331,7 @@ def _bereit(g, zeile) -> None:
             a.speichern(pfade.daten("bot-lobby.png"))
     except Exception:
         pass
-    protokoll("Bot: Lobby – „Bereit zum Spielen“ ließ sich nicht wählen (Bild in Daten\\bot-lobby.png)")
+    protokoll("Bot: Lobby – „Bereit zum Spielen“ ließ sich nicht wählen (Bild in data\\bot-lobby.png)")
 
 
 def _im_hintergrund() -> bool:

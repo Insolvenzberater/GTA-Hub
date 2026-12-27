@@ -43,7 +43,7 @@ from . import gta, ini, pfade, zeit
 from .protokoll import protokoll
 
 GTA_APP = "3240220"
-MERKER = "steam-festgehalten.txt"
+MERKER = "steam-held.txt"
 NACHLAUF = 1500                  # ms: so lange braucht Steam, bis die Belegung wirklich gilt
 
 _lock = threading.RLock()

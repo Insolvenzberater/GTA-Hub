@@ -1,6 +1,6 @@
 """INI-Dateien über dieselbe Windows-Funktion wie AutoHotkeys IniRead/IniWrite.
 
-So bleiben die Dateien 1:1 kompatibel (ARENA_AFK_<PC>.ini, ArenaWar-Spieler.ini, hub.ini).
+So bleiben die Dateien 1:1 kompatibel (ARENA_AFK_<PC>.ini, arena-players.ini, hub.ini).
 Neue Dateien werden wie bei AutoHotkey v2 als UTF-16 angelegt, damit auch Namen mit
 Sonderzeichen sicher drinstehen.
 """

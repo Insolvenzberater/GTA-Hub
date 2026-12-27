@@ -2,7 +2,7 @@
 
 Discord zeigt GIFs aus seiner Auswahl als kleines Video. Der unsichtbare Browser hat es ohnehin schon geladen – der Hub
 nimmt es aus dessen Zwischenspeicher (nichts wird zusätzlich aus dem Netz geholt) und legt einmal einen kleinen
-Bildstreifen ab: Daten\\Gifs\\<Nachrichten-ID>.<Bilder>x<ms>.jpg. Das Overlay spielt nur noch fertige Bildchen ab.
+Bildstreifen ab: data\\Gifs\\<Nachrichten-ID>.<Bilder>x<ms>.jpg. Das Overlay spielt nur noch fertige Bildchen ab.
 
 Welches Video zu welcher Nachricht gehört, sagt Discord in den Bedienungshilfen nicht. Es zählt: gleiches Seitenverhältnis
 und zur selben Zeit geladen, zu der die Nachricht kam. Ist das nicht eindeutig (GIF schon mal gezeigt, zwei auf einmal),

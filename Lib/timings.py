@@ -8,7 +8,7 @@ Nur Cashflow nimmt den Satz, der zu GTAs FPS gerade passt (fps_jetzt).
 
 Eine Folge ist eine Liste von Schritten [Taste, Anzahl, Halten ms, Pause ms]. Taste "" = nur warten
 (Pause). Ein Wert ist eine einzelne Wartezeit in ms. Die Standardwerte stehen hier im Code (genau die
-Zeiten von vorher); in Daten\\timings.json liegen nur deine Änderungen. Geändert wirkt sofort: jede
+Zeiten von vorher); in data\\timings.json liegen nur deine Änderungen. Geändert wirkt sofort: jede
 Folge holt sich ihre Zeiten beim Start neu.
 
 Alle Zeiten sind echte Millisekunden: Halten = Taste runter bis hoch, Pause = Taste hoch bis zur nächsten.

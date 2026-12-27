@@ -5,7 +5,7 @@
             (Wallpaper Engine startest du selbst)
 
 Beides geht erst, wenn das Programm fertig eingerichtet ist (Module\\erweiterungen.py).
-Was wirklich umgestellt wurde, steht in Daten\\hub.ini [Nacht] – so wird auch nach einem
+Was wirklich umgestellt wurde, steht in data\\hub.ini [Nacht] – so wird auch nach einem
 Hub-Neustart genau das zurückgestellt (und nichts, was du nicht angehakt hattest).
 Zurückgestellt wird erst, wenn kein laufendes Skript es mehr angehakt hat (Cashflow stoppen und
 gleich Arena-Grind starten -> Lüfter/Licht bleiben einfach so).

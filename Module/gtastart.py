@@ -57,8 +57,8 @@ TASTE = {"Enter": "vk0Dsc1C", "Esc": "vk1Bsc01", "BackSpace": "vk08sc0E", "E": "
 PAD_HALTEN = 100                 # wie Cashflow: GTA im Hintergrund hat weniger FPS
 RB_MAX = 20                      # Controller: so oft RB, bevor "kommt nicht an"
 FOKUS_GRAB = 15000               # so lange nach dem Fenster holt GTA sich selbst den Fokus
-BILD_DATEI = pfade.daten("gta-start-bild.png")
-MENUE_BILD = pfade.daten("gta-start-menue-")      # + 1.png / 2.png
+BILD_DATEI = pfade.daten("gta-start-screen.png")
+MENUE_BILD = pfade.daten("gta-start-menu-")      # + 1.png / 2.png
 
 VERSUCHE = 3                     # so oft wird GTA gestartet, bevor der Hub aufgibt
 MAX_GESAMT = 1800000             # ms: alle Versuche zusammen
@@ -82,7 +82,7 @@ zuletzt = ""
 
 SETTINGS = pfade.SETTINGS
 SETTINGS_VORHER = os.path.join(pfade.GTA_ORDNER, "settings_vor-hub-start.xml")
-MARKER = pfade.daten("gta-settings-zurueckschreiben.txt")   # da = noch offen
+MARKER = pfade.daten("gta-settings-restore.txt")   # da = noch offen
 STEAM_APP = 3240220
 EPIC_URL = ("com.epicgames.launcher://apps/b0cd075465c44f87be3b505ac04a2e46%3A122e5e90b7b8424d930be8bc1a7e05fb"
             "%3A8769e24080ea413b8ebca3f1b8c50951?action=launch&silent=true")

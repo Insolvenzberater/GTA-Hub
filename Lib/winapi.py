@@ -510,7 +510,7 @@ _park_offen = set()                  # 1.4.9: diese standen offen da, als ein Sk
 
 def _park_datei() -> str:
     from . import pfade
-    return pfade.daten("gta-geparkt.json")
+    return pfade.daten("gta-parked.json")
 
 
 def _park_merken() -> None:

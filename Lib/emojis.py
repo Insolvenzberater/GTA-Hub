@@ -2,7 +2,7 @@
 
 Discord verrät über die Bedienungshilfen nur Name und Lage eines Smileys, nicht die Bild-Adresse. Darum fotografiert
 der Hub jedes Smiley einmal aus dem unsichtbaren Browser ab (PrintWindow), stellt es vom Discord-Hintergrund frei und
-legt es unter Daten\\Smileys ab. Ein größeres Foto (Discords „Jumbo“-Smileys, 48 px) ersetzt ein kleineres.
+legt es unter data\\Emojis ab. Ein größeres Foto (Discords „Jumbo“-Smileys, 48 px) ersetzt ein kleineres.
 Ohne Foto (noch nicht gesehen / Modus aus) zeigt das Overlay wie bisher ein passendes echtes Smiley (Lib/smileys)."""
 import os
 import re
@@ -10,7 +10,7 @@ import threading
 
 from Lib import dateien, pfade, zeit
 
-ORDNER = pfade.daten("Smileys")
+ORDNER = pfade.daten("Emojis")
 MUSTER = re.compile(r":[A-Za-z0-9_~\-]{2,40}:")
 GANZ = re.compile(r"^:[A-Za-z0-9_~\-]{2,40}:$")
 NEU_VERSUCH = 15000                      # ms: so lange nach einem Fehlversuch nicht nochmal dasselbe Smiley
@@ -91,7 +91,7 @@ def _geprueft_laden() -> set:
     if _geprueft is None:
         import json
         try:
-            with open(os.path.join(ORDNER, "geprueft.json"), encoding="utf-8") as f:
+            with open(pfade.darin(ORDNER, "Emojis/checked.json"), encoding="utf-8") as f:
                 _geprueft = set(json.load(f))
         except (OSError, ValueError, TypeError):
             _geprueft = set()
@@ -104,7 +104,7 @@ def _geprueft_merken(name: str) -> None:
         return
     _geprueft.add(name)
     try:
-        with open(os.path.join(ORDNER, "geprueft.json"), "w", encoding="utf-8") as f:
+        with open(pfade.darin(ORDNER, "Emojis/checked.json"), "w", encoding="utf-8") as f:
             json.dump(sorted(_geprueft), f, ensure_ascii=False)
     except OSError:
         pass
@@ -124,7 +124,7 @@ _benutzt = None                          # Name -> Zeitpunkt, zuletzt selbst ver
 def _json_laden(datei: str) -> dict:
     import json
     try:
-        with open(os.path.join(ORDNER, datei), encoding="utf-8") as f:
+        with open(pfade.darin(ORDNER, "Emojis/" + datei), encoding="utf-8") as f:
             d = json.load(f)
         return d if isinstance(d, dict) else {}
     except (OSError, ValueError):
@@ -135,7 +135,7 @@ def _json_schreiben(datei: str, d: dict) -> None:
     import json
     try:
         os.makedirs(ORDNER, exist_ok=True)
-        ziel = os.path.join(ORDNER, datei)
+        ziel = pfade.darin(ORDNER, "Emojis/" + datei)
         with open(ziel + ".neu", "w", encoding="utf-8") as f:
             json.dump(d, f, ensure_ascii=False)
         dateien.tauschen(ziel + ".neu", ziel, 0.3)
@@ -146,7 +146,7 @@ def _json_schreiben(datei: str, d: dict) -> None:
 def _sendbar_laden() -> dict:
     global _sendbar
     if _sendbar is None:
-        _sendbar = {k: v for k, v in _json_laden("sendbar.json").items() if isinstance(v, list) and len(v) == 2}
+        _sendbar = {k: v for k, v in _json_laden("sendable.json").items() if isinstance(v, list) and len(v) == 2}
     return _sendbar
 
 
@@ -166,7 +166,7 @@ def sendbar_merken(ergebnis: dict, server: str = "") -> None:
         for n, g in ergebnis.items():
             d[n] = [bool(g), int(time.time())]
         d["server"], d["schloss"] = [server, int(time.time())], [True, int(time.time())]
-        _json_schreiben("sendbar.json", d)
+        _json_schreiben("sendable.json", d)
 
 
 def voll_merken(server: str, fehlen: int = 0) -> None:
@@ -176,7 +176,7 @@ def voll_merken(server: str, fehlen: int = 0) -> None:
     with _lock:
         d = _sendbar_laden()
         d["alle2"] = [server, int(time.time()) - (SENDBAR_FRISCH - 7200 if fehlen else 0)]
-        _json_schreiben("sendbar.json", d)
+        _json_schreiben("sendable.json", d)
 
 
 def voll(server: str) -> bool:
@@ -203,7 +203,7 @@ _animiert = None                         # Discord-Kennung -> bool (bis 1.1.103 
 def _animiert_laden() -> dict:
     global _animiert
     if _animiert is None:
-        _animiert = _json_laden("animiert.json")
+        _animiert = _json_laden("animated.json")
     return _animiert
 
 
@@ -244,10 +244,10 @@ def benutzt_merken(text: str) -> None:
     if not namen:
         return
     if _benutzt is None:
-        _benutzt = _json_laden("benutzt.json")
+        _benutzt = _json_laden("used.json")
     for i, n in enumerate(namen):
         _benutzt[n] = time.time() + i / 1000
-    _json_schreiben("benutzt.json", _benutzt)
+    _json_schreiben("used.json", _benutzt)
 
 
 def sendbare() -> list:
@@ -260,7 +260,7 @@ def auswahl(suche: str = "", zuletzt_max: int = 9, alle: list | None = None) -> 
     der Tafel – solange sie offen ist, kommt und verschwindet nichts."""
     global _benutzt
     if _benutzt is None:
-        _benutzt = _json_laden("benutzt.json")
+        _benutzt = _json_laden("used.json")
     s = suche.strip(":").lower()
     alle = sorted(sendbare() if alle is None else alle, key=lambda n: (not n[1:].lower().startswith(s), n.lower()))
     if s:
@@ -294,7 +294,7 @@ def braucht(name: str, kante: int) -> bool:
 # --- 1.3.14 (Bericht 26.12.): zwei Server, derselbe Name ------------------------------------------------------------
 # Jemand schickte „:salute:“ von einem anderen Server, im Overlay stand das gleichnamige vom Crew-Server. Discord nennt nur
 # den Namen – also wird jedes Smiley einer Nachricht einmal mit dem gemerkten Bild verglichen. Sieht es anders aus, gehört
-# sein Bild nur zu dieser Nachricht (Smileys\\Andere). Wählbar ist es nie: die Tafel kennt nur die eigenen.
+# sein Bild nur zu dieser Nachricht (Emojis\\Others). Wählbar ist es nie: die Tafel kennt nur die eigenen.
 GLEICH = 28.0                            # bis hierhin dasselbe Smiley (nachgemessen: gleiche < 27, fremde meist > 50)
 ANDERE_MAX = 150                         # so viele fremde Bilder bleiben liegen
 ZUORD_MAX = 400                          # … und für so viele Nachrichten ist gemerkt, welches Bild gilt
@@ -304,7 +304,7 @@ _vom_server = None                       # Namen, deren Bild sicher aus Discords
 
 
 def _andere_ordner() -> str:
-    return os.path.join(ORDNER, "Andere")
+    return pfade.darin(ORDNER, "Emojis/Others")
 
 
 def _andere_laden() -> dict:
@@ -325,7 +325,7 @@ def _andere_laden() -> dict:
 def _zuord_laden() -> dict:
     global _zuord
     if _zuord is None:
-        _zuord = {k: v for k, v in _json_laden("zuordnung.json").items() if k.isdigit() and isinstance(v, dict)}
+        _zuord = {k: v for k, v in _json_laden("matches.json").items() if k.isdigit() and isinstance(v, dict)}
     return _zuord
 
 
@@ -335,7 +335,7 @@ def _zuordnen(nid: str, name: str, stamm: str) -> None:
         z.setdefault(str(nid), {})[name] = stamm
         for alt in sorted(z, key=int)[:-ZUORD_MAX]:
             del z[alt]
-        _json_schreiben("zuordnung.json", z)
+        _json_schreiben("matches.json", z)
 
 
 def zugeordnet(nid: str, name: str) -> bool:
@@ -443,7 +443,7 @@ def liste_foto(name: str, bgra, hg) -> bool:
             for d in _zuord_laden().values():
                 if d.get(name) == "":
                     d[name] = stamm
-            _json_schreiben("zuordnung.json", _zuord_laden())
+            _json_schreiben("matches.json", _zuord_laden())
             _laden().pop(name, None)
             try:
                 os.remove(alt)
@@ -451,7 +451,7 @@ def liste_foto(name: str, bgra, hg) -> bool:
                 pass
             k = _kennungen()
             if k.pop(name, None):                        # sonst holte das Schärfen wieder das fremde
-                _json_schreiben("kennungen.json", k)
+                _json_schreiben("ids.json", k)
             stand += 1
         haupt = None
     if haupt is None or not sichere_groesse(name):
@@ -714,7 +714,7 @@ def _abweichung(ref, kand, genau: bool) -> float:
 def _kennungen() -> dict:
     import json
     try:
-        with open(os.path.join(ORDNER, "kennungen.json"), encoding="utf-8") as f:
+        with open(pfade.darin(ORDNER, "Emojis/ids.json"), encoding="utf-8") as f:
             return json.load(f)
     except (OSError, ValueError):
         return {}
@@ -724,7 +724,7 @@ def _kennung_merken(name: str, kennung: str) -> None:
     import json
     k = _kennungen()
     k[name] = kennung
-    with open(os.path.join(ORDNER, "kennungen.json"), "w", encoding="utf-8") as f:
+    with open(pfade.darin(ORDNER, "Emojis/ids.json"), "w", encoding="utf-8") as f:
         json.dump(k, f, indent=1)
 
 
@@ -825,7 +825,7 @@ def verbessern(profil: str) -> int:
         if neu_bewegt:
             with _lock:
                 _animiert_laden().update(dict.fromkeys(neu_bewegt, True))
-                _json_schreiben("animiert.json", _animiert_laden())
+                _json_schreiben("animated.json", _animiert_laden())
         bekannt = _kennungen()
         vergeben = set(bekannt.values())
         neu = 0
@@ -861,9 +861,9 @@ def verbessern(profil: str) -> int:
 
 # --- Bilder in Nachrichten (Wunsch 20.12.: „Bilder anzeigen“) -----------------------------------------------------
 # Der unsichtbare Browser zeichnet angehängte Bilder ohnehin – der Hub fotografiert das sichtbare Bild einmal ab
-# (Daten\Anhaenge\<Nachrichten-ID>.png) und das Overlay zeigt es als Vorschau. Discord nennt die Bild-Adresse in
+# (data\Attachments\<Nachrichten-ID>.png) und das Overlay zeigt es als Vorschau. Discord nennt die Bild-Adresse in
 # den Bedienungshilfen nicht; ein Foto aus dem fertig gezeichneten Fenster reicht für die kleine Vorschau.
-ANHAENGE = pfade.daten("Anhaenge")
+ANHAENGE = pfade.daten("Attachments")
 ANHANG_MAX = 640                         # px: längste Seite der Ablage
 ANHANG_BEHALTEN = 400                    # so viele Bilder bleiben liegen, ältere werden gelöscht
 _anh_fehl = {}                           # Nachrichten-ID -> Zahl der Fehlversuche (noch nicht geladen …)

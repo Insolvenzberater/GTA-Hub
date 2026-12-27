@@ -20,7 +20,7 @@ Stand kommt vom ★ Hauptkonto. Angefasst werden NUR:
         "Dein Spielstand konnte nicht von den Rockstar-Cloud-Servern heruntergeladen werden"
         (11.12. passiert, bekannter Fehler). Fehlt die Datei, legt GTA sie selbst an.
       control\\user.xml (Tastenbelegung, reine Tasten-XML): ganz.
-    Das Original wird beim ersten Mal in Daten\\konten-sicherung gesichert.
+    Das Original wird beim ersten Mal in data\\account-backup gesichert.
     Spielstände, cfg.dat, Caches usw. bleiben unberührt. Die Grafik (settings.xml) gilt eh für alle.
 Hauptkonto (★): seine Steam-Einstellungen gelten für alle Konten:
   - Steam Input + Startoptionen für GTA (localconfig.vdf) – nur solange Steam zu ist
@@ -35,7 +35,7 @@ Hauptkontos: die Menü-Werte als neue, kleine pc_settings.bin (nur Einstellungen
 Tastenbelegung. Das frische Profil ist danach nur Empfänger, bis GTA einmal darin geschrieben hat.
 Welcher GTA-Profilordner zu welchem Konto gehört, lernt der Hub, während GTA läuft (alle 5 s) –
 nie geraten (Steams "zuletzt gespielt" passt dafür nicht genau genug, 11.12. geprüft).
-Namen, Hauptkonto, Vormerkung, Zähler: Daten\\hub.ini (nie im Repo).
+Namen, Hauptkonto, Vormerkung, Zähler: data\\hub.ini (nie im Repo).
 """
 import base64
 import json
@@ -60,7 +60,7 @@ REG_AKTIV = r"Software\Valve\Steam\ActiveProcess"
 STEAM_ID_BASIS = 76561197960265728
 GTA_APP = "3240220"
 TASTEN_DATEI = os.path.join("control", "user.xml")
-STAND_DATEI = "gta-einstellungen.json"    # gemeinsamer Stand aller Profile (Daten\\)
+STAND_DATEI = "gta-settings.json"    # gemeinsamer Stand aller Profile (data\\)
 _abgleich_sperre = threading.Lock()
 # Echte Menü-Einstellungen in pc_settings.bin = die benannten Nummern der FiveM-Liste der Profil-
 # Einstellungen (docs.fivem.net/docs/game-references/profile-settings, 11.12. gelesen): Steuerung,
@@ -185,8 +185,8 @@ def _datei_schreiben(pfad: str, text: str) -> None:
 
 
 def _sichern(quelle: str, name: str) -> None:
-    """Einmalige Sicherung einer Datei vor dem ersten Überschreiben (Daten\\konten-sicherung)."""
-    ziel = os.path.join(pfade.daten("konten-sicherung"), name)
+    """Einmalige Sicherung einer Datei vor dem ersten Überschreiben (data\\account-backup)."""
+    ziel = os.path.join(pfade.daten("account-backup"), name)
     if os.path.exists(quelle) and not os.path.exists(ziel):
         os.makedirs(os.path.dirname(ziel), exist_ok=True)
         shutil.copy2(quelle, ziel)
@@ -721,7 +721,7 @@ def gta_einstellungen_abgleichen() -> list:
 
 def _abgleichen() -> list:
     """GTA zu: was du in irgendeinem GTA-Profil an Menü-Einstellungen oder Tasten geändert hast, gilt
-    danach für alle Profile. Der Hub merkt sich den gemeinsamen Stand (Daten\\gta-einstellungen.json);
+    danach für alle Profile. Der Hub merkt sich den gemeinsamen Stand (data\\gta-settings.json);
     ein Profil, das schon abgeglichen war und jetzt anders ist, hat der Spieler geändert -> neuer Stand.
     Neue Profile und frisch von GTA angelegte Dateien (Standardwerte) bekommen nur den Stand, ändern ihn
     nie. Haben mehrere Profile geändert (Hub war aus), gewinnt je Wert die neueste Datei.
@@ -782,8 +782,8 @@ def _abgleichen() -> list:
             tasten = neu
     if tasten != alt_tasten and alt_tasten is not None:    # vorige Belegung aufheben, falls die neue ein Versehen war
         pfade.daten_anlegen()
-        os.makedirs(pfade.daten("konten-sicherung"), exist_ok=True)
-        with open(os.path.join(pfade.daten("konten-sicherung"), "tasten-vorher.xml"), "wb") as f:
+        os.makedirs(pfade.daten("account-backup"), exist_ok=True)
+        with open(os.path.join(pfade.daten("account-backup"), "keys-before.xml"), "wb") as f:
             f.write(alt_tasten)
     if quellen:
         protokoll(f"Konten: GTA-Einstellungen in Profil {', '.join(dict.fromkeys(quellen))} geändert -> gelten jetzt für alle")

@@ -6,7 +6,7 @@ und GTAs eigene Konfliktregeln stehen in Lib\\gtatasten.json. KEY_… meint die 
 Menü-Werte (Maus, Kamera, Anzeige, Ton, Controller): pc_settings.bin, Nummer -> Wert.
 
 Geschrieben wird nur bei geschlossenem GTA und immer über den gemeinsamen Stand aller Profile (konten.gta_einstellungen_
-abgleichen). Bis dahin stehen die Änderungen als Wünsche in Daten\\gta-wuensche.json.
+abgleichen). Bis dahin stehen die Änderungen als Wünsche in data\\gta-pending.json.
 """
 import ctypes
 import json
@@ -19,7 +19,7 @@ from Lib import gta, pfade, sprache
 from Lib.protokoll import protokoll
 
 DATEI = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "Lib", "gtatasten.json")
-WUNSCH_DATEI = "gta-wuensche.json"
+WUNSCH_DATEI = "gta-pending.json"
 with open(DATEI, encoding="utf-8") as _f:
     _D = json.load(_f)
 AKTION = {a["i"]: a for a in _D["aktionen"]}

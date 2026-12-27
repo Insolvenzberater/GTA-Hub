@@ -128,7 +128,15 @@ class Klein(_Flaeche):
     def __init__(self, eltern, x, y, h: int, text: str, symbol: str = "", gr: float = 9):
         f = QFontMetricsF(schrift(gr, 600))
         super().__init__(eltern, x, y, f.horizontalAdvance(text) + 26 + (20 if symbol else 0), h)
-        self.text, self.symbol, self.gr, self.geht = text, symbol, gr, True
+        self.text, self.symbol, self.gr, self.geht, self.hell = text, symbol, gr, True, False
+
+    def beschriften(self, text: str, hell: bool = False) -> None:
+        """hell: Hier wartet etwas auf einen Klick (z. B. ein Update)"""
+        if (text, hell) != (self.text, self.hell):
+            self.text, self.hell = text, hell
+            b = QFontMetricsF(schrift(self.gr, 600)).horizontalAdvance(text) + 26 + (20 if self.symbol else 0)
+            self.resize(int(b), self.height())
+            self.update()
 
     def setzen(self, geht: bool) -> None:
         if geht != self.geht:
@@ -141,8 +149,12 @@ class Klein(_Flaeche):
         hv = self._hover and self.geht
         p.setPen(QPen(QColor(255, 255, 255, 90 if hv else 46 if self.geht else 20), 1))
         p.setBrush(QColor(255, 255, 255, 22 if hv else 9 if self.geht else 4))
-        p.drawRoundedRect(QRectF(0.5, 0.5, w - 1, h - 1), 8, 8)
-        farbe, x = qf(F.AUS if not self.geht else F.WEISS if hv else F.TEXT), 13.0
+        r = QRectF(0.5, 0.5, w - 1, h - 1)
+        if self.hell and self.geht:
+            p.setPen(QPen(paar_verlauf(r, 210, 170), 1.2))
+            p.setBrush(QColor(*A.RGB, 80 if hv else 52))
+        p.drawRoundedRect(r, 8, 8)
+        farbe, x = qf(F.AUS if not self.geht else F.WEISS if hv or self.hell else F.TEXT), 13.0
         if self.symbol:
             symbol_malen(p, QRectF(x - 2, 0, 18, h), self.symbol, 13, farbe)
             x += 20

@@ -10,7 +10,7 @@ Dazu der Knopf 🔇 in der Seitenleiste (Wunsch 12.12.): GTA immer stumm, auch v
 hub.ini [GTA] Stumm. Beim Beenden des Hubs trotzdem laut (sonst bliebe GTA für immer stumm).
 
 Windows merkt sich "stumm" pro Programm, auch über einen GTA-Neustart hinweg. Daher
-Daten\\gta-stumm.txt: Solange sie da ist, hat der Hub GTA stumm geschaltet und macht es wieder
+data\\gta-muted.txt: Solange sie da ist, hat der Hub GTA stumm geschaltet und macht es wieder
 laut, sobald GTA vorne ist – auch nach einem Absturz. Beim Beenden des Hubs und vor dem
 Schließen von GTA ebenfalls laut.
 """
@@ -23,7 +23,7 @@ import comtypes
 from Lib import gta, ini, pfade, winapi, zeit
 from Lib.protokoll import protokoll
 
-FLAG = pfade.daten("gta-stumm.txt")
+FLAG = pfade.daten("gta-muted.txt")
 NAMEN = ("GTA5_Enhanced.exe", "GTA5.exe")
 NACHLEGEN = 5000              # stumm: alle 5 s neue GTA-Tonkanäle mit erfassen
 NOCH_KEIN_TON = 1000          # GTA hat noch keinen Tonkanal: jede Sekunde schauen

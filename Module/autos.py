@@ -7,7 +7,7 @@ Positionen fest, ohne dass vorher etwas angelegt sein muss. Jede Garage: Enter, 
 Nachtclub, Arena, Eclipse Blvd, Vinewood-Club; „IMMOBILIE AUSWÄHLEN“ – Villen) werden genauso durchgegangen.
 Ganz leere Garagen sind grau („Diese Garage ist leer.“) und gehen nicht auf – die überspringt der Scan (1.1.79).
 In Autolisten drückt der Scan NIE Enter (dort hieße Enter „Fahrzeug umparken“). Ergebnis je Steam-Konto in
-Daten\\autos.json, nach jeder Garage gespeichert.
+data\\cars.json, nach jeder Garage gespeichert.
 
 Anfordern: Mechaniker anrufen (dort fehlen die leeren Plätze, dafür steht der Terrorbyte drin), Garage und Etage
 über den Namen suchen, das Auto über seine Position unter den belegten Plätzen. Vor jedem Enter prüft der Hub per
@@ -30,7 +30,7 @@ from Module import fahrzeuge
 
 KEY = timings.TASTEN
 INI = pfade.daten("hub.ini")
-DATEI = pfade.daten("autos.json")
+DATEI = pfade.daten("cars.json")
 
 # Menü-Raster (Anteile der Bildhöhe H; gleich wie die Spielerliste, gemessen 768 … 1440 px)
 ZEILE_Y0, ZEILE_ABST = 0.0667, 0.03467
@@ -366,7 +366,7 @@ def gleich(a: str, b: str) -> bool:
 
 
 def ist_mechaniker(m) -> bool:
-    return bool(m) and "MECHANIKER" in m["kopf"] and m["zaehler"] is not None
+    return bool(m) and "MECHANI" in m["kopf"] and m["zaehler"] is not None
 
 
 def ist_autoliste(m) -> bool:
@@ -375,13 +375,13 @@ def ist_autoliste(m) -> bool:
 
 def ist_garagenliste(m) -> bool:
     """Interaktionsmenü -> Fahrzeugstandorte: „GARAGE AUSWÄHLEN  1 / 21“."""
-    return bool(m) and m["zaehler"] is not None and ("GARAGE AUSW" in m["kopf"] or "SELECT GARAGE" in m["kopf"])
+    return bool(m) and m["zaehler"] is not None and bool(re.search(r"GARAGE AUSW|(SELECT|CHOOSE) (A |YOUR )?GARAGE", m["kopf"]))
 
 
 def ist_untermenue(m) -> bool:
     """Etagen-Menü einer Garage („EBENE AUSWÄHLEN“, „IMMOBILIE AUSWÄHLEN“, beim Mechaniker „FIRMENGARAGEN“ …):
     eigene Überschrift, weder Garagenliste noch Autoliste, mit Einträgen und einer markierten Zeile."""
-    return bool(m) and bool(m["kopf"]) and not ist_mechaniker(m) and "MECHANIKER" not in m["kopf"] \
+    return bool(m) and bool(m["kopf"]) and not ist_mechaniker(m) and "MECHANI" not in m["kopf"] \
         and not ist_garagenliste(m) and not ist_autoliste(m) and bool(m["zeilen"]) and m["markiert"] is not None
 
 

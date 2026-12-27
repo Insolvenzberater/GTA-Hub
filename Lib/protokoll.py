@@ -1,6 +1,6 @@
-"""Protokoll: Daten\\hub-protokoll.txt – eine Zeile pro Ereignis (immer deutsch).
+"""Protokoll: data\\hub-log.txt – eine Zeile pro Ereignis (immer deutsch).
 
-Wird die Datei größer als 1 MB, wird sie beim nächsten Hub-Start zu hub-protokoll.alt.txt.
+Wird die Datei größer als 1 MB, wird sie beim nächsten Hub-Start zu hub-log.old.txt.
 """
 import os
 import threading
@@ -10,7 +10,7 @@ from . import pfade
 
 _lock = threading.Lock()
 _geprueft = False
-DATEI = pfade.daten("hub-protokoll.txt")
+DATEI = pfade.daten("hub-log.txt")
 
 
 def protokoll(text: str) -> None:
@@ -21,7 +21,7 @@ def protokoll(text: str) -> None:
                 _geprueft = True
                 pfade.daten_anlegen()
                 if os.path.exists(DATEI) and os.path.getsize(DATEI) > 1_000_000:
-                    os.replace(DATEI, pfade.daten("hub-protokoll.alt.txt"))
+                    os.replace(DATEI, pfade.daten("hub-log.old.txt"))
             zeit = time.strftime("%d.%m. %H:%M:%S")
             with open(DATEI, "a", encoding="utf-8") as f:
                 f.write(f"{zeit}  {text}\n")
