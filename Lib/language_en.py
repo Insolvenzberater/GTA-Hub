@@ -2452,14 +2452,14 @@ EN.update({
     "Der Hub hat sich nach einem Startfehler selbst repariert": "The hub repaired itself after a failed start",
     # 1.5.8: Controller-Kachel
     "Geht aus …": "Turning off …", "Geht an …": "Turning on …",
-    "Gleich ist er aus. Danach schaltest du ihn wie immer am Controller ein. Klicken: abbrechen":
-        "It will be off in a moment. After that, turn it on at the controller as usual. Click to cancel",
+    "Gleich geht er wieder mit seiner eigenen Taste an. Sofort: hier klicken":
+        "In a moment its own button works again. To turn it on right now, click here",
     "Am Kabel: klicken oder neu einstecken schaltet ihn wieder ein": "Wired: click or plug it in again to turn it back on",
     "Gerade ist kein Controller an. Sobald du einen einschaltest, steht es hier.":
         "No controller is on right now. As soon as you turn one on, you'll see it here.",
-    "Abgebrochen – ist er schon aus, drück die Taste am Controller": "Cancelled – if it's already off, press the button on the controller",
-    "Controller geht aus – danach schaltest du ihn wie immer mit seiner eigenen Taste ein":
-        "Controller is turning off – after that, turn it on with its own button as usual",
+    "Controller ist wieder frei – ist er schon aus, drück seine Taste": "Controller is free again – if it's already off, press its button",
+    "Controller aus – in ein paar Sekunden geht er wieder mit seiner eigenen Taste an":
+        "Controller off – in a few seconds its own button works again",
     "Controller aus – klicken oder neu einstecken schaltet ihn wieder ein": "Controller off – click or plug it in again to turn it back on",
     "Verbunden": "Connected", "Nicht verbunden": "Not connected", "Ausgeschaltet": "Switched off",
 })

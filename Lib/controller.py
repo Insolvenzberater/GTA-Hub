@@ -10,7 +10,7 @@ Der Reihe nach, je Controller:
                           Bluetooth: Ohne Verbindung geht der Controller nach ein paar Sekunden selbst ganz aus. Dann löst der
                           Hub die Sperre von allein, und die Xbox-Taste schaltet ihn wieder ganz normal ein (1.5.5; vorher
                           kam er bis zum nächsten Klick im Hub nicht zurück). Meldet er sich sofort wieder, war er noch an:
-                          einmal nachfassen und länger warten. So lange zeigt die Kachel „Geht aus …“ (geht_aus, 1.5.8).
+                          einmal nachfassen und länger warten. Das läuft unsichtbar mit, die Kachel zeigt gleich „Ausgeschaltet“ (1.5.11).
                           Gleich nach dem Verbinden liest Windows den Controller noch ein, dann hält ihn der Bluetooth-Dienst
                           fest (Code 23, gemessen 27.12.): kurz warten und mehrmals versuchen (_sperren, 1.5.9).
                           Kabel: gesperrt bis zum nächsten Klick – oder bis er abgezogen und wieder eingesteckt wird.
@@ -51,7 +51,7 @@ _cm = ctypes.WinDLL("cfgmgr32")
 _lock = threading.Lock()
 _auftrag = 0                                         # zählt jeden Klick: ein alter „Sperre lösen“-Lauf hört dann auf
 laeuft = False
-_ausgang = None                                      # (von, bis) in time.monotonic(): Bluetooth-Controller geht gerade aus
+_ausgang = False                                     # Bluetooth-Controller ist gesperrt, bis er ganz aus ist
 _da_seit: dict = {}                                  # Gerät -> seit wann verbunden (time.monotonic)
 _frei_um = 0.0                                       # wann die letzte Sperre gelöst wurde (nur fürs Protokoll)
 _gezogen: set = set()                                # gesperrte Controller am Kabel, die inzwischen abgezogen wurden
@@ -252,10 +252,9 @@ def _merken(liste: list) -> None:
 _stand, _stand_um = (0, 0), 0.0
 
 
-def geht_aus():
-    """0..1, solange ein Bluetooth-Controller gerade ausgeht (gesperrt, bis er wirklich aus ist), sonst None"""
-    a = _ausgang
-    return None if a is None else max(0.0, min(1.0, (time.monotonic() - a[0]) / (a[1] - a[0])))
+def geht_aus() -> bool:
+    """Bluetooth-Controller ist noch gesperrt, bis er ganz aus ist – die Sperre löst sich von selbst."""
+    return _ausgang
 
 
 def _merke_zeiten(da: dict) -> None:
@@ -316,7 +315,7 @@ def _sperre_loesen(geraete: list, nr: int, versuch: int = 0) -> None:
         _freigeben(geraete, nr, versuch)
     finally:
         if nr == _auftrag:                           # sonst läuft schon ein neuerer Auftrag
-            _ausgang = None
+            _ausgang = False
 
 
 def _freigeben(geraete: list, nr: int, versuch: int) -> None:
@@ -332,7 +331,7 @@ def _freigeben(geraete: list, nr: int, versuch: int) -> None:
     einschalten("Sperre gelöst, die Taste am Controller geht wieder", nur=geraete, nr=nr)
     _frei_um = time.monotonic()
     if nr == _auftrag:
-        _ausgang = None                              # die Kachel ist fertig, nur die Kontrolle danach läuft noch
+        _ausgang = False                             # nur die Kontrolle danach läuft noch
     if versuch + 1 >= len(FREI_NACH):
         return
     ende = time.monotonic() + NOCH_AN
@@ -376,7 +375,7 @@ def ausschalten(versuch: int = 0, nur=None) -> tuple:
                     protokoll(f"Controller: {name} ließ sich nicht abschalten (Code {r})"
                               + (" – der Hub hat keine Admin-Rechte" if r == ZUGRIFF else ""))
             bluetooth = bool(frei) and len(frei) == len(windows)
-            _ausgang = (time.monotonic(), time.monotonic() + FREI_NACH[versuch]) if frei else None
+            _ausgang = bool(frei)
             if frei:
                 threading.Thread(target=_sperre_loesen, args=(frei, _auftrag, versuch), daemon=True, name="Controller frei").start()
             return aus, windows, nicht
@@ -393,7 +392,7 @@ def einschalten(grund: str = "", nur=None, nr=None) -> tuple:
             an, bleibt = [], []
             if nr is None:
                 _auftrag += 1
-                _ausgang = None
+                _ausgang = False
             elif nr != _auftrag:
                 return an, bleibt
             for geraet, name in gemerkt():

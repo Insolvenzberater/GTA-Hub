@@ -1060,9 +1060,9 @@ class ChatTonKnopf(Knopf):
 
 class PadKnopf(Knopf):
     """1.5.8 (Wunsch 27.12.): eine Kachel – links der selbst gezeichnete Controller, daneben der Stand, alles ein Klick.
-    an = leuchtet mint · geht = die Farbe läuft langsam heraus, bis er wirklich aus ist · aus = am Kabel gesperrt, mit Strich ·
+    an = leuchtet mint · geht = blendet gleich beim Klick aus (1.5.11) · aus = vom Hub abgeschaltet, mit Strich ·
     kein = matt. Kein Rot: aus ist gewollt."""
-    HOVER = {"an": "Ausschalten", "aus": "Einschalten", "geht": "Abbrechen"}    # beim Drüberfahren: was der Klick macht
+    HOVER = {"an": "Ausschalten", "aus": "Einschalten"}    # beim Drüberfahren: was der Klick macht
     zustand, text_, licht = "kein", "", 0.0                  # licht 0..1: wie stark er gerade leuchtet
 
     def zeigen(self, zustand: str, text: str) -> None:
@@ -1078,16 +1078,13 @@ class PadKnopf(Knopf):
             self._takt.start(8)
 
     def _ziel(self) -> float:
-        if self.zustand == "geht":
-            a = controller.geht_aus()                    # None: Windows gibt ihn noch nicht her -> ruhig atmen, bis es losgeht
-            return max(0.0, 1.0 - a) if a is not None else 0.7 + 0.3 * math.cos(time.perf_counter() * 3.5)
         return 1.0 if self.zustand == "an" else 0.0
 
     def _schritt(self) -> None:
         jetzt, ziel = time.perf_counter(), self._ziel()
-        d, self._um = min(0.1, jetzt - self._um) / 0.35, jetzt       # höchstens in 0,35 s von ganz an nach ganz aus
+        d, self._um = min(0.1, jetzt - self._um) / 0.25, jetzt       # in 0,25 s von ganz an nach ganz aus
         self.licht = min(ziel, self.licht + d) if ziel > self.licht else max(ziel, self.licht - d)
-        if not self.isVisible() or (self.licht == ziel and self.zustand != "geht"):
+        if not self.isVisible() or self.licht == ziel:
             self._takt.stop()
         self.update()
 
@@ -1364,15 +1361,16 @@ class HubFenster(QWidget):
         if controller.laeuft:                            # schaltet gerade: stehen lassen, was der Klick gezeigt hat
             return
         da, weg = controller.stand()
-        self.pad_zeigen("geht" if controller.geht_aus() is not None else "aus" if weg else "an" if da else "kein")
+        self.pad_zeigen("aus" if weg else "an" if da else "kein")
 
     def pad_zeigen(self, zustand: str) -> None:
-        """Controller-Kachel: an · geht (geht gerade aus) · kommt · aus (am Kabel gesperrt) · kein"""
+        """Controller-Kachel: an · geht · kommt · aus (vom Hub abgeschaltet) · kein"""
         text, tipp = {
             "an": (ue("Verbunden"), ue("Alle angeschlossenen Controller ausschalten. Der virtuelle vom Hub (AFK) läuft weiter.")),
-            "geht": (ue("Geht aus …"), ue("Gleich ist er aus. Danach schaltest du ihn wie immer am Controller ein. Klicken: abbrechen")),
+            "geht": (ue("Geht aus …"), ""),
             "kommt": (ue("Geht an …"), ""),
-            "aus": (ue("Ausgeschaltet"), ue("Am Kabel: klicken oder neu einstecken schaltet ihn wieder ein")),
+            "aus": (ue("Ausgeschaltet"), ue("Gleich geht er wieder mit seiner eigenen Taste an. Sofort: hier klicken") if controller.geht_aus()
+                    else ue("Am Kabel: klicken oder neu einstecken schaltet ihn wieder ein")),
         }.get(zustand, (ue("Nicht verbunden"), ue("Gerade ist kein Controller an. Sobald du einen einschaltest, steht es hier.")))
         self.pad_knopf.zeigen(zustand, text)
         self.pad_knopf.farbe(F.TEXT, F.BG2 if zustand == "kein" else F.BTN_NORM)
@@ -6589,7 +6587,7 @@ class Hub(QObject):
     def controller_klick(self) -> None:
         """1.5.4: alle echten Controller aus – oder die in Windows abgeschalteten wieder an."""
         da, weg = controller.stand()
-        ausgehend = controller.geht_aus() is not None
+        ausgehend = controller.geht_aus()
         if controller.laeuft:
             return
         if not da and not weg and not ausgehend:
@@ -6601,12 +6599,12 @@ class Hub(QObject):
                 if weg or ausgehend:
                     an, nicht = controller.einschalten()
                     text = (ue("Ging nicht – ein Neustart des PCs schaltet ihn sicher wieder ein") if nicht else
-                            ue("Abgebrochen – ist er schon aus, drück die Taste am Controller") if ausgehend else
+                            ue("Controller ist wieder frei – ist er schon aus, drück seine Taste") if ausgehend else
                             ue("Controller wieder an"))
                 else:
                     aus, windows, nicht = controller.ausschalten()
                     text = (ue("Windows hält den Controller gerade fest – versuch es gleich nochmal") if nicht else
-                            ue("Controller geht aus – danach schaltest du ihn wie immer mit seiner eigenen Taste ein")
+                            ue("Controller aus – in ein paar Sekunden geht er wieder mit seiner eigenen Taste an")
                             if windows and controller.bluetooth else
                             ue("Controller aus – klicken oder neu einstecken schaltet ihn wieder ein") if windows else
                             ue("Controller ausgeschaltet"))
