@@ -321,6 +321,8 @@ def _hinten_lassen() -> None:
         winapi.aktivieren(_davor)
         if not (_davor_geparkt and winapi.parken(h)):
             winapi.ganz_hinten(h)
+    elif pad and _davor_geparkt and h and not winapi.ist_aktiv(h):
+        winapi.parken(h)                      # 1.4.8: das neu gebaute Fenster stellt GTA selbst mitten ins Bild -> gleich wieder raus
 
 
 def _folge(folge: list, weiter, menue_auf: bool = False) -> bool:
