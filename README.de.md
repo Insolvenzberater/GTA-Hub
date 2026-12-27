@@ -247,8 +247,8 @@ Hub ihn beim Einschalten an. Der Befehl gilt für alle Controller an deinem PC: 
 Desktop oder ein anderes Spiel. Kommt danach etwas durcheinander, hilft `steam://forceinputappid/0`.
 
 Windows 11 lässt sich selbst mit dem Controller bedienen, sobald Taskleiste, Tray, Startmenü oder eine Windows-App vorne ist. Der
-virtuelle Controller drückt deshalb nie, solange so etwas den Fokus hat: Der Hub wartet, bis du fertig bist. Nach 5 Sekunden ohne
-Maus und Tastatur, spätestens nach 30, nimmt er dem Menü den Fokus weg. Das steht in [`Lib/padguard.py`](Lib/padguard.py).
+virtuelle Controller würde dort mitklicken. Darum nimmt der Hub so einem Fenster vor jedem Druck sofort den Fokus weg, Apps bekommen
+ihn kurz danach zurück. Das steht in [`Lib/padguard.py`](Lib/padguard.py).
 
 Im Code steht alles in [`Lib/steamhold.py`](Lib/steamhold.py).
 

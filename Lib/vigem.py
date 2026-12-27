@@ -125,7 +125,7 @@ class Pad:
 
     def tap(self, name: str, halten: float = 100) -> None:
         """Knopf kurz drücken. name = Knopf aus BTN oder 'Stick_Vor'. halten = ms."""
-        padguard.warten()                          # nie in ein Windows-Menü drücken
+        padguard.frei_machen()                          # nie in ein Windows-Menü drücken
         with self.lock:
             if name == "Stick_Vor":
                 self.report.sThumbLY = 32767
@@ -137,10 +137,10 @@ class Pad:
 
     def stick(self, x: int, y: int, halten: float) -> None:
         """Linken Stick halten (x/y: -32768..32767, y positiv = nach vorne). Kommt dabei ein Windows-Menü nach vorne,
-        sofort loslassen und den Rest danach."""
+        loslassen, ihm den Fokus wegnehmen und weiter."""
         rest = halten
         while rest > 0:
-            padguard.warten()
+            padguard.frei_machen()
             with self.lock:
                 self.report.sThumbLX = x
                 self.report.sThumbLY = y

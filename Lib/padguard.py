@@ -5,11 +5,9 @@ Windows 11 lässt sich selbst mit dem Controller bedienen: Ist die Taskleiste, d
 Das geht an Steam vorbei, steamhold hilft hier also nicht. Betroffen ist nur, was gerade den Fokus hat. Darum fragt
 vigem.Pad vor jedem Druck hier nach:
 
-  so ein Fenster ist vorne   ->  warten, der Controller bleibt losgelassen
-  5 s keine Maus/Taste       ->  den Fokus an ein unsichtbares eigenes Fenster geben, das auf nichts reagiert
-  spätestens nach 30 s       ->  auch so (nach 120 s ohne Bewegung wirft GTA einen raus)
+  so ein Fenster ist vorne  ->  Fokus sofort an ein unsichtbares eigenes Fenster, das auf nichts reagiert, dann drücken
 
-Apps bekommen den Fokus danach zurück, Tray und Startmenü nicht: Die sind dann ohnehin zu."""
+Das Skript geht immer vor (Wunsch 27.12.), gewartet wird nicht. Apps bekommen den Fokus danach zurück, Tray und Startmenü nicht: Die sind dann ohnehin zu."""
 import ctypes
 import threading
 from ctypes import wintypes
@@ -17,9 +15,7 @@ from ctypes import wintypes
 from . import clock, winapi
 from .log import protokoll
 
-RUHE = 5000                              # ms ohne Maus und Tastatur
-LAENGSTENS = 30000                       # ms, alle Wartezeiten kurz hintereinander zusammen
-ZUSAMMEN = 20000                         # ms: was näher beieinander liegt, zählt zusammen
+VERSUCHE = 3
 ZURUECK = 3000                           # ms nach dem letzten Druck bekommt die App den Fokus wieder
 
 LEISTE = {"Shell_TrayWnd", "Shell_SecondaryTrayWnd", "TopLevelWindowForOverflowXamlIsland", "XamlExplorerHostIslandWindow",
@@ -45,7 +41,6 @@ _u.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
 
 _lock = threading.Lock()
 _neutral = 0                             # unsichtbares eigenes Fenster
-_gewartet, _zuletzt = 0.0, -ZUSAMMEN     # ms zusammen, Ende der letzten Wartezeit
 _app, _app_um = 0, 0.0                   # bekommt den Fokus zurück; wann zuletzt gedrückt wurde
 
 
@@ -79,40 +74,27 @@ def stoert() -> bool:
     return bool(art(winapi.vordergrund()))
 
 
-def warten() -> None:
-    """Vor jedem Druck: kehrt zurück, sobald kein Windows-Fenster mehr mithört."""
-    global _gewartet, _zuletzt, _app_um
+def frei_machen() -> None:
+    """Vor jedem Druck: hört gerade Windows mit, ihm sofort den Fokus wegnehmen."""
+    global _app, _app_um
     _app_um = clock.jetzt()
     if not stoert():
         return
     with _lock:
-        beginn = clock.jetzt()
-        if beginn - _zuletzt >= ZUSAMMEN:
-            _gewartet = 0.0
-            protokoll("Controller: Ein Windows-Menü oder eine Windows-App ist vorne – warte, damit nichts darin landet")
-        while stoert():
-            if winapi.leerlauf_ms() >= RUHE or _gewartet + clock.jetzt() - beginn >= LAENGSTENS:
-                _ausweichen()
-                break
+        for _ in range(VERSUCHE):
+            h = winapi.vordergrund()
+            was = art(h)
+            if not was:
+                return
+            if _neutral and winapi.aktivieren(_neutral):
+                protokoll(f"Controller: {winapi.prozess_name(winapi.fenster_pid(h))} hatte den Fokus – weggenommen, die Tasten gehören GTA")
+                if was == "app":
+                    if not _app:
+                        threading.Thread(target=_zurueckgeben, name="Fokus zurück", daemon=True).start()
+                    _app = h
+                return
             clock.schlafen(50)
-        _zuletzt = clock.jetzt()
-        _gewartet += _zuletzt - beginn
-        _app_um = _zuletzt
-
-
-def _ausweichen() -> None:
-    global _app
-    h = winapi.vordergrund()
-    was = art(h)
-    if not was:
-        return
-    if not _neutral or not winapi.aktivieren(_neutral):
         protokoll("Controller: Das Windows-Fenster gab den Fokus nicht ab")
-        return
-    if was == "app":
-        if not _app:
-            threading.Thread(target=_zurueckgeben, name="Fokus zurück", daemon=True).start()
-        _app = h
 
 
 def _zurueckgeben() -> None:
