@@ -118,6 +118,67 @@ def _stopp_ausfuehren() -> None:
         _stopp_laeuft = False
 
 
+def eigenes(id_: str) -> None:
+    """Selbst gebautes Makro (Seite Debug). Es kann lang sein: solange sperrt der Hub Maus und Tastatur wie bei den
+    Skripten (Esc 1 s = Abbruch), und verlässt man GTA, hört es sofort auf."""
+    global laeuft, abbruch
+    from Lib import tasten
+    from Module import cashflow
+    schritte = timings.folge(id_, timings.MAKRO_SATZ)
+    protokoll(f"Makro: eigenes {id_} gedrückt ({len(schritte)} Schritte)")
+    if cashflow.sequenz_aktiv:
+        signale.info(ue("Cashflow kassiert gerade – Makro übersprungen"))
+        return
+    with _lock:
+        if laeuft or not schritte:
+            return
+        laeuft = True
+    abbruch = False
+    eingabe.hohe_prioritaet()
+    tasten.kuerzel.sperren("makro", stopp, leise=True)
+    try:
+        winapi.eingaben_sperren(True)
+        reset_all_keys()
+        _eigenes_senden(schritte)
+    finally:
+        winapi.eingaben_sperren(False)
+        tasten.kuerzel.entsperren("makro", leise=True)
+        laeuft = False
+
+
+def _warten(ms: float) -> bool:
+    """False = abgebrochen oder GTA nicht mehr vorne"""
+    ende = zeit.jetzt() + ms
+    while True:
+        if abbruch or not winapi.gta_aktiv():
+            return False
+        rest = ende - zeit.jetzt()
+        if rest <= 0:
+            return True
+        zeit.schlafen(min(50, rest))
+
+
+def _eigenes_senden(schritte: list) -> None:
+    for name, n, halten, pause in schritte:
+        for _ in range(n):
+            if name:
+                if not _warten(0):
+                    return
+                k = timings.TASTEN[name]
+                eingabe.send(k, False)
+                _warten(halten)
+                eingabe.send(k, True)                      # loslassen immer, auch beim Abbruch
+            if not _warten(pause):
+                protokoll("Makro: eigenes abgebrochen" if abbruch else "Makro: eigenes beendet – GTA ist nicht mehr vorne")
+                return
+
+
+def eigene_anmelden() -> None:
+    """Tasten der eigenen Makros an den Hook geben – beim Start und nach jeder Änderung."""
+    from Lib import eigene, tasten
+    tasten.kuerzel.eigene_setzen([(m["vk"], m["mods"], lambda i=m["id"]: eigenes(i)) for m in eigene.alle() if m["vk"]], bereit_still)
+
+
 def stopp() -> None:
     global abbruch
     abbruch = True

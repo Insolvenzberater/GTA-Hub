@@ -18,7 +18,7 @@ import json
 import os
 import threading
 
-from . import dateien, pfade
+from . import dateien, eigene, pfade
 
 DATEI = pfade.daten("timings.json")
 SAETZE = ("60", "120")
@@ -222,17 +222,10 @@ def ist_system(id_: str) -> bool:
     return ".sys_" in id_
 MAKRO_SATZ = "120"                       # Makros: immer bei deinen 120 FPS
 
-# Makros auf der Seite Debug: je Eintrag ein Punkt unter „Makros“ im Dropdown, darin Untergruppen.
-# Neues Makro: Folge oben in BEREICHE["makros"] eintragen und hier in einen Reiter (oder einen neuen) –
-# dann steht es automatisch auf der Seite Debug.
-#   (Schlüssel, Name im Dropdown, ((Überschrift, Zusatz, (Folge-ids …)), …))
-MAKRO_REITER = (
-    ("interaktion", "Interaktionsmenü", (
-        ("Inventar", "F1 und F2", ("makro.f1", "makro.f2")),
-        ("Fahrzeuge", "F3, F5 und F6", ("makro.f3", "makro.f5", "makro.f6")))),
-    ("instantstop", "Instant Stop", (
-        ("Instant Stop", "M3 · Home-Taste", ("makro.m3",)),)),
-)
+# Makros auf der Seite Debug, jedes für sich (1.5.0): (Folge-id, Taste, Name, Zusatz). Deine eigenen: Lib/eigene.py
+MAKROS = (("makro.f1", "F1", "Snack-Menü", ""), ("makro.f2", "F2", "Panzerungs-Menü", ""),
+          ("makro.f3", "F3", "Auto einlagern", ""), ("makro.f5", "F5", "Sparrow bestellen", ""),
+          ("makro.f6", "F6", "Sparrow einlagern", ""), ("makro.m3", "M3", "GTA Instant Stop", "am Controller die Home-Taste"))
 FENSTER_SATZ = {"rein": "120", "raus": "60"}   # ins Fenster startet bei 120, zurück bei 60
 
 _lock = threading.RLock()
@@ -292,6 +285,8 @@ def standard(id_: str):
 
 def holen(id_: str, satz: str = ""):
     """Aktuelle Zeiten (Folge = Liste von [Taste, Anzahl, Halten, Pause], Wert = ms)."""
+    if eigene.ist_eigenes(id_):                    # selbst gebautes Makro: ein Satz, kein Standard
+        return eigene.schritte(id_)
     satz = satz or fps_jetzt()
     d = _laden()
     with _lock:
@@ -309,10 +304,14 @@ def wert(id_: str, satz: str = "") -> int:
 
 
 def geaendert(id_: str, satz: str) -> bool:
+    if eigene.ist_eigenes(id_):
+        return False
     return id_ in _laden().get(satz, {})
 
 
 def setzen(id_: str, satz: str, neu) -> None:
+    if eigene.ist_eigenes(id_):
+        return eigene.aendern(id_, steps=neu)
     d = _laden()
     with _lock:
         if neu == standard(id_):

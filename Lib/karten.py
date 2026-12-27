@@ -472,22 +472,23 @@ def chevron_unten(p: QPainter, c: QPointF, gr: float, farbe: QColor, breite: flo
                     QPointF(c.x() + gr * 0.7, c.y() - gr * 0.35)])
 
 
-def kappe_malen(p: QPainter, r: QRectF, text: str, gr: float = 10.0, aktiv: bool = True) -> None:
-    """Flache Tastenkappe: matte Fläche, heller Rand, unten eine dunkle Kante."""
+def kappe_malen(p: QPainter, r: QRectF, text: str, gr: float = 10.0, aktiv: bool = True, kante: int = 70) -> None:
+    """Flache Tastenkappe: matte Fläche, heller Rand (kante = wie kräftig), unten eine dunkle Kante."""
+    rund = min(7.0, r.height() * 0.3)
     p.setPen(Qt.PenStyle.NoPen)
     p.setBrush(QColor(0, 0, 0, 90))
-    p.drawRoundedRect(r.adjusted(0, 2, 0, 2), 7, 7)
+    p.drawRoundedRect(r.adjusted(0, 2, 0, 2), rund, rund)
     if _AW == "nacht":
         p.setBrush(QColor(12, 26, 20) if aktiv else QColor(7, 14, 11))
     elif _AW == "blau":
         p.setBrush(QColor(14, 22, 38) if aktiv else QColor(8, 12, 22))
     else:
         p.setBrush(QColor(44, 50, 63) if aktiv else QColor(34, 38, 48))
-    p.drawRoundedRect(r, 7, 7)
+    p.drawRoundedRect(r, rund, rund)
     p.setBrush(Qt.BrushStyle.NoBrush)
-    p.setPen(QPen(QColor(*A.RGB, 70 if aktiv else 35) if MODERN
+    p.setPen(QPen(QColor(*A.RGB, kante if aktiv else 35) if MODERN
                   else QColor(255, 255, 255, 46 if aktiv else 24), 1))
-    p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), 7, 7)
+    p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), rund, rund)
     f = schrift(gr, 700)
     fm = QFontMetricsF(f)
     while fm.horizontalAdvance(text) > r.width() - 10 and gr > 7:
@@ -1603,13 +1604,31 @@ class TastenTafel(_Tafel):
             self.update()
             self.umgeschaltet.emit(self.wert)
 
+    engpass, luft = 0.0, 6.0                                   # viele eigene Makros: Zeilen rücken zusammen
+
     def zeile_hoehe(self) -> float:
-        return 38.0 if self.kompakt else 44.0
+        return self.engpass or (38.0 if self.kompakt else 44.0)
+
+    def gruppe_setzen(self, key: str, liste: list) -> None:
+        self.gruppen = [(k, t, f, liste if k == key else l) for k, t, f, l in self.gruppen]
+        self.update()
+
+    def einpassen(self, hoechst: int) -> None:
+        """So hoch wie nötig, höchstens hoechst"""
+        self.engpass, self.luft = 0.0, 6.0
+        zu_viel = self.natuerliche_hoehe() - hoechst
+        if zu_viel > 0:
+            n = max(len(g[3]) for g in self.gruppen)
+            platz = self.zeile_hoehe() + 6 - (zu_viel + 1) / n      # je Zeile samt Abstand
+            self.luft = 2.0 if platz < 30 else 4.0
+            self.engpass = max(14.0, platz - self.luft)
+        self.resize(self.width(), min(hoechst, self.natuerliche_hoehe()))
+        self.update()
 
     def natuerliche_hoehe(self) -> int:
         n = max((len(g[3]) for g in self.gruppen), default=0)
         zh = self.zeile_hoehe()
-        return int(self.PAD + 50 + (66 if self.schalter_titel else 0) + 18 + 36 + n * (zh + 6) + self.PAD - 6 + 2)
+        return int(self.PAD + 50 + (66 if self.schalter_titel else 0) + 18 + 36 + n * (zh + self.luft) + self.PAD - 6 + 2)
 
     def paintEvent(self, e) -> None:
         p = QPainter(self)
@@ -1660,9 +1679,11 @@ class TastenTafel(_Tafel):
         n = max(1, len(self.gruppen))
         gap = 14.0
         sw = (innen - (n - 1) * gap) / n
-        zh = self.zeile_hoehe()
+        hoch = max(len(g[3]) for g in self.gruppen) * (self.zeile_hoehe() + self.luft) if self.gruppen else 0
         for i, (key, titel, farbe, liste) in enumerate(self.gruppen):
-            cx = x0 + i * (sw + gap)
+            cx, normal = x0 + i * (sw + gap), 38.0 if self.kompakt else 44.0
+            passt = len(liste) * (normal + 6) <= hoch + 1             # nur die volle Spalte rückt zusammen
+            zh, luft = (normal, 6.0) if passt else (self.zeile_hoehe(), self.luft)
             c = qf(farbe)
             p.save()
             if key == self.schalter_gruppe and not self.wert:
@@ -1678,8 +1699,9 @@ class TastenTafel(_Tafel):
             for taste, text in liste:
                 zr = QRectF(cx, yy, sw, zh)
                 zeile_malen(p, zr, 9)
-                kappe_malen(p, QRectF(zr.left() + 7, zr.top() + 6, kw, zh - 14), taste, 9.5)
-                ft = schrift(9.5, 600)
+                eng = min(6.0, max(1.5, zh * 0.15))
+                kappe_malen(p, QRectF(zr.left() + 7, zr.top() + eng, kw, zh - 2 * eng - 2), taste, min(9.5, max(7.0, zh * 0.34)))
+                ft = schrift(9.5 if zh > 22 else 8, 600)
                 tx = zr.left() + 7 + kw + 12
                 tb = zr.right() - 10 - tx
                 if QFontMetricsF(ft).horizontalAdvance(text) > tb:
@@ -1689,7 +1711,7 @@ class TastenTafel(_Tafel):
                 p.drawText(QRectF(tx, zr.top() + 1, tb, zh - 2),
                            int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter) | int(Qt.TextFlag.TextWordWrap),
                            text)
-                yy += zh + 6
+                yy += zh + luft
             p.restore()
         p.end()
 

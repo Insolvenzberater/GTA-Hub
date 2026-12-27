@@ -105,9 +105,11 @@ text that stays readable on any background.
 
 ### 🛠️ Every key sequence, every timing
 
-<p align="center"><img src="docs/en-debug.png" width="760" alt="Debug page with the steps of a key sequence"></p>
+<p align="center"><img src="docs/en-debug.png" width="760" alt="Debug page with a self-made macro"></p>
 
-- One tab each for hotkeys, cars, scripts and the GTA window, in the same order as the sidebar.
+- **Your own macros:** “＋ New macro”, give it a name, press a key, build the steps. It only runs while GTA is in front. If the
+  key is already taken or GTA needs it, the hub tells you right away.
+- One tab each for macros, cars, scripts and the GTA window, in the same order as the sidebar. Every macro stands on its own.
 - Every sequence the hub sends, as a list: key, count, hold and pause per step, in real milliseconds.
 - Change, add and move steps – it applies from the next run. Two sets for 60 and 120 FPS.
 - **Test:** tick steps, set *how often*, send. A progress bar marks with ticks and a glow when each step
@@ -145,7 +147,7 @@ text that stays readable on any background.
 
 | | |
 |---|---|
-| **Macros** | F1 snacks, F2 armor, F3 store car, F5/F6 Sparrow, M3 (middle mouse button) or the Home button (Xbox button) on the controller = GTA instant stop. Only active while GTA runs. |
+| **Macros** | F1 snacks, F2 armor, F3 store car, F5/F6 Sparrow, M3 (middle mouse button) or the Home button (Xbox button) on the controller = GTA instant stop. Only active while GTA runs. Build your own under Debug. |
 | **Fullscreen / Window** | One click switches GTA between borderless fullscreen and a 1024 × 768 window (through GTA's own menu). |
 | **Mute / minimize GTA** | Buttons in the sidebar – mute affects only GTA, in the Windows volume mixer. |
 | **Mute chat** | The speech bubble button next to it – chat sounds only, messages still arrive. |
@@ -162,7 +164,7 @@ can cost you your account – use at your own risk. The page is one panel with f
 the step it's on lights up and the start button turns into *Stop*.
 
 - **Where is GTA?** Under AFK you choose: **Invisible** (one click and GTA is gone from the screen but keeps running, after
-  stopping it's back as before), **Small window** (stays small at a place you pick) or **Briefly in front** (comes to the front
+  stopping it's back as before), **Small window** (stays small at a place you pick) or **In the foreground** (comes to the front
   for a moment for every key, but needs no driver).
 - **AFK** (no GTA+ needed): just keeps you online. Every 45–75 seconds (30–45 in background mode) your character moves a little, nothing is collected.
   You choose for how long (no end, 1, 2, 4 or 8 hours) and whether GTA should close afterwards. If GTA is closed, AFK starts it.
@@ -170,7 +172,7 @@ the step it's on lights up and the start button turns into *Stop*.
   by themselves (AFK and Cashflow to an invite-only session). F10 does the same before joining.
 - **Cashflow** (needs GTA+): every 50 minutes it sends out your staff, empties the safes and prevents the AFK
   kick. Empty safes and busy staff are spotted with text recognition and skipped. GTA stays
-  invisible meanwhile, only with *Briefly in front* does it come up for a run. *Collect once* does one run and reminds you when it's due again.
+  invisible meanwhile, only with *In the foreground* does it come up for a run. *Collect once* does one run and reminds you when it's due again.
 - **Starts GTA for you:** if GTA is closed, Cashflow starts it and enters an invite-only session – in the background, and
   if you like right away as a small 60 FPS window. Works at any resolution. If GTA crashes or you drop out of GTA Online,
   Cashflow takes you back and carries on.
@@ -289,6 +291,7 @@ py -3.12 -m venv .venv
 | Key | Action |
 |---|---|
 | F1 F2 F3 F5 F6 | Macros (only while GTA runs and macros are on) |
+| Your key | Your own macros from the “Debug” page (only while GTA is in front and macros are on), hold Esc for 1 s = cancel |
 | M3 (middle mouse button) | GTA instant stop (F5, Esc) – only while GTA is in front, otherwise a normal click |
 | Controller Home button | GTA instant stop – the Xbox button in the middle (Xbox controller, XInput), only while GTA is in front. If Steam or Game Bar opens an overlay too, turn the button off there |
 | T | Crew chat: type (only while GTA is in front and the channel mirror is on; Shift+T stays normal) |

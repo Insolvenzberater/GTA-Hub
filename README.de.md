@@ -108,9 +108,11 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 
 ### 🛠️ Jede Tastenfolge, jedes Timing
 
-<p align="center"><img src="docs/de-debug.png" width="760" alt="Debug-Seite mit den Schritten einer Tastenfolge"></p>
+<p align="center"><img src="docs/de-debug.png" width="760" alt="Debug-Seite mit einem selbst gebauten Makro"></p>
 
-- Je ein Reiter für Hotkeys, Autos, Skripte und das GTA-Fenster, geordnet wie die Seitenleiste.
+- **Eigene Makros:** „＋ Neues Makro“, Namen geben, Taste drücken, Schritte bauen. Es läuft nur, wenn GTA vorne ist. Ist die
+  Taste schon vergeben oder braucht GTA sie, sagt der Hub das gleich.
+- Je ein Reiter für Makros, Autos, Skripte und das GTA-Fenster, geordnet wie die Seitenleiste. Jedes Makro steht für sich.
 - Alle Abläufe des Hubs als Liste: Taste, Anzahl, Halten und Pause je Schritt, in echten Millisekunden.
 - Schritte ändern, hinzufügen, verschieben – gilt ab dem nächsten Ablauf. Zwei Sätze für 60 und 120 FPS.
 - **Testen:** Schritte ankreuzen, „Wie oft“ eintragen, senden. Ein Fortschrittsbalken zeigt mit Strichen und
@@ -148,7 +150,7 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 
 | | |
 |---|---|
-| **Makros** | F1 Snacks, F2 Panzerung, F3 Auto einlagern, F5/F6 Sparrow, M3 (mittlere Maustaste) oder am Controller die Home-Taste (Xbox-Taste) = GTA Instant Stop. Nur aktiv, wenn GTA läuft. |
+| **Makros** | F1 Snacks, F2 Panzerung, F3 Auto einlagern, F5/F6 Sparrow, M3 (mittlere Maustaste) oder am Controller die Home-Taste (Xbox-Taste) = GTA Instant Stop. Nur aktiv, wenn GTA läuft. Eigene baust du unter Debug. |
 | **Vollbild / Fenster** | Ein Klick schaltet GTA zwischen randlosem Vollbild und Fenster 1024 × 768 um (über GTAs eigenes Menü). |
 | **GTA stumm / minimieren** | Knöpfe in der Seitenleiste – stumm nur für GTA, im Windows-Lautstärkemixer. |
 | **Chat stumm** | Knopf mit der Sprechblase daneben – nur die Chat-Töne, Nachrichten kommen weiter. |
@@ -166,14 +168,14 @@ ein Skript, leuchtet der Schritt, in dem es gerade ist, und aus dem Startknopf w
 
 - **Wo ist GTA?** Unter AFK suchst du aus: **Unsichtbar** (GTA ist mit einem Klick weg vom Bildschirm und läuft trotzdem
   weiter, nach dem Stoppen steht es wieder da wie vorher), **Kleines Fenster** (bleibt klein an einem Platz, den du festlegst)
-  oder **Kurz vorne** (kommt für jede Taste kurz nach vorne, dafür ohne Treiber).
+  oder **Im Vordergrund** (kommt für jede Taste kurz nach vorne, dafür ohne Treiber).
 - **AFK** (geht ohne GTA+): hält dich nur online. Alle 45–75 Sekunden (im Hintergrundmodus alle 30–45) bewegt sich deine Figur kurz, eingesammelt wird nichts.
   Du wählst, wie lange (ohne Ende, 1, 2, 4 oder 8 Stunden) und ob GTA danach zugehen soll. Ist GTA zu, startet AFK es mit.
 - **Doch rausgeworfen?** Zeigt GTA „Wegen zu langer Untätigkeit aus der Sitzung geworfen“, bestätigen AFK, Cashflow und Bot das
   selbst und gehen zurück zu GTA Online (AFK und Cashflow in eine Einladungssitzung). F10 macht das vor dem Beitreten auch.
 - **Cashflow** (braucht GTA+): schickt alle 50 Minuten Personal los, leert Safes und verhindert den AFK-Kick.
   Leere Safes und beschäftigtes Personal erkennt der Hub per Texterkennung und überspringt sie. GTA bleibt
-  dabei unsichtbar, nur mit „Kurz vorne“ kommt es für einen Durchgang nach vorne. „Einmal einsammeln“ macht einen Durchgang und erinnert, wenn es wieder fällig
+  dabei unsichtbar, nur mit „Im Vordergrund“ kommt es für einen Durchgang nach vorne. „Einmal einsammeln“ macht einen Durchgang und erinnert, wenn es wieder fällig
   ist.
 - **GTA-Start von selbst:** Ist GTA zu, startet Cashflow es mit und geht in eine Einladungssitzung – im Hintergrund,
   auf Wunsch gleich als kleines Fenster mit 60 FPS. Klappt mit jeder Auflösung. Stürzt GTA ab oder fliegst du aus GTA
@@ -300,6 +302,7 @@ py -3.12 -m venv .venv
 | Taste | Wirkung |
 |---|---|
 | F1 F2 F3 F5 F6 | Makros (nur wenn GTA läuft und die Makros an sind) |
+| Deine Taste | Eigene Makros von der Seite „Debug“ (nur wenn GTA vorne ist und die Makros an sind), Esc 1 s halten = abbrechen |
 | M3 (mittlere Maustaste) | GTA Instant Stop (F5, Esc) – nur wenn GTA vorne ist, sonst normaler Klick |
 | Controller Home-Taste | GTA Instant Stop – die Xbox-Taste in der Mitte (Xbox-Controller, XInput), nur wenn GTA vorne ist. Öffnet Steam oder Game Bar dabei ein Overlay, dort die Taste abschalten |
 | T | Crew-Chat: schreiben (nur mit GTA vorne und Kanal-Spiegel an; Umschalt+T bleibt normal) |

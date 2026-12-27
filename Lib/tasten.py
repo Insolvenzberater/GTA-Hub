@@ -119,6 +119,21 @@ class Kuerzel:
         self._helfer_schreib = threading.Lock()
         self._helfer_tabelle = None   # zuletzt an den Helfer geschickte Kürzel-Tabelle
         self._helfer_sperre = None
+        self._eigene = 0              # so viele Einträge hinten in liste sind eigene Makros
+        self.pausiert = False         # Seite Debug wartet auf eine Taste: solange gehört dem Hub keine
+
+    def eigene_setzen(self, eintraege: list, bedingung) -> None:
+        """Eigene Makros [(vk, mods, aktion)] – nur mit GTA vorne. Gilt sofort, auch im laufenden Betrieb: die Liste wird
+        in einem Rutsch getauscht, die mitgebrachten Kürzel davor behalten ihre Nummern."""
+        fest = self.liste[:len(self.liste) - self._eigene]
+        self.liste, self._eigene = fest + [(vk, frozenset(mods), aktion, bedingung, False, True, None)
+                                           for vk, mods, aktion in eintraege], len(eintraege)
+        self.zustand_pruefen()
+
+    def pausieren(self, an: bool) -> None:
+        """Während man eine Taste für ein Makro drückt, darf keine ein Makro auslösen."""
+        self.pausiert = an
+        self.zustand_pruefen()
 
     def neu(self, taste: str, aktion, bedingung=None, mods=(), auch_gesperrt=False, gta=False, melden=None) -> None:
         """taste z. B. "F1" oder "T", mods z. B. ("shift",). aktion läuft in einem eigenen Thread.
@@ -238,7 +253,9 @@ class Kuerzel:
             return
         werte, teile = {}, []
         for nr, (vk, mods, _a, bedingung, _ag, gta, melden) in enumerate(self.liste):
-            if bedingung is None:
+            if self.pausiert:
+                frei, melden = False, None
+            elif bedingung is None:
                 frei = True
             else:
                 frei = werte.get(id(bedingung))
@@ -422,7 +439,7 @@ class Kuerzel:
                         if vk in self.geschluckt:
                             self.geschluckt.discard(vk)
                             return 1
-                    else:
+                    elif not self.pausiert:
                         mods = None
                         for t_vk, t_mods, aktion, bedingung, _ag, gta, melden in self.liste:
                             if t_vk != vk:

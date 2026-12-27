@@ -327,6 +327,7 @@ def main() -> int:
     k.neu("F10", hub.bote.beitreten_taste.emit, gta=True)   # F10 = beitreten (1.1.36: ohne Link -> Hinweis über GTA)
     k.neu("F11", hub.bote.commend_taste.emit, gta=True)                                # F11 = Crew commenden
     k.neu("F8", hub.bote.cashflow_taste.emit, gta=True)            # Wunsch 20.12.: F8 = Cashflow einmal einsammeln
+    makros.eigene_anmelden()                               # 1.5.0: selbst gebaute Makros
     k.maus_rad(hub.bote.chat_rad.emit)                     # Mausrad, solange die T-Eingabe offen ist
     hub.chat_eingabe.rad = k.rad_setzen
     from Module import karte

@@ -8,7 +8,7 @@ import subprocess
 from PySide6.QtCore import QObject, Signal
 
 from Module import antisave, gtaeinstellungen, gtagrafik, gtatasten as gt, kanal, konten, makros
-from . import gta, ini, pfade
+from . import eigene, gta, ini, pfade
 from .gtaoptionen import GruppenWahl, OptionenListe
 from .gtatastatur import BREIT, HOCH, TASTEN_BREIT, Tastatur
 from .karten import ReiterFeld, SuchFeld
@@ -31,6 +31,8 @@ def hub_tasten() -> dict:
         aus["KEY_F9"] = "Anti-Save"
     if makros.aktiv:
         aus.update({("MOUSE_MIDDLE" if n.startswith("M3") else "KEY_" + n): ue(t) for n, t in makros.LISTE})
+        aus.update({eigene.gta_taste(m["vk"]): m["name"] for m in eigene.alle() if m["vk"] and not m["mods"]})
+        aus.pop("", None)
     return aus
 
 

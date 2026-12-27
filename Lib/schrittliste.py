@@ -1,13 +1,17 @@
 """Schritte eines Ablaufs auf der Seite Debug (1.4.11, Wunsch 27.12.: „kein Fenster im Fenster, kein Aufklappen“):
 alles liegt offen untereinander, direkt auf dem Feld. Links wählt man den Bereich, hier stehen seine Folgen.
+1.5.0 („sieht schwammig aus“): eine klare Tabelle mit Spaltenköpfen, feinen Trennlinien und Zahlen untereinander statt
+einer blassen Pille je Zeile. Linien liegen genau auf ganzen Pixeln, sonst verwischen sie.
 Zeile = dict: art "titel" | "kopf" | "schritt" | "wert" | "system", name … (gebaut in fenster.db_fuellen)."""
-from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFontMetricsF, QPainter, QPen
 from PySide6.QtWidgets import QFrame, QScrollArea, QToolTip, QWidget
 
+from . import eigene
 from .gtaoptionen import GOLD, LINKS, MITTE, RECHTS
-from .karten import zeile_malen
+from .karten import kappe_malen
 from .sprache import ue
+from .startteile import Klein
 from .ui import A, F, schrift
 
 
@@ -18,17 +22,19 @@ class _Inhalt(QWidget):
         self.setMouseTracking(True)
 
     def legen(self, breite: int) -> None:
-        l, y, self.felder = self.l, 0.0, []
+        l, y, self.felder = self.l, 0, []
         for i, z in enumerate(l.zeilen):
-            art = z["art"]
+            art, luft = z["art"], 0
             if art == "titel":
-                h, ein, luft = l.hoch + 6.0, 0, 4
+                h = 0 if z.get("weg") else l.hoch + (24 if z.get("spalten") else 8)
+            elif art == "kopf" and z.get("spalten"):       # Kopf der Tabelle: Spaltennamen, Kästchen = alle Schritte
+                h = l.hoch
             elif art in ("kopf", "wert"):
-                y += 8 if art == "kopf" and i > 1 else 0
-                h, ein, luft = l.hoch + 2.0, 0, 2
+                y += 10 if art == "kopf" and i > 1 else 0
+                h = l.hoch + (2 if art == "kopf" else 0)
             else:
-                h, ein, luft = float(l.hoch - 2), 14, 2
-            self.felder.append(QRectF(1 + ein, y, breite - 10.0 - ein, h))
+                h = l.hoch
+            self.felder.append(QRectF(1, y, breite - 10, h))
             y += h + luft
         self.setFixedSize(int(breite), max(10, int(y) + 2))
 
@@ -54,32 +60,54 @@ class _Inhalt(QWidget):
         p.drawText(r, wo, text)
         return fm.horizontalAdvance(text)
 
+    @staticmethod
+    def _linie(p, r: QRectF, farbe: QColor) -> None:
+        """Unterkante der Zeile, genau 1 Pixel"""
+        p.fillRect(QRectF(int(r.left()), int(r.bottom()) - 1, int(r.width()), 1), farbe)
+
+    def _spaltennamen(self, p, r: QRectF) -> None:
+        sp, gr = self.spalten(r), self.l.gr - 1.5
+        self._text(p, QRectF(sp[0], r.top(), self.l.taste, r.height()), ue("Taste"), F.GEDIMMT, gr, 700)
+        for ende, name in zip(sp[1:], (ue("Anzahl"), ue("Halten"), ue("Pause"))):
+            self._text(p, QRectF(ende - 90, r.top(), 90, r.height()), name, F.GEDIMMT, gr, 700, RECHTS)
+
     def _zeile(self, p, i: int, z: dict, r: QRectF) -> None:
         l, gr, art = self.l, self.l.gr, z["art"]
         if art == "titel":
-            w = self._text(p, r.adjusted(8, 0, -90, 0), z["name"], F.WEISS, gr + 3, 700)
-            self._text(p, r.adjusted(20 + w, 2, -90, 2), z["zusatz"], F.GEDIMMT, gr)
-            self._text(p, r.adjusted(0, 0, -10, 0), z["zeit"], A.H1, gr + 1, 700, RECHTS)
+            if z.get("weg"):
+                return
+            o = QRectF(r.left(), r.top(), r.width(), l.hoch + 2)
+            w = self._text(p, o.adjusted(8, 0, -170, 0), z["name"], F.WEISS, gr + 3, 700)
+            self._text(p, o.adjusted(20 + w, 2, -170, 2), z["zusatz"], F.GEDIMMT, gr)
+            self._text(p, o.adjusted(0, 0, -12, 0), z["zeit"], A.H1, gr + (0 if z.get("kurz") else 1), 700, RECHTS)
+            if z.get("spalten"):
+                self._spaltennamen(p, QRectF(r.left(), o.bottom(), r.width(), r.bottom() - o.bottom()))
             return
-        haken, gewaehlt = l.haken.get(i, 0), i == l.wahl
-        if art == "kopf" and not gewaehlt and i != self._hover:     # Überschrift einer Folge: Linie statt Kasten
-            p.setPen(QPen(QColor(*A.RGB, 70), 1))
-            p.drawLine(QPointF(r.left() + 4, r.bottom()), QPointF(r.right() - 4, r.bottom()))
+        haken, gewaehlt, hover = l.haken.get(i, 0), i == l.wahl, i == self._hover
+        ganz = QRectF(int(r.left()), int(r.top()), int(r.width()), int(r.height()) - 1)
+        if art == "kopf":
+            p.fillRect(ganz, QColor(*A.RGB, 38 if gewaehlt else 30 if hover else 20))
+            self._linie(p, r, QColor(*A.RGB, 150))
         else:
-            zeile_malen(p, r, 7, i == self._hover, A.H1 if gewaehlt else None)
-        if haken == 2 and art != "kopf":
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(74, 222, 128, 30))
-            p.drawRoundedRect(r, 7, 7)
-        if i == l.lauf:                                             # geht gerade an GTA
-            p.setPen(QPen(QColor("#" + F.GRUEN), 1.6))
-            p.setBrush(QColor(74, 222, 128, 46))
-            p.drawRoundedRect(r.adjusted(1, 1, -1, -1), 7, 7)
+            if haken == 2:
+                p.fillRect(ganz, QColor(74, 222, 128, 26))
+            elif hover and not gewaehlt:
+                p.fillRect(ganz, QColor(255, 255, 255, 12))
+            self._linie(p, r, QColor(255, 255, 255, 26))
+        if gewaehlt or i == l.lauf:                                 # gewählt bzw. geht gerade an GTA: klarer Rahmen
+            f = QColor("#" + (F.GRUEN if i == l.lauf else A.H1))
+            p.setPen(QPen(f, 1))
+            p.setBrush(QColor(f.red(), f.green(), f.blue(), 46 if i == l.lauf else 34))
+            p.drawRoundedRect(ganz.adjusted(0.5, 0.5, -0.5, -0.5), 5, 5)
+            p.fillRect(QRectF(ganz.left(), ganz.top() + 5, 3, ganz.height() - 10), f)
         k = self.kasten(i)
         if not k.isEmpty():
             self._kaestchen(p, k, haken)
         x, ende = r.left() + 34, r.right() - 12
         if art == "kopf":
+            if z.get("spalten"):
+                self._spaltennamen(p, r)
+                return
             w = self._text(p, QRectF(x, r.top(), ende - x - 150, r.height()), z["name"], F.WEISS, gr + 0.5, 700)
             self._geaendert(p, z, x + w + 12, r)
             self._text(p, QRectF(x, r.top(), ende - x, r.height()), z["rechts"], F.GEDIMMT, gr - 0.5, 600, RECHTS)
@@ -87,39 +115,41 @@ class _Inhalt(QWidget):
         sp = self.spalten(r)
         if art in ("wert", "system"):
             farbe = F.TUERKIS if art == "system" else F.TEXT
-            w = self._text(p, QRectF(x if art == "wert" else r.left() + 12, r.top(), sp[3] - x - 14, r.height()), z["name"], farbe, gr, 600)
-            self._geaendert(p, z, (x if art == "wert" else r.left() + 12) + w + 12, r, sp[3])
-            self._text(p, QRectF(sp[3], r.top(), ende - sp[3], r.height()), ue("{1} ms", z["pause"]),
-                       F.TUERKIS if art == "system" else F.ORANGE, gr, 700)
+            w = self._text(p, QRectF(x, r.top(), sp[3] - x - 70, r.height()), z["name"], farbe, gr, 600)
+            self._geaendert(p, z, x + w + 12, r, sp[3] - 60)
+            self._text(p, QRectF(sp[3] - 90, r.top(), 90, r.height()), ue("{1} ms", z["pause"]),
+                       F.TUERKIS if art == "system" else F.ORANGE, gr, 700, RECHTS)
             return
-        self._text(p, QRectF(r.left() + 26, r.top(), 24, r.height()), str(z["nr"]), F.LEISE, gr - 1, 600, RECHTS)
-        t = QRectF(sp[0], r.center().y() - (r.height() - 6) / 2, l.taste, r.height() - 6)
+        self._text(p, QRectF(r.left() + 26, r.top(), 24, r.height()), str(z["nr"]), F.GEDIMMT, gr - 1, 600, RECHTS)
+        t = QRectF(int(sp[0]), int(r.top()) + 4, l.taste, int(r.height()) - 9)
         wartet = not z["taste"]                                     # Taste als Kappe wie bei den Hotkeys, Warten orange
-        p.setPen(QPen(QColor(251, 146, 60, 110) if wartet else QColor(*A.RGB, 110), 1))
-        p.setBrush(QColor(251, 146, 60, 20) if wartet else QColor(*A.RGB, 28))
-        p.drawRoundedRect(t, 6, 6)
-        self._text(p, t.adjusted(4, 0, -4, 0), z["taste"] or ue("warten"), F.ORANGE if wartet else "F2F5F8", gr, 700, MITTE)
-        if not wartet:
-            self._text(p, QRectF(sp[1], r.top(), sp[2] - sp[1] - 6, r.height()), f"{z['mal']}×", F.WEISS if z["mal"] > 1 else F.LEISE, gr, 600)
-            self._text(p, QRectF(sp[2], r.top(), sp[3] - sp[2] - 6, r.height()), ue("{1} ms halten", z["halten"]), F.GEDIMMT, gr)
-        self._text(p, QRectF(sp[3], r.top(), ende - sp[3], r.height()), ue("{1} ms warten", z["pause"]) if wartet
-                   else ue("{1} ms Pause", z["pause"]), F.ORANGE if wartet else F.TEXT, gr, 600)
+        if wartet:
+            p.setPen(QPen(QColor(251, 146, 60, 170), 1, Qt.PenStyle.DashLine))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRoundedRect(t.adjusted(0.5, 0.5, -0.5, -0.5), 6, 6)
+            self._text(p, t.adjusted(4, 0, -4, 0), ue("warten"), F.ORANGE, gr, 700, MITTE)
+        else:
+            kappe_malen(p, t, z["taste"], gr, kante=140)
+            self._text(p, QRectF(sp[1] - 60, r.top(), 60, r.height()), f"{z['mal']}×", F.WEISS if z["mal"] > 1 else F.GEDIMMT, gr,
+                       700 if z["mal"] > 1 else 500, RECHTS)
+            self._text(p, QRectF(sp[2] - 90, r.top(), 90, r.height()), ue("{1} ms", z["halten"]), F.TEXT, gr, 500, RECHTS)
+        self._text(p, QRectF(sp[3] - 90, r.top(), 90, r.height()), ue("{1} ms", z["pause"]), F.ORANGE if wartet else F.WEISS, gr, 600, RECHTS)
 
     def _geaendert(self, p, z: dict, x: float, r: QRectF, bis: float = 0) -> None:
         if z.get("neu") and (not bis or x + 60 < bis):
             self._text(p, QRectF(x, r.top() + 1, 90, r.height()), ue("geändert"), GOLD, self.l.gr - 1.5, 600)
 
     def spalten(self, r: QRectF) -> tuple:
-        """x von Taste, Anzahl, Halten, Pause; auf breiten Fenstern nicht über die ganze Zeile zerrissen"""
+        """x der Taste, dann die rechten Kanten von Anzahl, Halten, Pause (Zahlen stehen genau untereinander)"""
         x = r.left() + 60
-        a = x + self.l.taste + 14
-        b = min(190.0, (r.right() - a - 8) / 2.55)
-        return x, a, a + b * 0.45, a + b * 1.5
+        a = x + self.l.taste
+        b = min(300.0, (r.right() - 12 - a) / 2.75)
+        return x, int(a + b * 0.75), int(a + b * 1.75), int(a + b * 2.75)
 
     @staticmethod
     def _kaestchen(p, k: QRectF, haken: int) -> None:
         """0 leer · 1 einige Schritte · 2 alle"""
-        p.setPen(QPen(QColor("#" + F.GRUEN) if haken else QColor(255, 255, 255, 80), 1.3))
+        p.setPen(QPen(QColor("#" + F.GRUEN) if haken else QColor(255, 255, 255, 120), 1.2))
         p.setBrush(QColor(74, 222, 128, 60) if haken else QColor(255, 255, 255, 8))
         p.drawRoundedRect(k, 4, 4)
         p.setPen(QPen(QColor("#FFFFFF"), 1.8, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
@@ -211,3 +241,46 @@ class SchrittListe(QScrollArea):
     def mitte(self, i: int, kasten: bool = False) -> QPoint:
         """Punkt zum Anklicken (Tests)"""
         return (self.inhalt.kasten(i) if kasten else self.inhalt.felder[i]).center().toPoint()
+
+
+class TasteFaenger(Klein):
+    """Knopf „Taste wählen“ (eigene Makros): klicken, Taste drücken, fertig. Esc oder ein Klick woanders bricht ab."""
+    gefangen = Signal(int, list)                                    # (vk, Zusatztasten)
+    wartet = Signal(bool)
+    an = False
+
+    def __init__(self, eltern, x, y, h: int, gr: float):
+        super().__init__(eltern, x, y, h, "", gr=gr)
+        self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+        self.geklickt.connect(lambda: self.warten(not self.an))
+
+    def warten(self, an: bool) -> None:
+        if an != self.an:
+            self.an = an
+            if an:
+                self.setFocus()
+            self.wartet.emit(an)
+
+    def event(self, e) -> bool:                                     # auch Tab und Kürzel gehören jetzt hierher
+        if self.an and e.type() == QEvent.Type.ShortcutOverride:
+            e.accept()
+            return True
+        if self.an and e.type() == QEvent.Type.KeyPress:
+            self.keyPressEvent(e)
+            return True
+        return super().event(e)
+
+    def keyPressEvent(self, e) -> None:
+        vk = e.nativeVirtualKey()
+        if not self.an or not vk or vk in eigene.NUR_MODS or e.isAutoRepeat():
+            return
+        m = e.modifiers()
+        mods = [n for n, q in (("ctrl", Qt.KeyboardModifier.ControlModifier), ("alt", Qt.KeyboardModifier.AltModifier),
+                               ("shift", Qt.KeyboardModifier.ShiftModifier)) if m & q]
+        self.warten(False)
+        if vk != 0x1B:
+            self.gefangen.emit(vk, mods)
+
+    def focusOutEvent(self, e) -> None:
+        self.warten(False)
+        super().focusOutEvent(e)

@@ -5,7 +5,7 @@ from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QFontMetricsF, QLinearGradient, QPainter, QPen
 from PySide6.QtWidgets import QFrame, QMenu, QScrollArea, QToolTip, QWidget
 
-from .karten import zeile_malen
+from .karten import kappe_malen, zeile_malen
 from .sprache import ue
 from .ui import A, F, schrift
 
@@ -34,7 +34,7 @@ class GruppenWahl(QWidget):
         self.zeile, self.gr, self.gruppen, self.wahl, self._hover = zeile, gr, [], "", -1
 
     def setzen(self, gruppen: list, wahl: str) -> None:
-        """gruppen = [(kennung, name)], wahl "" = keine (Suche)"""
+        """gruppen = [(kennung, name)] oder [(kennung, name, taste)] (Tastenkappe davor), wahl "" = keine (Suche)"""
         if (gruppen, wahl) != (self.gruppen, self.wahl):
             self.gruppen, self.wahl = list(gruppen), wahl
             self.update()
@@ -46,12 +46,13 @@ class GruppenWahl(QWidget):
     def paintEvent(self, e) -> None:
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        for i, (k, name) in enumerate(self.gruppen):
+        for i, (k, name, *taste) in enumerate(self.gruppen):
             r, an = self.feld(i), k == self.wahl
             if an:
+                p.setPen(QPen(QColor(*A.RGB, 120), 1))
+                p.setBrush(QColor(*A.RGB, 40))
+                p.drawRoundedRect(r.toRect().adjusted(0, 0, -1, -1).toRectF().translated(0.5, 0.5), 6, 6)
                 p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(QColor(*A.RGB, 44))
-                p.drawRoundedRect(r, 7, 7)
                 p.setBrush(_verlauf(QRectF(0, 0, 6, 1)))
                 p.drawRoundedRect(QRectF(r.left(), r.top() + r.height() * 0.22, 3, r.height() * 0.56), 1.5, 1.5)
             elif i == self._hover:
@@ -62,6 +63,12 @@ class GruppenWahl(QWidget):
             p.setFont(f)
             p.setPen(QColor("#FFFFFF") if an else QColor("#" + (F.TEXT if i == self._hover else F.GEDIMMT)))
             t = r.adjusted(12, 0, -4, 0)
+            if taste:
+                kw = min(58.0, max(30.0, QFontMetricsF(schrift(self.gr - 1, 700)).horizontalAdvance(taste[0]) + 12))
+                kappe_malen(p, QRectF(int(t.left()), int(r.top()) + 4, int(kw), int(r.height()) - 8), taste[0] or "–", self.gr - 1, bool(taste[0]), 120)
+                p.setFont(f)
+                p.setPen(QColor("#FFFFFF") if an else QColor("#" + F.TEXT))
+                t.setLeft(t.left() + kw + 9)
             p.drawText(t, LINKS, QFontMetricsF(f).elidedText(name, Qt.TextElideMode.ElideRight, t.width()))
         p.end()
 
