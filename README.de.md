@@ -108,7 +108,7 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 
 ### 🛠️ Jede Tastenfolge, jedes Timing
 
-<p align="center"><img src="docs/de-debug.png" width="760" alt="Debug-Seite mit aufgeklappter Tastenfolge"></p>
+<p align="center"><img src="docs/de-debug.png" width="760" alt="Debug-Seite mit den Schritten einer Tastenfolge"></p>
 
 - Je ein Reiter für Hotkeys, Autos, Skripte und das GTA-Fenster, geordnet wie die Seitenleiste.
 - Alle Abläufe des Hubs als Liste: Taste, Anzahl, Halten und Pause je Schritt, in echten Millisekunden.

@@ -105,7 +105,7 @@ text that stays readable on any background.
 
 ### 🛠️ Every key sequence, every timing
 
-<p align="center"><img src="docs/en-debug.png" width="760" alt="Debug page with a key sequence expanded"></p>
+<p align="center"><img src="docs/en-debug.png" width="760" alt="Debug page with the steps of a key sequence"></p>
 
 - One tab each for hotkeys, cars, scripts and the GTA window, in the same order as the sidebar.
 - Every sequence the hub sends, as a list: key, count, hold and pause per step, in real milliseconds.

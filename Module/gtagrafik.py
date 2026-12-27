@@ -110,25 +110,54 @@ def text(name: str) -> str:
 
 # --- Regler statt Zahlen eintippen (1.4.1) ------------------------------------------------------------------------------
 FPS = (0, 30, 40, 45, 50, 60, 72, 75, 90, 100, 120, 144, 160, 165, 180, 200, 240)
-_WAHL = {"Windowed": [("0", "Vollbild", "Fullscreen"), ("1", "Fenster", "Window"), ("2", "Randloses Fenster", "Borderless window"),
+# Namen und Reihenfolge aus GTAs Menü-Datei (pausemenu.xml, Enhanced); welche Zahl dazu in settings.xml steht, hat das Projekt
+# Game-Setting-Aligner-Agent am Spiel gemessen (1.4.11). Nicht nachgemessen: DLAA, DLSS-Zwischenbilder -> bleiben Zahlen
+_NORMAL = [("0", "Normal", "Normal"), ("1", "Hoch", "High"), ("2", "Sehr hoch", "Very high"), ("3", "Ultra", "Ultra")]
+_SCHATTEN = [("0", "Aus", "Off"), ("1", "Normal", "Normal"), ("2", "Hoch", "High"), ("3", "Sehr hoch", "Very high")]
+_RT = [("0", "Aus", "Off"), ("1", "Hoch", "High"), ("2", "Sehr hoch", "Very high"), ("3", "Ultra", "Ultra")]
+_LEISTUNG = [("0", "Leistung", "Performance"), ("1", "Ausgewogen", "Balanced"), ("2", "Qualität", "Quality")]
+_WAHL = {**{n: _NORMAL[:3] for n in ("TextureQuality", "ShaderQuality")},
+         **{n: _NORMAL for n in ("ParticleQuality", "WaterQuality", "GrassQuality", "ReflectionQuality", "LightingQuality", "PostFX",
+                                 "PostFXQuality")},
+         **{n: _SCHATTEN for n in ("ShadowQuality", "Tessellation")},
+         **{n: _RT for n in ("RTShadows_Quality", "RTReflection_Quality", "RTIndirectDiffuse_Quality", "RTAmbientOcclusion_Quality",
+                             "RTShadowQuality", "RTReflectionQuality", "RTAOQuality", "RTGIQuality")},
+         **{n: _NORMAL[:2] for n in ("RTDynamicQuality", "RTStaticQuality", "RTVehicleQuality", "RTTreeQuality", "RTGrassQuality")},
+         "BVHQuality": [("0", "Hoch", "High"), ("1", "Sehr hoch", "Very high")],
+         "Shadow_SoftShadows": [("0", "Scharf", "Sharp"), ("1", "Weich", "Soft"), ("2", "Weicher", "Softer"), ("3", "Am weichsten", "Softest")],
+         "DoF": [("0", "Aus", "Off"), ("1", "Normal", "Normal"), ("2", "Hoch", "High")],
+         "SSAOType": [("0", "Aus", "Off"), ("1", "HBAO", "HBAO"), ("2", "SSDO", "SSDO")],
+         "AAType": [("0", "Aus", "Off"), ("1", "FXAA", "FXAA"), ("2", "TAA", "TAA")],
+         "ResScalingType": [("0", "Aus", "Off"), ("1", "Feste Skalierung", "Sampling"), ("2", "FSR 1", "FSR 1"), ("3", "FSR 3", "FSR 3"),
+                            ("4", "DLSS", "DLSS")],
+         "SamplingMode": [(str(i), f"{n} (× {z})", f"{n} (× {z})") for i, (n, z) in enumerate((
+             ("1/2", "0.5"), ("2/3", "0.67"), ("3/4", "0.75"), ("5/6", "0.83"), ("5/4", "1.25"), ("3/2", "1.5"), ("7/4", "1.75"),
+             ("2/1", "2"), ("5/2", "2.5")))],
+         "fsrQuality": [("1", "Ultra-Qualität", "Ultra quality"), ("2", "Qualität", "Quality"), ("3", "Ausgewogen", "Balanced"),
+                        ("4", "Leistung", "Performance")],
+         "fsr3Quality": _LEISTUNG + [("3", "Volle Auflösung", "Native AA")], "dlssQuality": _LEISTUNG,
+         "FrameGenType": [("0", "Aus", "Off"), ("1", "DLSS", "DLSS"), ("2", "FSR 3", "FSR 3")],
+         "fsr3FrameGenMode": [("0", "Aus", "Off"), ("1", "An", "On")],
+         "ReflexMode": [("0", "Aus", "Off"), ("1", "An", "On"), ("2", "An + Boost", "On + boost")],
+         "PresetLevel": [("0", "Eigene", "Custom"), ("1", "Niedrigste", "Lowest"), ("2", "Hoch", "High"), ("3", "Hoch + Raytracing", "High + ray tracing"),
+                         ("4", "Sehr hoch", "Very high"), ("5", "Sehr hoch + Raytracing", "Very high + ray tracing"),
+                         ("6", "Maximum + Raytracing", "Maximum + ray tracing")],
+         "Windowed": [("0", "Vollbild", "Fullscreen"), ("1", "Fenster", "Window"), ("2", "Randloses Fenster", "Borderless window"),
                       ("3", "Randlos Vollbild", "Borderless fullscreen")],
-         "AspectRatio": [("0", "Automatisch", "Automatic")] + [(str(n), str(n), str(n)) for n in range(1, 9)],
+         "AspectRatio": [("0", "Automatisch", "Automatic")] + [(str(i), n, n) for i, n in enumerate(("3:2", "4:3", "5:3", "5:4", "16:9", "16:10", "17:9", "21:9"), 1)],
          "AdapterIndex": [("0", "Erste", "First"), ("1", "Zweite", "Second"), ("2", "Dritte", "Third")],
-         "VSync": [("0", "Aus", "Off"), ("1", "An", "On")],
+         "VSync": [("0", "Aus", "Off"), ("1", "An", "On"), ("2", "Halb", "Half")],
          "FrameLimit": [(str(n), str(n) if n else "Ohne Limit", str(n) if n else "No limit") for n in FPS],
          "AnisotropicFiltering": [("0", "Aus", "Off")] + [(str(n), f"{n}x", f"{n}x") for n in (2, 4, 8, 16)],
          "VehicleDamageTextureSize": [(str(n), str(n), str(n)) for n in (128, 256, 512, 1024)],
          "PedOverlayTextureSize": [(str(n), str(n), str(n)) for n in (128, 256, 512, 1024, 2048)],
          "PedOverlayCloseUpTextureSize": [(str(n), str(n), str(n)) for n in (256, 512, 1024, 2048, 4096)]}
 # name -> (kleinster, größter Wert, Schritt); Stufen, deren Namen GTAs Datei nicht verrät, bleiben Zahlen
-_BEREICH = {"TextureQuality": (0, 2, 1), "ShaderQuality": (0, 2, 1), "SSAOType": (0, 2, 1), "PostFX": (0, 3, 1), "DoF": (0, 1, 1),
-            "TAA_Quality": (0, 3, 1), "dlssQuality": (0, 4, 1), "fsrQuality": (0, 4, 1), "fsr3Quality": (0, 4, 1),
-            "ReflexMode": (0, 2, 1), "VehicleDamageCacheSize": (10, 200, 10), "HDTextureSwapsPerFrame": (10, 200, 10),
+_BEREICH = {"TAA_Quality": (0, 3, 1), "VehicleDamageCacheSize": (10, 200, 10), "HDTextureSwapsPerFrame": (10, 200, 10),
             "maxFileStoreSize": (1024, 131072, 1024), "maxSizeOfStreamingReplay": (128, 4096, 128), "numReplayBlocks": (5, 60, 1),
             "numBytesPerReplayBlock": (1000000, 20000000, 1000000), "VehicleHeadlightDistanceMultiplier": (0, 1, 0.01)}
 _ENDE = [("Radius", (0, 512, 1)), ("AngularThreshold", (0, 5, 0.05)), ("BvhDensity", (0, 3, 0.05))]
-_NUMMER = ("AAType", "ResScalingType", "FrameGenType", "SamplingMode", "AspectRatio", "dlssQuality", "fsrQuality", "fsr3Quality",
-           "dlssFrameGenMode", "fsr3FrameGenMode", "ReflexMode", "AdapterIndex", "OutputIndex")
+_NUMMER = ("dlssFrameGenMode", "AdapterIndex", "OutputIndex")
 # ändert, wo oder ob GTA ein Bild zeigt: nie ohne Rückfrage
 SENSIBEL = {"ScreenWidth", "ScreenHeight", "RefreshRate", "Windowed", "AdapterIndex", "OutputIndex", "AspectRatio", "ResScalingType",
             "FrameGenType", "AAType", "Raytracing_Enabled"}

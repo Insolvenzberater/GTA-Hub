@@ -436,7 +436,12 @@ class OptionenListe(QScrollArea):
         if self.inhalt.zieht:
             return
         self.zeilen = zeilen
-        self.inhalt.legen(self.width() - 8)
+        voll, eng = self.hoch, max(26, round(self.hoch * 0.78))
+        for self.hoch in (*range(voll, eng - 1, -1), voll):     # fehlt nur wenig: Zeilen etwas zusammenschieben statt rollen (1.4.11)
+            self.inhalt.legen(self.width() - 8)
+            if self.inhalt.height() <= self.height():
+                break
+        self.zeile, self.hoch = self.hoch, voll
         self.inhalt.update()
         if oben:
             self.verticalScrollBar().setValue(0)

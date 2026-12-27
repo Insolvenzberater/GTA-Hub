@@ -16,14 +16,16 @@ import time
 from PySide6.QtCore import QEasingCurve, QEvent, QObject, QPoint, QPointF, QRectF, QSize, Qt, QTimer, QVariantAnimation, Signal
 from PySide6.QtGui import QAction, QBrush, QColor, QConicalGradient, QFontMetricsF, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QRadialGradient
 from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QFrame, QInputDialog, QLabel, QLineEdit, QMenu, QProgressBar, QStyledItemDelegate,
-                               QStyleOptionViewItem, QSystemTrayIcon, QTextBrowser, QWidget)
+                               QSystemTrayIcon, QTextBrowser, QWidget)
 
 from Module import (antisave, arenagrind, arenawar, autos, bot, cashflow, crew, erweiterungen, fahrzeuge, gtaeinstellungen, gtafenster, gtastart, gtatasten, gtaton, kanal, karte,
                     konten, makros, nacht, webkanal)
 from . import changelog, gta, ini, klang, pfade, sicherung, signale, sprache, steamfest, timings, update, winapi, zeit
 from .version import VERSION
 from .chatoverlay import CommendMeldung, InfoMeldung, KartenGriff, KartenHalter, ChatEingabe, ChatOverlay, KartenLeiste, Minimap, schluessel as chat_schluessel
+from .gtaoptionen import GruppenWahl
 from .gtaseite import GtaSeite
+from .schrittliste import SchrittListe
 from .protokoll import protokoll
 from .sprache import ue
 from .karten import (KONTO, CloudKachel, Griff, HubBanner, Karte, Kachel, Knopf, glyphe, symbol_schrift, KontoKarte, MenueKachel, ModulWahl, Navigation, Plakette, ProfilKarte, ReiterFeld, Schalter, SuchFeld, Taste,
@@ -166,7 +168,6 @@ DB_FELD_STIL = (f"QLineEdit {{ background: #1E2128; color: #{F.WEISS}; border: 1
 DB_FELD_STIL = nacht_stil(DB_FELD_STIL)
 
 
-DB_HAKEN_BG = "1F5A32"            # angekreuzte Zeilen (Seite Debug)
 DB_OHNE_SUMME = {"fenster.verwerfen", "cashflow.fokus_minimiert", "fenster.sys_takt", "fenster.sys_limit",
                  "cashflow.sys_lesen", "cashflow.sys_leer", "cashflow.sys_belegt", "cashflow.sys_navi",
                  "cashflow.sys_fertig", "cashflow.sys_pruef", "cashflow.sys_nochmal",
@@ -255,264 +256,6 @@ class SchrittBalken(QWidget):
                 p.fillRect(x - 1, 0, 2, h, QColor(0, 0, 0, 200))
                 letzte = x
         p.end()
-
-
-DB_BAUM = Qt.ItemDataRole.UserRole + 1     # Führungslinie: "start" (offene Folge) / "mitte" / "ende" (Kinder)
-DB_BAUM_FARBE = Qt.ItemDataRole.UserRole + 4
-DB_EINRUECKEN = Qt.ItemDataRole.UserRole + 3  # Systemzeile unter einer Folge: Text hinter die Führungslinie
-DB_GRUPPE = Qt.ItemDataRole.UserRole + 5   # blauer Balken: (Titel, Zusatz) – selbst gezeichnet
-DB_ZU = Qt.ItemDataRole.UserRole + 6       # blauer Balken eingeklappt?
-DB_KOPF = Qt.ItemDataRole.UserRole + 7     # Folge-Zeile ("kopf") / Einzelwert ("wert"): Verlauf + Nummern-Plakette
-DB_SUMME = Qt.ItemDataRole.UserRole + 2    # blauer Balken: Gesamtzeit (rechts, unter „Pause“)
-DB_PFEIL_X = (21, 46)                      # Klickbereich des ▾/▸ einer Folge (hinter dem Kästchen)
-
-
-class DebugListe(Liste):
-    """Liste der Seite Debug: Unterordnung als durchgehende, abgerundete Führungslinie unter dem ▾ der
-    Folge – gezeichnet über die ganze Zeilenhöhe, damit nichts abgeschnitten aussieht."""
-
-    def drawRow(self, maler, option, index) -> None:
-        """Unterordnung als glatte Schiene links unter dem ▾: gerade, ohne Kappen und Abzweige, läuft am
-        letzten Kind sanft aus."""
-        from PySide6.QtCore import QRectF
-        from PySide6.QtGui import QColor, QLinearGradient
-        super().drawRow(maler, option, index)
-        if index.siblingAtColumn(0).data(DB_KOPF):
-            self.kopf_titel(maler, option, index.siblingAtColumn(0))
-        baum = index.siblingAtColumn(0).data(DB_BAUM)
-        if baum not in ("mitte", "ende"):
-            return
-        r = option.rect
-        x = self.header().sectionViewportPosition(0) + 26.0
-        farbe = QColor(index.siblingAtColumn(0).data(DB_BAUM_FARBE) or "#6B7280")
-        maler.save()
-        if baum == "ende":                                 # auslaufen statt abgeschnitten
-            v = QLinearGradient(0, r.top(), 0, r.bottom() + 1)
-            v.setColorAt(0.0, farbe)
-            leer = QColor(farbe)
-            leer.setAlpha(0)
-            v.setColorAt(1.0, leer)
-            maler.fillRect(QRectF(x, r.top(), 2.0, r.height() + 1), v)
-        else:
-            maler.fillRect(QRectF(x, r.top(), 2.0, r.height() + 1), farbe)
-        maler.restore()
-
-
-    def kopf_titel(self, maler, option, index) -> None:
-        """Folge-Zeile: ▾/▸, Nummer als blaue Plakette, Titel fett – bis vor die Spalte „Taste“."""
-        import re
-        from PySide6.QtCore import QRectF
-        from PySide6.QtGui import QColor, QFont, QPainter
-        r = option.rect
-        x0 = self.header().sectionViewportPosition(0)
-        ende = self.header().sectionViewportPosition(2) - 8
-        text = index.data(Qt.ItemDataRole.DisplayRole) or ""
-        maler.save()
-        maler.setRenderHint(QPainter.RenderHint.Antialiasing)
-        fett = QFont(self.font())
-        fett.setBold(True)
-        maler.setFont(fett)
-        maler.setPen(QColor("#FFFFFF"))
-        pfeil = text[:1] if text[:1] in ("▾", "▸") else ""
-        if pfeil:
-            maler.drawText(QRectF(x0 + 21, r.top(), 13, r.height()), int(Qt.AlignmentFlag.AlignCenter), pfeil)
-            text = text[1:].lstrip()
-        x = x0 + 40
-        m = re.match(r"^(\d+)\.\s+(.*)$", text)
-        if m:
-            nr, text = m.group(1), m.group(2)
-            fm_ = maler.fontMetrics()
-            h = min(r.height() - 6, fm_.height() + 2)
-            w = max(h, fm_.horizontalAdvance(nr) + 12)
-            pl = QRectF(x, r.center().y() - h / 2 + 0.5, w, h)
-            maler.setPen(Qt.PenStyle.NoPen)
-            maler.setBrush(QColor("#17694A" if AKZENT_WAHL == "nacht" else "#2563EB"))
-            maler.drawRoundedRect(pl, h / 2, h / 2)
-            maler.setPen(QColor("#FFFFFF"))
-            maler.drawText(pl, int(Qt.AlignmentFlag.AlignCenter), nr)
-            x += w + 9
-        vg = index.data(Qt.ItemDataRole.ForegroundRole)
-        maler.setPen(vg.color() if vg is not None else QColor("#" + F.TEXT))
-        breite = int(ende - x)
-        maler.drawText(QRectF(x, r.top(), breite, r.height()), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
-                       maler.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, breite))
-        maler.restore()
-
-
-class AuswahlRahmen(QStyledItemDelegate):
-    """Liste der Seite Debug: Die gewählte Zeile behält ihre Farben (grün = angekreuzt, orange = warten)
-    und bekommt nur einen blauen Rahmen oben und unten. Dazu dezente Baumlinien von der Folge zu ihren
-    Schritten und die Gesamtzeit im blauen Balken."""
-
-    def boss(self, maler, option, index, gruppe) -> None:
-        """Blauer Balken einer Untergruppe: kräftiger Verlauf, helle Kante links, Titel groß in Versalien,
-        Zusatz leiser daneben, Gesamtzeit als Plakette rechts."""
-        from PySide6.QtCore import QRectF
-        from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter
-        titel, zusatz = gruppe
-        r = QRectF(option.rect).adjusted(0, 2, -1, -2)
-        maler.save()
-        maler.setRenderHint(QPainter.RenderHint.Antialiasing)
-        verlauf = QLinearGradient(r.topLeft(), r.topRight())
-        verlauf.setColorAt(0.0, QColor("#17694A" if AKZENT_WAHL == "nacht" else "#2563EB"))
-        nacht = AKZENT_WAHL == "nacht"
-        verlauf.setColorAt(0.45, QColor("#0E3A2A" if nacht else "#1E3A8A"))
-        verlauf.setColorAt(1.0, QColor(8, 30, 22, 110) if nacht else QColor(23, 37, 84, 110))
-        maler.setPen(Qt.PenStyle.NoPen)
-        maler.setBrush(verlauf)
-        maler.drawRoundedRect(r, 6, 6)
-        maler.setBrush(QColor("#A8EEE2" if nacht else "#BFDBFE"))   # Kante links
-        maler.drawRoundedRect(QRectF(r.left(), r.top(), 4, r.height()), 2, 2)
-        basis = QFont(maler.font())
-        gross = QFont(basis)
-        gross.setBold(True)
-        if basis.pointSizeF() > 0:
-            gross.setPointSizeF(basis.pointSizeF() * 1.22)
-        gross.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 0.8)
-        mitte = int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-        maler.setPen(QColor("#FFFFFF"))
-        maler.setFont(gross)
-        x = r.left() + 14
-        maler.drawText(QRectF(x, r.top(), 16, r.height()), mitte, "▸" if index.data(DB_ZU) else "▾")
-        x += 20
-        t = titel.upper()
-        maler.drawText(QRectF(x, r.top(), r.width(), r.height()), mitte, t)
-        x += maler.fontMetrics().horizontalAdvance(t) + 16
-        kopf = self.parent().header()
-        px = kopf.sectionViewportPosition(5)
-        klein = QFont(basis)
-        maler.setFont(klein)
-        maler.setPen(QColor(191, 219, 254, 190))
-        if zusatz and px - x > 40:
-            maler.drawText(QRectF(x, r.top(), px - x - 12, r.height()), mitte,
-                           maler.fontMetrics().elidedText(zusatz, Qt.TextElideMode.ElideRight, int(px - x - 12)))
-        summe = index.data(DB_SUMME)
-        if summe:                                                 # Plakette mit der Gesamtzeit
-            fett = QFont(basis)
-            fett.setBold(True)
-            maler.setFont(fett)
-            w = maler.fontMetrics().horizontalAdvance(summe) + 22
-            h = min(r.height() - 8, maler.fontMetrics().height() + 8)
-            pl = QRectF(px, r.center().y() - h / 2, w, h)
-            maler.setPen(Qt.PenStyle.NoPen)
-            maler.setBrush(QColor(255, 255, 255, 34))
-            maler.drawRoundedRect(pl, h / 2, h / 2)
-            maler.setPen(QColor("#FFFFFF"))
-            maler.drawText(pl, int(Qt.AlignmentFlag.AlignCenter), summe)
-        maler.restore()
-
-    def kopf(self, maler, option, index, art: str) -> None:
-        """Folge-Zeile (1., 2., …) bzw. Einzelwert: Verlauf über die ganze Zeile (aus ihrer Grundfarbe, also
-        grün, wenn angekreuzt), farbige Kante links, Nummer als blaue Plakette, Gesamtzeit als Plakette."""
-        import re
-        from PySide6.QtCore import QRectF
-        from PySide6.QtGui import QBrush, QColor, QFont, QLinearGradient, QPainter
-        from PySide6.QtWidgets import QStyle
-        liste = self.parent()
-        stil = liste.style()
-        r = option.rect
-        grund = index.siblingAtColumn(0).data(Qt.ItemDataRole.BackgroundRole)
-        basis = grund.color() if grund is not None else QColor("#" + F.AKTIV)
-        angekreuzt = basis.name().lower() == "#" + DB_HAKEN_BG.lower()
-        verlauf = QLinearGradient(0, 0, max(1, liste.viewport().width()), 0)
-        verlauf.setColorAt(0.0, basis.lighter(165 if angekreuzt else 175))
-        verlauf.setColorAt(0.5, basis)
-        rechts = QColor(basis)
-        rechts.setAlpha(110)
-        verlauf.setColorAt(1.0, rechts)
-        maler.fillRect(r, verlauf)
-        opt = QStyleOptionViewItem(option)
-        self.initStyleOption(opt, index)
-        opt.backgroundBrush = QBrush()
-        opt.state &= ~QStyle.StateFlag.State_Selected
-        opt.state &= ~QStyle.StateFlag.State_HasFocus
-        mitte = int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-        maler.save()
-        maler.setRenderHint(QPainter.RenderHint.Antialiasing)
-        if index.column() == 0:
-            kante = F.GRUEN if angekreuzt else (F.ORANGE if art == "wert" else F.BLAU)
-            maler.fillRect(QRectF(r.left(), r.top() + 1, 3, r.height() - 2), QColor("#" + kante))
-            opt.text = ""
-            stil.drawControl(QStyle.ControlElement.CE_ItemViewItem, opt, maler, liste)   # nur das Kästchen
-        elif index.column() == 1:
-            pass                                              # frei: dort läuft der Titel weiter
-        elif index.column() == 5 and art == "kopf" and opt.text:   # Gesamtzeit der Folge als Plakette
-            fett = QFont(opt.font)
-            fett.setBold(True)
-            maler.setFont(fett)
-            fm_ = maler.fontMetrics()
-            h = min(r.height() - 6, fm_.height() + 4)
-            w = fm_.horizontalAdvance(opt.text) + 18
-            pl = QRectF(r.left() + 2, r.center().y() - h / 2, w, h)
-            maler.setPen(Qt.PenStyle.NoPen)
-            maler.setBrush(QColor(255, 255, 255, 30))
-            maler.drawRoundedRect(pl, h / 2, h / 2)
-            maler.setPen(QColor("#FFFFFF"))
-            maler.drawText(pl, int(Qt.AlignmentFlag.AlignCenter), opt.text)
-        else:
-            stil.drawControl(QStyle.ControlElement.CE_ItemViewItem, opt, maler, liste)
-        maler.restore()
-
-    def paint(self, maler, option, index) -> None:
-        from PySide6.QtGui import QColor, QPen
-        from PySide6.QtWidgets import QStyle
-        gruppe = index.data(DB_GRUPPE)
-        if gruppe:
-            if index.column() == 0:
-                self.boss(maler, option, index, gruppe)
-            return
-        gewaehlt = bool(option.state & QStyle.StateFlag.State_Selected)
-        art = index.siblingAtColumn(0).data(DB_KOPF)
-        if art:
-            self.kopf(maler, option, index, art)
-            if gewaehlt:
-                self.rahmen(maler, option)
-            return
-        opt = QStyleOptionViewItem(option)
-        opt.state &= ~QStyle.StateFlag.State_Selected
-        opt.state &= ~QStyle.StateFlag.State_HasFocus
-        if index.column() == 0 and index.data(DB_EINRUECKEN):     # Systemzeile unter einer Folge
-            grund = index.data(Qt.ItemDataRole.BackgroundRole)
-            if grund is not None:
-                maler.fillRect(option.rect, grund)
-            opt.rect = option.rect.adjusted(44, 0, 0, 0)
-        super().paint(maler, opt, index)
-        if gewaehlt:
-            self.rahmen(maler, option)
-
-    @staticmethod
-    def rahmen(maler, option) -> None:
-        """Gewählte Zeile: nur blaue Linie oben und unten – die Farben der Zeile bleiben sichtbar."""
-        from PySide6.QtGui import QColor, QPen
-        maler.save()
-        maler.setPen(QPen(QColor("#" + F.BLAU), 2))
-        r = option.rect
-        maler.drawLine(r.left(), r.top() + 1, r.right(), r.top() + 1)
-        maler.drawLine(r.left(), r.bottom(), r.right(), r.bottom())
-        maler.restore()
-
-
-class KlappFilter(QObject):
-    """Klicks in der Debug-Liste: blauer Balken = ganze Gruppe auf/zu, ▾/▸ einer Folge (oder Doppelklick)
-    = ihre Schritte auf/zu."""
-
-    def __init__(self, liste, rueckruf):
-        super().__init__(liste)
-        self.liste, self.rueckruf = liste, rueckruf
-
-    def eventFilter(self, obj, e) -> bool:
-        from PySide6.QtCore import QEvent
-        t = e.type()
-        if t not in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonDblClick):
-            return False
-        if e.button() != Qt.MouseButton.LeftButton:
-            return False
-        pos = e.position().toPoint()
-        it = self.liste.itemAt(pos)
-        if not it:
-            return False
-        dx = pos.x() - self.liste.visualItemRect(it).left()
-        return bool(self.rueckruf(self.liste.indexOfTopLevelItem(it), dx, t == QEvent.Type.MouseButtonDblClick))
 
 
 def tname(n: str) -> str:
@@ -3695,7 +3438,6 @@ class HubFenster(QWidget):
             self.db_bereich = bereich
             ini.schreiben(pfade.daten("hub.ini"), "Debug", "Reiter", bereich)
             self.db_fuellen()
-            self.db_liste.verticalScrollBar().setValue(0)
         self.aktualisieren()
 
     def _seite_debug(self) -> None:
@@ -3720,93 +3462,78 @@ class HubFenster(QWidget):
         self.db_system_k.move(int(rx - s.OX - self.db_system_k.width()), ty)
         self.db_system_k.setToolTip(ue("Feste Systemzeiten (türkis) in der Liste zeigen oder verstecken"))
         self.db_system_k.umgeschaltet.connect(lambda _an: self.db_system_klick())
-        self.db_alle_k = Klein(s, 0, ty, ch, ue("Alles aufklappen"), gr=gr)
-        self.db_alle_k.setToolTip(ue("Alle Gruppen und Folgen zu- bzw. aufklappen"))
-        self.db_alle_k.geklickt.connect(self.db_alle_klick)
         self.db_info = s.text(ix, ty - 4, 10, ch + 8, "", groesse=je(8, 9), fg=F.GEDIMMT, mitte=True, umbruch=True)
         ly = ty + ch + je(8, 12)
-        uy = ende - P - 38                         # untere Zeile
-        ey = uy - 52                               # Bearbeiten-Zeile darüber
-        iw = rx - ix
-        self.db_liste = DebugListe(s, ix - s.OX, ly, iw, ey - 12 - ly,
-                              [ue("Folge"), "#", ue("Taste"), ue("Anzahl"), ue("Halten (ms)"), ue("Pause (ms)")],
-                              je([206, 34, 86, 60, 86, 70], [404, 50, 150, 110, 130, 120]))
-        self.db_liste.itemSelectionChanged.connect(self.db_auswahl)
+        # Links die Bereiche, rechts ihre Schritte offen untereinander (1.4.11, wie bei den Einstellungen)
+        kw, luft, bh = je(140, 210), je(8, 16), je(26, 30)
+        self.db_uy = ende - P - bh                 # unterste Zeile: Schritt bearbeiten, senden
+        self.db_ey = self.db_uy - je(36, 40)       # Werte des gewählten Schritts (nur wenn einer gewählt ist)
+        self.db_ly, sh = ly, je(18, 20)            # Statuszeile direkt unter der Liste
+        lx = ix + kw + luft
+        self.db_gruppe = {}                        # Reiter -> gewählter Bereich
+        self.db_wahl_l = GruppenWahl(s, ix - s.OX, ly, kw, self.db_ey - 30 - ly, je(26, 34), je(9, 10.5))
+        self.db_wahl_l.gewaehlt.connect(self.db_gruppe_setzen)
+        self.db_liste = SchrittListe(s, lx - s.OX, ly, rx - lx + je(4, 8), self.db_uy - sh - 14 - ly, je(26, 30), je(80, 112), je(9, 10))
+        self.db_liste.gewaehlt.connect(self.db_auswahl)
+        self.db_liste.gehakt.connect(self.db_haken_klick)
         self.db_haken = set()                      # angekreuzt: (id, Satz, Schritt-Index | None) – bleibt beim Umschalten
-        self.db_liste.itemChanged.connect(self.db_haken_geaendert)
-        self.db_liste.setUniformRowHeights(False)          # Abstandszeilen zwischen den Folgen sind niedriger
-        # Gewählte Zeile: nur blauer Rahmen oben/unten – Grün (angekreuzt) und die Farben bleiben sichtbar
-        self.db_liste.setItemDelegate(AuswahlRahmen(self.db_liste))
-        self.db_offen = self.db_offen_laden()      # aufgeklappt: ("g", Bereich, Titel) / ("k", id, Satz) – gemerkt;
-        #                                            alles andere ist zu (Wunsch 12.12.: standardmäßig alles zu)
-        self.db_liste.viewport().installEventFilter(KlappFilter(self.db_liste, self.db_klick))
-        self.db_liste.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-        self.db_liste.customContextMenuRequested.connect(self.db_kontext)
-        self.db_feld_ziel = None                  # Zeile, zu der die Werte in den Feldern gehören
-        self.db_msg = ("", "", 0.0)               # Meldung in der Statuszeile: (Text, Art, bis)
-        # Bearbeiten-Zeile: Taste ▾ | −10 −1 [Anzahl] +1 +10 | … Halten … | … Pause … | Wie oft | Senden
-        # Die drei Feld-Gruppen teilen sich den Platz zwischen Taste und „Wie oft“ (Wunsch 12.12.)
-        db_labels = []
-        kw = je(78, 130)
-        db_labels.append(s.label(ix, ey - 2, kw, ue("TASTE")))
-        self.db_taste_box = s.text(ix, ey + 14, kw, 28, "", groesse=je(8, 10), gewicht=700, fg=F.BLAU,
-                                   bg=F.BG2, ausrichtung="mitte", mitte=True, kuerzen=True)
-        self.db_taste_pfeil = s.text(ix + kw - 20, ey + 14, 16, 28, "▾", groesse=9, fg=F.GEDIMMT, mitte=True)
-        for w in (self.db_taste_box, self.db_taste_pfeil):
-            w.geklickt.connect(self.db_tasten_menue)
-        pw, lw = je(112, 230), je(30, 60)       # Senden + wie oft (Wiederholen)
-        lx = rx - pw - 6 - lw
-        luecke, tw = je(12, 28), je(16, 34)
-        x0 = ix + kw + luecke
-        gw = (lx - luecke - x0 - 2 * luecke) // 3             # Breite je Gruppe
-        fw = gw - 4 * (tw + 2)
-        self.db_felder, self.db_taster = [], []
-        for fi, text in enumerate(("Anzahl", "Halten (ms)", "Pause (ms)")):   # −10 −1 [Feld] +1 +10
-            x = x0 + fi * (gw + luecke)
-            db_labels.append(s.label(x, ey - 2, gw, ue(text).upper()))
-            tx = x
-            for d in (-10, -1, None, 1, 10):
+        self.db_feld_ziel = None                   # Zeile, zu der die Werte in den Feldern gehören
+        self.db_msg = ("", "", 0.0)                # Meldung in der Statuszeile: (Text, Art, bis)
+        self.db_fort_w, self.db_sh = je(110, 260), sh
+        self.db_fort = SchrittBalken(s, lx - s.OX, 0, self.db_fort_w, 12)
+        self.db_fort.hide()
+        self.db_status = s.text(lx, 0, rx - lx, sh, "", groesse=je(8.5, 9.5), gewicht=600, fg=F.GEDIMMT, mitte=True, kuerzen=True)
+        # Werte des gewählten Schritts: Taste | Anzahl | Halten | Pause, jeweils −10 −1 [Feld] +1 +10
+        gk, tw, fw = je(8.5, 9.5), je(20, 30), je(38, 56)
+        self.db_taste_k = Klein(s, ix - s.OX, self.db_ey, bh, "–", gr=gk)
+        self.db_taste_k.setToolTip(ue("Andere Taste wählen"))
+        self.db_taste_k.geklickt.connect(self.db_tasten_menue)
+        self.db_felder, self.db_taster, self.db_feld_w, x = [], [], [], ix + je(84, 150)
+        for fi, text in enumerate((ue("Anzahl"), je(ue("Halten"), ue("Halten (ms)")), je(ue("Pause"), ue("Pause (ms)")))):
+            b = int(QFontMetricsF(schrift(gk, 600)).horizontalAdvance(text)) + 8
+            teile = [s.text(x, self.db_ey, b, bh, text, groesse=gk, gewicht=600, fg=F.GEDIMMT, mitte=True)]
+            tx = x + b
+            for d in je((-1, None, 1), (-10, -1, None, 1, 10)):
                 if d is None:
-                    f = Feld(s, tx - s.OX, ey + 14, fw, 28, groesse=je(8, 10), nur_zahlen=True)
+                    f = Feld(s, tx - s.OX, self.db_ey, fw, bh, groesse=gk, nur_zahlen=True)
                     f.setAlignment(Qt.AlignmentFlag.AlignCenter)
-                    f.setStyleSheet(DB_FELD_STIL)
-                    f.setPlaceholderText("–")
+                    f.setTextMargins(0, 0, 0, 0)
+                    f.setStyleSheet(DB_FELD_STIL.replace("padding: 0 4px", "padding: 0"))
                     f.returnPressed.connect(self.db_uebernehmen)
                     f.editingFinished.connect(lambda: self.db_uebernehmen(leise=True))
                     self.db_felder.append(f)
-                    tx += fw + 2
+                    teile.append(f)
+                    tx += fw + 3
                     continue
-                k = s.knopf(tx, ey + 14, tw, f"{d:+d}".replace("-", "−"), F.BTN_NORM, F.TEXT, 28, groesse=je(6, 8))
+                k = s.knopf(tx, self.db_ey, tw, f"{d:+d}".replace("-", "−"), F.ROT_BG if d < 0 else F.GRUEN_BG,
+                            F.ROT if d < 0 else F.GRUEN, bh, groesse=je(8, 8.5))
                 k.geklickt.connect(lambda i=fi, dd=d: self.db_tippen(i, dd))
                 self.db_taster.append((fi, d, k))
-                tx += tw + 2
-        self.db_play = s.knopf(rx - pw, ey + 14, pw, ue("▶ Angekreuzte senden"), F.BTN_START, F.WEISS, 28,
-                               groesse=je(8, 10))
+                teile.append(k)
+                tx += tw + 3
+            self.db_feld_w.append(teile)
+            x = tx + je(8, 22)
+        # Unterste Zeile: links den Schritt bearbeiten, rechts Angekreuztes senden
+        self.db_struktur_k = {}
+        for op, text in (("neu", ue("＋ Schritt")), ("weg", ue("Löschen")), ("hoch", "▲"), ("runter", "▼"),
+                         ("standard", je("Standard", ue("Auf Standard")))):
+            k = Klein(s, 0, self.db_uy, bh, text, gr=gk)
+            k.geklickt.connect(lambda o=op: self.db_struktur(o))
+            self.db_struktur_k[op] = k
+        self.db_struktur_k["neu"].setToolTip(ue("Fügt darunter einen Schritt ein"))
+        self.db_struktur_k["standard"].setToolTip(ue("Diese Folge wieder so, wie der Hub sie mitbringt"))
+        self.db_ix, self.db_rx = ix, rx
+        self.db_play = Klein(s, 0, self.db_uy, bh, ue("Senden ({1})", 0), gr=gk)
         self.db_play.geklickt.connect(self.db_play_klick)
-        db_labels.append(s.label(lx, ey - 2, lw + pw, ue("WIE OFT")))
-        self.db_loop = Feld(s, lx - s.OX, ey + 14, lw, 28, groesse=je(8, 10), nur_zahlen=True)
+        self.db_loop = Feld(s, 0, self.db_uy, je(34, 44), bh, groesse=gk, nur_zahlen=True)
         self.db_loop.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.db_loop.setStyleSheet(DB_FELD_STIL)
         self.db_loop.setText("1")
         self.db_loop.setToolTip(ue("So oft hintereinander senden (1–100)"))
         self.db_loop.returnPressed.connect(self.db_play_klick)
         self.db_loop.textChanged.connect(lambda _t: self.aktualisieren())
-        # Untere Zeile: Schritte bearbeiten + Fortschritt + farbige Statuszeile
-        bx, bh = ix, 38
-        self.db_struktur_k = {}
-        for op, text, bw in (("neu", "＋ Schritt", je(92, 150)), ("weg", "Löschen", je(76, 120)),
-                             ("hoch", "▲", je(36, 56)), ("runter", "▼", je(36, 56))):
-            k = s.knopf(bx, uy, bw, ue(text), F.BTN_NORM, F.TEXT, bh, groesse=je(9, 10))
-            k.geklickt.connect(lambda o=op: self.db_struktur(o))
-            self.db_struktur_k[op] = k
-            bx += bw + 8
-        sx = bx + 4
-        self.db_fort_w = je(110, 260)
-        self.db_fort = SchrittBalken(s, sx + 14 - s.OX, uy + bh // 2 - 6, self.db_fort_w, 12)
-        self.db_fort.hide()
-        self.db_status_x = (sx, rx - sx)
-        self.db_status = s.text(sx, uy, rx - sx, bh, "", groesse=je(9, 10), gewicht=600,
-                                fg=F.GEDIMMT, mitte=True, kuerzen=True)
+        self.db_loop_t = s.text(0, self.db_uy, int(QFontMetricsF(schrift(gk, 600)).horizontalAdvance(ue("Wie oft"))) + 8, bh, ue("Wie oft"),
+                                groesse=gk, gewicht=600, fg=F.GEDIMMT, mitte=True)
         self.db_test_uhr = QTimer(self)                      # Fortschritt flüssig, auch in langen Pausen
         self.db_test_uhr.setInterval(30)
         self.db_test_uhr.timeout.connect(self.aktualisieren)
@@ -3885,262 +3612,56 @@ class HubFenster(QWidget):
         self.db_satz = satz
         self.db_fuellen()
 
+    def db_gruppe_setzen(self, titel: str) -> None:
+        self.db_gruppe[self.db_bereich] = titel
+        self.db_fuellen()
+
     def db_fuellen(self, halten: tuple = None) -> None:
-        """Liste neu aufbauen. halten = (id, Index, Satz) -> diese Zeile wieder auswählen.
-        Zeilen: Abschnitt (farbiger Balken), Abstand, Kopf einer Folge, Schritt, Einzelwert."""
-        from PySide6.QtGui import QBrush, QColor
-        zeilen, self.db_zeilen = [], []          # db_zeilen: (Art, id, Index, Satz)
-
-        self.db_eltern = []                      # je Zeile: Zeile der Folge, an der sie hängt (oder None)
-
-        def zeile(art, werte, id_="", idx=None, satz="", eltern=None):
-            zeilen.append(werte)
-            self.db_zeilen.append((art, id_, idx, satz))
-            self.db_eltern.append(eltern)
-
-        def system(id_, satz, eltern):
-            mark = "  ✎" if timings.geaendert(id_, satz) else ""
-            zeile("system", ("⚙  " + self.db_name(id_) + mark, "", ue("System"), "", "", timings.holen(id_, satz)),
-                  id_, None, satz, eltern)
-
-        self.db_summen = {}                       # Zeile des blauen Balkens -> Gesamtzeit in ms
-        self.db_gruppen_text = {}                 # Zeile des blauen Balkens -> (Titel, Zusatz)
-        for gi, (titel, satz, unter, eintraege) in enumerate(self.db_gruppen()):
-            if titel:
-                if gi:
-                    zeile("gabstand", ("",) * 6)
-                zeile("gruppe", (ue(titel), "", "", "", "", ""), titel, None, satz)
-                self.db_gruppen_text[len(zeilen) - 1] = (ue(titel), ue(unter))
-                self.db_summen[len(zeilen) - 1] = sum(
-                    (lambda w: w if isinstance(w, int) else timings.dauer(w))(timings.holen(i, satz))
+        """Bereiche links und die Schritte des gewählten rechts. halten = (id, Index, Satz) -> diese Zeile bleibt gewählt."""
+        gruppen = self.db_gruppen()
+        if self.db_gruppe.get(self.db_bereich) not in [g[0] for g in gruppen]:
+            self.db_gruppe[self.db_bereich] = gruppen[0][0]
+        titel, satz, unter, eintraege = next(g for g in gruppen if g[0] == self.db_gruppe[self.db_bereich])
+        summe = sum((lambda w: w if isinstance(w, int) else timings.dauer(w))(timings.holen(i, satz))
                     for i, _n in eintraege if i not in DB_OHNE_SUMME)
-            # Systemzeiten (türkis, fest) hängen im Baum an der Folge, zu der sie gehören:
-            # „vor“ = erstes Kind des nächsten Eintrags, „nach“ = letztes Kind des vorigen
-            vorher, kopf_zeile, erster = [], None, True
-            for id_, name in eintraege:
-                if timings.ist_system(id_):
-                    if name == "nach" and kopf_zeile is not None:
-                        system(id_, satz, kopf_zeile)
-                    else:
-                        vorher.append(id_)
-                    continue
-                w = timings.holen(id_, satz)
-                mark = "  ✎" if timings.geaendert(id_, satz) else ""
-                if not erster or titel:
-                    zeile("abstand", ("",) * 6)
-                erster = False
-                kopf_zeile = len(zeilen)
-                if isinstance(w, int):
-                    zeile("wert", (ue(name) + mark, "", ue("warten"), "", "", w), id_, None, satz)
-                else:
-                    zeile("kopf", (ue(name) + mark, "", ue("{1} Schritt", len(w)) if len(w) == 1 else ue("{1} Schritte", len(w)), "", "",
-                                   f"≈ {timings.dauer(w) / 1000:.1f} s"), id_, None, satz)
-                for sid in vorher:
-                    system(sid, satz, kopf_zeile)
-                vorher = []
-                if isinstance(w, list):
-                    for i, (taste, n, h, pz) in enumerate(w, 1):
-                        zeile("schritt", ("", i, tname(taste) if taste else ue("warten"), n if taste else "",
-                                          h if taste else "", pz), id_, i - 1, satz, kopf_zeile)
-        self.db_liste.blockSignals(True)            # Kästchen setzen ist keine Änderung durch dich
-        self.db_liste.fuellen(zeilen)
-        fett = self.db_liste.font()
-        fett.setBold(True)
-        farben = {"gruppe": (F.BLAU_BG, F.BLAU_HELL), "kopf": (F.AKTIV, F.TEXT), "wert": (F.AKTIV, F.TEXT)}
-        for i, (art, id_, idx, satz) in enumerate(self.db_zeilen):
-            it = self.db_liste.topLevelItem(i)
-            if art in ("abstand", "gabstand"):
-                it.setFlags(Qt.ItemFlag.NoItemFlags)
-                for c in range(6):
-                    it.setSizeHint(c, QSize(0, 14 if art == "gabstand" else 8))
-            elif art == "system":                  # Systemzeit: türkis, wählbar und änderbar (nur die Zeit)
-                it.setFlags(Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsEnabled)
-                it.setToolTip(0, ue(timings.SYSTEM_INFO.get(id_, "")))
-                for c in range(6):
-                    it.setBackground(c, QBrush(QColor("#" + F.TUERKIS_BG)))
-                    it.setForeground(c, QBrush(QColor("#" + F.TUERKIS)))
-                it.setFont(2, fett)
-                if timings.geaendert(id_, satz):
-                    it.setForeground(0, QBrush(QColor("#" + F.VIOLETT_HELL)))
-                if self.db_eltern[i] is not None:  # hängt an einer Folge: Text hinter die Führungslinie
-                    it.setData(0, DB_EINRUECKEN, True)
-            elif art == "schritt":                 # Schritt: Kästchen neben der Nummer, einzeln testbar
-                it.setFlags(it.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-                warten = not timings.holen(id_, satz)[idx][0]
-                farbe = QBrush(QColor("#" + (F.ORANGE if warten else F.BLAU)))
-                it.setForeground(1, QBrush(QColor("#" + F.LEISE)))
-                it.setForeground(2, farbe)
-                it.setFont(2, fett)
-                if warten:                         # Warten: orange und ganz leicht hinterlegt
-                    for c in range(6):
-                        it.setBackground(c, QBrush(QColor("#" + F.BG2)))
-                    it.setForeground(5, farbe)
-            elif art in farben:
-                bg, fg = farben[art]
-                for c in range(6):
-                    it.setBackground(c, QBrush(QColor("#" + bg)))
-                    it.setForeground(c, QBrush(QColor("#" + fg)))
-                    it.setFont(c, fett)
-                if art == "gruppe":
-                    it.setFlags(Qt.ItemFlag.NoItemFlags)
-                    it.setFirstColumnSpanned(True)
-                    it.setData(0, DB_SUMME, f"≈ {self.db_summen.get(i, 0) / 1000:.1f} s")
-                    it.setData(0, DB_GRUPPE, self.db_gruppen_text.get(i))
-                    for c in range(6):
-                        it.setSizeHint(c, QSize(0, je(30, 38)))
-                else:                              # Folge (= alle Schritte) / Wartezeit: ankreuzen zum Testen
-                    it.setFlags(it.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-                    it.setData(0, DB_KOPF, art)
-                    for c in range(6):
-                        it.setSizeHint(c, QSize(0, je(25, 30)))
-                    it.setForeground(2, QBrush(QColor("#" + (F.ORANGE if art == "wert" else F.LEISE))))
-                    if art == "wert":
-                        it.setForeground(5, QBrush(QColor("#" + F.ORANGE)))
-                    if timings.geaendert(id_, satz):          # von dir geändert: Name violett
-                        it.setForeground(0, QBrush(QColor("#" + F.VIOLETT_HELL)))
-            if art in ("gruppe", "kopf", "wert"):
-                it.setData(0, Qt.ItemDataRole.UserRole, it.text(0))      # Text ohne ▾/▸
-        if halten:                                 # die Zeile, die wieder gewählt wird, nicht eingeklappt lassen
-            vorher = set(self.db_offen)
-            self.db_offen.add(("k", halten[0], halten[2]))
-            for i, (art, id_, idx, satz) in enumerate(self.db_zeilen):
-                if (id_, idx, satz) == halten:
-                    gk = self.db_gruppe_von(i)
-                    if gk:
-                        self.db_offen.add(gk)
-            if self.db_offen != vorher:
-                self.db_offen_speichern()
-        self.db_klappen_anzeigen()
-        for i, (art, id_, idx, satz) in enumerate(self.db_zeilen):
-            if halten and (id_, idx, satz) == halten:
-                self.db_liste.setCurrentItem(self.db_liste.topLevelItem(i))
-        self.db_liste.blockSignals(False)
+        zeilen = [{"art": "titel", "name": ue(titel), "zusatz": ue(unter), "zeit": f"≈ {summe / 1000:.1f} s"}]
+        self.db_zeilen = [("titel", titel, None, satz)]     # je Zeile: (Art, id, Schritt-Index, Satz)
+
+        def zeile(art, id_, idx=None, **z):
+            self.db_zeilen.append((art, id_, idx, satz))
+            zeilen.append({"art": art, "neu": idx is None and timings.geaendert(id_, satz), **z})
+
+        for id_, name in eintraege:
+            w = timings.holen(id_, satz)
+            if timings.ist_system(id_):
+                if self.db_system_an:
+                    zeile("system", id_, name=self.db_name(id_), pause=w, tipp=ue(timings.SYSTEM_INFO.get(id_, "")))
+            elif isinstance(w, int):
+                zeile("wert", id_, name=ue(name), pause=w)
+            else:
+                zeile("kopf", id_, name=ue(name), rechts=(ue("{1} Schritt", 1) if len(w) == 1 else ue("{1} Schritte", len(w)))
+                      + f"  ·  ≈ {timings.dauer(w) / 1000:.1f} s")
+                for i, (taste, n, h, pz) in enumerate(w):
+                    zeile("schritt", id_, i, nr=i + 1, taste=tname(taste) if taste else "", mal=n, halten=h, pause=pz)
+        wahl = next((i for i, z in enumerate(self.db_zeilen) if halten and z[0] != "titel" and z[1:] == tuple(halten)), -1)
+        self.db_liste.setzen(zeilen, wahl, oben=not halten)
         self.db_haken_anzeigen()
         if not halten:
-            self.db_liste.scrollToTop()
-            for f in self.db_felder:
-                f.clear()
             self.db_feld_ziel = None
         self.aktualisieren()
-
-    def db_gruppe_von(self, zeile: int):
-        """Schlüssel des blauen Balkens, unter dem die Zeile steht (oder None)."""
-        for j in range(zeile, -1, -1):
-            art, titel, _i, satz = self.db_zeilen[j]
-            if art == "gruppe":
-                return ("g", self.db_bereich, titel)
-        return None
-
-    def db_klappen_anzeigen(self) -> None:
-        """Eingeklappte Gruppen/Folgen und (Kästchen) Systemzeiten ausblenden, ▾/▸ nur wo es sichtbare
-        Kinder gibt, Führungslinie passend zu dem, was zu sehen ist."""
-        sys_an = self.db_system_an
-        kinder = {}
-        for i, e in enumerate(self.db_eltern):
-            if e is not None and (sys_an or self.db_zeilen[i][0] != "system"):
-                kinder.setdefault(e, []).append(i)
-        self.db_kinder = kinder
-        gruppe_zu = False
-        for i, (art, id_, idx, satz) in enumerate(self.db_zeilen):
-            it = self.db_liste.topLevelItem(i)
-            if art == "gruppe":
-                gruppe_zu = ("g", self.db_bereich, id_) not in self.db_offen
-                it.setText(0, ("▸  " if gruppe_zu else "▾  ") + it.data(0, Qt.ItemDataRole.UserRole))
-                it.setData(0, DB_ZU, gruppe_zu)
-                it.setHidden(False)
-                continue
-            if art == "gabstand":
-                it.setHidden(False)
-                continue
-            zu = ("k", id_, satz) not in self.db_offen
-            if art in ("kopf", "wert"):
-                basis = it.data(0, Qt.ItemDataRole.UserRole)
-                it.setText(0, (("▸  " if zu else "▾  ") + basis) if i in kinder else basis)
-            e = self.db_eltern[i]
-            eltern_zu = e is not None and ("k", self.db_zeilen[e][1], self.db_zeilen[e][3]) not in self.db_offen
-            versteckt = gruppe_zu or eltern_zu or (art == "system" and not sys_an)
-            it.setHidden(versteckt)
-            if versteckt and it.isSelected():
-                self.db_liste.clearSelection()
-            baum = None
-            if not versteckt and e is not None:
-                baum = "ende" if kinder[e][-1] == i else "mitte"
-            elif not versteckt and i in kinder and not zu:
-                baum = "start"
-            it.setData(0, DB_BAUM, baum)
-            it.setData(0, DB_BAUM_FARBE, "#22D3EE" if art == "system" else None)
+        self.db_liste.hinrollen(wahl)
 
     def db_system_klick(self) -> None:
         self.db_system_an = not self.db_system_an
         pfade.daten_anlegen()
         ini.schreiben(pfade.daten("hub.ini"), "Debug", "Systemzeiten", "1" if self.db_system_an else "0")
-        self.db_liste.blockSignals(True)
-        self.db_klappen_anzeigen()
-        self.db_liste.blockSignals(False)
-        self.aktualisieren()
-
-    def db_klick(self, zeile: int, dx: int, doppel: bool) -> bool:
-        """Klick in der Liste -> True, wenn er nur auf-/zugeklappt hat (dann nicht weiterreichen)."""
-        if not 0 <= zeile < len(self.db_zeilen):
-            return False
-        art, id_, _idx, satz = self.db_zeilen[zeile]
-        if art == "gruppe":
-            schluessel = ("g", self.db_bereich, id_)
-        elif art in ("kopf", "wert") and zeile in self.db_kinder and (doppel or DB_PFEIL_X[0] <= dx <= DB_PFEIL_X[1]):
-            schluessel = ("k", id_, satz)
-        else:
-            return False
-        self.db_offen ^= {schluessel}
-        self.db_offen_speichern()
-        self.db_liste.blockSignals(True)
-        self.db_klappen_anzeigen()
-        self.db_liste.blockSignals(False)
-        self.aktualisieren()
-        return True
-
-    @staticmethod
-    def db_offen_laden() -> set:
-        import json
-        try:
-            return {tuple(k) for k in json.loads(ini.lesen(pfade.daten("hub.ini"), "Debug", "Offen", "[]") or "[]")
-                    if isinstance(k, list) and len(k) == 3}
-        except (ValueError, TypeError):
-            return set()
-
-    def db_offen_speichern(self) -> None:
-        import json
-        pfade.daten_anlegen()
-        ini.schreiben(pfade.daten("hub.ini"), "Debug", "Offen", json.dumps(sorted(self.db_offen)))
-
-    def db_alle_zu(self) -> bool:
-        """Sind alle blauen Balken der aktuellen Ansicht zu?"""
-        g = [("g", self.db_bereich, z[1]) for z in getattr(self, "db_zeilen", []) if z[0] == "gruppe"]
-        return bool(g) and all(k not in self.db_offen for k in g)
-
-    def db_alle_klick(self) -> None:
-        """Alles zu (Balken + Folgen, nur die Balken bleiben) bzw. alles wieder auf."""
-        hier = {("g", self.db_bereich, z[1]) for z in self.db_zeilen if z[0] == "gruppe"}
-        hier |= {("k", self.db_zeilen[i][1], self.db_zeilen[i][3]) for i in self.db_kinder}
-        if self.db_alle_zu():
-            self.db_offen |= hier
-        else:
-            self.db_offen -= hier
-            self.db_liste.clearSelection()
-        self.db_offen_speichern()
-        self.db_liste.blockSignals(True)
-        self.db_klappen_anzeigen()
-        self.db_liste.blockSignals(False)
-        self.db_liste.scrollToTop()
-        self.aktualisieren()
+        g = self.db_gewaehlt()
+        self.db_fuellen(halten=g[1:] if g and g[0] != "system" else None)
 
     def db_gewaehlt(self):
         """-> (Art, id, Index, Satz) der gewählten Zeile oder None"""
-        it = self.db_liste.currentItem()
-        if not it or not it.isSelected():
-            return None
-        i = self.db_liste.indexOfTopLevelItem(it)
-        g = self.db_zeilen[i] if 0 <= i < len(self.db_zeilen) else None
-        return g if g and g[0] in ("kopf", "schritt", "wert", "system") else None
+        i = self.db_liste.wahl
+        return self.db_zeilen[i] if 0 < i < len(self.db_zeilen) else None
 
     def db_name(self, id_: str) -> str:
         if timings.ist_system(id_):                    # Systemzeit: ein Wort (Aktivieren, Fokus, Prüftakt …)
@@ -4181,10 +3702,6 @@ class HubFenster(QWidget):
     def db_tippen(self, feld: int, d: int) -> None:
         """Taster −10/−1/+1/+10: Wert im Feld ändern und sofort übernehmen."""
         f = self.db_felder[feld]
-        if not f.isEnabled():
-            self.db_meldung(ue("Erst oben einen Schritt anklicken") if not self.db_gewaehlt()
-                            else ue("Das gibt es bei diesem Schritt nicht"), "warn")
-            return
         try:
             v = int(f.text() or 0)
         except ValueError:
@@ -4198,7 +3715,7 @@ class HubFenster(QWidget):
         g = self.db_feld_ziel
         if not g:
             if not leise:
-                self.db_meldung(ue("Erst oben einen Schritt anklicken"), "warn")
+                self.db_meldung(ue("Erst einen Schritt anklicken"), "warn")
             return
         art, id_, idx, satz = g
         try:
@@ -4235,13 +3752,12 @@ class HubFenster(QWidget):
         """Taste des gewählten Schritts wählen (oder „warten“)."""
         g = self.db_gewaehlt()
         if not g or g[0] != "schritt":
-            self.db_meldung(ue("Erst oben einen Schritt anklicken"), "warn")
+            self.db_meldung(ue("Erst einen Schritt anklicken"), "warn")
             return
         if dropdown_zu_gerade("taste"):
             return
         jetzt = timings.holen(g[1], g[3])[g[2]][0]
         m = QMenu(self)
-        m.setMinimumWidth(self.db_taste_box.width())
         m.addAction(("●   " if not jetzt else "     ") + ue("warten")).triggered.connect(
             lambda: self.db_taste_setzen(""))
         m.addSeparator()
@@ -4250,7 +3766,7 @@ class HubFenster(QWidget):
             for n in namen:
                 u.addAction(("●   " if n == jetzt else "     ") + tname(n)).triggered.connect(
                     lambda _=False, t=n: self.db_taste_setzen(t))
-        dropdown_zeigen("taste", m, self.db_taste_box)
+        dropdown_zeigen("taste", m, self.db_taste_k)
 
     def db_taste_setzen(self, name: str) -> None:
         g = self.db_gewaehlt()
@@ -4271,11 +3787,15 @@ class HubFenster(QWidget):
         self.db_meldung(ue("Schritt {1} ist jetzt: {2}", idx + 1, tname(name) if name else ue("warten")), "ok", 2500)
 
     def db_struktur(self, op: str) -> None:
-        """＋ Schritt (unter dem gewählten / ans Ende der Folge), Löschen, ▲, ▼."""
+        """＋ Schritt (unter dem gewählten / ans Ende der Folge), Löschen, ▲, ▼, zurück auf Standard."""
         g = self.db_gewaehlt()
+        if op == "standard":
+            if g:
+                self.db_folge_zuruecksetzen(g[1], g[3])
+            return
         if not g or g[0] not in ("schritt", "kopf") or (g[0] == "kopf" and op != "neu"):
-            self.db_meldung(ue("Erst oben einen Schritt anklicken") if op != "neu"
-                            else ue("Erst oben eine Folge oder einen Schritt anklicken"), "warn")
+            self.db_meldung(ue("Erst einen Schritt anklicken") if op != "neu"
+                            else ue("Erst eine Folge oder einen Schritt anklicken"), "warn")
             return
         art, id_, idx, satz = g
         f = timings.holen(id_, satz)
@@ -4286,7 +3806,7 @@ class HubFenster(QWidget):
             vorlage = f[idx] if art == "schritt" else (f[-1] if f else ["Enter", 1, 65, 420])
             f.insert(pos, list(vorlage))
             neu_haken = {i + 1 if i >= pos else i for i in alt_haken}
-            sel, text = pos, ue("Schritt {1} eingefügt – Taste unten links wählen", pos + 1)
+            sel, text = pos, ue("Schritt {1} eingefügt, die Taste wählst du unten links", pos + 1)
         elif op == "weg":
             del f[idx]
             neu_haken = {i - 1 if i > idx else i for i in alt_haken if i != idx}
@@ -4309,19 +3829,6 @@ class HubFenster(QWidget):
         self.db_auswahl()
         self.db_meldung(text, "ok", 3000)
 
-    def db_kontext(self, pos) -> None:
-        """Rechtsklick auf eine Folge: auf Standard zurücksetzen."""
-        it = self.db_liste.itemAt(pos)
-        i = self.db_liste.indexOfTopLevelItem(it) if it else -1
-        if not 0 <= i < len(self.db_zeilen) or self.db_zeilen[i][0] not in ("kopf", "schritt", "wert", "system"):
-            return
-        _art, id_, _idx, satz = self.db_zeilen[i]
-        m = QMenu(self)
-        a = m.addAction(ue("„{1}“ auf Standard zurücksetzen", self.db_name(id_)))
-        a.setEnabled(timings.geaendert(id_, satz))
-        a.triggered.connect(lambda: self.db_folge_zuruecksetzen(id_, satz))
-        m.exec(self.db_liste.viewport().mapToGlobal(pos))
-
     def db_folge_zuruecksetzen(self, id_: str, satz: str) -> None:
         timings.zuruecksetzen(id_, satz)
         self.db_haken -= {k for k in self.db_haken if k[0] == id_ and k[1] == satz}
@@ -4335,64 +3842,43 @@ class HubFenster(QWidget):
         return list(range(len(w))) if isinstance(w, list) else []
 
     def db_haken_anzeigen(self) -> None:
-        """Kästchen aus db_haken setzen: Schritt = einzeln (Spalte #), Folge = alle / einige / keine Schritte."""
-        from PySide6.QtGui import QBrush, QColor
-        an, aus, halb = Qt.CheckState.Checked, Qt.CheckState.Unchecked, Qt.CheckState.PartiallyChecked
-        gruen = QBrush(QColor("#" + DB_HAKEN_BG))
-        self.db_liste.blockSignals(True)
+        """Kästchen aus db_haken: Schritt und Wartezeit einzeln, Folge = alle / einige / keine ihrer Schritte.
+        Links steht je Bereich dabei, wie viel dort angekreuzt ist – sonst übersähe man es."""
+        stand = {}
         for i, (art, id_, idx, satz) in enumerate(self.db_zeilen):
-            it = self.db_liste.topLevelItem(i)
-            if art == "schritt":
-                ja = (id_, satz, idx) in self.db_haken
-                it.setCheckState(1, an if ja else aus)
-                warten = not timings.holen(id_, satz)[idx][0]
-                grund = gruen if ja else (QBrush(QColor("#" + F.BG2)) if warten else QBrush())
-            elif art == "wert":
-                ja = (id_, satz, None) in self.db_haken
-                it.setCheckState(0, an if ja else aus)
-                grund = gruen if ja else QBrush(QColor("#" + F.AKTIV))
+            if art in ("schritt", "wert"):
+                stand[i] = 2 if (id_, satz, idx) in self.db_haken else 0
             elif art == "kopf":
                 alle = self.db_schritte_von(id_, satz)
-                n = sum(1 for j in alle if (id_, satz, j) in self.db_haken)
-                it.setCheckState(0, an if alle and n == len(alle) else halb if n else aus)
-                grund = gruen if alle and n == len(alle) else QBrush(QColor("#" + F.AKTIV))
-            else:
-                continue
-            for c in range(6):                        # angekreuzt = grün hinterlegt
-                it.setBackground(c, grund)
-        self.db_liste.blockSignals(False)
+                n = sum((id_, satz, j) in self.db_haken for j in alle)
+                stand[i] = 2 if alle and n == len(alle) else 1 if n else 0
+        self.db_liste.ankreuzen(stand)
+        namen = []
+        for titel, satz, _u, eintraege in self.db_gruppen():
+            ids = {i for i, _n in eintraege}
+            n = sum(k[0] in ids and k[1] == satz for k in self.db_haken)
+            namen.append((titel, ue(titel) + (f"  ({n})" if n else "")))
+        self.db_wahl_l.setzen(namen, self.db_gruppe.get(self.db_bereich, ""))
 
-    def db_haken_geaendert(self, it, spalte) -> None:
-        i = self.db_liste.indexOfTopLevelItem(it)
-        if not 0 <= i < len(self.db_zeilen):
-            return
-        art, id_, idx, satz = self.db_zeilen[i]
-        if art == "schritt" and spalte == 1:
-            schluessel = [(id_, satz, idx)]
-            an = it.checkState(1) == Qt.CheckState.Checked
-        elif art == "kopf" and spalte == 0:             # Folge an/aus = alle ihre Schritte
-            schluessel = [(id_, satz, j) for j in self.db_schritte_von(id_, satz)]
-            an = it.checkState(0) == Qt.CheckState.Checked
-        elif art == "wert" and spalte == 0:
-            schluessel = [(id_, satz, None)]
-            an = it.checkState(0) == Qt.CheckState.Checked
+    def db_haken_klick(self, zeile: int) -> None:
+        art, id_, idx, satz = self.db_zeilen[zeile]
+        k = {(id_, satz, j) for j in self.db_schritte_von(id_, satz)} if art == "kopf" else {(id_, satz, idx)}
+        if k <= self.db_haken:
+            self.db_haken -= k
         else:
-            return
-        for k in schluessel:
-            (self.db_haken.add if an else self.db_haken.discard)(k)
-        QTimer.singleShot(0, self.db_haken_anzeigen)    # Folge-Kästchen (alle/einige) nachziehen
+            self.db_haken |= k
+        self.db_haken_anzeigen()
         self.aktualisieren()
 
     def db_angekreuzt(self) -> list:
-        """Angekreuztes in der Reihenfolge der Liste (nur diese Ansicht): [(id, Satz, [Schritt-Indizes] | None)]
+        """Angekreuztes dieses Reiters in der Reihenfolge der Bereiche: [(id, Satz, [Schritt-Indizes] | None)]
         – None = Wartezeit (ein Wert)."""
         aus = []
-        for art, id_, _i, satz in self.db_zeilen:
-            if art == "wert" and (id_, satz, None) in self.db_haken:
-                aus.append((id_, satz, None))
-            elif art == "kopf":
-                idx = [j for j in self.db_schritte_von(id_, satz) if (id_, satz, j) in self.db_haken]
-                if idx:
+        for _t, satz, _u, eintraege in self.db_gruppen():
+            for id_, _n in eintraege:
+                if (id_, satz, None) in self.db_haken:
+                    aus.append((id_, satz, None))
+                elif idx := [j for j in self.db_schritte_von(id_, satz) if (id_, satz, j) in self.db_haken]:
                     aus.append((id_, satz, idx))
         return aus
 
@@ -4416,8 +3902,6 @@ class HubFenster(QWidget):
             w.setVisible(not fest)
         self.db_satz_k.setzen(self.db_satz)
         self.db_system_k.setzen(self.db_system_an)
-        self.db_alle_k.beschriften(ue("Alles aufklappen") if self.db_alle_zu() else ue("Alles zuklappen"))
-        self.db_alle_k.move(self.db_system_k.x() - 8 - self.db_alle_k.width(), self.db_alle_k.y())
         if fest:
             t = fest
         elif gta.gta_da():                       # zum gewählten Satz sagen, ob er gerade gilt
@@ -4427,48 +3911,47 @@ class HubFenster(QWidget):
         else:                                    # zu: startet der Hub GTA, läuft es mit 60 (selbst: deine FPS)
             t = ue("Startet der Hub GTA, läuft es mit 60 FPS")
         x = self.db_frage.x() if fest else self.db_satz_k.x() + self.db_satz_k.width() + 12
-        self.db_info.setGeometry(x, self.db_info.y(), max(1, self.db_alle_k.x() - 10 - x), self.db_info.height())
+        self.db_info.setGeometry(x, self.db_info.y(), max(1, self.db_system_k.x() - 10 - x), self.db_info.height())
         self.db_info.setzen(t)
         self.db_info.setToolTip(t)
         g = self.db_gewaehlt()
-        kann = bool(g) and g[0] != "kopf"
         schritt = bool(g) and g[0] == "schritt"
         f_akt = timings.holen(g[1], g[3]) if schritt else []
         taste = schritt and bool(f_akt[g[2]][0])
-        if schritt:                                   # Tasten-Feld: Taste des Schritts (blau) / warten (orange)
-            self.db_taste_box.setzen(tname(f_akt[g[2]][0]) if taste else ue("warten"))
-            self.db_taste_box.farbe(F.BLAU if taste else F.ORANGE, F.BG2)
-        elif g and g[0] == "system":                  # Systemzeit: nur die Zeit ist änderbar
-            self.db_taste_box.setzen(ue("System"))
-            self.db_taste_box.farbe(F.TUERKIS, F.BG2)
-        else:
-            self.db_taste_box.setzen("–")
-            self.db_taste_box.farbe(F.AUS, F.BG2)
+        # Werte und Knöpfe erscheinen erst, wenn es etwas zu ändern gibt
+        werte = bool(g) and g[0] != "kopf"
+        self.db_taste_k.setVisible(schritt)
+        if schritt:
+            self.db_taste_k.beschriften((tname(f_akt[g[2]][0]) if taste else ue("warten")) + "  ▾")
+        for i, teile in enumerate(self.db_feld_w):          # nur echte Tasten haben Anzahl und Halten
+            for w in teile:
+                w.setVisible(taste if i < 2 else werte)
+        x = self.db_ix - Seite.OX
         for op, k in self.db_struktur_k.items():
-            geht = (schritt or (op == "neu" and bool(g) and g[0] == "kopf")) and not (
-                op == "hoch" and schritt and g[2] == 0) and not (op == "runter" and schritt and g[2] == len(f_akt) - 1)
-            farbe = {"neu": (F.GRUEN, F.GRUEN_BG), "weg": (F.ROT, F.ROT_BG)}.get(op, (F.BLAU_HELL, F.BLAU_BG))
-            k.farbe(farbe[0] if geht else F.AUS, farbe[1] if geht else F.BG2)
-        for f in self.db_felder[:2]:
-            f.setEnabled(taste)                       # nur echte Tasten haben Anzahl/Halten
-        self.db_felder[2].setEnabled(kann)
+            k.setVisible(schritt if op in ("weg", "hoch", "runter") else bool(g) and g[0] in ("schritt", "kopf") if op == "neu"
+                         else bool(g) and timings.geaendert(g[1], g[3]))
+            k.setzen(not (op == "hoch" and schritt and g[2] == 0 or op == "runter" and schritt and g[2] == len(f_akt) - 1))
+            if k.isVisibleTo(self.seiten["debug"]):
+                k.move(int(x), k.y())
+                x += k.width() + je(5, 8)
+        l = self.db_liste
+        hoch = int((self.db_ey if werte else self.db_uy) - self.db_sh - 14 - self.db_ly)
+        if hoch != l.height():
+            l.resize(l.width(), hoch)
+            l.hinrollen(l.wahl)
+        sy = l.y() + hoch + 5
+        self.db_fort.move(self.db_fort.x(), sy + (self.db_sh - 12) // 2)
         n = sum(len(x[2]) if x[2] is not None else 1 for x in self.db_angekreuzt())
         laeuft = self.hub.db_test_laeuft
         runde = self.hub.db_test_runde
-        if je(True, False):                        # kleines Fenster: kurzer Text
-            self.db_play.setzen((ue("■ {1} …", runde) if runde else ue("■ Läuft …")) if laeuft
-                                else ue("▶ Senden ({1})", n))
-        else:
-            self.db_play.setzen((ue("■ {1} … (Esc 1 s)", runde) if runde else ue("■ Läuft … (Esc 1 s)")) if laeuft
-                                else ue("▶ Angekreuzte senden ({1})", n))
-        for fi, d, k in self.db_taster:           # − rot, + grün; grau, wo das Feld nicht geht
-            geht = self.db_felder[fi].isEnabled()
-            if not geht:                              # gesperrt: flach, kaum sichtbar
-                k.farbe(F.BTN_NORM, F.BG)
-            else:
-                k.farbe(F.ROT if d < 0 else F.GRUEN, F.ROT_BG if d < 0 else F.GRUEN_BG)
-        an = n and not laeuft
-        self.db_play.farbe(F.WEISS if an else F.AUS, F.BTN_START if an else F.BG2)
+        self.db_play.beschriften((ue("Läuft … {1}", runde) if runde else ue("Läuft …")) if laeuft else
+                                 je(ue("Senden ({1})", n), ue("Angekreuzte senden ({1})", n)), hell=bool(n) and not laeuft)
+        self.db_play.setzen(bool(n) and not laeuft)
+        self.db_play.move(int(self.db_rx - Seite.OX - self.db_play.width()), self.db_play.y())
+        self.db_loop.move(self.db_play.x() - 8 - self.db_loop.width(), self.db_loop.y())
+        self.db_loop_t.move(self.db_loop.x() - self.db_loop_t.width(), self.db_loop_t.y())
+        jetzt = self.hub.db_test_jetzt if laeuft else None
+        l.laeuft(next((i for i, z in enumerate(self.db_zeilen) if jetzt and jetzt[1:3] == z[1:3] and z[0] in ("schritt", "wert")), -1))
         # Statuszeile: läuft gerade etwas > letzte Meldung > was ansteht
         if self.hub.db_test_ende:
             t, art = self.hub.db_test_ende
@@ -4490,22 +3973,18 @@ class HubFenster(QWidget):
             t, art = self.db_msg[0], self.db_msg[1]
         else:
             t, art = self.db_hinweis(g, f_akt, n), ""
-        self.db_status.setzen("   " + t)
+        self.db_status.setzen(t)
         self.db_status.farbe(farben.get(art, F.GEDIMMT))
-        sx, sw = self.db_status_x                  # beim Senden: Ladebalken links, Text rechts daneben
+        versatz = self.db_fort_w + 14 if laeuft else 4      # beim Senden: Ladebalken links, Text rechts daneben
+        self.db_status.setGeometry(l.x() + versatz, sy, int(self.db_rx - Seite.OX - l.x() - versatz), self.db_sh)
+        self.db_fort.setVisible(laeuft)
         if laeuft:
             gesamt = max(1.0, self.hub.db_test_gesamt)
             self.db_fort.setzen((zeit.jetzt() - self.hub.db_test_start) / gesamt, self.hub.db_test_marken, gesamt,
                                 self.hub.db_test_system)
-            self.db_fort.show()
-            versatz = self.db_fort_w + 20
-            self.db_status.setGeometry(int(sx - Seite.OX + versatz), self.db_status.y(), int(sw - versatz),
-                                       self.db_status.height())
             if not self.db_test_uhr.isActive():
                 self.db_test_uhr.start()
         else:
-            self.db_fort.hide()
-            self.db_status.setGeometry(int(sx - Seite.OX), self.db_status.y(), int(sw), self.db_status.height())
             self.db_test_uhr.stop()
 
     def db_hinweis(self, g, f_akt, n: int) -> str:
@@ -4521,7 +4000,7 @@ class HubFenster(QWidget):
             return ue("System {1}: {2} ms – {3}", ue(self.db_name(g[1])), timings.holen(g[1], g[3]),
                       ue(timings.SYSTEM_INFO.get(g[1], "")))
         if g and g[0] == "kopf":
-            return ue("{1} – Schritt anklicken zum Ändern, ＋ Schritt hängt einen an", self.db_name(g[1]))
+            return ue("{1}: ＋ Schritt hängt hinten einen an", self.db_name(g[1]))
         if n:
             try:
                 mal = max(1, min(100, int(self.db_loop.text() or 1)))
@@ -4532,7 +4011,7 @@ class HubFenster(QWidget):
                 w = timings.holen(id_, satz)
                 ms += w if isinstance(w, int) else sum(st[1] * (st[2] + st[3]) for j, st in enumerate(w) if j in auswahl)
             return ue("Bereit: {1} angekreuzt · {2}× · ≈ {3} s", n, mal, f"{mal * ms / 1000:.1f}")
-        return ue("Schritt anklicken = ändern  ·  Kästchen = testen")
+        return ue("Klick auf einen Schritt ändert ihn, das Kästchen davor merkt ihn zum Senden vor")
 
     # --------------------------------------------------------------------------
     # SEITENWECHSEL + EINSTELLUNGEN

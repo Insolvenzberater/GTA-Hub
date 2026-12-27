@@ -291,13 +291,18 @@ def ohne(bel: dict, aktion: str, platz: int):
 # -n = Auswahl 0…n in der Reihenfolge des GTA-Menüs (Namen nicht gesichert, darum nur die Zahl)
 WERT_GRUPPEN = [("maus", "Maus", "Mouse"), ("kamera", "Kamera", "Camera"), ("anzeige", "Anzeige", "Display"),
                 ("ton", "Ton", "Audio"), ("sprach", "Sprachchat", "Voice chat"), ("pad", "Controller", "Controller")]
+# Reihenfolge und Zahl der Möglichkeiten wie in GTAs eigener Menü-Datei (pausemenu.xml, Enhanced), 1.4.11
+_MAUS = (("Kamera", "Camera"), ("Fahrzeug", "Vehicle"), ("Nichts", "Off"))
+_PAD = tuple((d + z, e + z2) for z, z2 in (("", ""), (" (Shooter)", " (FPS)"), (" (Shooter 2)", " (FPS 2)"))
+             for d, e in (("Standard", "Standard"), ("Alternativ", "Alternate"), ("Linkshänder", "Southpaw"),
+                          ("Linkshänder alternativ", "Alternate southpaw")))
 WERTE = [(n, g, (de, en), art) for g, liste in {
     "maus": [(754, "Maus-Empfindlichkeit", "Mouse sensitivity", 200),
              (755, "Empfindlichkeit beim Fahren", "Sensitivity while driving", 100),
              (756, "Empfindlichkeit im Flugzeug", "Sensitivity in planes", 100),
              (757, "Empfindlichkeit im Hubschrauber", "Sensitivity in helicopters", 100),
              (760, "Empfindlichkeit im U-Boot", "Sensitivity in submarines", 100),
-             (761, "Maus glätten", "Mouse smoothing", 10), (750, "Maus-Eingabe", "Mouse input method", -2),
+             (761, "Maus glätten", "Mouse smoothing", 10), (750, "Maus-Eingabe", "Mouse input method", (("Direkt (Raw Input)", "Raw input"), ("Über Windows", "Windows"))),
              (758, "Zielen", "Aiming", (("Taste halten", "Hold"), ("Umschalten", "Toggle"))),
              (762, "Feines Zielen", "Fine aiming control", "an"), (15, "Maus umkehren", "Invert mouse look", "an"),
              (21, "Maus umkehren beim Fliegen", "Invert mouse when flying", "an"),
@@ -305,11 +310,11 @@ WERTE = [(n, g, (de, en), art) for g, liste in {
              (23, "Maus zentrieren im Auto", "Auto-center mouse in cars", 10),
              (24, "Maus zentrieren auf dem Motorrad", "Auto-center mouse on bikes", 10),
              (25, "Maus zentrieren im Flugzeug", "Auto-center mouse in aircraft", 10),
-             (752, "Maus steuert beim Fahren", "Mouse controls while driving", -1),
-             (753, "Maus steuert beim Fliegen", "Mouse controls while flying", -1),
-             (751, "Maus steuert im U-Boot", "Mouse controls in submarines", -1)],
+             (752, "Maus steuert beim Fahren", "Mouse controls while driving", _MAUS),
+             (753, "Maus steuert beim Fliegen", "Mouse controls while flying", _MAUS),
+             (751, "Maus steuert im U-Boot", "Mouse controls in submarines", _MAUS)],
     "kamera": [(231, "Sichtfeld in der Ego-Sicht", "First person field of view", 10),
-               (220, "Kamerahöhe im Fahrzeug", "Vehicle camera height", -1),
+               (220, "Kamerahöhe im Fahrzeug", "Vehicle camera height", (("Niedrig", "Low"), ("Hoch", "High"))),
                (230, "Eigene Kamera je Fahrzeugart", "Independent camera modes", "an"),
                (236, "Ego-Sicht: Kopfwackeln", "First person: head bobbing", "an"),
                (234, "Ego-Sicht: beim Stürzen", "First person: ragdoll", "an"),
@@ -324,17 +329,18 @@ WERTE = [(n, g, (de, en), art) for g, liste in {
                 (207, "GPS-Route", "GPS route", "an"), (203, "Untertitel", "Subtitles", "an"),
                 (213, "Helligkeit", "Brightness", 20), (212, "Sicherheitszone", "Safe zone size", 10),
                 (227, "Maßeinheit", "Measurement system", (("Meilen", "Miles"), ("Kilometer", "Kilometers"))),
-                (412, "Fadenkreuz", "Weapon target", -1), (415, "Fadenkreuz-Größe", "Reticule size", 10),
+                (412, "Fadenkreuz", "Weapon target", (("Einfach", "Simple"), ("Ausführlich", "Complex"))), (415, "Fadenkreuz-Größe", "Reticule size", 10),
                 (226, "Effekt bei Abschüssen", "Screen kill effects", "an"),
-                (222, "Namen über Spielern", "Player overhead display", -2),
+                (222, "Namen über Spielern", "Player overhead display", "an"),
                 (710, "Grafik-Grenzen ignorieren", "Ignore suggested limits", "an")],
     "ton": [(300, "Effekte", "SFX volume", 10), (306, "Musik", "Music volume", 10),
-            (308, "Dialoge lauter", "Dialogue boost", 10), (305, "Ausgabe", "Output", -3),
-            (316, "Eigenes Radio", "Self radio mode", -2), (317, "Eigene Musik automatisch suchen", "Auto-scan for music", "an"),
+            (308, "Dialoge lauter", "Dialogue boost", 10), (305, "Ausgabe", "Output", (("Fernseher", "TV"), ("Lautsprecher", "Speakers"), ("Kopfhörer", "Headphones"),
+                                              ("Funk-Headset", "Wireless headset"))),
+            (316, "Eigenes Radio", "Self radio mode", (("Wie ein Sender", "Radio"), ("Der Reihe nach", "Sequential"), ("Zufällig", "Random"))), (317, "Eigene Musik automatisch suchen", "Auto-scan for music", "an"),
             (318, "Stumm, wenn GTA im Hintergrund ist", "Mute on focus loss", "an")],
     "sprach": [(720, "Sprachchat", "Voice chat", "an"), (723, "Mikrofon", "Microphone", "an"),
                (722, "Lautstärke Sprachchat", "Voice chat volume", 10), (726, "Lautstärke Mikrofon", "Microphone volume", 10),
-               (727, "Empfindlichkeit Mikrofon", "Microphone sensitivity", 10), (725, "Sprechen", "Voice chat mode", -1),
+               (727, "Empfindlichkeit Mikrofon", "Microphone sensitivity", 10), (725, "Sprechen", "Voice chat mode", (("Von selbst", "Voice activated"), ("Auf Taste", "Push-to-talk"))),
                (728, "Effekte beim Sprechen", "SFX during voice chat", 10),
                (729, "Musik beim Sprechen", "Music during voice chat", 10)],
     "pad": [(0, "Zielhilfe", "Targeting mode", (("Voll", "Full"), ("Teilweise", "Partial"), ("Frei mit Hilfe", "Free assisted"),
@@ -348,8 +354,8 @@ WERTE = [(n, g, (de, en), art) for g, liste in {
             (239, "Ego-Sicht: Beschleunigung", "First person: acceleration", 14),
             (17, "Gehen beim Zoomen", "Move when zoomed", "an"),
             (223, "Handbremse und Ducken tauschen", "Swap handbrake and duck", "an"),
-            (12, "Steuerung Außenansicht", "Third person controls", -3), (20, "Steuerung Ego-Sicht", "First person controls", -3),
-            (225, "Zielen im Fahrzeug", "Driveby controls", -2), (19, "Rennen", "Sprint mode", -1)],
+            (12, "Steuerung Außenansicht", "Third person controls", _PAD), (20, "Steuerung Ego-Sicht", "First person controls", _PAD),
+            (225, "Zielen im Fahrzeug", "Driveby controls", (("Nur schießen", "Fire"), ("Zielen und schießen", "Aim + fire"))), (19, "Rennen", "Sprint mode", (("Taste tippen", "Tap"), ("Taste halten", "Hold")))],
 }.items() for n, de, en, art in liste]
 WERT = {w[0]: w for w in WERTE}
 # 1.4.1: Reihenfolge und Zwischenüberschriften in der Liste
@@ -375,7 +381,6 @@ ENDEN = {**{n: _LAHM for n in (754, 755, 756, 757, 760, 13, 14, 232, 233)}, **{n
          **{n: _KLEIN for n in (212, 415, 238, 240)}, 231: ("eng", "narrow", "weit", "wide"), 213: ("dunkel", "dark", "hell", "bright"),
          **{n: ("aus", "off", "stark", "strong") for n in (761, 23, 24, 25, 308)},
          **{n: ("sanft", "smooth", "direkt", "direct") for n in (239, 241)}, 727: ("leise", "low", "empfindlich", "sensitive")}
-_REIHE = ("Nummer in der Reihenfolge des GTA-Menüs, 1 ist der erste Eintrag", "Number in the order of GTA's menu, 1 is the first entry")
 HILFE = {754: ("Zu Fuß, beim Umsehen und Zielen", "On foot, looking around and aiming"),
          761: ("Bewegung wird runder, reagiert dafür etwas später", "Smoother movement, but reacts a little later"),
          762: ("Langsamer Mausweg beim Zielen für kleine Korrekturen", "Slower mouse while aiming for small corrections"),
@@ -396,7 +401,20 @@ HILFE = {754: ("Zu Fuß, beim Umsehen und Zielen", "On foot, looking around and 
          240: ("So weit lässt sich der Stick bewegen, ohne dass etwas passiert", "How far the stick moves before anything happens"),
          241: ("Wie schnell die Kamera Fahrt aufnimmt", "How quickly the camera picks up speed"),
          17: ("Laufen, während du durchs Zielfernrohr schaust", "Walk while looking through the scope"),
-         **{n: _REIHE for n in (750, 751, 752, 753, 220, 222, 412, 305, 316, 725, 12, 20, 225, 19)}}
+         750: ("Direkt ist am genauesten, über Windows gilt auch die Mausbeschleunigung", "Raw input is the most precise, Windows also applies its mouse acceleration"),
+         752: ("Was passiert, wenn du die Maus im Auto bewegst", "What moving the mouse does in a car"),
+         753: ("Was passiert, wenn du die Maus beim Fliegen bewegst", "What moving the mouse does while flying"),
+         751: ("Was passiert, wenn du die Maus im U-Boot bewegst", "What moving the mouse does in a submarine"),
+         220: ("Wie hoch die Kamera hinter dem Fahrzeug steht", "How high the camera sits behind the vehicle"),
+         222: ("Name und Balken über anderen Spielern", "Name and bars above other players"),
+         412: ("Einfach ist nur ein Punkt, ausführlich zeigt auch die Streuung", "Simple is just a dot, complex also shows the spread"),
+         305: ("GTA zeigt diese Einstellung nur auf Konsolen", "GTA only shows this setting on consoles"),
+         316: ("So spielt der Sender mit deinen eigenen Liedern", "How the station plays your own songs"),
+         725: ("Mikrofon geht beim Reden von selbst an oder nur auf Tastendruck", "The microphone opens when you talk or only while you press a key"),
+         12: ("Belegung des Controllers, die Shooter-Varianten zielen auf den Schultertasten", "Controller layout, the FPS versions aim with the triggers"),
+         20: ("Belegung des Controllers, die Shooter-Varianten zielen auf den Schultertasten", "Controller layout, the FPS versions aim with the triggers"),
+         225: ("Schießt sofort oder zielt erst", "Fires at once or aims first"),
+         19: ("Zum Rennen immer wieder tippen oder gedrückt halten", "Keep tapping to sprint or hold the key")}
 
 
 def abschnitte(g: str) -> list:
@@ -425,7 +443,9 @@ def stufen(n: int, jetzt: int = 0):
     if art == "an":
         return 0, 1, [_de(("Aus", "Off")), _de(("An", "On"))]
     if isinstance(art, tuple):
-        return 0, len(art) - 1, [_de(x) for x in art]
+        namen = [_de(x) for x in art]
+        namen += [str(i + 1) for i in range(len(art), (jetzt or 0) + 1)]     # unbekannter Wert: nie still ersetzen
+        return 0, len(namen) - 1, namen
     return 0, max(abs(art), jetzt), None
 
 
