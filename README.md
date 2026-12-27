@@ -223,7 +223,8 @@ If Valve changes it, background mode stops working, the keyboard way doesn't.
 - **Your own hardware controller stays with GTA:** a small tick box on the Scripts page, ticked from the start. You keep playing with your controller while you use the browser or
   Discord. This needs no driver. Untick it if you want to play another game with the controller while GTA runs.
 - **Minimized isn't enough:** after 120 seconds minimized in one go, GTA kicks you from the session for being idle (measured
-  twice: 117 s still in, 123 s out). So while a script runs, the hub keeps a minimized GTA open but invisible beside your
+  twice: 117 s still in, 123 s out). Input doesn't help: moving, Y and the phone, each sent every 25 s, all ended in the kick.
+  So while a script runs, the hub keeps a minimized GTA open but invisible beside your
   screens. Click it and it moves right back to its place; afterwards it is minimized again.
 
 **What you need:** Steam Input on for GTA, GTA started through Steam and, once, the ViGEmBus driver. If it's missing, the hub

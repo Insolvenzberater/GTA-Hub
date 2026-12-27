@@ -230,7 +230,8 @@ benutzen den Befehl auch. Ändert Valve etwas daran, geht der Hintergrundmodus n
   nebenbei Browser oder Discord bedienst. Dafür braucht es keinen Treiber. Haken raus, wenn du neben GTA ein anderes
   Spiel mit dem Controller spielen willst.
 - **Minimiert reicht nicht:** Ist GTA 120 Sekunden am Stück minimiert, wirft es dich wegen Untätigkeit aus der Sitzung
-  (zweimal gemessen: 117 s noch drin, 123 s raus). Der Hub stellt ein minimiertes GTA deshalb offen, aber unsichtbar neben
+  (zweimal gemessen: 117 s noch drin, 123 s raus). Eingaben helfen dagegen nicht: Bewegung, Y und Handy, je alle 25 s
+  geschickt, endeten alle mit dem Rauswurf. Der Hub stellt ein minimiertes GTA deshalb offen, aber unsichtbar neben
   deine Bildschirme, solange ein Skript läuft. Klickst du es an, rückt es sofort an seinen Platz zurück, danach ist es wieder
   minimiert.
 
