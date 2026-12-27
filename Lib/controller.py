@@ -40,8 +40,9 @@ HARDWARE_IDS, NAME, FREUNDLICH = 2, 1, 13            # CM_DRP_…
 ZUGRIFF = 0x33                                       # CR_ACCESS_DENIED
 VETO = 0x17                                          # CR_REMOVE_VETOED
 OHNE_FENSTER, SOFORT = 4, 1                          # CM_DISABLE_UI_NOT_OK, CM_DISABLE_ABSOLUTE
-FREI_NACH = (25.0, 40.0)                              # s: Bluetooth – so lange gesperrt lassen; zweiter Wert = Nachfassen
-NOCH_AN = 4.0                                        # s: so schnell wieder da = er war gar nicht aus
+FREI_NACH = (15.0, 25.0)                             # s: Bluetooth – so lange gesperrt lassen; zweiter Wert = Nachfassen
+                                                     # Gemessen 27.12.: nach 8 s kam er von selbst wieder, nach 25 s blieb er aus
+NOCH_AN = 6.0                                        # s: so schnell wieder da = er war gar nicht aus (läuft unsichtbar mit)
 JUNG = 7.0                                           # s: so lange nach dem Verbinden lässt Windows ihn in Ruhe einlesen
 NOCHMAL = (3.0, 5.0)                                 # s: Pausen vor dem 2. und 3. Versuch, wenn ihn jemand festhält
 WARTEN = 1.5                                         # s: so lange darf ein Controller brauchen, bis er weg ist
@@ -320,7 +321,7 @@ def _sperre_loesen(geraete: list, nr: int, versuch: int = 0) -> None:
 
 def _freigeben(geraete: list, nr: int, versuch: int) -> None:
     """Bluetooth-Controller nach ein paar Sekunden wieder freigeben – dann sind sie aus und hören auf ihre eigene Taste."""
-    global _frei_um
+    global _frei_um, _ausgang
     ende = time.monotonic() + FREI_NACH[versuch]
     while time.monotonic() < ende:
         time.sleep(0.1)
@@ -330,6 +331,8 @@ def _freigeben(geraete: list, nr: int, versuch: int) -> None:
         return
     einschalten("Sperre gelöst, die Taste am Controller geht wieder", nur=geraete, nr=nr)
     _frei_um = time.monotonic()
+    if nr == _auftrag:
+        _ausgang = None                              # die Kachel ist fertig, nur die Kontrolle danach läuft noch
     if versuch + 1 >= len(FREI_NACH):
         return
     ende = time.monotonic() + NOCH_AN
@@ -373,7 +376,7 @@ def ausschalten(versuch: int = 0, nur=None) -> tuple:
                     protokoll(f"Controller: {name} ließ sich nicht abschalten (Code {r})"
                               + (" – der Hub hat keine Admin-Rechte" if r == ZUGRIFF else ""))
             bluetooth = bool(frei) and len(frei) == len(windows)
-            _ausgang = (time.monotonic(), time.monotonic() + FREI_NACH[versuch] + NOCH_AN) if frei else None
+            _ausgang = (time.monotonic(), time.monotonic() + FREI_NACH[versuch]) if frei else None
             if frei:
                 threading.Thread(target=_sperre_loesen, args=(frei, _auftrag, versuch), daemon=True, name="Controller frei").start()
             return aus, windows, nicht
