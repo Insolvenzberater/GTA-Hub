@@ -505,6 +505,7 @@ def platzieren(hwnd, x: int, y: int, b: int, h: int, zeigen: int = 4, flags: int
 # GTA wirft nach 120 s am Stück minimiert raus (27.12. gemessen: 117 s drin, 123 s raus), Bewegungen zählen dann nicht. Im Hintergrundmodus steht ein minimiertes
 # GTA deshalb offen, aber komplett neben allen Bildschirmen: Es zeichnet weiter, und man sieht es nicht.
 _park = {}                           # hwnd -> (x, y, b, h): sein Platz davor
+_park_offen = set()                  # 1.4.9: diese standen offen da, als ein Skript sie weggeräumt hat -> danach wieder offen
 
 
 def _park_datei() -> str:
@@ -566,8 +567,9 @@ def platz_setzen(hwnd, x: int, y: int) -> bool:
     return True
 
 
-def parken(hwnd) -> bool:
-    """Ohne Fokus neben alle Bildschirme, auch direkt aus dem Minimieren (nichts blitzt auf). Nie, wenn es gerade vorne ist."""
+def parken(hwnd, offen: bool = False) -> bool:
+    """Ohne Fokus neben alle Bildschirme, auch direkt aus dem Minimieren (nichts blitzt auf). Nie, wenn es gerade vorne ist.
+    offen: steht nach den Skripten wieder an seinem Platz, statt minimiert zu sein."""
     if not existiert(hwnd) or vordergrund() == hwnd:
         return False
     klein = minimiert(hwnd)
@@ -588,6 +590,8 @@ def parken(hwnd) -> bool:
     for alt in [k for k in _park if not existiert(k)]:
         del _park[alt]
     _park[int(hwnd)] = r
+    if offen and not klein:
+        _park_offen.add(int(hwnd))
     _park_merken()
     x, y, b, h = bildschirm()
     if klein:
@@ -602,6 +606,7 @@ def entparken(hwnd, klein: bool = False) -> bool:
         return False
     r = platz(hwnd)
     p = _park.pop(int(hwnd))
+    _park_offen.discard(int(hwnd))
     _park_merken()
     if not existiert(hwnd):
         return False
@@ -616,9 +621,9 @@ def entparken(hwnd, klein: bool = False) -> bool:
 
 
 def park_ende() -> None:
-    """Kein Skript braucht GTA mehr im Hintergrund: wieder minimiert wie vorher (vorne: bleibt offen, an seinem Platz)."""
+    """Kein Skript braucht GTA mehr im Hintergrund: wieder wie vorher, also minimiert – oder offen, wenn es das war."""
     for h in list(_park):
-        entparken(h, klein=vordergrund() != h)
+        entparken(h, klein=vordergrund() != h and h not in _park_offen)
 
 
 def park_start() -> None:

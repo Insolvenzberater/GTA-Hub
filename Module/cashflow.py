@@ -85,7 +85,10 @@ mit_gta_start = False
 einmal = False                   # „Einmal einsammeln“: ein Run, dann frei + Erinnerung, wenn wieder fällig
 manuell = ""                     # Knöpfe „Personal bestellen“ / „Safes leeren“ (12.12.): "personal" | "safes"
 _manuell_faellig = False         # Personal von Hand: war der Cooldown um? (nur dann Zeit merken)
-fenster_beim_afk = ini.lesen(INI, "Cashflow", "FensterAFK", "0") == "1"   # AFK: GTA ins Fenster (Strom sparen)
+fenster_beim_afk = ini.lesen(INI, "Cashflow", "FensterAFK", "1" if modus == "controller" else "0") == "1"   # AFK: GTA ins Fenster (Strom sparen)
+_KLEIN_GEWAEHLT = ini.lesen(INI, "Cashflow", "FensterAFK", "") != ""        # selbst eingestellt? Sonst gilt: im Hintergrundmodus an
+sichtbar = ini.lesen(INI, "Cashflow", "Sichtbar", "0") == "1"  # Hintergrundmodus: GTA klein an deinem Platz statt unsichtbar
+raeumt_auf = False                   # Skript geht gerade an oder stellt GTA nach dem Stopp zurück (solange bleibt es geparkt)
 try:                             # Anti-AFK-Abstand in s (0 = Standard 45–75 s, Hintergrund)
     afk_abstand = int(ini.lesen(INI, "Cashflow", "AntiAFK", "0"))
 except ValueError:
@@ -156,6 +159,33 @@ def _gta() -> int:
     return winapi.gta_fenster()
 
 
+def wo() -> str:
+    """Wo GTA beim AFK ist: "unsichtbar" | "fenster" (klein an deinem Platz) | "vorne" (Tastatur: kommt für die Tasten kurz)."""
+    return "vorne" if modus != "controller" else "fenster" if sichtbar else "unsichtbar"
+
+
+def klein() -> bool:
+    """AFK im kleinen Fenster mit 60 FPS? Wer GTA sehen will, bekommt es immer klein."""
+    return fenster_beim_afk or wo() == "fenster"
+
+
+def sichtbar_setzen(an: bool) -> None:
+    global sichtbar
+    sichtbar = bool(an)
+    pfade.daten_anlegen()
+    ini.schreiben(INI, "Cashflow", "Sichtbar", "1" if sichtbar else "0")
+
+
+def gta_weg() -> bool:
+    """1.4.9 (Wunsch 27.12.: „click and go, GTA soll direkt weg sein“): GTA sofort unsichtbar neben den Bildschirm."""
+    h = _gta()
+    if not h or wo() != "unsichtbar":
+        return False
+    if winapi.vordergrund() == h:
+        winapi.gta_passiv(0)
+    return winapi.parken(h, offen=not winapi.minimiert(h))
+
+
 # ==============================================================================
 # STEUERUNG
 # ==============================================================================
@@ -190,7 +220,13 @@ def start(nur_einmal: bool = False, nur: str = "", ohne_runs: bool = False) -> b
         return False
     else:
         mit_gta_start = False
-        ok = loslegen(1)                 # erster Run, sobald der Cooldown um ist (unbekannt: sofort)
+        if not einmal:
+            globals()["raeumt_auf"] = True   # bis „gestartet“ gilt, sonst holt der Hub GTA gleich wieder ins Bild
+            gta_weg()                    # vor allem anderen: Der Controller braucht evtl. ein paar Sekunden
+        try:
+            ok = loslegen(1)             # erster Run, sobald der Cooldown um ist (unbekannt: sofort)
+        finally:
+            globals()["raeumt_auf"] = False
     if ok:
         _nacht_offen = True
         if afk_ende:
@@ -388,7 +424,8 @@ def loslegen(mindestens: float) -> bool:
     tasten.kuerzel.entsperren("cashflow")    # nach dem GTA-Start: bis zum ersten Run frei (12.12.)
     if not einmal:
         erinnerung_aus()                     # AFK sammelt selbst – keine Erinnerung nötig
-        if fenster_beim_afk:
+        gta_weg()
+        if klein():
             _fenster_rein_starten()          # GTA ins Fenster auf den 2. Monitor (der erste Run wartet)
         plan_anti_afk()
         if mit_gta_start and skip_wartet and modus == "tastatur" and not fenster_aktiv and not vorne_bleiben() \
@@ -399,7 +436,7 @@ def loslegen(mindestens: float) -> bool:
     timer.starten("Cashflow-Run", erster_run_in, durchgang)
     wann = f"{round(erster_run_in / 60000)} min" if erster_run_in >= 60000 else f"{round(erster_run_in / 1000)} s"
     protokoll(f"Cashflow gestartet ({modus}{', einmal' if einmal else ', AFK'}"
-              f"{', Fenster' if not einmal and fenster_beim_afk else ''}"
+              f"{', Fenster' if not einmal and klein() else ''}"
               f"{', nach GTA-Start' if mit_gta_start else ''}), erster Run in {wann}"
               f"  [GTA {'hat Fokus' if winapi.gta_aktiv() else 'im Hintergrund'}]")
     return True
@@ -411,11 +448,12 @@ def _loslegen_afk() -> bool:
     skip_wartet, naechster_lauf, _afk_online = False, 0.0, zeit.jetzt()
     gestartet, status = True, "afk"
     tasten.kuerzel.entsperren("cashflow")
-    if fenster_beim_afk:
+    gta_weg()
+    if klein():
         _fenster_rein_starten()
     plan_anti_afk()
-    if (modus == "tastatur" or mit_gta_start) and not fenster_aktiv and not vorne_bleiben() and not winapi.gta_aktiv():
-        winapi.gta_wegpacken()               # im Hintergrundmodus nur, wenn der Hub GTA selbst gestartet hat
+    if modus == "tastatur" and not fenster_aktiv and not vorne_bleiben() and not winapi.gta_aktiv():
+        winapi.gta_wegpacken()
     protokoll(f"AFK gestartet ({'Hintergrundmodus' if modus == 'controller' else 'Tastatur'}, "
               f"{f'{afk_stunden} h' if afk_ende else 'ohne Ende'}{', nach GTA-Start' if mit_gta_start else ''})")
     return True
@@ -445,8 +483,8 @@ def afk_setzen(s: int) -> None:
 
 
 def fenster_setzen(an: bool) -> None:
-    global fenster_beim_afk
-    fenster_beim_afk = an
+    global fenster_beim_afk, _KLEIN_GEWAEHLT
+    fenster_beim_afk, _KLEIN_GEWAEHLT = an, True
     pfade.daten_anlegen()
     ini.schreiben(INI, "Cashflow", "FensterAFK", "1" if an else "0")
 
@@ -527,7 +565,7 @@ def einmal_fertig() -> None:
 def _fenster_rein_starten() -> None:
     global fenster_aktiv
     from Module import gtafenster
-    if not gtafenster.ziel() or gtafenster.verschoben():
+    if not (gtafenster.ziel() or winapi.geparkt(_gta())) or gtafenster.verschoben():
         return                               # verschoben: kam beim GTA-Start schon klein an seinen Platz
     fenster_aktiv = True                     # sofort: ein Run/Anti-AFK wartet, bis das Fenster steht
     threading.Thread(target=_fenster_rein, name="GTA-Fenster", daemon=True).start()
@@ -583,6 +621,14 @@ vor_rueckweg = lambda: None                  # vom Hub gesetzt: kanal.nach_afk_w
 
 
 def _fenster_zurueck() -> None:
+    global raeumt_auf
+    try:
+        _zurueckstellen()
+    finally:
+        raeumt_auf = False
+
+
+def _zurueckstellen() -> None:
     """Cashflow gestoppt: GTA zurück an seinen Platz bzw. ins randlose Vollbild. Wartet, bis ein
     laufender Run/Anti-AFK/Fenster-Einrichten fertig ist. Eigene Sperre (Esc 1 s = abbrechen)."""
     global _vorher
@@ -661,7 +707,7 @@ def _gta_hochfahren(laeuft_schon: bool = False) -> None:
             return
         p = pad
     # 25.12.: GTA lädt im Hintergrund, bei „Fenster“ gleich klein mit 60 FPS an deinem Platz (kein Umstellen danach)
-    ok = gtastart.ausfuehren(arenagrind.launcher(), p, als_fenster=fenster_beim_afk,
+    ok = gtastart.ausfuehren(arenagrind.launcher(), p, als_fenster=klein(), unsichtbar=wo() == "unsichtbar",
                              bei_esc=esc_abbruch, laeuft_schon=laeuft_schon)
     if not hochfahren:                   # zwischendurch gestoppt
         if not gestartet:
@@ -731,6 +777,10 @@ def stopp() -> None:
     timer.stoppen("Cashflow-Run")
     timer.stoppen("Cashflow-AFK")
     timer.stoppen("AFK-Ende")
+    from Module import gtafenster
+    zurueck = fenster_aktiv or gtafenster.verschoben()
+    if zurueck:                          # vor gestartet = False: sonst holt der Hub GTA schon vor dem Zurückstellen ins Bild
+        globals()["raeumt_auf"] = True
     gestartet = False
     naechster_lauf = naechster_afk = 0.0
     if sequenz_aktiv:
@@ -740,19 +790,20 @@ def stopp() -> None:
         if not afk_aktiv:                # sonst trennt die Anti-AFK-Bewegung selbst
             pad_trennen()
     _beendet()
-    from Module import gtafenster
-    if fenster_aktiv or gtafenster.verschoben():
+    if zurueck:
         threading.Thread(target=_fenster_zurueck, name="GTA-Fenster zurück", daemon=True).start()
 
 
 def set_modus(m: str) -> bool:
-    global modus
+    global modus, fenster_beim_afk
     from Module import gtafenster
     if aktiv() or gtafenster.laeuft:         # GTA geht gerade ins Fenster/zurück: Den Controller nicht wegnehmen
         return False
     modus = m
     pfade.daten_anlegen()
     ini.schreiben(INI, "Cashflow", "Modus", m)
+    if not _KLEIN_GEWAEHLT:
+        fenster_beim_afk = m == "controller"     # Strom sparen gehört dort von Anfang an dazu
     protokoll(f"Cashflow-Modus: {m}")
     if m == "tastatur":
         pad_trennen(True)
@@ -1201,6 +1252,16 @@ def _hinten_zeigen() -> bool:
     """Hintergrundmodus: minimiertes GTA ohne Fokus unsichtbar neben den Bildschirm stellen (dort bleibt es, bis kein Skript
     mehr läuft – minimiert wirft GTA nach 120 s raus). True = war minimiert."""
     h = _gta()
+    if h and aktiv() and not einmal:
+        if wo() == "fenster":                            # soll zu sehen sein: offen an seinen Platz, ohne Fokus
+            if winapi.minimiert(h) or winapi.geparkt(h):
+                if not winapi.entparken(h) or winapi.minimiert(h):
+                    winapi.ganz_hinten(h)
+                zeit.schlafen(timings.wert("cashflow.fokus_minimiert"))
+            return False
+        if not winapi.weg(h) and not winapi.ist_aktiv(h):
+            gta_weg()                                    # du warst zwischendurch drin: wieder unsichtbar
+            return False
     if not h or not (winapi.minimiert(h) or winapi.geparkt(h)):
         return False
     war = winapi.minimiert(h)

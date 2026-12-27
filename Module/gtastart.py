@@ -89,6 +89,8 @@ EPIC_URL = ("com.epicgames.launcher://apps/b0cd075465c44f87be3b505ac04a2e46%3A12
 
 klein = False                    # AFK: Fenster 1024×768 an deinem Platz
 hinten = True                    # GTA lädt im Hintergrund (False = bleibt vorne: Arena War)
+versteckt = False                # 1.4.9: … und steht dabei unsichtbar neben dem Bildschirm (Controller)
+VERSTECK_NACH = 1500             # ms nach dem Erscheinen des Fensters
 versuch = 0
 _halt = None                     # Aufrufer: True = abbrechen
 _bei_esc = None                  # Esc 1 s gehalten, während GTA vorne ist
@@ -100,23 +102,25 @@ _rauswurf = False                # GTA hatte dich wegen Untätigkeit rausgeworfe
 
 
 def ausfuehren(launcher: int, padd=None, als_fenster: bool = False, im_hintergrund: bool = True, bis: str = "online",
-               halt=None, bei_esc=None, vor_start=None, laeuft_schon: bool = False) -> bool:
+               halt=None, bei_esc=None, vor_start=None, laeuft_schon: bool = False, unsichtbar: bool = False) -> bool:
     """padd = vigem.Pad -> Controller, None -> Tastatur (GTA kommt nur für die Tasten nach vorne).
     als_fenster: 1024×768 mit 60 FPS an deinem Platz. bis: "online" oder "menue" (Hauptmenü).
     laeuft_schon: GTA ist offen, aber nicht (mehr) online (Verbindung weg) -> erst ohne Neustart zurück.
+    unsichtbar: GTA steht dabei neben dem Bildschirm (nur mit Controller).
     -> True, wenn GTA so weit ist (sonst steht der Grund in fehler)."""
     global laeuft, abbruch, fehler, pad, vorher_fenster, fenster_seit, nutzer_drin, ende, beginn, stufe_bis, schritt
-    global klein, hinten, versuch, _halt, _bei_esc, _vor_start
+    global klein, hinten, versteckt, versuch, _halt, _bei_esc, _vor_start
     if laeuft:
         return False
     laeuft, abbruch, fehler, pad = True, False, "", padd
     klein, hinten, _halt, _bei_esc, _vor_start = als_fenster, im_hintergrund, halt, bei_esc, vor_start
+    versteckt = unsichtbar and im_hintergrund and padd is not None
     vorher_fenster = winapi.vordergrund()
     fenster_seit, nutzer_drin = 0.0, False
     ende = zeit.jetzt() + MAX_GESAMT
     beginn = zeit.jetzt()
     protokoll(f"===== GTA-Start ({'Controller' if pad else 'Tastatur'}, {'Epic' if launcher == 1 else 'Steam'}"
-              f"{', kleines Fenster' if klein else ''}{', im Hintergrund' if hinten else ''}) =====")
+              f"{', kleines Fenster' if klein else ''}{', unsichtbar' if versteckt else ', im Hintergrund' if hinten else ''}) =====")
     ok = False
     try:
         for versuch in range(1, VERSUCHE + 1):
@@ -692,7 +696,10 @@ def fokus_wache() -> None:
     aktiv = winapi.vordergrund()
     if h and not fenster_seit:
         fenster_seit = zeit.jetzt()
-    if h and winapi.minimiert(h):
+    if h and versteckt and aktiv != h and not (nutzer_drin and not winapi.minimiert(h)):
+        if zeit.jetzt() - fenster_seit > VERSTECK_NACH:
+            winapi.parken(h)                               # auch nochmal, wenn GTA sein Fenster beim Laden selbst verschiebt
+    elif h and winapi.minimiert(h):
         winapi.ohne_fokus_zeigen(h)
     if h and klein and stufe_nr <= 3:                  # danach darfst du es verschieben
         from Module import gtafenster

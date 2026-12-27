@@ -129,17 +129,17 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
   markiert den alten Wert auf dem Regler und holt ihn mit einem Klick zurück.
 - Alles gilt für alle Profile und kommt in GTA an, sobald GTA zu ist.
 
-### 👥 Konten und 🖥️ Fensterposition
+### 👥 Konten und ⚡ Skripte
 
 <table>
   <tr>
     <td><img src="docs/de-konten.png" alt="Seite Konten"></td>
-    <td><img src="docs/de-fenster.png" alt="Seite Skripte mit der Fensterposition"></td>
+    <td><img src="docs/de-fenster.png" alt="Seite Skripte mit dem Reiter AFK"></td>
   </tr>
   <tr>
     <td><b>Kontowechsel</b> ohne Passwort: Steam umstellen, GTA starten – fertig. Einstellungen und Tasten
       gelten für alle Profile.</td>
-    <td><b>Fensterposition:</b> zieh GTA auf der Seite Skripte dahin, wo es bei AFK-Skripten stehen soll. Gilt für Cashflow, Arena-Grind und Bot.</td>
+    <td><b>Skripte:</b> aussuchen, was GTA machen soll, und starten. GTA verschwindet sofort vom Bildschirm und läuft unsichtbar weiter. Bitte vorher den Hinweis unten lesen.</td>
   </tr>
 </table>
 
@@ -151,7 +151,7 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 | **Vollbild / Fenster** | Ein Klick schaltet GTA zwischen randlosem Vollbild und Fenster 1024 × 768 um (über GTAs eigenes Menü). |
 | **GTA stumm / minimieren** | Knöpfe in der Seitenleiste – stumm nur für GTA, im Windows-Lautstärkemixer. |
 | **Chat stumm** | Knopf mit der Sprechblase daneben – nur die Chat-Töne, Nachrichten kommen weiter. |
-| **Einstellungen** | Oben die drei Kacheln für **GTA**: Hotkeys, Maus/Kamera/Ton und Grafik. Darunter der Hub mit Updates, Fenstergröße, Farbe und Cloud-Sicherung. Die Erweiterungen (FanControl, SignalRGB) sind ein kleiner Knopf ganz unten. Das Hub-Fenster hat eine eigene Titelleiste (ziehen, Doppelklick = maximieren) und lässt sich frei am Rand ziehen oder auf 860 × 620, 1600 × 900 bzw. 1920 × 1080 stellen. |
+| **Einstellungen** | Oben die drei Kacheln für **GTA**: Hotkeys, Maus/Kamera/Ton und Grafik. Darunter der Hub mit Updates, Fenstergröße, Farbe und Cloud-Sicherung. Dazwischen liegen der Haken „Eigener Hardware-Controller bleibt bei GTA“ und die Erweiterungen (FanControl, SignalRGB). Das Hub-Fenster hat eine eigene Titelleiste (ziehen, Doppelklick = maximieren) und lässt sich frei am Rand ziehen oder auf 860 × 620, 1600 × 900 bzw. 1920 × 1080 stellen. |
 | **Updates** | Der Hub sucht beim Start, jede Stunde und beim Wechsel in den Hub (höchstens alle 10 Minuten) nach einer neuen Version und lädt sie still im Hintergrund. Dann steht links statt der Versionsnummer ein goldener Knopf „Update“: ein Klick, Ladebalken, kurzer Neustart. „Was ist neu?“ darunter zeigt immer die Änderungen. Von selbst installiert der Hub nichts: nur auf Klick oder mit Umschalt+F12. Läuft gerade ein Skript, geht das erst danach. Geht etwas schief, bleibt deine alte Version. |
 
 <details>
@@ -159,18 +159,20 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 
 Alle liegen auf der Seite **Skripte** und bleiben aus, bis du sie startest. AFK, Cashflow, Arena-Grind und Bot automatisieren
 GTA Online, während du nicht davor sitzt, Anti-Save ist ein Exploit. Das verstößt gegen Rockstars Nutzungsbedingungen
-und kann dich dein Konto kosten – Nutzung auf eigenes Risiko. Oben ist ein Feld mit vier Reitern: **AFK**,
-**Cashflow**, **Arena-Grind** und **Bot**, jeder mit Stand und Startknopf. Darunter sind die Fensterposition, der
-Hintergrundmodus, der Haken „Eigener Hardware-Controller bleibt bei GTA“ und Anti-Save.
+und kann dich dein Konto kosten – Nutzung auf eigenes Risiko. Die Seite ist ein Feld mit vier Reitern: **AFK**,
+**Arena-Grind**, **Bot** und **Anti-Save**. Jeder erklärt oben, wie es abläuft, und hat genau einen hellen Startknopf. Läuft
+ein Skript, leuchtet der Schritt, in dem es gerade ist, und aus dem Startknopf wird „Stoppen“.
 
+- **Wo ist GTA?** Unter AFK suchst du aus: **Unsichtbar** (GTA ist mit einem Klick weg vom Bildschirm und läuft trotzdem
+  weiter, nach dem Stoppen steht es wieder da wie vorher), **Kleines Fenster** (bleibt klein an einem Platz, den du festlegst)
+  oder **Kurz vorne** (kommt für jede Taste kurz nach vorne, dafür ohne Treiber).
 - **AFK** (geht ohne GTA+): hält dich nur online. Alle 45–75 Sekunden (im Hintergrundmodus alle 30–45) bewegt sich deine Figur kurz, eingesammelt wird nichts.
   Du wählst, wie lange (ohne Ende, 1, 2, 4 oder 8 Stunden) und ob GTA danach zugehen soll. Ist GTA zu, startet AFK es mit.
 - **Doch rausgeworfen?** Zeigt GTA „Wegen zu langer Untätigkeit aus der Sitzung geworfen“, bestätigen AFK, Cashflow und Bot das
   selbst und gehen zurück zu GTA Online (AFK und Cashflow in eine Einladungssitzung). F10 macht das vor dem Beitreten auch.
 - **Cashflow** (braucht GTA+): schickt alle 50 Minuten Personal los, leert Safes und verhindert den AFK-Kick.
-  Leere Safes und beschäftigtes Personal erkennt der Hub per Texterkennung und überspringt sie. GTA kommt nur
-  für einen Durchgang nach vorne und ist dazwischen minimiert und stumm – mit „Fenster beim AFK“ erscheint es
-  dabei nur klein auf dem zweiten Monitor. „Einmal einsammeln“ macht einen Durchgang und erinnert, wenn es wieder fällig
+  Leere Safes und beschäftigtes Personal erkennt der Hub per Texterkennung und überspringt sie. GTA bleibt
+  dabei unsichtbar, nur mit „Kurz vorne“ kommt es für einen Durchgang nach vorne. „Einmal einsammeln“ macht einen Durchgang und erinnert, wenn es wieder fällig
   ist.
 - **GTA-Start von selbst:** Ist GTA zu, startet Cashflow es mit und geht in eine Einladungssitzung – im Hintergrund,
   auf Wunsch gleich als kleines Fenster mit 60 FPS. Klappt mit jeder Auflösung. Stürzt GTA ab oder fliegst du aus GTA
@@ -183,8 +185,8 @@ Hintergrundmodus, der Haken „Eigener Hardware-Controller bleibt bei GTA“ und
 - **Hintergrundmodus:** AFK, Cashflow, die AFK-Bewegung des Bots und die Seite Autos steuern GTA über einen virtuellen
   Xbox-Controller statt der Tastatur. GTA kommt dafür nie nach vorne, Maus und Tastatur bleiben frei. Wie das geht, steht
   unter [Hintergrundmodus und Steam](#hintergrundmodus-und-steam).
-- **Kleines Fenster mit 60 FPS:** GTA rechnet auch im Hintergrund mit voller Bildrate. Auf Wunsch stellt der Hub es für AFK
-  und Cashflow auf ein kleines Fenster mit 60 FPS um und danach zurück ins Vollbild, mit Tastatur und im Hintergrundmodus.
+- **Strom sparen (60 FPS):** GTA rechnet auch im Hintergrund mit voller Bildrate. Auf Wunsch stellt der Hub es für AFK
+  und Cashflow auf ein kleines Bild mit 60 FPS um und danach zurück. Im Hintergrundmodus ist das von Anfang an eingeschaltet.
 - **Anti-Save:** eine Firewall-Regel hält GTA vom Speicher-Server fern, damit du ein Heist-Finale wiederholen
   kannst. Ablauf und Heist-Liste stehen auf der Seite. Häufige Nutzung kann laut VaultOps zu Maßnahmen gegen
   das Konto führen.
@@ -226,7 +228,7 @@ benutzen den Befehl auch. Ändert Valve etwas daran, geht der Hintergrundmodus n
 **Was der Hub daraus macht:**
 - **Hintergrundmodus:** Startet ein Skript, schickt der Hub den Befehl und steckt einen virtuellen Controller ein. Beim
   Stoppen, beim Beenden und nach einem Absturz beim nächsten Start stellt er Steam zurück.
-- **Eigener Hardware-Controller bleibt bei GTA:** kleiner Haken auf der Seite Skripte, von Anfang an gesetzt. Du spielst mit deinem Controller weiter, während du
+- **Eigener Hardware-Controller bleibt bei GTA:** kleiner Haken in den Einstellungen, von Anfang an gesetzt. Du spielst mit deinem Controller weiter, während du
   nebenbei Browser oder Discord bedienst. Dafür braucht es keinen Treiber. Haken raus, wenn du neben GTA ein anderes
   Spiel mit dem Controller spielen willst.
 - **Minimiert reicht nicht:** Ist GTA 120 Sekunden am Stück minimiert, wirft es dich wegen Untätigkeit aus der Sitzung
@@ -385,7 +387,7 @@ die Steam mit „Angemeldet bleiben“ gespeichert hat.
 | FanControl: Lüfter leise | startet FanControl mit deinem leisen Profil | FanControl wieder zu (war es schon offen: dein Profil von vorher) |
 | SignalRGB: Licht aus | Wallpaper Engine zu, SignalRGB an (dein Effekt dort ist schwarz) | SignalRGB wieder zu |
 
-Die Schalter sind auf der Seite Skripte in den Reitern AFK, Cashflow und Arena-Grind, für jedes Skript eigen. Fehlt ein Programm noch, ist sein Schalter ausgegraut, und **So geht's** erklärt Schritt für Schritt, wie du es bekommst.
+Die Schalter sind auf der Seite Skripte in den Reitern AFK und Arena-Grind, für jedes Skript eigen. Fehlt ein Programm noch, steht dort ein „?“, und ein Klick erklärt Schritt für Schritt, wie du es bekommst.
 
 Zurückgestellt wird nur, was wirklich umgestellt wurde – und erst, wenn kein laufendes Skript es mehr angehakt hat.
 

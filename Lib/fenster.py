@@ -26,8 +26,9 @@ from .chatoverlay import CommendMeldung, InfoMeldung, KartenGriff, KartenHalter,
 from .gtaseite import GtaSeite
 from .protokoll import protokoll
 from .sprache import ue
-from .karten import (KONTO, CloudKachel, Griff, Haken, HubBanner, Karte, Kachel, Knopf, glyphe, symbol_schrift, KontoKarte, ListenTafel, MenueKachel, ModulWahl, NachtWahl, Navigation, Plakette, ProfilKarte, ReiterFeld, Schalter, SuchFeld, Taste,
+from .karten import (KONTO, CloudKachel, Griff, Haken, HubBanner, Karte, Kachel, Knopf, glyphe, symbol_schrift, KontoKarte, ListenTafel, MenueKachel, ModulWahl, Navigation, Plakette, ProfilKarte, ReiterFeld, Schalter, SuchFeld, Taste,
                      TastenKachel, TastenTafel, Titelleiste, beschriften, glyphe, symbol_schrift)
+from .startteile import Ablauf, Chip, Klein, NachtChip, StartKnopf, Wahl, WahlKarte
 from .ui import A, MODERN
 from .ui import (F, AKZENT_WAHL, chat_hintergrund, nacht_stil, Balken, Feld, Liste, MonitorAnsicht, StringFeld, Text, auswahl, dunkel, frage, hinweis, schrift,
                  zeilenhoehe)
@@ -1527,31 +1528,15 @@ class HubFenster(QWidget):
             text, tipp = "✦  " + ue("Was ist neu?"), ue("Alle Neuerungen der letzten Versionen")
         self.neu_streifen.setzen("gruen", text, 0.0, tipp)
 
-    def _nacht_zeile(self, s, wer: str, x: int, y: int, w: int, h: int, liste: list) -> None:
-        """1.4.0: die zwei Teile des Nachtmodus nebeneinander, für die Reiter auf „Skripte“."""
-        b = (w - 8) // 2
-        for i, (was, symbol, titel) in enumerate((("luefter", "❄", ue("Lüfter leise")), ("licht", "💡", ue("RGB-Licht aus")))):
-            feld = NachtWahl(s, x - s.OX + i * (b + 8), y, b, h, symbol, titel)
-            feld.geklickt.connect(lambda was=was: self.hub.nacht_klick(wer, was))
-            self.nacht_felder.append((wer, was, feld))
-            liste.append(feld)
-
-    def _nacht_karte(self, s, wer: str, y: int, h: int) -> None:
-        """1.3.5 (Wunsch 25.12.): Nachtmodus als eigene Karte statt zwei Punkten ganz unten. FanControl / SignalRGB – je
-        Skript eigen (Module\\nacht.py). Fehlt ein Programm, ist der Teil ausgegraut und erklärt, wie man ihn bekommt."""
-        s.karte(CX, y, GW, h).lower()
-        tw = je(142, SP - 8)
-        mond = s.text(CX + 12, y, 26, h, glyphe("🌙") or "🌙", groesse=13, fg=F.TUERKIS, mitte=True, ausrichtung="mitte")
-        if glyphe("🌙"):
-            mond.setFont(symbol_schrift(je(18, 21)))
-        s.text(CX + 44, y + h // 2 - 17, tw - 44, 18, ue("Nachtmodus"), groesse=10.5, gewicht=700, fg=F.WEISS, mitte=True)
-        s.text(CX + 44, y + h // 2 + 1, tw - 44, 16, je(ue("Leise und dunkel"), ue("Leise und dunkel, solange das Skript läuft")),
-               groesse=8.5, fg=F.GEDIMMT, mitte=True, kuerzen=True)
-        rand, b = je(6, 9), (GW - tw - je(6, 9) * 2) // 2
-        for i, (was, symbol, titel) in enumerate((("luefter", "❄", ue("Lüfter leise")), ("licht", "💡", ue("RGB-Licht aus")))):
-            feld = NachtWahl(s, CX - s.OX + tw + i * (b + rand), y + rand, b, h - 2 * rand, symbol, titel)
-            feld.geklickt.connect(lambda w=was: self.hub.nacht_klick(wer, w))
-            self.nacht_felder.append((wer, was, feld))
+    def _nacht_zeile(self, s, wer: str, y: int) -> None:
+        """Nachtmodus (FanControl / SignalRGB, je Skript eigen, Module\\nacht.py): zwei Chips, so groß wie ihr Text."""
+        h, x = je(28, 32), CX + 90
+        s.text(CX, y, 84, h, ue("Extras"), groesse=je(9, 10), gewicht=700, fg=F.TEXT, mitte=True)
+        for was, symbol, titel in (("luefter", "❄", ue("Lüfter leise")), ("licht", "💡", ue("RGB-Licht aus"))):
+            c = NachtChip(s, x - s.OX, y, h, titel, symbol=symbol, gr=je(8.5, 9.5))
+            c.geklickt.connect(lambda w=was: self.hub.nacht_klick(wer, w))
+            self.nacht_felder.append((wer, was, c))
+            x += c.width() + 8
 
     # --------------------------------------------------------------------------
     # SEITE: Crew (12.12.) – Crew-Lobby über die GTA-Einladung im Discord-Kanal
@@ -2697,242 +2682,346 @@ class HubFenster(QWidget):
     # --------------------------------------------------------------------------
     # 1.4.0 (Wunsch 26.12.: „ein AFK-Tab, mit mehreren Reitern“): alles, was allein weiterläuft, in einem Feld.
     # „Braucht GTA+“ = das Abo; ohne App von GTA+ kann Cashflow nichts aus der Ferne einsammeln.
-    SK_REITER = ("afk", "cashflow", "arena", "bot")
+    SK_REITER = ("afk", "arena", "bot", "antisave")
 
     def _seite_skripte(self) -> None:
+        """1.4.9 (Wunsch 27.12.: „eine große Einheit, Übersicht, den Nutzer heranführen“): ein Feld mit vier Reitern, jeder von
+        oben nach unten zu lesen: aussuchen – so läuft es ab – einstellen – der eine helle Startknopf."""
         s = self.seiten["skripte"] = Seite(self)
-        s.titel(ue("Skripte"), ue("Läuft allein weiter, auch wenn du nicht am PC sitzt"), AKZENT["cashflow"])
-        y, th = je(76, 122, 132), je(32, 38)
-        fh = th + je(246, 304, 344)
-        self.sk_reiter = ReiterFeld(s, CX - s.OX, y, GW, fh, [("afk", "AFK"), ("cashflow", "Cashflow"),
-                                    ("arena", ue("Arena-Grind")), ("bot", "Bot")], th, je(9.5, 10.5))
+        s.titel(ue("Skripte"), ue("Einmal klicken, den Rest macht der Hub"), AKZENT["cashflow"])
+        y, th, P = je(74, 122, 132), je(32, 38), je(16, 24)
+        ah, kh, zh, sh = je(72, 78, 82), je(80, 100, 112), je(38, 48, 54), je(46, 52, 56)   # Ablauf, Karten, Zeile, Start
+        ix, iw, g = CX + P, GW - 2 * P, je(12, 24, 28)
+        oben = y + th + je(12, 22)
+        f1, f2 = je(13, 16), 9
+        k1 = zeilenhoehe(schrift(f1, 800))
+        karten_y = oben + k1 + je(6, 12)                     # AFK: zwei Karten statt der Erklärung
+        ablauf_y = karten_y + kh + g
+        lh = je(18, 24)
+        zeilen_y = ablauf_y + lh + ah + je(8, 18)
+        start_y = zeilen_y + 3 * zh + je(8, 18)
+        fh = start_y + sh + je(14, 22) - y
+        self.sk_reiter = ReiterFeld(s, CX - s.OX, y, GW, fh, [("afk", "AFK"), ("arena", ue("Arena-Grind")), ("bot", "Bot"),
+                                                              ("antisave", "Anti-Save")], th, je(9.5, 10.5))
         self.sk_reiter.gewaehlt.connect(self.sk_reiter_setzen)
-        self.sk_teile = {k: [] for k in self.SK_REITER}
-        self.bot_module = {}                                 # Modul -> seine Schalter (hier und auf der Seite Bot)
-        self.sk_zahlen, self.sk_stand, self.sk_mehr = {}, {}, {}
-        P = je(16, 22)
-        ix, iw, oben, unten = CX + P, GW - 2 * P, y + th + je(12, 18), y + fh - je(12, 18)
-        kh = je(36, 42, 46)                                  # Knopfreihe ganz unten
-        ky, g = unten - kh, 8
+        self.sk_teile, self.bot_module = [], {}               # sk_teile: (Reiter, {Bedingungen}, Teil)
+        self.sk_start, self.sk_text, self.sk_ablauf, self.sk_mehr = {}, {}, {}, {}
+        lw = je(96, 150)                                     # Spalte mit den Fragen links
 
-        def dazu(k, *teile):
-            self.sk_teile[k] += teile
-            return teile[0]
+        def dazu(k, w, *wenn):
+            self.sk_teile.append((k, set(wenn), w))
+            return w
 
-        def kopf(k, titel, plakette, gold, unter, zahlen):
-            """Überschrift mit Schildchen, eine Zeile Erklärung, rechts der Stand, darunter drei Werte."""
-            tt = dazu(k, s.text(ix, oben, iw, None, titel, groesse=je(13, 15), gewicht=800, fg=F.WEISS))
-            if plakette:
-                f = schrift(je(13, 15), 800)
-                x = ix + int(QFontMetricsF(f).horizontalAdvance(titel)) + 14
-                b = int(QFontMetricsF(schrift(8.5, 700)).horizontalAdvance(plakette)) + 20
-                dazu(k, Plakette(s, x - s.OX, oben + (tt.height() - 20) // 2, b, 20, plakette, gold))
-                x += b + 12
-            else:
-                x = ix + iw // 3
-            self.sk_stand[k] = dazu(k, s.text(x, oben, ix + iw - x, tt.height(), "", groesse=9.5, gewicht=700, fg=F.GEDIMMT,
-                                              ausrichtung="rechts", mitte=True, kuerzen=True))
-            u = dazu(k, s.text(ix, oben + tt.height() + 2, iw, None, unter, groesse=9, fg=F.GEDIMMT, kuerzen=True))
-            zy, zb = oben + tt.height() + u.height() + je(8, 14), iw // 3
-            self.sk_zahlen[k] = []
-            for i, (name, farbe) in enumerate(zahlen):
-                w = dazu(k, s.text(ix + i * zb, zy, zb - 10, None, "–", groesse=je(12.5, 15), gewicht=700, fg=farbe, kuerzen=True))
-                dazu(k, s.text(ix + i * zb, zy + w.height(), zb - 10, None, ue(name), groesse=8, gewicht=600, fg=F.LEISE))
-                self.sk_zahlen[k].append(w)
+        def kopf(k, titel, unter=""):
+            dazu(k, s.text(ix, oben, iw, None, titel, groesse=f1, gewicht=800, fg=F.WEISS, kuerzen=True))
+            if unter:
+                dazu(k, s.text(ix, oben + k1 + 2, iw, je(34, 40), unter, groesse=je(9, 10), fg=F.TEXT, umbruch=True))
 
-        def knoepfe(k, teile):
-            """teile = [(Text, Anteil, Klick)] – letzter „mehr“ = eigene Seite mit allem"""
-            ganz, x, aus = sum(a for _t, a, _k in teile), ix, []
-            for n, (text, a, klick) in enumerate(teile):
-                b = (iw - g * (len(teile) - 1)) * a // ganz if n < len(teile) - 1 else ix + iw - x
-                kn = dazu(k, s.knopf(x, ky, b, text, F.BG2, F.TEXT, kh, je(9.5, 10.5)))
-                kn.geklickt.connect(klick)
-                aus.append(kn)
-                x += b + g
+        def ablauf(k, ay):
+            dazu(k, s.label(ix, ay, iw, ue("SO LÄUFT ES AB")))
+            self.sk_ablauf[k] = dazu(k, Ablauf(s, ix - s.OX, ay + lh, iw, ah, je(9, 10)))
+
+        def frage_(k, zy, text, *wenn):
+            dazu(k, s.text(ix, zy, lw - 8, zh, text, groesse=je(9, 10), gewicht=700, fg=F.TEXT, mitte=True, kuerzen=True), *wenn)
+            return ix + lw
+
+        def start(k, sy, klick):
+            b = self.sk_start[k] = dazu(k, StartKnopf(s, ix - s.OX, sy, sh, je(11, 12)))
+            b.geklickt.connect(klick)
+            self.sk_text[k] = dazu(k, s.text(ix + 200, sy, iw - 200, sh, "", groesse=je(8.5, 9.5), fg=F.GEDIMMT, umbruch=True, mitte=True))
+
+        def mehr(k, sy, text, seite, *wenn):
+            b = Klein(s, 0, sy + (sh - 30) // 2, 30, text)
+            b.move(ix + iw - b.width() - s.OX, b.y())
+            b.geklickt.connect(lambda: self.seite_zeigen(seite))
+            self.sk_mehr[seite] = dazu(k, b, *wenn)
+
+        def reihe(x, zy, h, k, teile, wenn=()):
+            """Teile nebeneinander, jedes so breit wie sein Text"""
+            for w in teile:
+                w.move(int(x - s.OX), int(zy + (zh - h) // 2))
+                dazu(k, w, *wenn)
+                x += w.width() + 8
+            return x
+        ch, gr = je(28, 32), je(8.5, 9.5)
+
+        def nachts(wer):
+            aus = []
+            for was, symbol, titel in (("luefter", "❄", ue("Lüfter leise")), ("licht", "💡", ue("RGB-Licht aus"))):
+                c = NachtChip(s, 0, 0, ch, titel, symbol=symbol, gr=gr)
+                c.geklickt.connect(lambda was=was: self.hub.nacht_klick(wer, was))
+                self.nacht_felder.append((wer, was, c))
+                aus.append(c)
             return aus
-        nh = je(38, 44)
-        ny = ky - nh - je(8, 12)
 
-        # AFK: nur online bleiben – geht ohne GTA+
-        kopf("afk", ue("Online bleiben"), ue("Ohne GTA+"), False,
-             ue("Bewegt dich etwa jede Minute ein Stück, damit GTA dich nicht rauswirft. Sammelt nichts ein."),
-             (("LÄUFT SEIT", F.GRUEN), ("NOCH", F.BLAU), ("BEWEGUNGEN", F.TEXT)))
-        oy, oh = ny - je(28, 32) - je(8, 12), je(28, 32)
-        lb = dazu("afk", s.text(ix, oy, je(46, 60), oh, ue("Dauer"), groesse=9, gewicht=600, fg=F.TEXT, mitte=True))
-        x, sb = ix + lb.width() + 4, je(52, 70)
-        self.sk_dauer = []
-        for st in cashflow.AFK_DAUER:
-            w = dazu("afk", s.text(x, oy, sb, oh, ue("{1} h", st) if st else "∞", groesse=9, gewicht=600, fg=F.GEDIMMT, bg=F.BG2,
-                                   ausrichtung="mitte", mitte=True))
-            w.setToolTip(ue("Nach {1} h ist Schluss", st) if st else ue("Läuft, bis du stoppst"))
-            w.geklickt.connect(lambda st=st: self.hub.afk_dauer_klick(st))
-            self.sk_dauer.append((w, st))
-            x += sb + 4
-        self.sk_gta_zu = Schalter(s, ix + iw - 38 - s.OX, oy + (oh - 20) // 2, 38, 20)
-        dazu("afk", self.sk_gta_zu)
+        # --- AFK ---------------------------------------------------------------------------------------------------------
+        kopf("afk", ue("Was soll GTA machen, während du weg bist?"))
+        kb = (iw - 12) // 2
+        self.sk_karten = {}
+        for i, (m, titel, schild, gold, unter, symbol) in enumerate((
+                ("online", ue("Online bleiben"), ue("Ohne GTA+"), False,
+                 ue(je("Kein Rauswurf, sammelt nichts ein", "Bewegt dich regelmäßig, damit GTA dich nicht rauswirft. Sammelt nichts ein.")), "🌙"),
+                ("cashflow", ue("Geld einsammeln"), ue("Braucht GTA+"), True,
+                 ue(je("Crew losschicken, Safes leeren", "Cashflow: Schickt deine Crew los und leert die Safes. Dazwischen bleibst du online.")), "💸"))):
+            k = self.sk_karten[m] = dazu("afk", WahlKarte(s, ix - s.OX + i * (kb + 12), karten_y, kb, kh, titel, schild, gold, unter,
+                                                          symbol, je(11, 13)))
+            k.geklickt.connect(lambda m=m: self.sk_art_setzen(m))
+        ablauf("afk", ablauf_y)
+        z = [zeilen_y + i * zh for i in range(3)]
+        x = frage_("afk", z[0], ue("Wo ist GTA?"), "ruhe")
+        self.sk_wo = Wahl(s, 0, 0, ch, [("unsichtbar", ue("Unsichtbar")), ("fenster", ue("Kleines Fenster")), ("vorne", ue("Kurz vorne"))], gr, je(11, 15))
+        self.sk_wo.gewaehlt.connect(self.hub.wo_klick)
+        self.sk_wo.setToolTip(ue("Unsichtbar: GTA ist weg vom Bildschirm und läuft trotzdem weiter.\n"
+                                 "Kleines Fenster: GTA bleibt sichtbar, klein an deinem Platz.\n"
+                                 "Kurz vorne: GTA ist minimiert und kommt für jede Taste kurz nach vorne. Geht ohne Treiber."))
+        x = reihe(x, z[0], ch, "afk", [self.sk_wo], ("ruhe",))
+        self.sk_platz = Klein(s, 0, 0, ch, ue("Platz ändern"), "🖥️", gr)
+        self.sk_platz.geklickt.connect(self.hub.platz_klick)
+        reihe(x, z[0], ch, "afk", [self.sk_platz], ("ruhe", "platz"))
+        x = frage_("afk", z[1], ue("Wie lange?"), "ruhe", "online")
+        self.sk_dauer = Wahl(s, 0, 0, ch, [(st, ue("{1} h", st) if st else ue("Bis ich stoppe")) for st in cashflow.AFK_DAUER], gr, je(11, 15))
+        self.sk_dauer.gewaehlt.connect(self.hub.afk_dauer_klick)
+        x = reihe(x, z[1], ch, "afk", [self.sk_dauer], ("ruhe", "online"))
+        self.sk_gta_zu = Chip(s, 0, 0, ch, ue("Danach GTA schließen"), gr=gr)
         self.sk_gta_zu.umgeschaltet.connect(self.hub.afk_gta_zu_klick)
-        self.sk_gta_zu_text = dazu("afk", s.text(x + 6, oy, ix + iw - 46 - x - 6, oh, ue("Danach GTA schließen"), groesse=9,
-                                                 gewicht=600, fg=F.TEXT, ausrichtung="rechts", mitte=True, kuerzen=True))
-        self._nacht_zeile(s, "afk", ix, ny, iw, nh, self.sk_teile["afk"])
-        self.sk_afk_an, self.sk_afk_aus = knoepfe("afk", (
-            (ue("▶  AFK starten"), 2, self.hub.afk_klick), (ue("■  Stoppen"), 1, self.hub.afk_stopp_klick)))
-
-        # Cashflow
-        kopf("cashflow", "Cashflow", ue("Braucht GTA+"), True,
-             ue("Schickt deine Crew los und leert die Safes, dazwischen bleibst du online."),
-             (("LETZTER RUN", F.GRUEN), ("NÄCHSTER RUN", F.BLAU), ("RUNS", F.TEXT)))
-        self._nacht_zeile(s, "cashflow", ix, ny, iw, nh, self.sk_teile["cashflow"])
-        self.sk_afk, self.sk_einmal, self.sk_mehr["cashflow"] = knoepfe("cashflow", (
-            (ue("▶  AFK-Cashflow"), 3, self.sk_cash_klick), (ue("💸  Einmal einsammeln"), 3, lambda: self.hub.start_modus_klick("einmal")),
-            (ue("⚙  Mehr"), 2, lambda: self.seite_zeigen("cashflow"))))
-
-        # Arena-Grind
-        kopf("arena", ue("Arena-Grind"), "", False, ue("AP farmen mit 2–3 Accounts"),
-             (("ROLLE", F.VIOLETT_HELL), ("SPIELER", F.TEXT), ("LAUNCHER", F.TEXT)))
-        self._nacht_zeile(s, "arena", ix, ny, iw, nh, self.sk_teile["arena"])
-        self.sk_arena_an, self.sk_mehr["arena"] = knoepfe("arena", (
-            (ue("▶  Starten"), 3, self.sk_arena_klick), (ue("⚙  Mehr"), 1, lambda: self.seite_zeigen("arena"))))
-
-        # Bot
-        kopf("bot", "Bot", "", False, ue("Für Zweit-Accounts. Schalte aus, was er nicht machen soll – das gilt sofort."),
-             (("EINLADUNGEN", F.TUERKIS), ("WIEDERBELEBT", F.ROT), ("ANTI-AFK", F.VIOLETT)))
-        sp, mh = 6, je(32, 38, 42)                           # Module: 3 nebeneinander, direkt über den Knöpfen
-        mb, my = (iw - 2 * sp) // 3, ky - je(8, 14) - 2 * mh - sp
-        for i, (m, (name, was)) in enumerate(bot.MODULE.items()):
-            w = dazu("bot", ModulWahl(s, ix - s.OX + i % 3 * (mb + sp), my + i // 3 * (mh + sp), mb, mh, ue(name), bot.module[m]))
-            w.setToolTip(ue(was))
-            self._bot_modul(m, w)
-        self.sk_bot_an, self.sk_mehr["bot"] = knoepfe("bot", (
-            (ue("▶  Bot an"), 3, lambda: self.hub.bot_klick(not bot.an)), (ue("⚙  Mehr"), 1, lambda: self.seite_zeigen("bot"))))
-
-        y += fh + je(10, 18)
-        s.label(CX, y, HALB, ue("FENSTERPLATZ"))
-        s.label(XH, y, HALB, ue("GTA IM HINTERGRUND"))
-        y += je(17, 22)
-        hoch = min(HOEHE - je(14, 30) - y, je(310, 330, 400))
-
-        # Fensterplatz: stand bis 1.3.4 als „GTA-Fenster beim Cashflow“ in den Einstellungen
-        P, KOPF, rw = 14, je(40, 44), je(34, 120)
-        luecke, hh = je(8, 12), je(24, 28)                   # unter beiden Spalten eine Zeile mit einem Haken
-        ganz, hoch = hoch, hoch - hh - luecke
-        self.sk_klein = Haken(s, CX - s.OX + 2, y + ganz - hh, HALB - 4, hh, ue("AFK und Cashflow im kleinen Fenster (60 FPS)"),
-                              cashflow.fenster_beim_afk, je(9, 10))
+        reihe(x, z[1], ch, "afk", [self.sk_gta_zu], ("ruhe", "online", "dauer"))
+        x = frage_("afk", z[1], ue("Nur kurz da?"), "ruhe", "cashflow")
+        self.sk_einmal = Klein(s, 0, 0, ch, ue("Einmal einsammeln"), "💰", gr)
+        self.sk_einmal.setToolTip(ue("Ein Durchgang ohne AFK, danach gehört GTA wieder dir"))
+        self.sk_einmal.geklickt.connect(lambda: self.hub.start_modus_klick("einmal"))
+        reihe(x, z[1], ch, "afk", [self.sk_einmal], ("ruhe", "cashflow"))
+        x = frage_("afk", z[2], ue("Extras"), "ruhe")
+        self.sk_klein = Chip(s, 0, 0, ch, ue("Strom sparen (60 FPS)"), symbol="⚡", gr=gr)
+        self.sk_klein.setToolTip(ue("GTA rechnet beim AFK ein kleines Bild mit 60 FPS statt voller Größe. Danach ist alles wie vorher."))
         self.sk_klein.umgeschaltet.connect(lambda _an: self.hub.fenster_afk_klick())
-        self.sk_klein.setToolTip(ue("Beim Start geht GTA ins Fenster 1024 × 768 mit 60 FPS an deinen Platz, danach zurück ins Vollbild.\n"
-                                    "Spart Strom: GTA rechnet auch im Hintergrund mit voller Bildrate."))
-        self.es_k_mon = s.karte(CX, y, HALB, hoch, ue("Fensterposition"), "🖥️", F.BLAU)
-        self.es_k_mon.lower()
-        self.es_mon_reset = s.text(CX + HALB - P - rw, y + 10, rw, 26, "↺" if GROESSE == "klein" else ue("Zurücksetzen"),
-                                   groesse=8, gewicht=700, fg=F.GEDIMMT, bg=F.BG2, ausrichtung="mitte", mitte=True)
-        self.es_mon_reset.geklickt.connect(self.hub.gta_platz_zuruecksetzen)
-        mh = hoch - KOPF - je(26, 34)
-        self.es_mon = MonitorAnsicht(s, CX + P - s.OX, y + KOPF, HALB - 2 * P, mh, gtafenster.FENSTER_B, gtafenster.FENSTER_H)
-        self.es_mon.verschoben.connect(self.hub.gta_platz_setzen)
-        self.es_mon_text = s.text(CX + P, y + KOPF + mh + je(2, 4), HALB - 2 * P, 20, "", groesse=8.5, fg=F.LEISE, mitte=True, kuerzen=True)
+        x = reihe(x, z[2], ch, "afk", [self.sk_klein], ("ruhe",))
+        reihe(x, z[2], ch, "afk", nachts("afk"), ("ruhe", "online"))
+        reihe(x, z[2], ch, "afk", nachts("cashflow"), ("ruhe", "cashflow"))
+        # läuft: statt der Fragen der Stand und drei Werte
+        self.sk_stand = dazu("afk", s.text(ix, z[0], iw, zh, "", groesse=je(11, 13), gewicht=700, fg=F.GRUEN, mitte=True, kuerzen=True), "lauf")
+        self.sk_zahlen, zb = [], iw // 3
+        for i, farbe in enumerate((F.GRUEN, F.BLAU, F.TEXT)):
+            w = dazu("afk", s.text(ix + i * zb, z[1], zb - 10, None, "–", groesse=je(13, 16), gewicht=700, fg=farbe, kuerzen=True), "lauf")
+            n = dazu("afk", s.text(ix + i * zb, z[1] + w.height() + 1, zb - 10, None, "", groesse=8, gewicht=600, fg=F.LEISE), "lauf")
+            self.sk_zahlen.append((w, n))
+        start("afk", start_y, self.sk_start_klick)
+        mehr("afk", start_y, ue("Mehr zu Cashflow"), "cashflow", "cashflow")
 
-        hoch = ganz
-        eh = (hoch - 2 * luecke - hh) // 2                   # unten der Haken für den eigenen Controller
-        teile = []
-        for i, (titel, symbol, farbe) in enumerate(((ue("Hintergrundmodus"), "⚡", F.BLAU), ("Anti-Save", "🛡️", F.ROT))):
-            teile.append(MenueKachel(s, XH - s.OX, y + i * (eh + luecke), HALB, eh, titel, symbol, farbe))
-        self.sk_pad, self.sk_anti = teile
-        self.sk_anti.geklickt.connect(lambda: self.seite_zeigen("antisave"))
-        self.sk_pad_an = Schalter(self.sk_pad, HALB - 56, (eh - 22) // 2)
-        self.sk_pad.pfeil = False                            # kein Menü dahinter, nur an/aus
-        self.sk_pad_an.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        self.sk_pad.geklickt.connect(self.hub.controller_klick)
-        self.sk_echt = Haken(s, XH - s.OX + 2, y + hoch - hh, HALB - 4, hh, ue("Eigener Hardware-Controller bleibt bei GTA"), steamfest.echt, je(9, 10))
-        self.sk_echt.umgeschaltet.connect(self.hub.controller_bleibt_klick)
-        self.sk_echt.setToolTip(ue("An: Dein Controller steuert GTA weiter, auch wenn Browser oder Discord vorne ist.\n"
-                                   "Haken raus, wenn du neben GTA ein anderes Spiel mit dem Controller spielen willst."))
-        self.sk_pad.setToolTip(ue("Cashflow, AFK, Bot und Autos steuern GTA über einen virtuellen Controller. GTA kommt dafür nie nach "
-                                  "vorne, Maus und Tastatur bleiben frei."))
+        # --- Arena-Grind -------------------------------------------------------------------------------------------------
+        ay = oben + k1 + je(6, 12) + je(34, 44) + je(8, 14)       # hier steht nur eine Erklärung statt der Karten
+        zy = ay + lh + ah + je(14, 24)
+        kopf("arena", ue("Arena-Punkte sammeln"),
+             ue("Spielt mit 2 oder 3 Accounts immer wieder dieselbe Arena-Runde. GTA bleibt dabei vorne, der PC gehört solange dem Skript."))
+        ablauf("arena", ay)
+        self.sk_arena = {}
+        for i, (gruppe, text, felder) in enumerate((
+                ("rolle", ue("Dieser PC ist"), [("helper", "Helper"), ("winner", "Winner"), ("winner2", "Winner 2")]),
+                ("spieler", ue("Ihr seid"), [(2, ue("2 Spieler")), (3, ue("3 Spieler"))]),
+                ("launcher", "Launcher", [(0, "Steam"), (1, "Epic")]))):
+            x = frage_("arena", zy + i * zh, text)
+            w = self.sk_arena[gruppe] = Wahl(s, 0, 0, ch, felder, gr, je(11, 15))
+            w.gewaehlt.connect(lambda v, gruppe=gruppe: self.hub.arena_segment_klick(gruppe, v))
+            reihe(x, zy + i * zh, ch, "arena", [w])
+        x = frage_("arena", zy + 3 * zh, ue("Extras"))
+        x = reihe(x, zy + 3 * zh, ch, "arena", nachts("arena"))
+        platz = Klein(s, 0, 0, ch, ue("Platz ändern"), "🖥️", gr)   # Arena-Grind: GTA steht vorne an deinem Platz
+        platz.geklickt.connect(self.hub.platz_klick)
+        reihe(x, zy + 3 * zh, ch, "arena", [platz])
+        start("arena", start_y, self.sk_arena_klick)
+        mehr("arena", start_y, ue("Spieler einrichten"), "arena")
+
+        # --- Bot ---------------------------------------------------------------------------------------------------------
+        kopf("bot", ue("Zweit-Account spielt mit"),
+             ue("Für einen zweiten Account an einem anderen PC: Er nimmt deine Einladungen an und bleibt online."))
+        ablauf("bot", ay)
+        x = frage_("bot", zy, ue("Wo ist GTA?"))
+        self.sk_bot_wo = Wahl(s, 0, 0, ch, [("unsichtbar", ue("Im Hintergrund")), ("vorne", ue("Kurz vorne"))], gr, je(11, 15))
+        self.sk_bot_wo.gewaehlt.connect(lambda w: self.hub.wo_klick("fenster" if w != "vorne" and cashflow.sichtbar else w))
+        self.sk_bot_wo.setToolTip(ue("Im Hintergrund: GTA kommt nie nach vorne.\nKurz vorne: GTA kommt für jede Taste kurz nach vorne. Geht ohne Treiber."))
+        reihe(x, zy, ch, "bot", [self.sk_bot_wo])
+        x0 = x = frage_("bot", zy + zh, ue("Was macht er?"))
+        my = zy + zh + (zh - ch) // 2
+        for m, (name, was) in bot.MODULE.items():
+            c = Chip(s, 0, 0, ch, ue(name), bot.module[m], gr=gr)
+            if x > x0 and x + c.width() > ix + iw:
+                x, my = x0, my + ch + 7
+            c.move(int(x - s.OX), int(my))
+            c.setToolTip(ue(was))
+            x += c.width() + 8
+            self._bot_modul(m, dazu("bot", c))
+        start("bot", start_y, lambda: self.hub.bot_klick(not bot.an))
+        mehr("bot", start_y, ue("Mehr zum Bot"), "bot")
+
+        # --- Anti-Save (eigener Reiter, kein AFK) ------------------------------------------------------------------------
+        kopf("antisave", ue("Heist-Finale nochmal spielen"),
+             ue("Kein AFK, du spielst selbst: Solange Anti-Save an ist, kann GTA nicht speichern. So bleibt das Finale nach der Auszahlung offen."))
+        ablauf("antisave", ay)
+        self.sk_anti_stand = dazu("antisave", s.text(ix, zy, iw, zh, "", groesse=je(11, 13), gewicht=700, fg=F.GEDIMMT, mitte=True, kuerzen=True))
+        self.sk_anti_text = dazu("antisave", s.text(ix, zy + zh, iw, je(56, 66), "", groesse=je(9, 9.5), fg=F.GEDIMMT, umbruch=True))
+        start("antisave", start_y, lambda: self.hub.antisave_klick(not antisave.aktiv()))
+        mehr("antisave", start_y, ue("Ganze Anleitung"), "antisave")
+
         self._sk_uhr = QTimer(self)                          # Zeiten laufend, solange die Seite offen ist
         self._sk_uhr.setInterval(1000)
         self._sk_uhr.timeout.connect(lambda: self.seite == "skripte" and self.isVisible() and self._akt_skripte())
         self._sk_uhr.start()
-        self.sk_reiter_setzen(ini.lesen(sprache.INI, "Skripte", "Reiter", "afk"), merken=False)
+        self.sk_art = "cashflow" if ini.lesen(sprache.INI, "Skripte", "Art", "online") == "cashflow" else "online"
+        r = ini.lesen(sprache.INI, "Skripte", "Reiter", "afk")
+        if r == "cashflow":                                  # bis 1.4.8 ein eigener Reiter
+            r, self.sk_art = "afk", "cashflow"
+        self.sk_reiter_setzen(r, merken=False)
 
     def sk_reiter_setzen(self, k: str, merken: bool = True) -> None:
         k = k if k in self.SK_REITER else "afk"
         self.sk_reiter.setzen(k)
-        for name, teile in self.sk_teile.items():
-            for w in teile:
-                w.setVisible(name == k)
+        self._akt_skripte()
         if merken:
             ini.schreiben(sprache.INI, "Skripte", "Reiter", k)
             self.aktualisieren()
 
-    def sk_cash_klick(self) -> None:
-        """Läuft Cashflow, wird derselbe Knopf zu „Stoppen“."""
+    def sk_art_setzen(self, m: str) -> None:
+        """AFK: „online“ oder „cashflow“ – nicht, solange eins davon läuft."""
         if cashflow.aktiv():
-            if not cashflow.nur_afk:
-                cashflow.stopp()
-                self.aktualisieren()
+            return
+        self.sk_art = m
+        ini.schreiben(sprache.INI, "Skripte", "Art", m)
+        self.aktualisieren()
+
+    def sk_start_klick(self) -> None:
+        """Der eine Knopf: starten, fortsetzen oder stoppen."""
+        if self.sk_start["afk"].art == "aus":
+            return
+        if not cashflow.aktiv():
+            self.hub.afk_klick() if self.sk_art == "online" else self.hub.start_modus_klick("afk")
+        elif cashflow.pausiert:
+            self.hub.cashflow_abbr_klick()
         else:
-            self.hub.start_modus_klick("afk")
+            cashflow.stopp()
+            self.aktualisieren()
 
     def sk_arena_klick(self) -> None:
         if arenagrind.laeuft():
             arenagrind.beenden()
             self.aktualisieren()
-        else:
+        elif self.sk_start["arena"].art != "aus":
             self.hub.arena_start_klick()
+
+    def _sk_zeigen(self, *wahr) -> None:
+        """Nur die Teile des Reiters, deren Bedingungen gerade gelten."""
+        k, da = self.sk_reiter.wahl, set(wahr)
+        for reiter, wenn, w in self.sk_teile:
+            an = reiter == k and wenn <= da
+            if w.isHidden() == an:
+                w.setVisible(an)
+
+    def _sk_starter(self, k: str, text: str, art: str, unter: str) -> None:
+        b, t = self.sk_start[k], self.sk_text[k]
+        b.setzen(text, art)
+        x = b.x() + b.width() + 16
+        ende = min([w.x() - 14 for r, _wenn, w in self.sk_teile if r == k and w in self.sk_mehr.values() and not w.isHidden()]
+                   or [b.x() + GW - 2 * je(16, 24)])
+        t.setGeometry(x, t.y(), max(60, ende - x), t.height())
+        t.setzen(unter)
+
+    def _sk_ablauf_afk(self, wo: str, cash: bool, da: bool) -> tuple:
+        klein = cashflow.klein()
+        eins = ((ue("GTA startet"), ue("Unsichtbar bis in eine Lobby, etwa 2–3 min") if wo == "unsichtbar" else
+                 ue("Im Hintergrund bis in eine Lobby, etwa 2–3 min")) if not da else
+                {"unsichtbar": (ue("GTA verschwindet"), ue("Sofort weg vom Bildschirm, du machst normal weiter")),
+                 "fenster": (ue("GTA macht Platz"), ue("Geht im Hintergrund an seinen Platz")),
+                 "vorne": (ue("GTA kommt kurz"), ue("Für die Tasten nach vorne, danach ist es minimiert"))}[wo])
+        zwei = (ue("Hub richtet ein"), ue("Kleines Bild mit 60 FPS, das spart Strom") if klein else ue("Verbindet sich mit GTA, das Bild bleibt groß"))
+        drei = ((ue("Geld kommt rein"), ue("Alle {1} min ein Run, jeder {2}. mit Safes", cashflow.INTERVALL // 60000, cashflow.SAFE_ALLE)) if cash
+                else (ue("Du bleibst online"), ue("Bewegt dich alle {1}", cashflow.afk_text(0 if cashflow.modus == "controller" else -1))))
+        return eins, zwei, drei, (ue("Du stoppst"), ue("GTA steht wieder da wie vorher") if wo == "unsichtbar" else ue("GTA ist wieder wie vorher"))
 
     def _akt_skripte(self) -> None:
         text, farbe, _pct, _k = cashflow.status_info()
-        w = cashflow.werte()
-        lauf, fenster, gta_da = cashflow.aktiv(), winapi.gta_fenster(), gta.gta_da()
-        geht = not lauf and not arenagrind.laeuft() and bool(fenster or not gta_da)
-        afk, cash = lauf and cashflow.nur_afk, lauf and not cashflow.nur_afk
+        lauf, fenster, gta_da, wo = cashflow.aktiv(), winapi.gta_fenster(), gta.gta_da(), cashflow.wo()
+        al, an = arenagrind.laeuft(), antisave.aktiv()
+        art = ("online" if cashflow.nur_afk else "cashflow") if lauf else self.sk_art
+        cash = art == "cashflow"
+        platz = wo == "fenster" or wo == "vorne" and cashflow.klein()
+        self._sk_zeigen("lauf" if lauf else "ruhe", art, *(("platz",) if platz else ()), *(("dauer",) if cashflow.afk_stunden else ()))
 
-        def stand(k, an, t, f):
-            self.sk_stand[k].farbe(f if an else F.LEISE)
-            self.sk_stand[k].setzen(t if an else ue("aus"))
-
-        def zahlen(k, werte):
-            for feld, wert in zip(self.sk_zahlen[k], werte):
-                feld.setzen(str(wert))
-        stand("afk", afk, text, farbe)
-        seit = (time.time() - cashflow.afk_seit) * 1000 if afk else 0
-        noch = "–" if not afk else zeit.dauer(max(0.0, cashflow.afk_ende - time.time()) * 1000) if cashflow.afk_ende else "∞"
-        zahlen("afk", (zeit.dauer(seit) if afk else "–", noch, cashflow.afk_bewegungen if afk else "–"))
-        for feld, st in self.sk_dauer:
-            an = st == cashflow.afk_stunden
-            feld.farbe(F.WEISS if an else F.GEDIMMT, F.BTN_BLAU if an else F.BG2)
+        # AFK
+        rest = cashflow.bis_cooldown_um()
+        faellig = "" if rest is None else ue("Jetzt fällig") if rest < 1000 else ue("Wieder fällig in {1}", zeit.dauer(rest))
+        self.sk_karten["online"].setzen(not cash, "", lauf)
+        self.sk_karten["cashflow"].setzen(cash, faellig, lauf)
+        schritt = 0 if not lauf else 1 if cashflow.hochfahren else 2 if cashflow.fenster_aktiv else 3
+        self.sk_ablauf["afk"].setzen(self._sk_ablauf_afk(wo, cash, gta_da and not cashflow.hochfahren), schritt)
+        self.sk_wo.setzen(wo)
+        self.sk_dauer.setzen(cashflow.afk_stunden)
         self.sk_gta_zu.setzen(cashflow.afk_gta_zu)
-        self.sk_gta_zu.setEnabled(bool(cashflow.afk_stunden))    # ohne Ende gibt es kein Danach
-        self.sk_gta_zu_text.farbe(F.TEXT if cashflow.afk_stunden else F.AUS)
-        pause = afk and cashflow.pausiert
-        self.sk_afk_an.farbe(F.WEISS if geht or pause else F.GRUEN if afk else F.AUS, F.BTN_START if geht or pause else F.BG2)
-        self.sk_afk_an.setzen(ue("▶  Fortsetzen") if pause else ue("●  GTA fährt hoch") if afk and cashflow.hochfahren else
-                              ue("●  AFK läuft") if afk else ue("▶  GTA + AFK starten") if not gta_da else ue("▶  AFK starten"))
-        self.sk_afk_aus.farbe(F.WEISS if afk else F.AUS, F.BTN_STOPP if afk else F.BG2)
+        self.sk_klein.setzen(cashflow.klein(), fest=wo == "fenster")
+        if lauf:
+            self.sk_stand.farbe(farbe)
+            self.sk_stand.setzen(text)
+            w = cashflow.werte()
+            if cash:
+                felder = ((w["letzter"].replace(" + Safes", ""), "LETZTER RUN"), (w["naechster"], "NÄCHSTER RUN"), (w["anzahl"], "RUNS"))
+            else:
+                felder = ((zeit.dauer((time.time() - cashflow.afk_seit) * 1000), "LÄUFT SEIT"),
+                          (zeit.dauer(max(0.0, cashflow.afk_ende - time.time()) * 1000) if cashflow.afk_ende else ue("bis du stoppst"), "NOCH"),
+                          (cashflow.afk_bewegungen, "BEWEGUNGEN"))
+            for (wert, name), (v, n) in zip(self.sk_zahlen, felder):
+                wert.setzen(str(v))
+                name.setzen(ue(n))
+        laedt = gta_da and not fenster
+        if lauf and cashflow.pausiert:
+            self._sk_starter("afk", ue("Fortsetzen"), "start", ue("Pausiert. Maus und Tastatur gehören dir."))
+        elif lauf:
+            self._sk_starter("afk", ue("Stoppen"), "stopp", ue("Läuft. Du kannst den Hub zuklappen und normal weitermachen.") if wo != "vorne" else
+                             ue("Läuft. Esc 1 s halten stoppt es auch."))
+        else:
+            grund = ue("Arena-Grind läuft gerade – erst beenden") if al else ue("GTA lädt gerade noch – warte, bis das GTA-Fenster da ist") if laedt else ""
+            unter = grund or (ue("GTA ist zu. Der Hub startet es selbst und legt dann los.") if not gta_da else
+                              {"unsichtbar": ue("Ein Klick, und GTA ist weg vom Bildschirm. Maus und Tastatur bleiben frei."),
+                               "fenster": ue("GTA läuft klein an deinem Platz weiter. Maus und Tastatur bleiben frei."),
+                               "vorne": ue("GTA kommt für jede Taste kurz nach vorne, Maus und Tastatur sind dann gesperrt.")}[wo])
+            self._sk_starter("afk", ue("Cashflow starten") if cash else ue("AFK starten"), "aus" if grund else "start", unter)
+        geht = not lauf and not al and bool(fenster)
+        self.sk_einmal.setzen(geht)
 
-        stand("cashflow", cash, text, farbe)
-        zahlen("cashflow", (w["letzter"].replace(" + Safes", ""), w["naechster"], w["anzahl"]))
-        self.sk_afk.farbe(F.WEISS if geht or cash else F.AUS, F.BTN_STOPP if cash else F.BTN_START if geht else F.BG2)
-        self.sk_afk.setzen(ue("■  Stoppen") if cash else ue("▶  GTA + AFK-Cashflow") if not gta_da else ue("▶  AFK-Cashflow"))
-        einmal = geht and bool(fenster)
-        self.sk_einmal.farbe(F.WEISS if einmal else F.AUS, F.BTN_BLAU if einmal else F.BG2)
+        # Arena-Grind
+        f = arenagrind.form
+        for gruppe, w in self.sk_arena.items():
+            w.setzen(f[gruppe], fest=al)
+        self.sk_ablauf["arena"].setzen((
+            (ue("Einmal einrichten"), ue("Rolle wählen und die Spieler eintragen")),
+            (ue("GTA startet"), ue("Der Hub öffnet es und geht in die Arena")),
+            (ue("Runde um Runde"), ue("Läuft, bis du es beendest")),
+            (ue("F2 beendet alles"), ue("GTA und Skript gehen sofort zu"))), 3 if al else 0)
+        self._sk_starter("arena", ue("Stoppen") if al else ue("Arena-Grind starten"), "stopp" if al else "start",
+                         ue("Läuft. F2 schließt GTA und das Skript sofort.") if al else ue("Maus und Tastatur solange nicht benutzen."))
 
-        al, an, f = arenagrind.laeuft(), antisave.aktiv(), arenagrind.form
-        stand("arena", al, "●  " + ue("läuft"), F.VIOLETT)
-        zahlen("arena", ({"helper": "Helper", "winner": "Winner", "winner2": "Winner 2"}.get(f["rolle"], f["rolle"]), f["spieler"],
-                         "Epic" if f["launcher"] == 1 else "Steam"))
-        self.sk_arena_an.farbe(F.WEISS if al or not lauf else F.AUS, F.BTN_STOPP if al else F.BTN_START if not lauf else F.BG2)
-        self.sk_arena_an.setzen(ue("■  Stoppen") if al else ue("▶  Starten"))
-
+        # Bot
         self._module_zeigen()
-        stand("bot", bot.an, "●  " + (bot.zustand or ue("Aktiv")), F.TUERKIS)
-        zahlen("bot", (bot.zaehler["einladungen"], bot.zaehler["respawns"], bot.zaehler["afk"]))
-        self.sk_bot_an.farbe(F.WEISS, F.BTN_STOPP if bot.an else F.BTN_START)
-        self.sk_bot_an.setzen(ue("■  Bot aus") if bot.an else ue("▶  Bot an"))
+        self.sk_bot_wo.setzen("vorne" if wo == "vorne" else "unsichtbar")
+        self.sk_ablauf["bot"].setzen((
+            (ue("Bot starten"), ue("GTA darf schon laufen oder später kommen")),
+            (ue("Du lädst ein"), ue("Er nimmt an und macht sich bereit")),
+            (ue("Er spielt mit"), ue("Bleibt online und belebt sich schnell wieder")),
+            (ue("Du stoppst"), ue("Jederzeit hier im Hub"))), 3 if bot.an else 0)
+        self._sk_starter("bot", ue("Stoppen") if bot.an else ue("Bot starten"), "stopp" if bot.an else "start",
+                         ue("{1}  ·  {2} Einladungen  ·  {3}x wiederbelebt", bot.zustand or ue("Aktiv"), bot.zaehler["einladungen"],
+                            bot.zaehler["respawns"]) if bot.an else ue("Läuft auch nach einem Neustart des Hubs von selbst weiter."))
 
-        self.sk_echt.setzen(steamfest.echt)
-        self.sk_klein.setzen(cashflow.fenster_beim_afk)
-        self.sk_klein.setEnabled(not lauf)                   # läuft es schon, gilt es erst beim nächsten Start
-        self.sk_anti.stand_setzen([(F.GRUEN if an else None, ue("Heist-Finale nochmal spielen"))], ue("an") if an else "")
+        # Anti-Save
+        self.sk_ablauf["antisave"].setzen((
+            (ue("Anti-Save an"), ue("Kurz vor der Auszahlung im Finale")),
+            (ue("Auszahlung"), ue("Danach in den Story-Modus wechseln")),
+            (ue("Mit F9 aus"), ue("Wenn der Story-Modus geladen ist")),
+            (ue("Nochmal spielen"), ue("Zurück online ist das Finale wieder da"))), 1 if an else 0)
+        self.sk_anti_stand.farbe(F.ROT if an else F.GEDIMMT)
+        self.sk_anti_stand.setzen(ue("⛔ AN  ·  GTA kann nicht speichern  ·  seit {1}", zeit.dauer((time.time() - antisave.seit) * 1000)) if an
+                                  else ue("○ Aus  ·  GTA speichert normal"))
+        self.sk_anti_text.setzen(ue(antisave.fehler) if antisave.fehler else
+                                 ue("Vergiss nicht, es nach dem Story-Modus mit F9 auszuschalten.") if an else
+                                 ue("Bei manchen Heists braucht es vorher noch einen Schritt mehr. Lies beim ersten Mal die ganze Anleitung."))
+        self._sk_starter("antisave", ue("Ausschalten") if an else ue("Anti-Save einschalten"), "stopp" if an else "start" if fenster else "aus",
+                         "" if an or fenster else ue("Geht nur, wenn GTA läuft."))
 
     def _seite_cashflow(self) -> None:
         s = self.seiten["cashflow"] = Seite(self)
@@ -2979,17 +3068,14 @@ class HubFenster(QWidget):
         y, h = je(296, 480, 640), je(44, 48)
         s.label(CX, y, CW, "START")
         # AFK = dauerhaft (startet GTA mit, wenn es zu ist) · Einmal = ein Run, dann frei + Erinnerung ·
-        # ✋ = selbst eingesammelt, nur die Zeit merken · Fenster = beim AFK ins Fenster (Strom sparen)
-        sw = je(44, 64)
+        # ✋ = selbst eingesammelt, nur die Zeit merken
         self.btn_afk = s.knopf(X1, y + 18, SP, ue("▶  AFK-Cashflow"), F.BG2, F.AUS, h, 11)
-        self.btn_einmal = s.knopf(X2, y + 18, SP - sw - 6, ue("💸  Einmal einsammeln"), F.BG2, F.AUS, h, je(10, 11))
-        self.btn_selbst = s.knopf(X2 + SP - sw, y + 18, sw, "✋", F.BG2, F.TEXT, h, 11 if MODERN else 14)
+        self.btn_einmal = s.knopf(X2, y + 18, SP, ue("💸  Einmal einsammeln"), F.BG2, F.AUS, h, je(10, 11))
+        self.btn_selbst = s.knopf(X3, y + 18, SP, ue("✋  Selbst eingesammelt"), F.BG2, F.TEXT, h, je(9, 10))
         self.btn_selbst.setToolTip(ue("Selbst eingesammelt – nur die Zeit merken und erinnern, wenn wieder fällig"))
-        self.btn_fenster_afk = s.knopf(X3, y + 18, SP, "", F.BG2, F.AUS, h, je(9, 10))
         self.btn_afk.geklickt.connect(lambda: self.hub.start_modus_klick("afk"))
         self.btn_einmal.geklickt.connect(lambda: self.hub.start_modus_klick("einmal"))
         self.btn_selbst.geklickt.connect(lambda: self.hub.start_modus_klick("selbst"))
-        self.btn_fenster_afk.geklickt.connect(self.hub.fenster_afk_klick)
         self.start_hinweis = s.text(CX, y + 18 + h + je(6, 12), GW, je(34, 40), "", groesse=9, gewicht=600, fg=F.GEDIMMT, umbruch=True)
         # Von Hand (12.12.): nur Personal bestellen bzw. nur die Safes leeren – sofort, zusätzlich zu den Routinen
         ym, hm = y + 18 + h + je(42, 54, 62), je(30, 40, 44)
@@ -3009,11 +3095,10 @@ class HubFenster(QWidget):
             w.geklickt.connect(self.cashflow_afk_menue)
             w.setToolTip(ue("Anti-AFK-Abstand. Bis 90 s geht GTA dazwischen in den Hintergrund, darüber bleibt "
                             "GTA vorne (im Hintergrund wirft GTA dich nach ~90 s raus)"))
-        nh = je(54, 72)
-        self._nacht_karte(s, "cashflow", BY - nh - je(10, 18), nh)
+        self._nacht_zeile(s, "cashflow", BY - je(28, 32) - je(14, 26))
 
-        self.btn_abbr = s.knopf(CX, BY, HALB, ue("✕  Run abbrechen"), F.BG2, F.AUS)
-        self.btn_stopp = s.knopf(XH, BY, HALB, ue("■  Stoppen"), F.BG2, F.AUS)
+        self.btn_abbr = s.knopf(X1, BY, SP, ue("✕  Run abbrechen"), F.BG2, F.AUS)
+        self.btn_stopp = s.knopf(X2, BY, SP, ue("■  Stoppen"), F.BG2, F.AUS)
         self.btn_abbr.geklickt.connect(self.hub.cashflow_abbr_klick)      # pausiert: Fortsetzen
         self.btn_stopp.geklickt.connect(lambda: (cashflow.stopp(), self.aktualisieren()))
         s.fuss(ue("Alle {1} min ein Run  ·  Safes jeden {2}. Run  ·  Anti-AFK bis 90 s: GTA im Hintergrund, "
@@ -3091,14 +3176,13 @@ class HubFenster(QWidget):
         bearb.geklickt.connect(lambda: self.hub.arena_liste_aktion("bearbeiten"))
         loesch.geklickt.connect(lambda: self.hub.arena_liste_aktion("loeschen"))
         y += 24
-        self.aw_liste = Liste(s, CX - s.OX, y, CW, BY - je(54, 72) - je(10, 18) - je(8, 16) - y,   # bis über den Nachtmodus
+        self.aw_liste = Liste(s, CX - s.OX, y, CW, BY - je(28, 32) - je(12, 20) - je(8, 16) - y,   # bis über den Nachtmodus
                               ["Name", ue("Eingesetzt als"), ue("FindText-String")], je([170, 110, 326], [220, 150, 660]))
         self.aw_liste.itemDoubleClicked.connect(lambda it, _c: self.hub.spieler_dialog(it.text(0)))
         self.aw_liste.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.aw_liste.customContextMenuRequested.connect(self.hub.arena_liste_kontext)
 
-        nh = je(54, 72)
-        self._nacht_karte(s, "arena", BY - nh - je(10, 18), nh)
+        self._nacht_zeile(s, "arena", BY - je(28, 32) - je(12, 20))
         self.aw_start = s.knopf(X1, BY, SP, ue("▶  Speichern + Start"), F.BTN_START)
         self.aw_stopp = s.knopf(X2, BY, SP, ue("■  Beenden"), F.BTN_STOPP)
         self.aw_speichern = s.knopf(X3, BY, SP, ue("Speichern"), F.BTN_NORM, F.TEXT)
@@ -3430,7 +3514,12 @@ class HubFenster(QWidget):
                 (X3, "grafik", ue("Grafik"), "🖥️", ue("Auflösung, FPS, Raytracing und alles andere"))):
             self.es_gta[k] = s.kachel(x, y, SP, kh, titel, symbol, F.ORANGE, unter)
             self.es_gta[k].geklickt.connect(lambda k=k: self.gta_werte_zeigen(k))
-        y += kh + je(12, 24, 34)
+        y += kh + je(6, 10)
+        self.es_echt = Haken(s, CX - s.OX + 2, y, je(330, 420), 26, ue("Eigener Hardware-Controller bleibt bei GTA"), steamfest.echt, je(9, 10))
+        self.es_echt.umgeschaltet.connect(self.hub.controller_bleibt_klick)
+        self.es_echt.setToolTip(ue("An: Dein Controller steuert GTA weiter, auch wenn Browser oder Discord vorne ist.\n"
+                                   "Haken raus, wenn du neben GTA ein anderes Spiel mit dem Controller spielen willst."))
+        y += 26 + je(8, 18, 26)
         s.label(CX, y, GW, ue("ERWEITERUNGEN"))
         y += je(18, 22)
         kh, hb = je(82, 104, 120), (GW - GAP) // 2
@@ -4601,8 +4690,6 @@ class HubFenster(QWidget):
             self.au_baum_fuellen()
         if name == "einstellungen":
             self.es_tab_wechsel(self.es_tab)
-        if name == "skripte":
-            self.es_mon_fuellen()
         if name == "gtatasten":
             self.gt.zeigen()
         self.aktualisieren()
@@ -4654,15 +4741,6 @@ class HubFenster(QWidget):
         if self.seite != "einstellungen":
             return
         self.aktualisieren()
-
-    def es_mon_fuellen(self) -> None:
-        mons = gtafenster.monitore()
-        pos = gtafenster.ziel() or ((mons[0][0], mons[0][1]) if mons else None)
-        self.es_mon.setzen(mons, pos)
-        t = (ue("Zieh GTA dahin, wo es bei AFK-Skripten stehen soll") if gtafenster.ziel() else
-             ue("Ohne eigenen Platz bleibt GTA, wo es ist. Zum Festlegen ziehen"))
-        self.es_mon_text.setzen(t)
-        self.es_mon_reset.farbe(F.TEXT if gtafenster.gespeichert() else F.AUS, F.BTN_NORM if gtafenster.gespeichert() else F.BG2)
 
     def arena_liste_fuellen(self) -> None:
         f = arenagrind.form
@@ -4786,22 +4864,6 @@ class HubFenster(QWidget):
                 k.farbe(F.BLAU_HELL, F.BLAU_BG)
             else:
                 k.farbe(F.AUS, F.BG2)
-        # Tastatur (Standard) oder Hintergrundmodus = virtueller Controller
-        if cashflow.modus != "controller":
-            t, f = "", F.GEDIMMT
-        elif not os.path.exists(pfade.DLL):
-            t, f = "●  " + ue("Controller: DLL fehlt"), F.ROT
-        elif not self.hub.treiber_da():
-            t, f = "●  " + ue("Treiber fehlt – klicken"), F.ROT
-        elif cashflow.pad:
-            t, f = "●  " + ue("Bereit, GTA bleibt hinten"), F.GRUEN
-        elif cashflow.pad_fehler:
-            t, f = "●  " + ue("Controller-Fehler"), F.ROT
-        else:
-            t, f = "●  " + ue("An, GTA bleibt hinten"), F.TEXT
-        an = cashflow.modus == "controller"
-        self.sk_pad.stand_setzen([(f, t[3:])] if an else [(None, ue("GTA kommt nie nach vorne"))])
-        self.sk_pad_an.setzen(an)
         for wer, was, feld in self.nacht_felder:
             geht = erweiterungen.bereit(was)
             an = geht and nacht.angehakt(wer, was)
@@ -4894,11 +4956,6 @@ class HubFenster(QWidget):
         self.btn_einmal.setzen(ue("●  Sammelt ein …") if l_einmal else ue("💸  Einmal einsammeln"))
         self.btn_selbst.farbe((F.TEXT if MODERN else F.VIOLETT_HELL) if not lauf else F.AUS,
                               F.BG2 if MODERN or lauf else F.VIOLETT_BG)
-        f_geht = not lauf and bool(gtafenster.ziel())
-        an = cashflow.fenster_beim_afk
-        self.btn_fenster_afk.setzen(ue("🖥  Fenster beim AFK: {1}", ue("an") if an else ue("aus")))
-        self.btn_fenster_afk.farbe((F.GRUEN if an else F.LEISE) if f_geht else F.AUS,
-                                   (F.GRUEN_BG if an else F.BTN_NORM) if f_geht else F.BG2)
         lang = cashflow.vorne_bleiben()
         kurz = cashflow.afk_text().replace(" min", "")
         self.cf_afk_wahl.setzen("⏱  AFK " + cashflow.afk_text(0) + "  ·  " + ue("Hintergrund") if cashflow.modus != "tastatur"
@@ -5055,6 +5112,7 @@ class HubFenster(QWidget):
         self.aw_speichern.setzen(ue("Speichern") + "  •" if arenagrind.geaendert else ue("Speichern"))
 
     def _akt_einstellungen(self) -> None:
+        self.es_echt.setzen(steamfest.echt)
         ut, uf = self._update_text()
         self.es_upd_text.setzen(ut)
         self.es_upd_text.farbe(uf)
@@ -5370,7 +5428,7 @@ class Hub(QObject):
     def park_takt(self) -> None:
         """1.4.6: GTA steht nur so lange neben dem Bildschirm, wie ein Skript es im Hintergrund braucht – danach wieder minimiert."""
         from Module import autos, bot
-        if winapi.geparkt_da() and not (cashflow.aktiv() or bot.an or autos.laeuft or gtastart.laeuft or gtafenster.laeuft):
+        if winapi.geparkt_da() and not (cashflow.aktiv() or cashflow.raeumt_auf or bot.an or autos.laeuft or gtastart.laeuft or gtafenster.laeuft):
             winapi.park_ende()
 
     # --- Cloud-Sicherung (Wunsch 19.12.) --------------------------------------------
@@ -6290,13 +6348,38 @@ class Hub(QObject):
         self.cashflow_starten(einmal=modus == "einmal")
 
     def fenster_afk_klick(self) -> None:
+        """Chip „Strom sparen“"""
         if cashflow.aktiv():
             return
-        if not gtafenster.ziel():
-            self.fenster.aktualisieren()                     # Haken wieder raus
-            self.info(ue("Dafür braucht GTA erst einen Platz: Zieh es unter Skripte → Fensterposition dahin, wo es stehen soll"), 5000)
-            return
         cashflow.fenster_setzen(not cashflow.fenster_beim_afk)
+        if cashflow.fenster_beim_afk and cashflow.wo() == "vorne":
+            self._platz_da()
+        self.fenster.aktualisieren()
+
+    def _platz_da(self) -> None:
+        """Nur ein Monitor und noch kein Platz gewählt: oben links, dann lässt er sich verschieben."""
+        hm = gtafenster.haupt_monitor()
+        if not gtafenster.ziel() and hm:
+            gtafenster.speichern((hm[0], hm[1]))
+
+    def wo_klick(self, wo: str) -> None:
+        """Wo ist GTA beim AFK: "unsichtbar" | "fenster" | "vorne" (Tastatur, ohne Treiber)."""
+        if cashflow.aktiv() or autos.laeuft:
+            self.info(ue("Geht nicht, solange ein Skript Tasten schickt"), 3000)
+            return
+        if wo == "vorne":
+            cashflow.set_modus("tastatur")
+        elif not os.path.exists(pfade.DLL) or not self.treiber_da():
+            self.controller_hilfe()
+            return
+        elif cashflow.modus == "controller" or cashflow.set_modus("controller"):
+            cashflow.sichtbar_setzen(wo == "fenster")
+            if wo == "fenster":
+                self._platz_da()
+        self.fenster.aktualisieren()
+
+    def platz_klick(self) -> None:
+        PlatzDialog(self).exec()
         self.fenster.aktualisieren()
 
     def cashflow_abbr_klick(self) -> None:
@@ -6712,16 +6795,12 @@ class Hub(QObject):
             h = gtafenster.hwnd
             dx, dy = gtafenster._sichtbarer_rand(h)
             gtafenster.schieben(h, x - dx, y - dy)
-        self.fenster.es_mon_fuellen()
-        self.info(ue("Platz gespeichert"), 2000)
 
     def gta_platz_zuruecksetzen(self) -> None:
         if not gtafenster.gespeichert():
             return
         gtafenster.speichern(None)
         protokoll("GTA-Fenster: Platz zurückgesetzt (Standard: oben links auf dem 2. Monitor)")
-        self.fenster.es_mon_fuellen()
-        self.info(ue("Zurückgesetzt – Standard: oben links auf dem 2. Monitor"), 2500)
 
     # --- Konten ---------------------------------------------------------------------
     def konto_klick(self, i: int, was: str) -> None:
@@ -6984,6 +7063,7 @@ class Hub(QObject):
     def bot_klick(self, an: bool) -> None:
         if an:
             if bot.starten():
+                cashflow.gta_weg()
                 n = sum(bot.module.values())
                 self.info(ue("Bot an – {1} von {2} Modulen aktiv", n, len(bot.module)) if n else
                           ue("Bot an, aber alle Module sind aus – schalte im Reiter Bot ein, was er machen soll"), 3000 if n else 5000)
@@ -7038,25 +7118,6 @@ class Hub(QObject):
                 self.info(ue("Ging nicht auf: {1}", e), 4000)
         self.fenster.aktualisieren()
 
-    def controller_klick(self) -> None:
-        """Hintergrundmodus an/aus. Aus = Tastatur (für die Tasten GTA vorne + Eingaben gesperrt)."""
-        if cashflow.aktiv():
-            self.info(ue("Erst AFK bzw. Cashflow stoppen"))
-            return
-        if autos.laeuft:
-            self.info(ue("Geht nicht, solange ein Skript Tasten schickt"), 3000)
-            return
-        if cashflow.modus == "controller":
-            cashflow.set_modus("tastatur")
-            self.info(ue("Hintergrundmodus aus – für die Tasten kommt GTA wieder kurz nach vorne"), 3500)
-        elif not os.path.exists(pfade.DLL) or not self.treiber_da():
-            self.controller_hilfe()
-            return
-        else:
-            cashflow.set_modus("controller")
-            self.info(ue("Hintergrundmodus an – GTA kommt nie nach vorne, Maus und Tastatur bleiben frei"), 4000)
-        self.fenster.aktualisieren()
-
     # --- Controller ------------------------------------------------------------
     def controller_hilfe(self) -> None:
         treiber = winapi.treiber_da()
@@ -7070,7 +7131,7 @@ class Hub(QObject):
         if treiber:
             hinweis(self.fenster, ue("Hintergrundmodus"), text)
             return
-        if frage(self.fenster, ue("Hintergrundmodus"), text + "\n\n" + ue("Treiber jetzt installieren? Schalte den Hintergrundmodus danach nochmal ein.")):
+        if frage(self.fenster, ue("Hintergrundmodus"), text + "\n\n" + ue("Treiber jetzt installieren? Wähle danach nochmal aus, wo GTA sein soll.")):
             if not os.path.exists(pfade.TREIBER_MSI):
                 hinweis(self.fenster, "GTA Hub", ue("Installer nicht gefunden:\n{1}", pfade.TREIBER_MSI), True)
                 return
@@ -7443,6 +7504,46 @@ class SpielerDialog(QDialog):
         self.hub.fenster.arena_liste_fuellen()
         self.hub.info(ue("Spieler gespeichert") if not self.alt_name else ue("Spieler aktualisiert"))
         self.hub.fenster.aktualisieren()
+
+
+class PlatzDialog(QDialog):
+    """Wo GTA im kleinen Fenster steht: auf dem Bild der Monitore hinziehen (gilt sofort)."""
+
+    def __init__(self, hub: Hub):
+        super().__init__(hub.fenster)
+        self.hub = hub
+        self.setWindowTitle(ue("Platz für GTA"))
+        self.setStyleSheet(f"QDialog {{ background: #{F.BG}; }}")
+        x, w, h = 22, 520, 230
+        Text(self, x, 18, w, None, ue("Zieh GTA dahin, wo es beim AFK stehen soll"), groesse=11, gewicht=700, fg=F.WEISS)
+        self.ansicht = MonitorAnsicht(self, x, 52, w, h, gtafenster.FENSTER_B, gtafenster.FENSTER_H)
+        self.ansicht.verschoben.connect(self._neu)
+        self.zurueck = Klein(self, x, 52 + h + 14, 32, ue("Zurücksetzen"), "↺")
+        self.zurueck.geklickt.connect(self._zurueck)
+        fertig = StartKnopf(self, 0, 52 + h + 12, 36, 10)
+        fertig.setzen(ue("Fertig"), "ok")
+        fertig.move(x + w - fertig.width(), fertig.y())
+        fertig.geklickt.connect(self.accept)
+        self.setFixedSize(w + 2 * x, 52 + h + 12 + 36 + 18)
+        self._zeigen()
+
+    def _zeigen(self) -> None:
+        mons = gtafenster.monitore()
+        self.ansicht.setzen(mons, gtafenster.ziel() or ((mons[0][0], mons[0][1]) if mons else None))
+        self.zurueck.setzen(bool(gtafenster.gespeichert()))
+
+    def _neu(self, x: int, y: int) -> None:
+        self.hub.gta_platz_setzen(x, y)
+        self._zeigen()
+
+    def _zurueck(self) -> None:
+        self.hub.gta_platz_zuruecksetzen()
+        self.hub._platz_da()
+        self._zeigen()
+
+    def showEvent(self, e) -> None:
+        super().showEvent(e)
+        dunkel(self)
 
 
 class VoraussetzungenDialog(QDialog):

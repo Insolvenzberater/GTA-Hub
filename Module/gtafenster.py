@@ -469,6 +469,9 @@ def einrichten(weiter=lambda: True, padd=None) -> bool:
     hwnd, alt_pos, umgestellt, abbruch, pad = 0, None, False, False, padd
     zp = ziel()
     h = winapi.gta_fenster()
+    if not zp and h and winapi.geparkt(h):           # unsichtbar: Der Platz ist egal, also geht es auch mit einem Monitor
+        hm = haupt_monitor()
+        zp = (hm[0], hm[1]) if hm else None
     if not zp or not h:
         if not zp:
             protokoll("GTA-Fenster: kein 2. Monitor und kein Platz eingestellt – GTA bleibt, wie es ist")

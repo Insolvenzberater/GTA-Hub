@@ -126,17 +126,17 @@ text that stays readable on any background.
   value on the slider and brings it back with one click.
 - Everything applies to all profiles and reaches GTA as soon as GTA is closed.
 
-### 👥 Accounts and 🖥️ window position
+### 👥 Accounts and ⚡ scripts
 
 <table>
   <tr>
     <td><img src="docs/en-accounts.png" alt="Accounts page"></td>
-    <td><img src="docs/en-window.png" alt="Scripts page with the window position"></td>
+    <td><img src="docs/en-window.png" alt="Scripts page with the AFK tab"></td>
   </tr>
   <tr>
     <td><b>Account switching</b> without a password: switch Steam, start GTA – done. Settings and key bindings
       apply to all profiles.</td>
-    <td><b>Window position:</b> on the Scripts page, drag GTA to where it should sit during AFK scripts. It applies to Cashflow, Arena Grind and the Bot.</td>
+    <td><b>Scripts:</b> pick what GTA should do and start. GTA disappears from the screen at once and keeps running invisibly. Please read the note below first.</td>
   </tr>
 </table>
 
@@ -148,7 +148,7 @@ text that stays readable on any background.
 | **Fullscreen / Window** | One click switches GTA between borderless fullscreen and a 1024 × 768 window (through GTA's own menu). |
 | **Mute / minimize GTA** | Buttons in the sidebar – mute affects only GTA, in the Windows volume mixer. |
 | **Mute chat** | The speech bubble button next to it – chat sounds only, messages still arrive. |
-| **Settings** | At the top the three **GTA** tiles: hotkeys, mouse/camera/sound and graphics. Below them the hub: updates, window size, colour, cloud backup. Add-ons (FanControl, SignalRGB) are a small button at the bottom. The hub window has its own title bar (drag it, double-click = maximize); drag its edge to any size, or pick 860 × 620, 1600 × 900 or 1920 × 1080. |
+| **Settings** | At the top the three **GTA** tiles: hotkeys, mouse/camera/sound and graphics. Below them the hub: updates, window size, colour, cloud backup. In between are the “Your own hardware controller stays with GTA” tick box and the add-ons (FanControl, SignalRGB). The hub window has its own title bar (drag it, double-click = maximize); drag its edge to any size, or pick 860 × 620, 1600 × 900 or 1920 × 1080. |
 | **Updates** | The hub looks for a new version at start, every hour and when you switch to it (at most every 10 minutes) and downloads it quietly in the background. Then a golden “Update” button appears on the left where the version number usually is: one click, a progress bar, a short restart. “What's new?” below it always shows the changes. The hub never installs anything by itself: only when you click or press Shift+F12. If a script is running, that has to wait. If something goes wrong, your old version stays. |
 
 <details>
@@ -156,18 +156,20 @@ text that stays readable on any background.
 
 All of these live on the **Scripts** page and stay off unless you start them. AFK, Cashflow, Arena Grind and Bot automate
 GTA Online while you're away from the keyboard, Anti-Save is an exploit. That's against Rockstar's terms of service and
-can cost you your account – use at your own risk. At the top is one panel with four tabs: **AFK**, **Cashflow**,
-**Arena Grind** and **Bot**, each with its status and start button. Below are the window position, background mode,
-the “Your own hardware controller stays with GTA” tick box and Anti-Save.
+can cost you your account – use at your own risk. The page is one panel with four tabs: **AFK**, **Arena Grind**,
+**Bot** and **Anti-Save**. Each one explains how it works and has exactly one bright start button. While a script is running,
+the step it's on lights up and the start button turns into *Stop*.
 
+- **Where is GTA?** Under AFK you choose: **Invisible** (one click and GTA is gone from the screen but keeps running, after
+  stopping it's back as before), **Small window** (stays small at a place you pick) or **Briefly in front** (comes to the front
+  for a moment for every key, but needs no driver).
 - **AFK** (no GTA+ needed): just keeps you online. Every 45–75 seconds (30–45 in background mode) your character moves a little, nothing is collected.
   You choose for how long (no end, 1, 2, 4 or 8 hours) and whether GTA should close afterwards. If GTA is closed, AFK starts it.
 - **Kicked anyway?** If GTA shows its “kicked for being idle” screen, AFK, Cashflow and Bot confirm it and go back to GTA Online
   by themselves (AFK and Cashflow to an invite-only session). F10 does the same before joining.
 - **Cashflow** (needs GTA+): every 50 minutes it sends out your staff, empties the safes and prevents the AFK
-  kick. Empty safes and busy staff are spotted with text recognition and skipped. GTA only comes to the front
-  for a run and is minimized and muted in between – with *Window while AFK* it only shows up small on your
-  second monitor. *Collect once* does one run and reminds you when it's due again.
+  kick. Empty safes and busy staff are spotted with text recognition and skipped. GTA stays
+  invisible meanwhile, only with *Briefly in front* does it come up for a run. *Collect once* does one run and reminds you when it's due again.
 - **Starts GTA for you:** if GTA is closed, Cashflow starts it and enters an invite-only session – in the background, and
   if you like right away as a small 60 FPS window. Works at any resolution. If GTA crashes or you drop out of GTA Online,
   Cashflow takes you back and carries on.
@@ -179,8 +181,8 @@ the “Your own hardware controller stays with GTA” tick box and Anti-Save.
 - **Background mode:** AFK, Cashflow, the Bot's anti-AFK move and the Cars page control GTA through a virtual Xbox controller
   instead of the keyboard. GTA never comes to the front for it, mouse and keyboard stay free. How it works is under
   [Background mode and Steam](#background-mode-and-steam).
-- **Small 60 FPS window:** GTA renders at full frame rate even in the background. If you like, the hub switches it to a small
-  60 FPS window for AFK and Cashflow and back to fullscreen afterwards, with the keyboard and in background mode.
+- **Save power (60 FPS):** GTA renders at full frame rate even in the background. If you like, the hub switches it to a small
+  60 FPS picture for AFK and Cashflow and back afterwards. In background mode this is on from the start.
 - **Anti-Save:** a firewall rule keeps GTA away from the save server so you can replay a heist finale. Steps and
   heist list are on the page. According to VaultOps, frequent use can lead to action against the account.
 
@@ -220,7 +222,7 @@ If Valve changes it, background mode stops working, the keyboard way doesn't.
 **What the hub does with it:**
 - **Background mode:** when a script starts, the hub sends the command and plugs in a virtual controller. It resets Steam when
   you stop, when the hub closes and, after a crash, at the next start.
-- **Your own hardware controller stays with GTA:** a small tick box on the Scripts page, ticked from the start. You keep playing with your controller while you use the browser or
+- **Your own hardware controller stays with GTA:** a small tick box in the settings, ticked from the start. You keep playing with your controller while you use the browser or
   Discord. This needs no driver. Untick it if you want to play another game with the controller while GTA runs.
 - **Minimized isn't enough:** after 120 seconds minimized in one go, GTA kicks you from the session for being idle (measured
   twice: 117 s still in, 123 s out). Input doesn't help: moving, Y and the phone, each sent every 25 s, all ended in the kick.
@@ -375,7 +377,7 @@ switcher: close Steam, set `AutoLoginUser` (registry) and `AutoLogin` in `config
 | FanControl: quiet fans | starts FanControl with your quiet profile | closes FanControl (if it was already open: your previous profile) |
 | SignalRGB: lights off | closes Wallpaper Engine, opens SignalRGB (your effect there is black) | closes SignalRGB |
 
-The switches are on the Scripts page in the AFK, Cashflow and Arena Grind tabs, separate for each script. If a program is still missing, its switch is greyed out and **How to** explains step by step how to get it.
+The switches are on the Scripts page in the AFK and Arena Grind tabs, separate for each script. If a program is still missing, it shows a “?” and a click explains step by step how to get it.
 
 Only what was actually changed is reset – and only once no running script still has it ticked.
 
