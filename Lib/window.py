@@ -1062,6 +1062,7 @@ class PadKnopf(Knopf):
     """1.5.8 (Wunsch 27.12.): eine Kachel – links der selbst gezeichnete Controller, daneben der Stand, alles ein Klick.
     an = leuchtet mint · geht = die Farbe läuft langsam heraus, bis er wirklich aus ist · aus = am Kabel gesperrt, mit Strich ·
     kein = matt. Kein Rot: aus ist gewollt."""
+    HOVER = {"an": "Ausschalten", "aus": "Einschalten", "geht": "Abbrechen"}    # beim Drüberfahren: was der Klick macht
     zustand, text_, licht = "kein", "", 0.0                  # licht 0..1: wie stark er gerade leuchtet
 
     def zeigen(self, zustand: str, text: str) -> None:
@@ -1078,7 +1079,8 @@ class PadKnopf(Knopf):
 
     def _ziel(self) -> float:
         if self.zustand == "geht":
-            return max(0.0, 1.0 - (controller.geht_aus() or 0.0))
+            a = controller.geht_aus()                    # None: Windows gibt ihn noch nicht her -> ruhig atmen, bis es losgeht
+            return max(0.0, 1.0 - a) if a is not None else 0.7 + 0.3 * math.cos(time.perf_counter() * 3.5)
         return 1.0 if self.zustand == "an" else 0.0
 
     def _schritt(self) -> None:
@@ -1159,9 +1161,10 @@ class PadKnopf(Knopf):
                 p.setPen(QPen(_qf(farbe), breite, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
                 p.drawLine(QPointF(m.x() - 9, m.y() - 8), QPointF(m.x() + 9, m.y() + 8))
         p.setFont(self.font())
-        p.setPen(misch(F.LEISE if self.zustand == "kein" else F.GEDIMMT, A.H1))
+        klick = self.HOVER.get(self.zustand, "") if self._hover and not controller.laeuft else ""
+        p.setPen(_qf(F.TEXT) if klick else misch(F.LEISE if self.zustand == "kein" else F.GEDIMMT, A.H1))
         p.drawText(QRectF(39, 0, self.width() - 43, self.height()),
-                   int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), self.text_)
+                   int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), ue(klick) if klick else self.text_)
         p.end()
 
 
@@ -6602,7 +6605,7 @@ class Hub(QObject):
                             ue("Controller wieder an"))
                 else:
                     aus, windows, nicht = controller.ausschalten()
-                    text = (ue("Ließ sich nicht ausschalten – steht im Protokoll") if nicht else
+                    text = (ue("Windows hält den Controller gerade fest – versuch es gleich nochmal") if nicht else
                             ue("Controller geht aus – danach schaltest du ihn wie immer mit seiner eigenen Taste ein")
                             if windows and controller.bluetooth else
                             ue("Controller aus – klicken oder neu einstecken schaltet ihn wieder ein") if windows else

@@ -124,7 +124,12 @@ def echt_setzen(an: bool) -> None:
 
 
 def echt_takt(gta_laeuft: bool, vorne: bool = False) -> None:
-    """Alle 5 s aus dem Hub: mit dem Haken bleibt dein Controller bei GTA, solange es läuft. Geschickt wird nur, während GTA nicht vorne
+    with _lock:                          # kommt aus zwei Threads: 5-s-Takt und Fokus-Wächter
+        _echt_takt(gta_laeuft, vorne)
+
+
+def _echt_takt(gta_laeuft: bool, vorne: bool) -> None:
+    """Alle 5 s aus dem Hub und sofort, wenn GTA den Vordergrund verliert (1.5.9): mit dem Haken bleibt dein Controller bei GTA, solange es läuft. Geschickt wird nur, während GTA nicht vorne
     ist – vorher braucht man es nicht, und im Spiel soll nichts dazwischenfunken."""
     global _echt_seit, _echt_frisch
     if not gta_laeuft or not echt:

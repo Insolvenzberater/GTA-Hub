@@ -337,6 +337,7 @@ def main() -> int:
     k.rad_frei = webmap.unter_maus                          # Maus über der Karte (T): Rad geht an die Karte
     k.starten()
     from Lib import focus
+    focus.gta_weg.append(lambda: steamhold.echt_takt(gta.gta_laeuft(), winapi.gta_aktiv()))    # Controller bleibt gleich bei GTA
     focus.starten()                                        # 1.2.12: kein unsichtbarer Browser nimmt GTA den Fokus
 
     # --- Taktgeber (wie im alten Hub) ---------------------------------------------------

@@ -128,6 +128,10 @@ schritt_seit = 0.0
 PERSONAL_NAMEN = ("Hangar", "Lager 1", "Lager 2", "Lager 3", "Lager 4", "Lager 5", "Agent 1", "Agent 2")
 SAFE_NAMEN = ("Nachtclub", "Spielhalle", "Agentur", "Schrotthandel", "Kautionsbüro", "Textilfabrik", "Waschanlage")
 pad = None
+_pad_um = 0.0                    # zuletzt gebraucht (clock.jetzt)
+_pad_lock = threading.RLock()
+PAD_RUHE = 5000                  # ms: so lange nach der letzten Benutzung bleibt er noch stecken
+PAD_BOT = 150000                 # … beim Bot, der sich alle ein, zwei Minuten bewegt
 pad_fehler = ""
 w_vor = False                    # Run-Laufschritt: abwechselnd vor/zurück
 neustarts = 0                    # GTA hintereinander neu gestartet (zurück auf 0 nach einem Run)
@@ -1420,6 +1424,7 @@ def durchgang() -> None:
     h = _gta()
     war_klein = False
     if not tastatur:                         # Hintergrundmodus: minimiert gäbe es kein Bild zum Lesen
+        pad_verbinden()                      # in der Pause war er ausgesteckt
         steamhold.festhalten("cashflow")
         war_klein = _hinten_zeigen()
     holen = 0 if not tastatur or (h and winapi.ist_aktiv(h)) else \
@@ -1581,7 +1586,7 @@ def anti_afk() -> None:
         weg = not _gta() and not gta.gta_da()
         if not _gta() and not weg:
             return
-        if modus == "controller" and not pad and not weg:
+        if modus == "controller" and not weg and not pad_verbinden():     # in der Pause war er ausgesteckt
             return
         if not weg:
             afk_aktiv = True
@@ -1755,7 +1760,13 @@ def focus_gta(schnell: bool = False) -> bool:
 
 
 def pad_verbinden() -> bool:
-    global pad, pad_fehler, status
+    with _pad_lock:
+        return _pad_rein()
+
+
+def _pad_rein() -> bool:
+    global pad, pad_fehler, status, _pad_um
+    _pad_um = clock.jetzt()
     if pad:
         return True
     try:
@@ -1764,6 +1775,7 @@ def pad_verbinden() -> bool:
         if pad.wartezeit >= 1000:
             protokoll(f"Controller eingesteckt – Windows brauchte {pad.wartezeit / 1000:.1f} s")
         clock.schlafen(500)              # GTA kurz Zeit geben, den Controller zu sehen
+        _pad_um = clock.jetzt()
         return True
     except Exception as e:
         pad = None
@@ -1774,9 +1786,8 @@ def pad_verbinden() -> bool:
 
 
 def pad_trennen(immer: bool = False) -> None:
-    """Solange GTA läuft, bleibt der Controller eingesteckt (nur losgelassen), damit GTA die
-    ganze Sitzung denselben Controller hat. Ganz raus erst, wenn GTA zu ist (pad_aufraeumen),
-    beim Wechsel auf Tastatur und beim Beenden des Hubs (immer=True)."""
+    """Läuft GTA, wird hier nur losgelassen; ausgesteckt wird ein paar Sekunden später in pad_aufraeumen (gleich danach
+    stellt der Hub oft noch das Fenster zurück). Sofort raus: GTA zu, Wechsel auf Tastatur, Hub zu (immer=True)."""
     global pad
     steamhold.loslassen("cashflow")
     if not pad:
@@ -1794,11 +1805,25 @@ def pad_trennen(immer: bool = False) -> None:
     pad = None
 
 
+def _pad_gebraucht() -> bool:
+    from Module import bot, cars, gtastart, gtawindow
+    if (aktiv() and not pausiert) or sequenz_aktiv or afk_aktiv or fenster_aktiv or gtastart.laeuft or gtawindow.laeuft or cars.laeuft:
+        return True
+    ruhe = PAD_BOT if bot.an and not winapi.gta_aktiv() else PAD_RUHE
+    return clock.jetzt() - _pad_um < ruhe
+
+
 def pad_aufraeumen() -> None:
-    """Alle 5 s aus dem Hub: GTA zu und Cashflow aus -> Controller ausstecken."""
-    from Module import gtastart
-    if pad and not aktiv() and not sequenz_aktiv and not afk_aktiv and not gtastart.laeuft and not gta.gta_laeuft():
-        pad_trennen(True)
+    """Alle 5 s aus dem Hub: braucht ihn kein Skript mehr -> Controller ausstecken, auch wenn GTA noch läuft (1.5.9). Vorher
+    blieb er bis zum GTA-Ende drin: Dein eigener Controller kam dann nur auf Platz 2 und ging im Spiel nicht (27.12.)."""
+    if not pad or not _pad_lock.acquire(blocking=False):     # steckt gerade jemand ein: nicht warten, das ist die Oberfläche
+        return
+    try:
+        if pad and not _pad_gebraucht():
+            pad_trennen(True)
+            protokoll("Virtueller Controller ausgesteckt – GTA gehört wieder deinem eigenen")
+    finally:
+        _pad_lock.release()
 
 
 # ==============================================================================

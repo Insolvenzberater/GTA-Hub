@@ -2443,6 +2443,9 @@ EN.update({
     "Ging nicht – ein Neustart des PCs schaltet ihn sicher wieder ein": "That didn't work – restarting the PC will switch it back on for sure",
     "Controller wieder an": "Controllers back on",
     "Ließ sich nicht ausschalten – steht im Protokoll": "Could not be switched off – see the log",
+    "Einschalten": "Turn on", "Abbrechen": "Cancel",
+    "Windows hält den Controller gerade fest – versuch es gleich nochmal":
+        "Windows is holding on to the controller right now – try again in a moment",
     "Controller ausgeschaltet": "Controllers switched off",
     # 1.5.6: Update-Sicherung
     "Probestart ging nicht": "Test start failed",

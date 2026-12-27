@@ -11,6 +11,8 @@ Der Reihe nach, je Controller:
                           Hub die Sperre von allein, und die Xbox-Taste schaltet ihn wieder ganz normal ein (1.5.5; vorher
                           kam er bis zum nächsten Klick im Hub nicht zurück). Meldet er sich sofort wieder, war er noch an:
                           einmal nachfassen und länger warten. So lange zeigt die Kachel „Geht aus …“ (geht_aus, 1.5.8).
+                          Gleich nach dem Verbinden liest Windows den Controller noch ein, dann hält ihn der Bluetooth-Dienst
+                          fest (Code 23, gemessen 27.12.): kurz warten und mehrmals versuchen (_sperren, 1.5.9).
                           Kabel: gesperrt bis zum nächsten Klick – oder bis er abgezogen und wieder eingesteckt wird.
 Sicherheit:
   · ohne CM_DISABLE_PERSIST: Ein Neustart des PCs macht ihn in jedem Fall wieder an
@@ -38,8 +40,10 @@ HARDWARE_IDS, NAME, FREUNDLICH = 2, 1, 13            # CM_DRP_…
 ZUGRIFF = 0x33                                       # CR_ACCESS_DENIED
 VETO = 0x17                                          # CR_REMOVE_VETOED
 OHNE_FENSTER, SOFORT = 4, 1                          # CM_DISABLE_UI_NOT_OK, CM_DISABLE_ABSOLUTE
-FREI_NACH = (8.0, 25.0)                              # s: Bluetooth – so lange gesperrt lassen; zweiter Wert = Nachfassen
+FREI_NACH = (25.0, 40.0)                              # s: Bluetooth – so lange gesperrt lassen; zweiter Wert = Nachfassen
 NOCH_AN = 4.0                                        # s: so schnell wieder da = er war gar nicht aus
+JUNG = 7.0                                           # s: so lange nach dem Verbinden lässt Windows ihn in Ruhe einlesen
+NOCHMAL = (3.0, 5.0)                                 # s: Pausen vor dem 2. und 3. Versuch, wenn ihn jemand festhält
 WARTEN = 1.5                                         # s: so lange darf ein Controller brauchen, bis er weg ist
 
 _cm = ctypes.WinDLL("cfgmgr32")
@@ -47,6 +51,8 @@ _lock = threading.Lock()
 _auftrag = 0                                         # zählt jeden Klick: ein alter „Sperre lösen“-Lauf hört dann auf
 laeuft = False
 _ausgang = None                                      # (von, bis) in time.monotonic(): Bluetooth-Controller geht gerade aus
+_da_seit: dict = {}                                  # Gerät -> seit wann verbunden (time.monotonic)
+_frei_um = 0.0                                       # wann die letzte Sperre gelöst wurde (nur fürs Protokoll)
 _gezogen: set = set()                                # gesperrte Controller am Kabel, die inzwischen abgezogen wurden
 bluetooth = False                                    # letztes Ausschalten: nur Bluetooth, die Sperre löst sich von selbst
 
@@ -203,6 +209,18 @@ def _deaktivieren(geraet: str) -> int:
     return r
 
 
+def _sperren(geraet: str) -> int:
+    """Abschalten, auch wenn ihn gerade jemand festhält: erst fertig einlesen lassen, dann bis zu drei Versuche."""
+    pause = max(0.0, JUNG - (time.monotonic() - _da_seit.get(geraet, -1e9))) if geraet.upper().startswith("BTH") else 0.0
+    for n, pause in enumerate((pause, *NOCHMAL)):
+        time.sleep(pause)
+        r = _deaktivieren(geraet)
+        if r != VETO:
+            return r
+        protokoll(f"Controller: Windows hält ihn gerade fest (Versuch {n + 1})")
+    return r
+
+
 def _aktivieren(geraet: str) -> int:
     n = _knoten(geraet)
     return _cm.CM_Enable_DevNode(n, 0) if n is not None else -1
@@ -239,6 +257,19 @@ def geht_aus():
     return None if a is None else max(0.0, min(1.0, (time.monotonic() - a[0]) / (a[1] - a[0])))
 
 
+def _merke_zeiten(da: dict) -> None:
+    global _frei_um
+    jetzt = time.monotonic()
+    for g in [g for g in _da_seit if g not in da]:
+        del _da_seit[g]
+    for g, name in da.items():
+        if g not in _da_seit:
+            _da_seit[g] = jetzt
+            if _frei_um and g.upper().startswith("BTH"):
+                protokoll(f"Controller: {name} wieder verbunden, {jetzt - _frei_um:.0f} s nach dem Lösen der Sperre")
+                _frei_um = 0.0
+
+
 def _neu_eingesteckt(kabel: list) -> None:
     """Abgezogen und wieder eingesteckt heißt: Ich will ihn benutzen."""
     da = {g for g in kabel if _knoten(g) is not None}
@@ -255,6 +286,7 @@ def stand() -> tuple:
     if not laeuft and time.monotonic() - _stand_um > 0.45:
         try:
             da, weg = alle(), gemerkt()
+            _merke_zeiten(dict(da))
             if weg and not _lock.locked():           # wieder da (neu eingesteckt): gilt nicht mehr als abgeschaltet
                 rest = [e for e in weg if e[0] not in dict(da)]
                 if len(rest) < len(weg):
@@ -288,6 +320,7 @@ def _sperre_loesen(geraete: list, nr: int, versuch: int = 0) -> None:
 
 def _freigeben(geraete: list, nr: int, versuch: int) -> None:
     """Bluetooth-Controller nach ein paar Sekunden wieder freigeben – dann sind sie aus und hören auf ihre eigene Taste."""
+    global _frei_um
     ende = time.monotonic() + FREI_NACH[versuch]
     while time.monotonic() < ende:
         time.sleep(0.1)
@@ -296,6 +329,7 @@ def _freigeben(geraete: list, nr: int, versuch: int) -> None:
     if nr != _auftrag:
         return
     einschalten("Sperre gelöst, die Taste am Controller geht wieder", nur=geraete, nr=nr)
+    _frei_um = time.monotonic()
     if versuch + 1 >= len(FREI_NACH):
         return
     ende = time.monotonic() + NOCH_AN
@@ -327,7 +361,7 @@ def ausschalten(versuch: int = 0, nur=None) -> tuple:
                     continue
                 alt = gemerkt()
                 _merken([e for e in alt if e[0] != geraet] + [(geraet, name)])      # erst merken, dann abschalten
-                r = _deaktivieren(geraet)
+                r = _sperren(geraet)
                 if r == 0:
                     windows.append(name)
                     if geraet.upper().startswith("BTH"):

@@ -14,6 +14,7 @@ from .log import protokoll
 _VORNE = 0x0003                          # EVENT_SYSTEM_FOREGROUND
 _PROC = ctypes.WINFUNCTYPE(None, wintypes.HANDLE, wintypes.DWORD, wintypes.HWND, wintypes.LONG, wintypes.LONG,
                            wintypes.DWORD, wintypes.DWORD)
+gta_weg = []                             # wird gerufen, wenn GTA den Vordergrund verliert (eigener Thread)
 unsichtbar = []                          # Prüfungen: gehört dieses Fenster zu einem Browser, den man gerade nicht sieht?
 _vorher = 0                              # zuletzt vorne, ohne unsichtbare Browser
 _vorher_exe = ""                         # … und welches Programm das war
@@ -64,6 +65,8 @@ def wechsel(h) -> None:
         pid = winapi.fenster_pid(h)
         if pid != os.getpid():                           # die T-Eingabe und der Hub selbst sind gewollt
             protokoll(f"Fokus: GTA nicht mehr vorne, jetzt {winapi.prozess_name(pid) or 'unbekannt'}")
+        for f in gta_weg:                                # sofort, nicht erst beim nächsten 5-s-Takt
+            threading.Thread(target=f, name="GTA nicht mehr vorne", daemon=True).start()
 
 
 def _lauf() -> None:

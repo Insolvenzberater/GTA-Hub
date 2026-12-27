@@ -151,7 +151,7 @@ text that stays readable on any background.
 | **Fullscreen / Window** | One click switches GTA between borderless fullscreen and a 1024 × 768 window (through GTA's own menu). |
 | **Mute / minimize GTA** | Buttons in the sidebar – mute affects only GTA, in the Windows volume mixer. |
 | **Mute chat** | The speech bubble button next to it – chat sounds only, messages still arrive. |
-| **Turn controllers off** | The tile on the left shows whether a real controller is connected. One click turns all of them off: the colour slowly drains until it is really off (Bluetooth a good 10 seconds). After that it turns on with its own button as usual, and the tile notices by itself. A wired controller can't really be turned off: the hub blocks it until you click again or plug it in again. |
+| **Turn controllers off** | The tile on the left shows whether a real controller is connected. One click turns all of them off: the colour slowly drains until it is really off (Bluetooth about half a minute). After that it turns on with its own button as usual, and the tile notices by itself. A wired controller can't really be turned off: the hub blocks it until you click again or plug it in again. |
 | **Settings** | Everything on one page with tabs. Three for **GTA**: hotkeys, mouse/camera/sound and graphics. Then the add-ons (FanControl, SignalRGB), the hub itself (updates, window size, colour, language, hardware controller) and the cloud backup. The hub window has its own title bar (drag it, double-click = maximize); drag its edge to any size, or pick 860 × 620, 1600 × 900 or 1920 × 1080. |
 | **Updates** | The hub looks for a new version at start, every hour and when you switch to it (at most every 10 minutes) and downloads it quietly in the background. Then a golden “Update” button appears on the left where the version number usually is: one click, a progress bar, a short restart. “What's new?” below it always shows the changes. The hub never installs anything by itself: only when you click or press Shift+F12. If a script is running, that has to wait. If something goes wrong, your old version stays. Every update does a test start before it is installed; if that fails, your version stays as it is. If an update gets interrupted or the hub no longer starts, it pulls itself fresh from GitHub and keeps your data. |
 
@@ -224,7 +224,8 @@ If Valve changes it, background mode stops working, the keyboard way doesn't.
 | minimized | turn the camera | – | 43 (only minimizing and showing again: 4) |
 
 **What the hub does with it:**
-- **Background mode:** when a script starts, the hub sends the command and plugs in a virtual controller. It resets Steam when
+- **Background mode:** when a script starts, the hub sends the command and plugs in a virtual controller. A few seconds after
+  the last script is done it unplugs it, so your own controller works in the game. It resets Steam when
   you stop, when the hub closes and, after a crash, at the next start.
 - **Your own hardware controller stays with GTA:** in the settings under “Hub”, on from the start. You keep playing with your controller while you use the browser or
   Discord. This needs no driver. Turn it off if you want to play another game with the controller while GTA runs.

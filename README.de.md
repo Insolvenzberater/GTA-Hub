@@ -154,7 +154,7 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 | **Vollbild / Fenster** | Ein Klick schaltet GTA zwischen randlosem Vollbild und Fenster 1024 × 768 um (über GTAs eigenes Menü). |
 | **GTA stumm / minimieren** | Knöpfe in der Seitenleiste – stumm nur für GTA, im Windows-Lautstärkemixer. |
 | **Chat stumm** | Knopf mit der Sprechblase daneben – nur die Chat-Töne, Nachrichten kommen weiter. |
-| **Controller ausschalten** | Die Kachel links zeigt, ob ein echter Controller verbunden ist. Ein Klick schaltet alle aus: Die Farbe läuft langsam heraus, bis er wirklich aus ist (Bluetooth gut 10 Sekunden). Danach geht er wie immer mit seiner eigenen Taste wieder an, und die Kachel merkt das von selbst. Am Kabel lässt sich ein Controller nicht richtig ausschalten: Den sperrt der Hub, bis du nochmal klickst oder ihn neu einsteckst. |
+| **Controller ausschalten** | Die Kachel links zeigt, ob ein echter Controller verbunden ist. Ein Klick schaltet alle aus: Die Farbe läuft langsam heraus, bis er wirklich aus ist (Bluetooth etwa eine halbe Minute). Danach geht er wie immer mit seiner eigenen Taste wieder an, und die Kachel merkt das von selbst. Am Kabel lässt sich ein Controller nicht richtig ausschalten: Den sperrt der Hub, bis du nochmal klickst oder ihn neu einsteckst. |
 | **Einstellungen** | Alles auf einer Seite mit Reitern. Drei für **GTA**: Hotkeys, Maus/Kamera/Ton und Grafik. Dann die Erweiterungen (FanControl, SignalRGB), der Hub selbst (Updates, Fenstergröße, Farbe, Sprache, Hardware-Controller) und die Cloud-Sicherung. Das Hub-Fenster hat eine eigene Titelleiste (ziehen, Doppelklick = maximieren) und lässt sich frei am Rand ziehen oder auf 860 × 620, 1600 × 900 bzw. 1920 × 1080 stellen. |
 | **Updates** | Der Hub sucht beim Start, jede Stunde und beim Wechsel in den Hub (höchstens alle 10 Minuten) nach einer neuen Version und lädt sie still im Hintergrund. Dann steht links statt der Versionsnummer ein goldener Knopf „Update“: ein Klick, Ladebalken, kurzer Neustart. „Was ist neu?“ darunter zeigt immer die Änderungen. Von selbst installiert der Hub nichts: nur auf Klick oder mit Umschalt+F12. Läuft gerade ein Skript, geht das erst danach. Geht etwas schief, bleibt deine alte Version. Vor dem Einspielen startet das Update einmal zur Probe; geht das nicht, bleibt deine Version, wie sie ist. Bricht ein Update ab oder startet der Hub nicht mehr, zieht er sich selbst frisch von GitHub, deine Daten bleiben. |
 
@@ -230,7 +230,8 @@ benutzen den Befehl auch. Ändert Valve etwas daran, geht der Hintergrundmodus n
 | minimiert | Kamera drehen | – | 43 (nur minimieren und wieder zeigen 4) |
 
 **Was der Hub daraus macht:**
-- **Hintergrundmodus:** Startet ein Skript, schickt der Hub den Befehl und steckt einen virtuellen Controller ein. Beim
+- **Hintergrundmodus:** Startet ein Skript, schickt der Hub den Befehl und steckt einen virtuellen Controller ein. Braucht
+  ihn kein Skript mehr, steckt er ihn nach ein paar Sekunden wieder aus, damit dein eigener im Spiel ankommt. Beim
   Stoppen, beim Beenden und nach einem Absturz beim nächsten Start stellt er Steam zurück.
 - **Eigener Hardware-Controller bleibt bei GTA:** in den Einstellungen unter „Hub“, von Anfang an an. Du spielst mit deinem Controller weiter, während du
   nebenbei Browser oder Discord bedienst. Dafür braucht es keinen Treiber. Schalte es aus, wenn du neben GTA ein anderes
