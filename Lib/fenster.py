@@ -1058,6 +1058,43 @@ class ChatTonKnopf(Knopf):
             p.end()
 
 
+class PadKnopf(Knopf):
+    """1.5.5 (Wunsch 27.12.: „Meldeleuchte, die den Status klar macht“): Leuchtpunkt vor dem Text – grün = ein Controller ist an,
+    grau = abgeschaltet oder keiner da. Punkt und Text stehen zusammen in der Mitte."""
+    leuchtet = False
+    D, LUECKE = 7.0, 6.0
+
+    def leuchte(self, an: bool) -> None:
+        if an != self.leuchtet:
+            self.leuchtet = an
+            self.update()
+
+    def _links(self) -> float:
+        breite = self.D + self.LUECKE + QFontMetricsF(self.font()).horizontalAdvance(self.text())
+        return max(6.0, (self.width() - breite) / 2)
+
+    def setzen(self, text: str) -> None:
+        super().setzen(text)
+        self.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        self.setContentsMargins(int(round(self._links() + self.D + self.LUECKE)), 0, 0, 0)
+
+    def paintEvent(self, e) -> None:
+        super().paintEvent(e)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(Qt.PenStyle.NoPen)
+        m = QPointF(self._links() + self.D / 2, self.height() / 2 + 0.5)
+        if self.leuchtet:                                # weicher Schein wie bei der Version
+            g = QRadialGradient(m, 9)
+            g.setColorAt(0.0, _qf(F.GRUEN, 110))
+            g.setColorAt(1.0, _qf(F.GRUEN, 0))
+            p.setBrush(QBrush(g))
+            p.drawEllipse(m, 9, 9)
+        p.setBrush(_qf(F.GRUEN) if self.leuchtet else _qf(F.LEISE, 150))
+        p.drawEllipse(m, self.D / 2, self.D / 2)
+        p.end()
+
+
 class WertBalken(QStyledItemDelegate):
     """Autos → Klassen: hinter dem sortierten Wert ein dezenter Balken, je länger, desto besser."""
     ROLLE = int(Qt.ItemDataRole.UserRole) + 7
@@ -1199,7 +1236,7 @@ class HubFenster(QWidget):
                              fg=F.AUS, bg=F.BG2, ausrichtung="mitte", mitte=True)
         self.gta_fen.setToolTip(ue("GTA ins Fenster 1024×768 mit 60 FPS (deine Tastenfolge)"))
         self.gta_fen.geklickt.connect(lambda: self.hub.gta_modus_klick("fenster"))
-        self.pad_knopf = Knopf(self, kx, yv + kh + 6, 136, kh, "🎮  " + ue("Controller aus"), groesse=9, gewicht=700,
+        self.pad_knopf = PadKnopf(self, kx, yv + kh + 6, 136, kh, ue("Controller ausschalten"), groesse=8, gewicht=600,
                                fg=F.AUS, bg=F.BG2, ausrichtung="mitte", mitte=True)
         self.pad_knopf.geklickt.connect(self.hub.controller_klick)
 
@@ -4353,8 +4390,11 @@ class HubFenster(QWidget):
                                  if still else ue("Chat stumm schalten – nur die Chat-Töne, GTA bleibt laut"))
         self.chat_ton.update()
         da, weg = controller.stand()
-        self.pad_knopf.setzen("🎮  " + (ue("Schaltet …") if controller.laeuft else ue("Controller an") if weg else ue("Controller aus")))
-        self.pad_knopf.farbe(F.ROT if weg else F.TEXT if da else F.AUS, F.ROT_BG if weg else F.BTN_NORM if da else F.BG2)
+        # 1.5.5: der Text sagt, was der Klick macht; kein Rot – abgeschaltet ist gewollt und kein Fehler (Wunsch 27.12.)
+        self.pad_knopf.setzen(ue("Schaltet …") if controller.laeuft else ue("Controller einschalten") if weg else
+                              ue("Controller ausschalten"))
+        self.pad_knopf.leuchte(bool(da))
+        self.pad_knopf.farbe(F.TEXT if da or weg else F.AUS, F.BTN_NORM if da or weg else F.BG2)
         self.pad_knopf.setToolTip(ue("Vom Hub in Windows abgeschaltet – klicken: wieder einschalten") if weg else
                                   ue("Alle angeschlossenen Controller ausschalten. Der virtuelle vom Hub (AFK) läuft weiter.") if da else
                                   ue("Gerade ist kein Controller angeschlossen"))
@@ -6477,6 +6517,8 @@ class Hub(QObject):
                 else:
                     aus, windows, nicht = controller.ausschalten()
                     text = (ue("Ließ sich nicht ausschalten – steht im Protokoll") if nicht else
+                            ue("Controller aus – in etwa 10 Sekunden geht er mit seiner eigenen Taste wieder an")
+                            if windows and controller.bluetooth else
                             ue("Controller in Windows abgeschaltet – derselbe Knopf schaltet ihn wieder ein") if windows else
                             ue("Controller ausgeschaltet"))
             except Exception as e:                       # nie den Hub mitreißen
@@ -6484,7 +6526,7 @@ class Hub(QObject):
                 text = ue("Ließ sich nicht ausschalten – steht im Protokoll")
             self.bote.controller_fertig.emit(text)
         threading.Thread(target=lauf, daemon=True, name="Controller aus").start()
-        self.fenster.pad_knopf.setzen("🎮  " + ue("Schaltet …"))
+        self.fenster.pad_knopf.setzen(ue("Schaltet …"))
 
     def _controller_fertig(self, text: str) -> None:
         self.info(text, 4000)

@@ -2437,7 +2437,7 @@ EN.update({
     "Einladung ist da, aber Discord nimmt den Klick nicht an – versuch es gleich nochmal": "There is an invite, but Discord doesn't take the click – try again in a moment",
     "Einladung ist da – F10 nochmal drücken": "There is an invite – press F10 again",
     # 1.5.4: Controller ausschalten
-    "Controller aus": "Controllers off", "Controller an": "Controllers on", "Schaltet …": "Switching …",
+    "Controller ausschalten": "Turn controllers off", "Controller einschalten": "Turn controllers on", "Schaltet …": "Switching …",
     "Vom Hub in Windows abgeschaltet – klicken: wieder einschalten": "Switched off in Windows by the hub – click to switch back on",
     "Alle angeschlossenen Controller ausschalten. Der virtuelle vom Hub (AFK) läuft weiter.":
         "Switch off all connected controllers. The hub's virtual one (AFK) keeps running.",
@@ -2447,4 +2447,6 @@ EN.update({
     "Ließ sich nicht ausschalten – steht im Protokoll": "Could not be switched off – see the log",
     "Controller in Windows abgeschaltet – derselbe Knopf schaltet ihn wieder ein": "Controllers switched off in Windows – the same button switches them back on",
     "Controller ausgeschaltet": "Controllers switched off",
+    "Controller aus – in etwa 10 Sekunden geht er mit seiner eigenen Taste wieder an":
+        "Controllers off – in about 10 seconds they turn on again with their own button",
 })

@@ -7,6 +7,10 @@ Der Reihe nach, je Controller:
   2. in Windows aus       geht das nicht (Kabel; Xbox über Bluetooth LE – beide Wege antworten dort 1167, gemessen 27.12.):
                           Gerät deaktivieren, wie im Geräte-Manager. GTA und alle anderen sehen ihn nicht mehr, bis derselbe
                           Knopf ihn wieder einschaltet.
+                          Bluetooth: Ohne Verbindung geht der Controller nach ein paar Sekunden selbst ganz aus. Dann löst der
+                          Hub die Sperre von allein, und die Xbox-Taste schaltet ihn wieder ganz normal ein (1.5.5; vorher
+                          kam er bis zum nächsten Klick im Hub nicht zurück). Meldet er sich sofort wieder, war er noch an:
+                          einmal nachfassen und länger warten.
 Sicherheit:
   · ohne CM_DISABLE_PERSIST: Ein Neustart des PCs macht ihn in jedem Fall wieder an
   · data\\controller-aus.json merkt sich die Geräte VOR dem Abschalten; der Hub schaltet sie beim Beenden und nach einem Absturz
@@ -33,11 +37,15 @@ HARDWARE_IDS, NAME, FREUNDLICH = 2, 1, 13            # CM_DRP_…
 ZUGRIFF = 0x33                                       # CR_ACCESS_DENIED
 VETO = 0x17                                          # CR_REMOVE_VETOED
 OHNE_FENSTER, SOFORT = 4, 1                          # CM_DISABLE_UI_NOT_OK, CM_DISABLE_ABSOLUTE
+FREI_NACH = (8.0, 25.0)                              # s: Bluetooth – so lange gesperrt lassen; zweiter Wert = Nachfassen
+NOCH_AN = 4.0                                        # s: so schnell wieder da = er war gar nicht aus
 WARTEN = 1.5                                         # s: so lange darf ein Controller brauchen, bis er weg ist
 
 _cm = ctypes.WinDLL("cfgmgr32")
 _lock = threading.Lock()
+_auftrag = 0                                         # zählt jeden Klick: ein alter „Sperre lösen“-Lauf hört dann auf
 laeuft = False
+bluetooth = False                                    # letztes Ausschalten: nur Bluetooth, die Sperre löst sich von selbst
 
 
 # --- Geräte lesen --------------------------------------------------------------------------------------------------
@@ -72,6 +80,24 @@ def _wert(id_: str, was: int) -> list:
     if n is None or _cm.CM_Get_DevNode_Registry_PropertyW(n, was, None, b, ctypes.byref(laenge), 0) != 0:
         return []
     return [x for x in b[:laenge.value // 2].split("\0") if x]
+
+
+class _Schluessel(ctypes.Structure):
+    _fields_ = [("a", wintypes.DWORD), ("b", wintypes.WORD), ("c", wintypes.WORD), ("d", ctypes.c_ubyte * 8), ("pid", wintypes.DWORD)]
+
+
+# System.Devices.Connected: gekoppelte Bluetooth-Geräte kennt Windows auch, wenn sie aus sind – das hier sagt, ob verbunden
+VERBUNDEN = _Schluessel(0x83DA6326, 0x97A6, 0x4088, (ctypes.c_ubyte * 8)(0x94, 0x53, 0xA1, 0x92, 0x3F, 0x57, 0x3B, 0x29), 15)
+
+
+def _verbunden(geraet: str) -> bool:
+    if not geraet.upper().startswith("BTH"):
+        return True                                  # Kabel und Funk-Empfänger: da = da
+    n, art, w, laenge = _knoten(geraet), wintypes.ULONG(), ctypes.c_byte(0), wintypes.ULONG(1)
+    if n is None or _cm.CM_Get_DevNode_PropertyW(n, ctypes.byref(VERBUNDEN), ctypes.byref(art), ctypes.byref(w),
+                                                 ctypes.byref(laenge), 0) != 0:
+        return True                                  # Windows sagt es nicht: wie bisher
+    return w.value != 0
 
 
 def _hid_geraete() -> list:
@@ -112,7 +138,7 @@ def alle() -> list:
     for hid in _hid_geraete():
         if any(SPIEL in h for h in _wert(hid, HARDWARE_IDS)):
             g = _geraet(hid)
-            if g and g not in erg:
+            if g and g not in erg and _verbunden(g):
                 erg[g] = next(iter(_wert(g, FREUNDLICH) or _wert(g, NAME) or _wert(hid, NAME)), "Controller")
     return list(erg.items())
 
@@ -209,7 +235,13 @@ def stand() -> tuple:
     global _stand, _stand_um
     if not laeuft and time.monotonic() - _stand_um > 2:
         try:
-            _stand = len(alle()), len(gemerkt())
+            da, weg = alle(), gemerkt()
+            if weg and not _lock.locked():           # wieder da (neu eingesteckt): gilt nicht mehr als abgeschaltet
+                rest = [e for e in weg if e[0] not in dict(da)]
+                if len(rest) < len(weg):
+                    _merken(rest)
+                    weg = rest
+            _stand = len(da), len(weg)
         except OSError:
             pass
         _stand_um = time.monotonic()
@@ -225,14 +257,41 @@ def _weg(geraet: str) -> bool:
     return False
 
 
-def ausschalten() -> tuple:
+def _sperre_loesen(geraete: list, nr: int, versuch: int = 0) -> None:
+    """Bluetooth-Controller nach ein paar Sekunden wieder freigeben – dann sind sie aus und hören auf ihre eigene Taste."""
+    ende = time.monotonic() + FREI_NACH[versuch]
+    while time.monotonic() < ende:
+        time.sleep(0.1)
+        if nr != _auftrag:
+            return                                   # inzwischen selbst geklickt
+    if nr != _auftrag:
+        return
+    einschalten("Sperre gelöst, die Taste am Controller geht wieder", nur=geraete, nr=nr)
+    if versuch + 1 >= len(FREI_NACH):
+        return
+    ende = time.monotonic() + NOCH_AN
+    while time.monotonic() < ende:
+        time.sleep(0.1)
+        if nr != _auftrag:
+            return
+        an = [g for g in geraete if g in dict(alle())]
+        if an:
+            protokoll("Controller: war noch nicht aus – nochmal, mit längerer Pause")
+            ausschalten(versuch + 1, an)
+            return
+
+
+def ausschalten(versuch: int = 0, nur=None) -> tuple:
     """-> (richtig aus, in Windows aus, ging nicht) als Listen von Namen"""
-    global laeuft, _stand_um
+    global laeuft, _stand_um, _auftrag, bluetooth
     with _lock:
         laeuft = True
         try:
-            aus, windows, nicht = [], [], []
+            _auftrag += 1
+            aus, windows, nicht, frei = [], [], [], []
             for geraet, name in alle():
+                if nur is not None and geraet not in nur:
+                    continue
                 if (_xinput_aus(geraet) or _bluetooth_aus(geraet)) and _weg(geraet):
                     aus.append(name)
                     protokoll(f"Controller: {name} ausgeschaltet")
@@ -242,25 +301,37 @@ def ausschalten() -> tuple:
                 r = _deaktivieren(geraet)
                 if r == 0:
                     windows.append(name)
+                    if geraet.upper().startswith("BTH"):
+                        frei.append(geraet)
                     protokoll(f"Controller: {name} in Windows abgeschaltet")
                 else:
                     _merken(alt)
                     nicht.append(name)
                     protokoll(f"Controller: {name} ließ sich nicht abschalten (Code {r})"
                               + (" – der Hub hat keine Admin-Rechte" if r == ZUGRIFF else ""))
+            bluetooth = bool(frei) and len(frei) == len(windows)
+            if frei:
+                threading.Thread(target=_sperre_loesen, args=(frei, _auftrag, versuch), daemon=True, name="Controller frei").start()
             return aus, windows, nicht
         finally:
             laeuft, _stand_um = False, 0.0
 
 
-def einschalten(grund: str = "") -> tuple:
+def einschalten(grund: str = "", nur=None, nr=None) -> tuple:
     """Alle, die der Hub in Windows abgeschaltet hat, wieder an. -> (Namen, die an sind, Namen, bei denen es nicht ging)"""
-    global laeuft, _stand_um
+    global laeuft, _stand_um, _auftrag
     with _lock:
         laeuft = True
         try:
             an, bleibt = [], []
+            if nr is None:
+                _auftrag += 1
+            elif nr != _auftrag:
+                return an, bleibt
             for geraet, name in gemerkt():
+                if nur is not None and geraet not in nur:
+                    bleibt.append((geraet, name))
+                    continue
                 r = _aktivieren(geraet)
                 if r in (0, -1):                     # -1: gibt es nicht mehr (abgezogen, entkoppelt)
                     an.append(name)
