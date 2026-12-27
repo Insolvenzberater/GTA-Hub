@@ -1,8 +1,9 @@
 """Bausteine der Seite „Skripte“ (1.4.9, Wunsch 27.12.: „es soll klar sein, was die Starter sind“): Nur der StartKnopf ist hell
 gefüllt. Alles andere ist so groß wie sein Text – nichts wird in die Breite gezogen."""
 import time
+import weakref
 
-from PySide6.QtCore import QPointF, QRectF, Qt, Signal, QTimer
+from PySide6.QtCore import QCoreApplication, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QBrush, QColor, QFontMetricsF, QLinearGradient, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QWidget
 
@@ -63,8 +64,10 @@ class _Flaeche(QWidget):
         return p
 
 
-def kreisel(p: QPainter, r: QRectF, dick: float = 2.0) -> None:
-    """Ladekreis im Farbverlauf: blasser Ring, darauf ein Bogen, der sich dreht."""
+def kreisel(p: QPainter, r: QRectF, dick: float = 2.0, w: QWidget = None) -> None:
+    """Ladekreis im Farbverlauf: blasser Ring, darauf ein Bogen, der sich dreht. w = Teil, das sich mit dreht() bewegt."""
+    if w is not None:
+        w._dreh_feld = r.adjusted(-dick, -dick, dick, dick).toAlignedRect()      # nur das wird für jedes Bild neu gezeichnet
     p.setBrush(Qt.BrushStyle.NoBrush)
     p.setPen(QPen(QColor(255, 255, 255, 34), dick))
     p.drawEllipse(r)
@@ -73,36 +76,56 @@ def kreisel(p: QPainter, r: QRectF, dick: float = 2.0) -> None:
     p.setPen(Qt.PenStyle.NoPen)
 
 
+_drehende = weakref.WeakSet()            # Teile, die sich gerade bewegen
+_dreh_uhr = None
+
+
+def _dreh_bild() -> None:
+    for w in list(_drehende):
+        try:
+            if w.isVisible() and not w.window().isMinimized():
+                feld = getattr(w, "_dreh_feld", None)
+                w.update(feld) if feld else w.update()
+        except RuntimeError:                 # das Fenster wurde neu gebaut
+            _drehende.discard(w)
+    if not _drehende:
+        _dreh_uhr.stop()
+
+
 def dreht(w: QWidget, an: bool) -> None:
-    """Solange an: das Teil laufend neu zeichnen (nur, wenn man es sieht)."""
-    uhr = getattr(w, "_dreh_uhr", None)
-    if uhr is None:
-        if not an:
-            return
-        uhr = w._dreh_uhr = QTimer(w)
-        uhr.setInterval(33)
-        uhr.timeout.connect(lambda: w.isVisible() and w.update())
-    if an != uhr.isActive():
-        uhr.start() if an else uhr.stop()
+    """Solange an: das Teil so oft neu zeichnen, wie der Monitor Bilder zeigt (1.5.3, vorher 30/s). Nur, wenn man es sieht.
+    Eine Uhr für alle: So landet alles Bewegte im selben Bild und kostet nur einmal."""
+    global _dreh_uhr
+    if not an:
+        _drehende.discard(w)                 # die Uhr hält beim nächsten Bild selbst an
+        return
+    _drehende.add(w)
+    if _dreh_uhr is None:
+        _dreh_uhr = QTimer(QCoreApplication.instance())
+        _dreh_uhr.setTimerType(Qt.TimerType.PreciseTimer)
+        _dreh_uhr.timeout.connect(_dreh_bild)
+    schirm = w.screen()
+    takt = int(1000 / max(60.0, min(240.0, schirm.refreshRate() if schirm else 60.0)))
+    if not _dreh_uhr.isActive() or _dreh_uhr.interval() != takt:
+        _dreh_uhr.start(takt)
 
 
 class Fortschritt(QWidget):
-    """Schmaler Balken im Farbverlauf, füllt sich weich bis zum gesetzten Anteil."""
+    """Schmaler Balken im Farbverlauf. quelle() -> Prozent wird für jedes Bild gefragt, so füllt er sich ohne Sprünge."""
 
     def __init__(self, eltern, x, y, w, h):
         super().__init__(eltern)
         self.setGeometry(int(x), int(y), int(w), int(h))
-        self.ziel = self.ist = 0.0
+        self.ist, self.quelle = 0.0, None
 
-    def setzen(self, prozent: float, laeuft: bool) -> None:
-        self.ziel = max(0.0, min(1.0, prozent / 100))
-        if self.ziel < self.ist or not laeuft:           # neuer Vorgang
-            self.ist = self.ziel
-        dreht(self, laeuft)
+    def setzen(self, quelle=None) -> None:
+        """quelle = None: steht still und ist leer"""
+        self.quelle = quelle
+        dreht(self, quelle is not None)
         self.update()
 
     def paintEvent(self, e) -> None:
-        self.ist += (self.ziel - self.ist) * 0.08
+        self.ist = max(0.0, min(1.0, self.quelle() / 100)) if self.quelle else 0.0
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         r = QRectF(0.5, 0.5, self.width() - 1, self.height() - 1)
@@ -165,7 +188,7 @@ class StartKnopf(_Flaeche):
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(farbe)
         if self.art == "warten":
-            kreisel(p, QRectF(x, h / 2 - d * 0.55, d * 1.1, d * 1.1))
+            kreisel(p, QRectF(x, h / 2 - d * 0.55, d * 1.1, d * 1.1), w=self)
         elif self.art == "stopp":
             p.drawRoundedRect(QRectF(x, h / 2 - d * 0.45, d * 0.9, d * 0.9), 2, 2)
         elif self.art != "ok":
@@ -465,7 +488,7 @@ class Ablauf(QWidget):
                 p.setPen(QPen(paar_verlauf(QRectF(x, 0, sb, 4), 200, 200) if war else QBrush(QColor(255, 255, 255, 34)), 1.4))
                 p.drawLine(QPointF(k.right() + 7, k.center().y()), QPointF(x + sb - 7, k.center().y()))
             if an and self.arbeitet:
-                kreisel(p, k.adjusted(1, 1, -1, -1), 2.4)
+                kreisel(p, k.adjusted(1, 1, -1, -1), 2.4, self)
             p.setPen(Qt.PenStyle.NoPen if an and self.arbeitet else QPen(paar_verlauf(k), 1.5) if an or war else QPen(QColor(*A.RGB, 130), 1.2))
             p.setBrush(QColor(*A.RGB, 0) if an and self.arbeitet else paar_verlauf(k) if an else QColor(*A.RGB, 40 if war else 14))
             p.drawEllipse(k)

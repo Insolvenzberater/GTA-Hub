@@ -2698,7 +2698,7 @@ class HubFenster(QWidget):
         if stopp:
             teile = teile[:3] + ((ue("Hub stellt zurück"), stopp[2] or ue("Einen Moment noch")),)
         self.sk_ablauf["afk"].setzen(teile, schritt, schritt in (1, 2, 4))
-        self.sk_balken.setzen(stopp[1] if stopp else 0, bool(stopp))
+        self.sk_balken.setzen(cashflow.stopp_anteil if stopp else None)
         self.sk_wo.setzen(wo)
         self.sk_dauer.setzen(cashflow.afk_stunden)
         self.sk_gta_zu.setzen(cashflow.afk_gta_zu)
@@ -2793,7 +2793,8 @@ class HubFenster(QWidget):
         self.cf_detail = s.text(CX + GW * 3 // 5, iy, GW - GW * 3 // 5, None, "", groesse=je(9, 10), fg=F.GEDIMMT,
                                 ausrichtung="rechts", kuerzen=True)
         self.cf_fluessig = QTimer(self)                  # Balken flüssig nach Zeit, solange die Seite zu sehen ist
-        self.cf_fluessig.setInterval(40)
+        self.cf_fluessig.setTimerType(Qt.TimerType.PreciseTimer)
+        self.cf_fluessig.setInterval(16)
         self.cf_fluessig.timeout.connect(self._cf_fluessig)
 
         self.kacheln = []

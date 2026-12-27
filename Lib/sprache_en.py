@@ -2432,7 +2432,8 @@ EN.update({
     "Der letzte Tastendruck läuft noch": "The last key press is still running",
     "Wartet, bis dein Hauptmonitor wieder an ist": "Waiting for your main monitor to be back on",
     "GTA wird gleich zurückgestellt": "GTA is about to be put back",
-    "GTA geht zurück an seinen Platz": "GTA is going back to its place",
     "GTA geht zurück ins Vollbild": "GTA is going back to fullscreen",
     "GTA wird gerade noch zurückgestellt – gleich nochmal": "GTA is still being put back – try again in a moment",
+    "Einladung ist da, aber Discord nimmt den Klick nicht an – versuch es gleich nochmal": "There is an invite, but Discord doesn't take the click – try again in a moment",
+    "Einladung ist da – F10 nochmal drücken": "There is an invite – press F10 again",
 })

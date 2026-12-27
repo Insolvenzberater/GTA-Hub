@@ -346,6 +346,9 @@ APP_SPRUENGE = 3                # an so vielen gemerkten Einladungen sieht er in
 APP_TAKT = 200                  # ms zwischen zwei Blicken in die App
 APP_WECHSEL = 2000              # ms: so lange darf der Wechsel über die Seitenleiste dauern, sonst über den Link
 APP_RUHE = 2500                 # ms: keine offene Einladung zu sehen -> so lange darf Discord noch laden
+# 1.5.3 (27.12.: „awkward, wenn er nach einer Einladung fragt, obwohl 3 s entfernt eine ist“)
+APP_KARTE_LAEDT = 7000          # ms: eine bekannte Einladung ist geladen, ihre Karte zeigt aber noch keinen Stand -> so lange warten
+APP_KNOPF_WARTEN = 5000         # ms: „Beitreten“ gesehen, beim Drücken aber gerade nicht da (Discord zeichnet neu) -> so lange nochmal
 APP_NACH_KLICK = 1500           # ms: so lange schaut er nach dem Druck, ob der Knopf weg ist
 sucht_im_chat = False           # GTA ist zu: der Chat wacht gerade auf und wird durchsucht
 bekannte_einladungen = lambda: []   # vom Kanal-Spiegel gesetzt: Nummern aller Einladungen im gemerkten Chat-Verlauf
@@ -1089,12 +1092,12 @@ def _in_der_app(vorher, versuch: int = 1, ziele=()) -> str:
                     return "fehler"
                 if winapi.minimiert(h):
                     winapi.ohne_fokus_zeigen(h)
-            liste, im_kanal = _app_warten(h, kid, GEZIELT_SUCHEN if lief else GEZIELT_START)
+            liste, im_kanal = _app_warten(h, kid, GEZIELT_SUCHEN if lief else GEZIELT_START, ziele or ())
             if _abbruch:
                 _setzen(ue("Abgebrochen"), "warn", (ue("Abgebrochen"), ue("Beitreten abgebrochen")))
                 return "abbruch"
             if im_kanal and not any(a in ("beitreten", "drin") for a, _n, _z in liste[:VERSUCHE_MAX]):
-                liste, gesprungen = _app_nachsehen(h, liste, ziele, w)
+                liste, gesprungen = _app_nachsehen(h, liste, ziele or (), w)
                 if _abbruch:
                     _setzen(ue("Abgebrochen"), "warn", (ue("Abgebrochen"), ue("Beitreten abgebrochen")))
                     return "abbruch"
@@ -1178,9 +1181,10 @@ def _app_seitenleiste(h, kid: str) -> bool:
     return False
 
 
-def _app_warten(h, kid: str, ms: float) -> tuple:
+def _app_warten(h, kid: str, ms: float, ziele=()) -> tuple:
     """Lesen, bis die Einladungen im Crew-Kanal da sind: eine offene -> sofort fertig, sonst nach APP_RUHE (Discord
-    kennt den Stand frisch geladener Karten erst nach ein, zwei Sekunden). -> (Einladungen, Kanal war zu sehen)."""
+    kennt den Stand frisch geladener Karten erst nach ein, zwei Sekunden) – steht eine der ziele schon da, aber noch ohne
+    Stand, bis APP_KARTE_LAEDT. -> (Einladungen, Kanal war zu sehen)."""
     liste, ab, unten, ende = [], 0.0, False, zeit.jetzt() + ms
     while not _abbruch:
         d = _app_lesen(h)
@@ -1195,7 +1199,9 @@ def _app_warten(h, kid: str, ms: float) -> tuple:
                     pass
             liste = _app_einladungen(d)
             offen = any(a in ("beitreten", "drin") for a, _n, _z in liste[:VERSUCHE_MAX])
-            if (offen and not gesprungen) or zeit.jetzt() - ab >= APP_RUHE:
+            fertig = {n for _a, n, _z in liste}
+            laedt = any(n["id"] in ziele and n["id"] not in fertig and not einladung_alt(n["id"]) for n in d["nachrichten"])
+            if (offen and not gesprungen) or zeit.jetzt() - ab >= (APP_KARTE_LAEDT if laedt else APP_RUHE):
                 break
         if zeit.jetzt() >= ende:
             break
@@ -1203,24 +1209,32 @@ def _app_warten(h, kid: str, ms: float) -> tuple:
     return liste, bool(ab)
 
 
-def _app_springen(h, nid: str, w) -> str:
+def _app_springen(h, nid: str, w) -> tuple:
     """25.12. (Wunsch: „merken, wo die Einladung war, und im Discord versteckt dorthin springen“): Discord unsichtbar an
-    diese Nachricht springen lassen und dort nachsehen. -> Art der Einladung oder "" (nicht zu sehen)."""
+    diese Nachricht springen lassen und dort nachsehen. -> (Art der Einladung oder "" = nicht zu sehen, Nummer). Ist sie
+    nicht zu sehen (gelöscht), dort aber eine andere offene, nimmt er die, statt weiter zu warten und nochmal zu springen."""
     m = LINK_MUSTER.search(link())
     w.durchsichtig()                             # der Link holt Discord nach vorne – man sieht nichts davon
     if not m or not _link_oeffnen(f"discord://-/channels/{m.group(1)}/{m.group(2)}/{nid}"):
-        return ""
-    art, ab, ende = "", 0.0, zeit.jetzt() + GEZIELT_SUCHEN
+        return "", nid
+    art, ab, neben, ende = "", 0.0, 0.0, zeit.jetzt() + GEZIELT_SUCHEN
     while zeit.jetzt() < ende and _warte(APP_TAKT):
-        art = next((a for a, n, _z in _app_einladungen(_app_lesen(h)) if n == nid), "")
+        alle = _app_einladungen(_app_lesen(h))
+        art = next((a for a, n, _z in alle if n == nid), "")
         if art in ("beitreten", "drin"):
             break
+        andere = next((n for a, n, _z in alle if a == "beitreten"), "")
+        if andere and not art:
+            neben = neben or zeit.jetzt()
+            if zeit.jetzt() - neben >= APP_RUHE:
+                protokoll("Crew: gemerkte Einladung nicht zu sehen – daneben steht eine andere offene")
+                return "beitreten", andere
         if art:
             ab = ab or zeit.jetzt()
             if zeit.jetzt() - ab >= APP_RUHE:    # Discord kennt den Stand frisch geladener Karten erst nach 1–2 s
                 break
     protokoll(f"Crew: in Discord an der Einladung nachgesehen – {art or 'nicht zu sehen'}")
-    return art
+    return art, nid
 
 
 def _app_nachsehen(h, liste: list, ziele, w) -> tuple:
@@ -1234,7 +1248,7 @@ def _app_nachsehen(h, liste: list, ziele, w) -> tuple:
         if _abbruch:
             break
         _setzen(ue("Sehe in Discord an der Einladung nach …"))
-        art = _app_springen(h, nid, w)
+        art, nid = _app_springen(h, nid, w)
         if art:
             liste = sorted(liste + [(art, nid, "")], key=lambda x: int(x[1]) if x[1].isdigit() else 0, reverse=True)
         if art in ("beitreten", "drin"):
@@ -1245,11 +1259,16 @@ def _app_nachsehen(h, liste: list, ziele, w) -> tuple:
 def _app_druecken(h, liste: list, versuch: int) -> str:
     """Neueste offene Einladung drücken. -> "weg" (gedrückt, Knopf danach weg), "geklickt" (gedrückt, noch da) oder
     "drin" / "beendet" / "abgelaufen" / "keine" – dann steht die Meldung schon."""
+    ohne_knopf = False
     for i, (art, nid, wann) in enumerate(liste[:VERSUCHE_MAX]):
         r = art
         if art == "beitreten":
             _setzen(ue("Einladung gefunden – „Beitreten“ in Discord …"))
-            r = app_leser.einladung_druecken(h, nid, KNOPF_ARTEN, klick=versuch > 1)
+            r, ende = app_leser.einladung_druecken(h, nid, KNOPF_ARTEN, klick=versuch > 1), zeit.jetzt() + APP_KNOPF_WARTEN
+            while r in ("", "weg", "fehler") and zeit.jetzt() < ende and _warte(APP_TAKT):
+                app_leser.liste = None           # gerade neu gezeichnet: Liste frisch suchen, dann nochmal
+                r = app_leser.einladung_druecken(h, nid, KNOPF_ARTEN, klick=versuch > 1)
+            ohne_knopf = ohne_knopf or r in ("", "weg", "fehler")
             protokoll(f"Crew: Einladung von {wann or '?'} ({i + 1}. neueste): {r or 'kein Knopf'}")
             if r == "drin":
                 liste = [(r, nid, wann)]
@@ -1266,6 +1285,13 @@ def _app_druecken(h, liste: list, versuch: int) -> str:
             protokoll(f"Crew: an der Einladung von {wann or '?'} steht „Beigetreten“ – Discord zählt "
                       + (f"{_drin_stand[1]}/{_drin_stand[2]} Spieler" if _drin_stand and _drin_stand[1] else "keine Spieler"))
             return "drin"
+    if _abbruch:
+        _setzen(ue("Abgebrochen"), "warn", (ue("Abgebrochen"), ue("Beitreten abgebrochen")))
+        return "abbruch"
+    if ohne_knopf:                               # es gibt eine offene -> nie behaupten, es gäbe keine, und nicht im Chat fragen
+        _setzen(ue("Einladung ist da, aber Discord nimmt den Klick nicht an – versuch es gleich nochmal"), "warn",
+                (ue("Nicht beigetreten"), ue("Einladung ist da – F10 nochmal drücken")))
+        return "fehler"
     if not liste:
         _setzen(ue("Keine Einladung im Kanal – warte, bis jemand eine postet"), "warn",
                 (ue("Keine Einladung im Kanal"), ue("Warte, bis jemand eine postet")))
