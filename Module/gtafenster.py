@@ -457,6 +457,12 @@ def _ist_fenster(a: str) -> bool:
     return a in ("fenster", "randlos")
 
 
+def ist_klein() -> bool:
+    """Steht GTA gerade in einem Fenster statt im Vollbild? (für den Hinweis nach einem misslungenen Stopp)"""
+    h = winapi.gta_fenster()
+    return bool(h) and _ist_fenster(art(h))
+
+
 def _ist_vollbild(a: str) -> bool:
     return a == "vollbild"
 

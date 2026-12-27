@@ -1,6 +1,8 @@
 """Bausteine der Seite „Skripte“ (1.4.9, Wunsch 27.12.: „es soll klar sein, was die Starter sind“): Nur der StartKnopf ist hell
 gefüllt. Alles andere ist so groß wie sein Text – nichts wird in die Breite gezogen."""
-from PySide6.QtCore import QPointF, QRectF, Qt, Signal
+import time
+
+from PySide6.QtCore import QPointF, QRectF, Qt, Signal, QTimer
 from PySide6.QtGui import QBrush, QColor, QFontMetricsF, QLinearGradient, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QWidget
 
@@ -61,6 +63,60 @@ class _Flaeche(QWidget):
         return p
 
 
+def kreisel(p: QPainter, r: QRectF, dick: float = 2.0) -> None:
+    """Ladekreis im Farbverlauf: blasser Ring, darauf ein Bogen, der sich dreht."""
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.setPen(QPen(QColor(255, 255, 255, 34), dick))
+    p.drawEllipse(r)
+    p.setPen(QPen(paar_verlauf(r), dick, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+    p.drawArc(r, int(-time.monotonic() * 360 * 0.9 % 360 * 16), 100 * 16)
+    p.setPen(Qt.PenStyle.NoPen)
+
+
+def dreht(w: QWidget, an: bool) -> None:
+    """Solange an: das Teil laufend neu zeichnen (nur, wenn man es sieht)."""
+    uhr = getattr(w, "_dreh_uhr", None)
+    if uhr is None:
+        if not an:
+            return
+        uhr = w._dreh_uhr = QTimer(w)
+        uhr.setInterval(33)
+        uhr.timeout.connect(lambda: w.isVisible() and w.update())
+    if an != uhr.isActive():
+        uhr.start() if an else uhr.stop()
+
+
+class Fortschritt(QWidget):
+    """Schmaler Balken im Farbverlauf, füllt sich weich bis zum gesetzten Anteil."""
+
+    def __init__(self, eltern, x, y, w, h):
+        super().__init__(eltern)
+        self.setGeometry(int(x), int(y), int(w), int(h))
+        self.ziel = self.ist = 0.0
+
+    def setzen(self, prozent: float, laeuft: bool) -> None:
+        self.ziel = max(0.0, min(1.0, prozent / 100))
+        if self.ziel < self.ist or not laeuft:           # neuer Vorgang
+            self.ist = self.ziel
+        dreht(self, laeuft)
+        self.update()
+
+    def paintEvent(self, e) -> None:
+        self.ist += (self.ziel - self.ist) * 0.08
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        r = QRectF(0.5, 0.5, self.width() - 1, self.height() - 1)
+        p.setPen(QPen(QColor(*A.RGB, 60), 1))
+        p.setBrush(QColor(255, 255, 255, 12))
+        p.drawRoundedRect(r, r.height() / 2, r.height() / 2)
+        b = r.width() * self.ist
+        if b >= r.height():
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(paar_verlauf(r, quer=True))
+            p.drawRoundedRect(QRectF(r.x(), r.y(), b, r.height()), r.height() / 2, r.height() / 2)
+        p.end()
+
+
 class StartKnopf(_Flaeche):
     """Der eine Knopf, der ein Skript startet: hell gefüllt (Mint -> Türkis), dunkle Schrift, Dreieck. Läuft es, wird er zu
     „Stoppen“ (dunkel, roter Rand). So breit wie sein Text; rechts = Kante, an der er rechtsbündig bleibt."""
@@ -70,13 +126,14 @@ class StartKnopf(_Flaeche):
         self.text, self.art, self.gr, self.breit = "", "start", gr, breit
 
     def setzen(self, text: str, art: str = "start") -> None:
-        """art: "start" | "stopp" | "aus" (geht gerade nicht) | "ok" (hell, ohne Dreieck)"""
+        """art: "start" | "stopp" | "aus" (geht gerade nicht) | "warten" (arbeitet noch, Ladekreis) | "ok" (hell, ohne Dreieck)"""
         if (text, art) == (self.text, self.art):
             return
         self.text, self.art = text, art
         b = QFontMetricsF(schrift(self.gr, 800)).horizontalAdvance(text) + self.height() * 1.5 + (0 if art == "ok" else 14)
         self.resize(max(self.breit, int(b)), self.height())
-        self.setCursor(Qt.CursorShape.ArrowCursor if art == "aus" else Qt.CursorShape.PointingHandCursor)
+        dreht(self, art == "warten")
+        self.setCursor(Qt.CursorShape.ArrowCursor if art in ("aus", "warten") else Qt.CursorShape.PointingHandCursor)
         self.update()
 
     def paintEvent(self, e) -> None:
@@ -100,14 +157,16 @@ class StartKnopf(_Flaeche):
             p.setPen(QPen(QColor(255, 255, 255, 24), 1))
             p.setBrush(QColor(255, 255, 255, 8))
             p.drawRoundedRect(r, rund, rund)
-            farbe = qf(F.AUS)
+            farbe = qf(F.TEXT if self.art == "warten" else F.AUS)
         f = schrift(self.gr, 800)
         tw = QFontMetricsF(f).horizontalAdvance(self.text)
         d = -10 if self.art == "ok" else h * 0.27
         x = (w - tw - d - 10) / 2
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(farbe)
-        if self.art == "stopp":
+        if self.art == "warten":
+            kreisel(p, QRectF(x, h / 2 - d * 0.55, d * 1.1, d * 1.1))
+        elif self.art == "stopp":
             p.drawRoundedRect(QRectF(x, h / 2 - d * 0.45, d * 0.9, d * 0.9), 2, 2)
         elif self.art != "ok":
             t = QPainterPath(QPointF(x, h / 2 - d * 0.56))
@@ -380,12 +439,13 @@ class Ablauf(QWidget):
     def __init__(self, eltern, x, y, w, h, gr: float = 9.5):
         super().__init__(eltern)
         self.setGeometry(int(x), int(y), int(w), int(h))
-        self.schritte, self.jetzt, self.gr = (), 0, gr
+        self.schritte, self.jetzt, self.gr, self.arbeitet = (), 0, gr, False
 
-    def setzen(self, schritte, jetzt: int = 0) -> None:
-        """schritte = ((Titel, Erklärung), …), jetzt = 1… (0 = läuft nicht)"""
-        if (tuple(schritte), jetzt) != (self.schritte, self.jetzt):
-            self.schritte, self.jetzt = tuple(schritte), jetzt
+    def setzen(self, schritte, jetzt: int = 0, arbeitet: bool = False) -> None:
+        """schritte = ((Titel, Erklärung), …), jetzt = 1… (0 = läuft nicht), arbeitet = der Hub macht gerade etwas (Ladekreis)"""
+        if (tuple(schritte), jetzt, arbeitet) != (self.schritte, self.jetzt, self.arbeitet):
+            self.schritte, self.jetzt, self.arbeitet = tuple(schritte), jetzt, arbeitet
+            dreht(self, arbeitet)
             self.update()
 
     def paintEvent(self, e) -> None:
@@ -404,8 +464,10 @@ class Ablauf(QWidget):
             if i < n - 1:                                   # Linie zum nächsten Schritt
                 p.setPen(QPen(paar_verlauf(QRectF(x, 0, sb, 4), 200, 200) if war else QBrush(QColor(255, 255, 255, 34)), 1.4))
                 p.drawLine(QPointF(k.right() + 7, k.center().y()), QPointF(x + sb - 7, k.center().y()))
-            p.setPen(QPen(paar_verlauf(k), 1.5) if an or war else QPen(QColor(*A.RGB, 130), 1.2))
-            p.setBrush(paar_verlauf(k) if an else QColor(*A.RGB, 40 if war else 14))
+            if an and self.arbeitet:
+                kreisel(p, k.adjusted(1, 1, -1, -1), 2.4)
+            p.setPen(Qt.PenStyle.NoPen if an and self.arbeitet else QPen(paar_verlauf(k), 1.5) if an or war else QPen(QColor(*A.RGB, 130), 1.2))
+            p.setBrush(QColor(*A.RGB, 0) if an and self.arbeitet else paar_verlauf(k) if an else QColor(*A.RGB, 40 if war else 14))
             p.drawEllipse(k)
             if war:
                 p.setPen(QPen(paar_verlauf(k), 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
@@ -413,7 +475,7 @@ class Ablauf(QWidget):
                 p.drawPolyline([QPointF(c.x() - 4.2, c.y() + 0.3), QPointF(c.x() - 1.2, c.y() + 3.4), QPointF(c.x() + 4.4, c.y() - 3.4)])
             else:
                 p.setFont(schrift(9, 800))
-                p.setPen(QColor("#04211D") if an else qf(F.TUERKIS))
+                p.setPen(QColor("#04211D") if an and not self.arbeitet else qf(F.TUERKIS))
                 p.drawText(k, MITTE, str(nr))
             b, y = sb - 16, k.bottom() + 5
             p.setFont(f1)

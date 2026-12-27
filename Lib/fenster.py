@@ -30,7 +30,7 @@ from .protokoll import protokoll
 from .sprache import ue
 from .karten import (KONTO, CloudKachel, Griff, HubBanner, Karte, Kachel, Knopf, glyphe, symbol_schrift, KontoKarte, MenueKachel, ModulWahl, Navigation, Plakette, ProfilKarte, ReiterFeld, Schalter, SuchFeld, Taste,
                      TastenKachel, TastenTafel, Titelleiste, beschriften, glyphe, symbol_schrift)
-from .startteile import Ablauf, Chip, Klein, NachtChip, StartKnopf, Wahl, WahlKarte
+from .startteile import Ablauf, Chip, Klein, NachtChip, StartKnopf, Wahl, WahlKarte, Fortschritt
 from .ui import A, MODERN
 from .ui import (F, AKZENT_WAHL, chat_hintergrund, nacht_stil, Balken, Feld, Liste, MonitorAnsicht, StringFeld, Text, auswahl, dunkel, frage, hinweis, schrift,
                  zeilenhoehe)
@@ -2543,9 +2543,10 @@ class HubFenster(QWidget):
         self.sk_stand = dazu("afk", s.text(ix, z[0], iw, zh, "", groesse=je(11, 13), gewicht=700, fg=F.GRUEN, mitte=True, kuerzen=True), "lauf")
         self.sk_zahlen, zb = [], iw // 3
         for i, farbe in enumerate((F.GRUEN, F.BLAU, F.TEXT)):
-            w = dazu("afk", s.text(ix + i * zb, z[1], zb - 10, None, "–", groesse=je(13, 16), gewicht=700, fg=farbe, kuerzen=True), "lauf")
-            n = dazu("afk", s.text(ix + i * zb, z[1] + w.height() + 1, zb - 10, None, "", groesse=8, gewicht=600, fg=F.LEISE), "lauf")
+            w = dazu("afk", s.text(ix + i * zb, z[1], zb - 10, None, "–", groesse=je(13, 16), gewicht=700, fg=farbe, kuerzen=True), "lauf", "zahlen")
+            n = dazu("afk", s.text(ix + i * zb, z[1] + w.height() + 1, zb - 10, None, "", groesse=8, gewicht=600, fg=F.LEISE), "lauf", "zahlen")
             self.sk_zahlen.append((w, n))
+        self.sk_balken = dazu("afk", Fortschritt(s, ix - s.OX, z[1] + je(4, 6), iw, je(8, 10)), "lauf", "stopp")
         start("afk", start_y, self.sk_start_klick)
         mehr("afk", start_y, ue("Mehr zu Cashflow"), "cashflow", "cashflow")
 
@@ -2623,7 +2624,7 @@ class HubFenster(QWidget):
 
     def sk_art_setzen(self, m: str) -> None:
         """AFK: „online“ oder „cashflow“ – nicht, solange eins davon läuft."""
-        if cashflow.aktiv():
+        if cashflow.aktiv() or cashflow.stoppt():
             return
         self.sk_art = m
         ini.schreiben(sprache.INI, "Skripte", "Art", m)
@@ -2631,7 +2632,7 @@ class HubFenster(QWidget):
 
     def sk_start_klick(self) -> None:
         """Der eine Knopf: starten, fortsetzen oder stoppen."""
-        if self.sk_start["afk"].art == "aus":
+        if self.sk_start["afk"].art in ("aus", "warten"):
             return
         if not cashflow.aktiv():
             self.hub.afk_klick() if self.sk_art == "online" else self.hub.start_modus_klick("afk")
@@ -2681,25 +2682,31 @@ class HubFenster(QWidget):
         text, farbe, _pct, _k = cashflow.status_info()
         lauf, fenster, gta_da, wo = cashflow.aktiv(), winapi.gta_fenster(), gta.gta_da(), cashflow.wo()
         al, an = arenagrind.laeuft(), antisave.aktiv()
-        art = ("online" if cashflow.nur_afk else "cashflow") if lauf else self.sk_art
+        stopp = cashflow.stopp_info()                        # gestoppt, stellt GTA aber noch zurück
+        art = ("online" if cashflow.nur_afk else "cashflow") if lauf or stopp else self.sk_art
         cash = art == "cashflow"
         platz = wo == "fenster" or wo == "vorne" and cashflow.klein()
-        self._sk_zeigen("lauf" if lauf else "ruhe", art, *(("platz",) if platz else ()), *(("dauer",) if cashflow.afk_stunden else ()))
+        self._sk_zeigen(*(("lauf", "zahlen") if lauf else ("lauf", "stopp") if stopp else ("ruhe",)), art, *(("platz",) if platz else ()), *(("dauer",) if cashflow.afk_stunden else ()))
 
         # AFK
         rest = cashflow.bis_cooldown_um()
         faellig = "" if rest is None else ue("Jetzt fällig") if rest < 1000 else ue("Wieder fällig in {1}", zeit.dauer(rest))
-        self.sk_karten["online"].setzen(not cash, "", lauf)
-        self.sk_karten["cashflow"].setzen(cash, faellig, lauf)
-        schritt = 0 if not lauf else 1 if cashflow.hochfahren else 2 if cashflow.fenster_aktiv else 3
-        self.sk_ablauf["afk"].setzen(self._sk_ablauf_afk(wo, cash, gta_da and not cashflow.hochfahren), schritt)
+        self.sk_karten["online"].setzen(not cash, "", lauf or bool(stopp))
+        self.sk_karten["cashflow"].setzen(cash, faellig, lauf or bool(stopp))
+        schritt = 4 if stopp else 0 if not lauf else 1 if cashflow.hochfahren else 2 if cashflow.fenster_aktiv else 3
+        teile = self._sk_ablauf_afk(wo, cash, gta_da and not cashflow.hochfahren)
+        if stopp:
+            teile = teile[:3] + ((ue("Hub stellt zurück"), stopp[2] or ue("Einen Moment noch")),)
+        self.sk_ablauf["afk"].setzen(teile, schritt, schritt in (1, 2, 4))
+        self.sk_balken.setzen(stopp[1] if stopp else 0, bool(stopp))
         self.sk_wo.setzen(wo)
         self.sk_dauer.setzen(cashflow.afk_stunden)
         self.sk_gta_zu.setzen(cashflow.afk_gta_zu)
         self.sk_klein.setzen(cashflow.klein(), fest=wo == "fenster")
-        if lauf:
+        if lauf or stopp:
             self.sk_stand.farbe(farbe)
-            self.sk_stand.setzen(text)
+            self.sk_stand.setzen(stopp[0] + " …" if stopp else text)
+        if lauf:
             w = cashflow.werte()
             if cash:
                 felder = ((w["letzter"].replace(" + Safes", ""), "LETZTER RUN"), (w["naechster"], "NÄCHSTER RUN"), (w["anzahl"], "RUNS"))
@@ -2716,9 +2723,17 @@ class HubFenster(QWidget):
         elif lauf:
             self._sk_starter("afk", ue("Stoppen"), "stopp", ue("Läuft. Du kannst den Hub zuklappen und normal weitermachen.") if wo != "vorne" else
                              ue("Läuft. Esc 1 s halten stoppt es auch."))
+        elif stopp and cashflow.stopp_phase != "monitor":    # solange der Monitor aus ist, darf man auch wieder starten
+            self._sk_starter("afk", ue("Stoppt …"), "warten",
+                             ue("GTA wird im Hintergrund zurückgestellt, du kannst normal weitermachen.") if cashflow.modus == "controller" else
+                             ue("Maus und Tastatur sind kurz gesperrt. Esc 1 s halten bricht ab."))
         else:
+            erg, wann = cashflow.stopp_ergebnis
+            if not gta_da or erg == "ok" and time.time() - wann > 12 or erg == "fehler" and not gtafenster.ist_klein():
+                erg = ""
+            fertig = {"ok": ue("Fertig, GTA ist wieder wie vorher."), "fehler": ue("GTA ist noch im kleinen Fenster. Klick links unten auf „Vollbild“.")}.get(erg, "")
             grund = ue("Arena-Grind läuft gerade – erst beenden") if al else ue("GTA lädt gerade noch – warte, bis das GTA-Fenster da ist") if laedt else ""
-            unter = grund or (ue("GTA ist zu. Der Hub startet es selbst und legt dann los.") if not gta_da else
+            unter = grund or fertig or (ue("GTA ist zu. Der Hub startet es selbst und legt dann los.") if not gta_da else
                               {"unsichtbar": ue("Ein Klick, und GTA ist weg vom Bildschirm. Maus und Tastatur bleiben frei."),
                                "fenster": ue("GTA läuft klein an deinem Platz weiter. Maus und Tastatur bleiben frei."),
                                "vorne": ue("GTA kommt für jede Taste kurz nach vorne, Maus und Tastatur sind dann gesperrt.")}[wo])
@@ -4415,8 +4430,9 @@ class HubFenster(QWidget):
 
         hoch, lauf, seq = cashflow.hochfahren, cashflow.aktiv(), cashflow.sequenz_aktiv
         gta_da, fenster, cd = gta.gta_da(), winapi.gta_fenster(), cashflow.INTERVALL // 60000
-        afk_geht = not lauf and (fenster or not gta_da)
-        einmal_geht = not lauf and fenster
+        frei = not lauf and not (cashflow.stoppt() and cashflow.stopp_phase != "monitor")     # stellt GTA gerade noch zurück
+        afk_geht = frei and (fenster or not gta_da)
+        einmal_geht = frei and fenster
         l_einmal = lauf and cashflow.einmal and not cashflow.manuell
         l_afk = lauf and not cashflow.einmal and not cashflow.nur_afk
         for k, art, txt, lauftxt in ((self.btn_personal, "personal", "🧑‍💼  Personal bestellen", "●  Bestellt …"),
@@ -5368,7 +5384,7 @@ class Hub(QObject):
         elif key == "cashflow":
             if cashflow.status in ("pad_fehler", "kein_gta", "start_fehler"):
                 return cashflow.status_info()[0], F.ROT, "●"
-            if cashflow.hochfahren or cashflow.sequenz_aktiv or (cashflow.gestartet and cashflow.pausiert):
+            if cashflow.hochfahren or cashflow.sequenz_aktiv or cashflow.stoppt() or (cashflow.gestartet and cashflow.pausiert):
                 return "", F.GELB, "●"
             if cashflow.gestartet:
                 return "", F.BLAU if cashflow.skip_wartet else F.GRUEN, "●"
@@ -5911,6 +5927,9 @@ class Hub(QObject):
             return
         if not gta.gta_da() and gtastart.laeuft:
             self.info(ue("Der letzte GTA-Start wird noch beendet – gleich nochmal"))
+            return
+        if cashflow.stoppt() and cashflow.stopp_phase != "monitor":
+            self.info(ue("GTA wird gerade noch zurückgestellt – gleich nochmal"))
             return
         if cashflow.modus == "tastatur":                 # GTA bleibt vorne – nichts vom Hub darüber
             self.platz_machen()

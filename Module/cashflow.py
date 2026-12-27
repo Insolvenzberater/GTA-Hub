@@ -95,6 +95,14 @@ except ValueError:
     afk_abstand = 0
 if afk_abstand not in AFK_STUFEN:
     afk_abstand = 0
+# Anzeige beim Stoppen (Wunsch 27.12.): Mit 60 FPS stellt der Hub GTA danach erst zurück ins Vollbild, das dauert ~30 s
+stopp_phase = ""                     # "" | "taste" | "monitor" | "chat" | "vollbild" | "platz"
+stopp_seit = 0.0                     # zeit.jetzt() beim Stoppen
+stopp_ergebnis = ("", 0.0)           # ("ok" | "fehler", time.time()) vom letzten Zurückstellen
+try:                                 # 30 s sind die Vorgabe, bis der Hub die Dauer auf diesem PC einmal gemessen hat
+    stopp_dauer = min(120000, max(5000, int(ini.lesen(INI, "Cashflow", "StoppMs", "30000"))))
+except ValueError:
+    stopp_dauer = 30000
 _afk_weg_seit = 0.0              # langer Abstand: seit wann GTA ohne Fokus ist (0 = hat Fokus)
 erinnerung = 0.0                 # time.time(), wann die Erinnerung „wieder fällig“ kommt (0 = keine)
 skip_wartet = False              # erster Run wartet auf den Cooldown (letztes Einsammeln < 50 min her)
@@ -620,17 +628,58 @@ def _fenster_hinten(tun) -> None:
 vor_rueckweg = lambda: None                  # vom Hub gesetzt: kanal.nach_afk_warten
 
 
+def _stopp_anzeigen(phase: str) -> None:
+    """Neuer Abschnitt beim Stoppen ("" = fertig)."""
+    global stopp_phase, stopp_seit, stopp_ergebnis
+    if phase and not stopp_phase:
+        stopp_seit, stopp_ergebnis = zeit.jetzt(), ("", 0.0)
+    if phase != stopp_phase:
+        stopp_phase = phase
+        signale_aktualisieren()
+
+
+def stoppt() -> bool:
+    """Gestoppt, aber der Hub ist noch nicht fertig (letzter Tastendruck, GTA zurück ins Vollbild)?"""
+    if not stopp_phase or aktiv():
+        return False
+    if not raeumt_auf and not (sequenz_aktiv or afk_aktiv):      # nichts zurückzustellen: Es ging nur um den Tastendruck
+        _stopp_anzeigen("")
+        return False
+    return True
+
+
+def stopp_info():
+    """-> (was gerade passiert, Prozent, Rest als Text) oder None"""
+    if not stoppt():
+        return None
+    ph = stopp_phase
+    was = ue({"taste": "Der letzte Tastendruck läuft noch", "monitor": "Wartet, bis dein Hauptmonitor wieder an ist",
+              "chat": "GTA wird gleich zurückgestellt", "platz": "GTA geht zurück an seinen Platz"}.get(ph, "GTA geht zurück ins Vollbild"))
+    if ph == "monitor" or not raeumt_auf:
+        return was, 0, ""
+    dauer = stopp_dauer if ph != "platz" else 5000
+    um = zeit.jetzt() - stopp_seit
+    rest = dauer - um
+    return was, max(1.0, min(97.0, um * 100 / dauer)), \
+        ue("noch etwa {1} s", max(1, round(rest / 1000))) if rest > 1500 else ue("gleich fertig")
+
+
 def _fenster_zurueck() -> None:
-    global raeumt_auf
+    global raeumt_auf, stopp_ergebnis
+    ok = None
     try:
-        _zurueckstellen()
+        ok = _zurueckstellen()
     finally:
         raeumt_auf = False
+        if ok is not None and not aktiv():
+            stopp_ergebnis = ("ok" if ok else "fehler", time.time())
+        _stopp_anzeigen("")
 
 
-def _zurueckstellen() -> None:
+def _zurueckstellen():
     """Cashflow gestoppt: GTA zurück an seinen Platz bzw. ins randlose Vollbild. Wartet, bis ein
-    laufender Run/Anti-AFK/Fenster-Einrichten fertig ist. Eigene Sperre (Esc 1 s = abbrechen)."""
+    laufender Run/Anti-AFK/Fenster-Einrichten fertig ist. Eigene Sperre (Esc 1 s = abbrechen).
+    -> True/False = hat geklappt oder nicht, None = es gab nichts zurückzustellen"""
     global _vorher
     from Module import gtafenster
     ende = zeit.jetzt() + 60000
@@ -639,26 +688,30 @@ def _zurueckstellen() -> None:
     # 1.1.63: Monitore aus -> das Umstellen ins Vollbild ginge schief (falsche Auflösung). Warten, bis sie wieder da sind.
     if gtafenster.verschoben() and not gtafenster.haupt_da():
         protokoll("Cashflow: Hauptmonitor ist aus – GTA geht zurück ins Vollbild, sobald er wieder an ist")
+        _stopp_anzeigen("monitor")
         while not aktiv() and gtafenster.verschoben() and not gtafenster.haupt_da():
             zeit.schlafen(2000)
         zeit.schlafen(3000)                  # Windows ordnet die Fenster danach noch neu an
+        globals()["stopp_seit"] = zeit.jetzt()       # die Wartezeit zählt nicht zur Dauer
     if not aktiv() and gtafenster.verschoben():
+        _stopp_anzeigen("chat")
         vor_rueckweg()                       # Chat startet zuerst, sonst nähme er GTA gleich danach den Fokus
     if aktiv() or not gtafenster.verschoben():
-        return                               # schon wieder gestartet / GTA weg
+        return None                          # schon wieder gestartet / GTA weg
+    voll, ok = gtafenster.umgestellt, []
+    _stopp_anzeigen("vollbild" if voll else "platz")
     if modus == "controller":
         try:
             if pad_verbinden():
-                _fenster_hinten(lambda: gtafenster.zuruecksetzen(lambda: not aktiv(), pad))
+                _fenster_hinten(lambda: ok.append(gtafenster.zuruecksetzen(lambda: not aktiv(), pad)))
         except Exception as e:
             protokoll(f"Cashflow: GTA-Fenster nicht zurückgesetzt ({e!r})")
-        signale_aktualisieren()
-        return
+        return _stopp_fertig(voll, any(ok))
     tasten.kuerzel.sperren("gtafenster", lambda: setattr(gtafenster, "abbruch", True))
     try:
         if focus_gta():
             winapi.eingaben_sperren(True)
-            gtafenster.zuruecksetzen(lambda: not aktiv())
+            ok.append(gtafenster.zuruecksetzen(lambda: not aktiv()))
     except Exception as e:
         protokoll(f"Cashflow: GTA-Fenster nicht zurückgesetzt ({e!r})")
     finally:
@@ -666,6 +719,17 @@ def _zurueckstellen() -> None:
         tasten.kuerzel.entsperren("gtafenster")
         _vorher = 0
         signale_aktualisieren()
+    return _stopp_fertig(voll, any(ok))
+
+
+def _stopp_fertig(voll: bool, ok: bool) -> bool:
+    """Dauer merken, damit der Balken beim nächsten Mal passt (nur ganze Rückwege ins Vollbild)."""
+    global stopp_dauer
+    if voll and ok:
+        stopp_dauer = min(120000, max(5000, int(zeit.jetzt() - stopp_seit)))
+        pfade.daten_anlegen()
+        ini.schreiben(INI, "Cashflow", "StoppMs", str(stopp_dauer))
+    return ok
 
 
 def signale_aktualisieren() -> None:
@@ -761,8 +825,9 @@ def abbrechen() -> None:
 
 def stopp() -> None:
     """Alles anhalten."""
-    global hochfahren, status, gestartet, naechster_lauf, naechster_afk, abbruch, pausiert, einmal, manuell
+    global hochfahren, status, gestartet, naechster_lauf, naechster_afk, abbruch, pausiert, einmal, manuell, stopp_ergebnis
     from Module import gtastart
+    stopp_ergebnis = ("", 0.0)
     pausiert = False
     einmal, manuell = False, ""
     if aktiv():
@@ -781,6 +846,7 @@ def stopp() -> None:
     zurueck = fenster_aktiv or gtafenster.verschoben()
     if zurueck:                          # vor gestartet = False: sonst holt der Hub GTA schon vor dem Zurückstellen ins Bild
         globals()["raeumt_auf"] = True
+    _stopp_anzeigen("taste" if sequenz_aktiv or afk_aktiv or fenster_aktiv else "chat" if zurueck else "")
     gestartet = False
     naechster_lauf = naechster_afk = 0.0
     if sequenz_aktiv:
@@ -1749,6 +1815,9 @@ def status_info() -> tuple:
         return ue("● AFK  ·  seit {1}", zeit.dauer(seit * 1000)), "4ADE80", 0, None
     if pausiert and gestartet:
         return ue("⏸ Pausiert  ·  Maus und Tastatur sind frei"), "FBBF24", 0, ue("⏸ Pausiert")
+    st = stopp_info()
+    if st:
+        return ue("◌ Stoppt  ·  {1}", st[0]) + ("  ·  " + st[2] if st[2] else ""), "60A5FA", st[1], None
     from Module import gtafenster
     if fenster_aktiv and gestartet:
         return ue("⧉ GTA geht ins Fenster auf den 2. Monitor …"), "60A5FA", 0, None
