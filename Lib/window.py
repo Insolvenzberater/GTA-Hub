@@ -1059,14 +1059,35 @@ class ChatTonKnopf(Knopf):
 
 
 class PadKnopf(Knopf):
-    """1.5.7 (Wunsch 27.12.: „nicht zu groß, lieber ein Icon“ – „einen schönen“): kleine Taste mit selbst gezeichnetem Controller.
-    an = leuchtet mint, aus = grau mit Strich hindurch (wie die Ton-Tasten darüber), kein = matt."""
-    zustand = "kein"
+    """1.5.8 (Wunsch 27.12.): eine Kachel – links der selbst gezeichnete Controller, daneben der Stand, alles ein Klick.
+    an = leuchtet mint · geht = die Farbe läuft langsam heraus, bis er wirklich aus ist · aus = am Kabel gesperrt, mit Strich ·
+    kein = matt. Kein Rot: aus ist gewollt."""
+    zustand, text_, licht = "kein", "", 0.0                  # licht 0..1: wie stark er gerade leuchtet
 
-    def zeigen(self, zustand: str) -> None:
-        if zustand != self.zustand:
-            self.zustand = zustand
+    def zeigen(self, zustand: str, text: str) -> None:
+        if (zustand, text) != (self.zustand, self.text_):
+            self.zustand, self.text_ = zustand, text
             self.update()
+        if self._ziel() != self.licht and not hasattr(self, "_takt"):
+            self._takt = QTimer(self)
+            self._takt.setTimerType(Qt.TimerType.PreciseTimer)
+            self._takt.timeout.connect(self._schritt)
+        if self._ziel() != self.licht and not self._takt.isActive():
+            self._um = time.perf_counter()
+            self._takt.start(8)
+
+    def _ziel(self) -> float:
+        if self.zustand == "geht":
+            return max(0.0, 1.0 - (controller.geht_aus() or 0.0))
+        return 1.0 if self.zustand == "an" else 0.0
+
+    def _schritt(self) -> None:
+        jetzt, ziel = time.perf_counter(), self._ziel()
+        d, self._um = min(0.1, jetzt - self._um) / 0.35, jetzt       # höchstens in 0,35 s von ganz an nach ganz aus
+        self.licht = min(ziel, self.licht + d) if ziel > self.licht else max(ziel, self.licht - d)
+        if not self.isVisible() or (self.licht == ziel and self.zustand != "geht"):
+            self._takt.stop()
+        self.update()
 
     @staticmethod
     def umriss() -> QPainterPath:
@@ -1089,12 +1110,26 @@ class PadKnopf(Knopf):
 
     def paintEvent(self, e) -> None:
         super().paintEvent(e)
-        an, m = self.zustand == "an", QRectF(self.rect()).center()
+        l, m = self.licht, QPointF(20.0, self.height() / 2)
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        if an:                                           # weicher Schein dahinter
-            g = QRadialGradient(m, 15)
-            g.setColorAt(0.0, _qf(A.H1, 70))
+        p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+
+        def misch(a: str, b: str, d: int = 255) -> QColor:
+            x, y = QColor("#" + a), QColor("#" + b)
+            return QColor(*(round(u + (v - u) * l) for u, v in zip(x.getRgb()[:3], y.getRgb()[:3])), d)
+        matt = F.AUS if self.zustand == "kein" else F.GEDIMMT
+        r = QRectF(self.rect()).adjusted(0.75, 0.75, -0.75, -0.75)
+        if l > 0:                                        # verbunden: Kachel im Konto-Look (Mint -> Türkis)
+            f, k = QLinearGradient(r.topLeft(), r.bottomRight()), QLinearGradient(r.topLeft(), r.bottomRight())
+            for pos, farbe in ((0, A.H1), (1, A.H2)):
+                f.setColorAt(pos, _qf(farbe, round((52 if self._hover else 34) * l)))
+                k.setColorAt(pos, _qf(farbe, round(190 * l)))
+            p.setPen(QPen(QBrush(k), 1.2))
+            p.setBrush(QBrush(f))
+            p.drawRoundedRect(r, self._rund, self._rund)
+            g = QRadialGradient(m, 15)                   # weicher Schein hinter dem Controller
+            g.setColorAt(0.0, _qf(A.H1, round(75 * l)))
             g.setColorAt(1.0, _qf(A.H1, 0))
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QBrush(g))
@@ -1102,19 +1137,15 @@ class PadKnopf(Knopf):
         p.save()
         p.translate(m.x() - 12 * 0.92, m.y() - 8.8 * 0.92)
         p.scale(0.92, 0.92)
-        linie = _qf(A.H1) if an else _qf(F.GEDIMMT if self.zustand != "kein" else F.AUS)
         g = QLinearGradient(0, 0, 24, 17)                # Mint -> Türkis wie die Konto-Kachel
-        g.setColorAt(0, linie)
-        g.setColorAt(1, _qf(A.H2) if an else linie)
+        g.setColorAt(0, misch(matt, A.H1))
+        g.setColorAt(1, misch(matt, A.H2))
         flaeche = QLinearGradient(0, 1, 0, 16)
-        for pos, d in ((0, 70 if an else 34), (1, 18 if an else 10)):
-            c = QColor(linie)
-            c.setAlpha(d)
-            flaeche.setColorAt(pos, c)
+        flaeche.setColorAt(0, misch(matt, A.H1, round(34 + 36 * l)))
+        flaeche.setColorAt(1, misch(matt, A.H1, round(10 + 8 * l)))
         p.setPen(QPen(QBrush(g), 1.35, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
         p.setBrush(QBrush(flaeche))
         p.drawPath(self.umriss())
-        p.setBrush(Qt.BrushStyle.NoBrush)
         p.setPen(QPen(QBrush(g), 1.25, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
         p.drawLine(QPointF(7.0, 4.9), QPointF(7.0, 8.5))        # Steuerkreuz
         p.drawLine(QPointF(5.2, 6.7), QPointF(8.8, 6.7))
@@ -1127,6 +1158,10 @@ class PadKnopf(Knopf):
             for farbe, breite in ((F.BTN_NORM, 4.4), (F.GEDIMMT, 1.6)):     # erst eine Lücke, dann der Strich
                 p.setPen(QPen(_qf(farbe), breite, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
                 p.drawLine(QPointF(m.x() - 9, m.y() - 8), QPointF(m.x() + 9, m.y() + 8))
+        p.setFont(self.font())
+        p.setPen(misch(F.LEISE if self.zustand == "kein" else F.GEDIMMT, A.H1))
+        p.drawText(QRectF(39, 0, self.width() - 43, self.height()),
+                   int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), self.text_)
         p.end()
 
 
@@ -1271,10 +1306,12 @@ class HubFenster(QWidget):
                              fg=F.AUS, bg=F.BG2, ausrichtung="mitte", mitte=True)
         self.gta_fen.setToolTip(ue("GTA ins Fenster 1024×768 mit 60 FPS (deine Tastenfolge)"))
         self.gta_fen.geklickt.connect(lambda: self.hub.gta_modus_klick("fenster"))
-        self.pad_knopf = PadKnopf(self, kx, yv + kh + 6, 38, kh, "", fg=F.AUS, bg=F.BG2, ausrichtung="mitte", mitte=True)
+        self.pad_knopf = PadKnopf(self, kx, yv + kh + 6, 136, kh, "", groesse=8.5, gewicht=700, fg=F.AUS, bg=F.BG2,
+                                  ausrichtung="mitte", mitte=True)
         self.pad_knopf.geklickt.connect(self.hub.controller_klick)
-        self.pad_status = beschriften(self.gta_karte, kx - 12 + 48, yv + kh + 6 - gy, 92, kh, "", groesse=8, gewicht=600,
-                                      fg=F.LEISE, mitte=True)
+        self.pad_uhr = QTimer(self)                        # merkt schnell, wenn der Controller wieder an ist (kostet unter 1 ms)
+        self.pad_uhr.timeout.connect(lambda: self.isVisible() and self.pad_nachsehen())
+        self.pad_uhr.start(500)
 
         # Versions-Plakette: grün = aktuell, gelb = Update da (mit Knopf)
         self.version_plakette = VersionsPlakette(self, 12, HOEHE - 106, 124, 30)
@@ -1320,19 +1357,23 @@ class HubFenster(QWidget):
         self.version_plakette.setzen("sucht", update.neueste, ue("Sucht nach Updates …"))
         QTimer.singleShot(int(SUCHE_MIN * 1000) + 30, self.aktualisieren)
 
+    def pad_nachsehen(self) -> None:
+        if controller.laeuft:                            # schaltet gerade: stehen lassen, was der Klick gezeigt hat
+            return
+        da, weg = controller.stand()
+        self.pad_zeigen("geht" if controller.geht_aus() is not None else "aus" if weg else "an" if da else "kein")
+
     def pad_zeigen(self, zustand: str) -> None:
-        """Controller-Taste und Text daneben: an · aus (vom Hub ausgeschaltet) · kein · schaltet. Kein Rot: aus ist gewollt."""
-        text, farbe, tipp = {
-            "an": (ue("Verbunden"), F.GRUEN,
-                   ue("Alle angeschlossenen Controller ausschalten. Der virtuelle vom Hub (AFK) läuft weiter.")),
-            "aus": (ue("Ausgeschaltet"), F.GEDIMMT, ue("Controller wieder einschalten")),
-            "schaltet": (ue("Schaltet …"), F.GEDIMMT, ""),
-        }.get(zustand, (ue("Nicht verbunden"), F.LEISE, ue("Gerade ist kein Controller angeschlossen")))
-        self.pad_knopf.zeigen(zustand)
+        """Controller-Kachel: an · geht (geht gerade aus) · kommt · aus (am Kabel gesperrt) · kein"""
+        text, tipp = {
+            "an": (ue("Verbunden"), ue("Alle angeschlossenen Controller ausschalten. Der virtuelle vom Hub (AFK) läuft weiter.")),
+            "geht": (ue("Geht aus …"), ue("Gleich ist er aus. Danach schaltest du ihn wie immer am Controller ein. Klicken: abbrechen")),
+            "kommt": (ue("Geht an …"), ""),
+            "aus": (ue("Ausgeschaltet"), ue("Am Kabel: klicken oder neu einstecken schaltet ihn wieder ein")),
+        }.get(zustand, (ue("Nicht verbunden"), ue("Gerade ist kein Controller an. Sobald du einen einschaltest, steht es hier.")))
+        self.pad_knopf.zeigen(zustand, text)
         self.pad_knopf.farbe(F.TEXT, F.BG2 if zustand == "kein" else F.BTN_NORM)
         self.pad_knopf.setToolTip(tipp)
-        self.pad_status.setzen(text)
-        self.pad_status.farbe(farbe)
 
     def _update_streifen_setzen(self) -> None:
         st, h = update.stand, self.hub
@@ -4439,8 +4480,7 @@ class HubFenster(QWidget):
         self.chat_ton.setToolTip(ue("Chat ist stumm (nur die Töne, Nachrichten kommen weiter) – klicken: Töne wieder an")
                                  if still else ue("Chat stumm schalten – nur die Chat-Töne, GTA bleibt laut"))
         self.chat_ton.update()
-        da, weg = controller.stand()
-        self.pad_zeigen("schaltet" if controller.laeuft else "aus" if weg else "an" if da else "kein")
+        self.pad_nachsehen()
         voll, fen = self.hub.gta_modus_moeglich()
         # 1.1.19: der aktuelle Modus ist „gewählt“ (grün), der andere ein normaler Knopf zum Wechseln
         for k, wechselbar, aktuell in ((self.gta_voll, voll, fen and not voll), (self.gta_fen, fen, voll and not fen)):
@@ -6546,30 +6586,33 @@ class Hub(QObject):
     def controller_klick(self) -> None:
         """1.5.4: alle echten Controller aus – oder die in Windows abgeschalteten wieder an."""
         da, weg = controller.stand()
+        ausgehend = controller.geht_aus() is not None
         if controller.laeuft:
             return
-        if not da and not weg:
+        if not da and not weg and not ausgehend:
             self.info(ue("Gerade ist kein Controller angeschlossen"), 2000)
             return
 
         def lauf():
             try:
-                if weg:
+                if weg or ausgehend:
                     an, nicht = controller.einschalten()
-                    text = ue("Ging nicht – ein Neustart des PCs schaltet ihn sicher wieder ein") if nicht else ue("Controller wieder an")
+                    text = (ue("Ging nicht – ein Neustart des PCs schaltet ihn sicher wieder ein") if nicht else
+                            ue("Abgebrochen – ist er schon aus, drück die Taste am Controller") if ausgehend else
+                            ue("Controller wieder an"))
                 else:
                     aus, windows, nicht = controller.ausschalten()
                     text = (ue("Ließ sich nicht ausschalten – steht im Protokoll") if nicht else
-                            ue("Controller aus – in etwa 10 Sekunden geht er mit seiner eigenen Taste wieder an")
+                            ue("Controller geht aus – danach schaltest du ihn wie immer mit seiner eigenen Taste ein")
                             if windows and controller.bluetooth else
-                            ue("Controller in Windows abgeschaltet – derselbe Knopf schaltet ihn wieder ein") if windows else
+                            ue("Controller aus – klicken oder neu einstecken schaltet ihn wieder ein") if windows else
                             ue("Controller ausgeschaltet"))
             except Exception as e:                       # nie den Hub mitreißen
                 protokoll(f"Controller: Fehler {e!r}")
                 text = ue("Ließ sich nicht ausschalten – steht im Protokoll")
             self.bote.controller_fertig.emit(text)
         threading.Thread(target=lauf, daemon=True, name="Controller aus").start()
-        self.fenster.pad_zeigen("schaltet")
+        self.fenster.pad_zeigen("kommt" if weg or ausgehend else "geht")
 
     def _controller_fertig(self, text: str) -> None:
         self.info(text, 4000)

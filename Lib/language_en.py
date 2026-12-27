@@ -2437,21 +2437,26 @@ EN.update({
     "Einladung ist da, aber Discord nimmt den Klick nicht an – versuch es gleich nochmal": "There is an invite, but Discord doesn't take the click – try again in a moment",
     "Einladung ist da – F10 nochmal drücken": "There is an invite – press F10 again",
     # 1.5.4: Controller ausschalten
-    "Schaltet …": "Switching …",
     "Alle angeschlossenen Controller ausschalten. Der virtuelle vom Hub (AFK) läuft weiter.":
         "Switch off all connected controllers. The hub's virtual one (AFK) keeps running.",
     "Gerade ist kein Controller angeschlossen": "No controller is connected right now",
     "Ging nicht – ein Neustart des PCs schaltet ihn sicher wieder ein": "That didn't work – restarting the PC will switch it back on for sure",
     "Controller wieder an": "Controllers back on",
     "Ließ sich nicht ausschalten – steht im Protokoll": "Could not be switched off – see the log",
-    "Controller in Windows abgeschaltet – derselbe Knopf schaltet ihn wieder ein": "Controllers switched off in Windows – the same button switches them back on",
     "Controller ausgeschaltet": "Controllers switched off",
-    "Controller aus – in etwa 10 Sekunden geht er mit seiner eigenen Taste wieder an":
-        "Controllers off – in about 10 seconds they turn on again with their own button",
     # 1.5.6: Update-Sicherung
     "Probestart ging nicht": "Test start failed",
     "Der Hub hat sich nach einem Startfehler selbst repariert": "The hub repaired itself after a failed start",
-    # 1.5.7: Controller-Taste mit Symbol
+    # 1.5.8: Controller-Kachel
+    "Geht aus …": "Turning off …", "Geht an …": "Turning on …",
+    "Gleich ist er aus. Danach schaltest du ihn wie immer am Controller ein. Klicken: abbrechen":
+        "It will be off in a moment. After that, turn it on at the controller as usual. Click to cancel",
+    "Am Kabel: klicken oder neu einstecken schaltet ihn wieder ein": "Wired: click or plug it in again to turn it back on",
+    "Gerade ist kein Controller an. Sobald du einen einschaltest, steht es hier.":
+        "No controller is on right now. As soon as you turn one on, you'll see it here.",
+    "Abgebrochen – ist er schon aus, drück die Taste am Controller": "Cancelled – if it's already off, press the button on the controller",
+    "Controller geht aus – danach schaltest du ihn wie immer mit seiner eigenen Taste ein":
+        "Controller is turning off – after that, turn it on with its own button as usual",
+    "Controller aus – klicken oder neu einstecken schaltet ihn wieder ein": "Controller off – click or plug it in again to turn it back on",
     "Verbunden": "Connected", "Nicht verbunden": "Not connected", "Ausgeschaltet": "Switched off",
-    "Controller wieder einschalten": "Turn the controllers back on",
 })

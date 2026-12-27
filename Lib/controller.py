@@ -10,7 +10,8 @@ Der Reihe nach, je Controller:
                           Bluetooth: Ohne Verbindung geht der Controller nach ein paar Sekunden selbst ganz aus. Dann löst der
                           Hub die Sperre von allein, und die Xbox-Taste schaltet ihn wieder ganz normal ein (1.5.5; vorher
                           kam er bis zum nächsten Klick im Hub nicht zurück). Meldet er sich sofort wieder, war er noch an:
-                          einmal nachfassen und länger warten.
+                          einmal nachfassen und länger warten. So lange zeigt die Kachel „Geht aus …“ (geht_aus, 1.5.8).
+                          Kabel: gesperrt bis zum nächsten Klick – oder bis er abgezogen und wieder eingesteckt wird.
 Sicherheit:
   · ohne CM_DISABLE_PERSIST: Ein Neustart des PCs macht ihn in jedem Fall wieder an
   · data\\controller-aus.json merkt sich die Geräte VOR dem Abschalten; der Hub schaltet sie beim Beenden und nach einem Absturz
@@ -45,6 +46,8 @@ _cm = ctypes.WinDLL("cfgmgr32")
 _lock = threading.Lock()
 _auftrag = 0                                         # zählt jeden Klick: ein alter „Sperre lösen“-Lauf hört dann auf
 laeuft = False
+_ausgang = None                                      # (von, bis) in time.monotonic(): Bluetooth-Controller geht gerade aus
+_gezogen: set = set()                                # gesperrte Controller am Kabel, die inzwischen abgezogen wurden
 bluetooth = False                                    # letztes Ausschalten: nur Bluetooth, die Sperre löst sich von selbst
 
 
@@ -230,10 +233,26 @@ def _merken(liste: list) -> None:
 _stand, _stand_um = (0, 0), 0.0
 
 
+def geht_aus():
+    """0..1, solange ein Bluetooth-Controller gerade ausgeht (gesperrt, bis er wirklich aus ist), sonst None"""
+    a = _ausgang
+    return None if a is None else max(0.0, min(1.0, (time.monotonic() - a[0]) / (a[1] - a[0])))
+
+
+def _neu_eingesteckt(kabel: list) -> None:
+    """Abgezogen und wieder eingesteckt heißt: Ich will ihn benutzen."""
+    da = {g for g in kabel if _knoten(g) is not None}
+    zurueck = list(da & _gezogen)
+    _gezogen.clear()
+    _gezogen.update(set(kabel) - da)
+    if zurueck:
+        threading.Thread(target=einschalten, args=("neu eingesteckt", zurueck, _auftrag), daemon=True, name="Controller an").start()
+
+
 def stand() -> tuple:
-    """-> (echte Controller, die gerade an sind, vom Hub in Windows abgeschaltete) – für den Knopf, höchstens alle 2 s neu"""
+    """-> (echte Controller, die gerade an sind, vom Hub in Windows abgeschaltete) – für die Kachel, höchstens 2x je Sekunde neu"""
     global _stand, _stand_um
-    if not laeuft and time.monotonic() - _stand_um > 2:
+    if not laeuft and time.monotonic() - _stand_um > 0.45:
         try:
             da, weg = alle(), gemerkt()
             if weg and not _lock.locked():           # wieder da (neu eingesteckt): gilt nicht mehr als abgeschaltet
@@ -241,6 +260,7 @@ def stand() -> tuple:
                 if len(rest) < len(weg):
                     _merken(rest)
                     weg = rest
+                _neu_eingesteckt([g for g, _n in weg if not g.upper().startswith("BTH")])
             _stand = len(da), len(weg)
         except OSError:
             pass
@@ -258,6 +278,15 @@ def _weg(geraet: str) -> bool:
 
 
 def _sperre_loesen(geraete: list, nr: int, versuch: int = 0) -> None:
+    global _ausgang
+    try:
+        _freigeben(geraete, nr, versuch)
+    finally:
+        if nr == _auftrag:                           # sonst läuft schon ein neuerer Auftrag
+            _ausgang = None
+
+
+def _freigeben(geraete: list, nr: int, versuch: int) -> None:
     """Bluetooth-Controller nach ein paar Sekunden wieder freigeben – dann sind sie aus und hören auf ihre eigene Taste."""
     ende = time.monotonic() + FREI_NACH[versuch]
     while time.monotonic() < ende:
@@ -283,7 +312,7 @@ def _sperre_loesen(geraete: list, nr: int, versuch: int = 0) -> None:
 
 def ausschalten(versuch: int = 0, nur=None) -> tuple:
     """-> (richtig aus, in Windows aus, ging nicht) als Listen von Namen"""
-    global laeuft, _stand_um, _auftrag, bluetooth
+    global laeuft, _stand_um, _auftrag, bluetooth, _ausgang
     with _lock:
         laeuft = True
         try:
@@ -310,6 +339,7 @@ def ausschalten(versuch: int = 0, nur=None) -> tuple:
                     protokoll(f"Controller: {name} ließ sich nicht abschalten (Code {r})"
                               + (" – der Hub hat keine Admin-Rechte" if r == ZUGRIFF else ""))
             bluetooth = bool(frei) and len(frei) == len(windows)
+            _ausgang = (time.monotonic(), time.monotonic() + FREI_NACH[versuch] + NOCH_AN) if frei else None
             if frei:
                 threading.Thread(target=_sperre_loesen, args=(frei, _auftrag, versuch), daemon=True, name="Controller frei").start()
             return aus, windows, nicht
@@ -319,13 +349,14 @@ def ausschalten(versuch: int = 0, nur=None) -> tuple:
 
 def einschalten(grund: str = "", nur=None, nr=None) -> tuple:
     """Alle, die der Hub in Windows abgeschaltet hat, wieder an. -> (Namen, die an sind, Namen, bei denen es nicht ging)"""
-    global laeuft, _stand_um, _auftrag
+    global laeuft, _stand_um, _auftrag, _ausgang
     with _lock:
         laeuft = True
         try:
             an, bleibt = [], []
             if nr is None:
                 _auftrag += 1
+                _ausgang = None
             elif nr != _auftrag:
                 return an, bleibt
             for geraet, name in gemerkt():
