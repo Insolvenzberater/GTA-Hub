@@ -1,6 +1,6 @@
 """„Was ist neu?“ – Changelog der letzten Versionen (1.1.78, Wunsch 22.12.: „den Knopf permanent, mit den letzten Patches“).
 
-Die Texte liegen als Lib/neuerungen.json bei (beim Veröffentlichen gebaut, Lib/neuerungen_bauen.py) – öffnet sofort,
+Die Texte liegen als Lib/changes.json bei (beim Veröffentlichen gebaut, Lib/build_changes.py) – öffnet sofort,
 auch offline. Zeitstrahl links, je Version eine Karte; deine Version mit Verlaufsrahmen, alles seit dem letzten Update
 mit „NEU“."""
 import datetime
@@ -13,13 +13,13 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QFontMetricsF, QLinearGradient, QPainter, QPen
 from PySide6.QtWidgets import QDialog, QFrame, QLabel, QScrollArea, QVBoxLayout, QWidget
 
-from . import ini, pfade, sprache, update
-from .karten import Knopf
-from .sprache import ue
+from . import ini, paths, language, update
+from .cards import Knopf
+from .language import ue
 from .ui import A, F, Text, dunkel, schrift
 from .version import VERSION
 
-DATEI = os.path.join(os.path.dirname(os.path.abspath(__file__)), "neuerungen.json")
+DATEI = os.path.join(os.path.dirname(os.path.abspath(__file__)), "changes.json")
 MONATE = {"de": ("Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober",
                  "November", "Dezember"),
           "en": ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
@@ -37,13 +37,13 @@ def lesen() -> list:
 
 
 def gesehen_bis() -> str:
-    return ini.lesen(pfade.daten("hub.ini"), "Hub", "NeuGesehen", "")
+    return ini.lesen(paths.daten("hub.ini"), "Hub", "NeuGesehen", "")
 
 
 def gesehen_setzen() -> None:
     try:
-        pfade.daten_anlegen()
-        ini.schreiben(pfade.daten("hub.ini"), "Hub", "NeuGesehen", VERSION)
+        paths.daten_anlegen()
+        ini.schreiben(paths.daten("hub.ini"), "Hub", "NeuGesehen", VERSION)
     except OSError:
         pass
 
@@ -56,8 +56,8 @@ def tag_name(tag: str, heute: datetime.date | None = None) -> str:
     n = ((heute or datetime.date.today()) - d).days
     if n in (0, 1):
         return ue("Heute") if n == 0 else ue("Gestern")
-    m = MONATE["en" if sprache.aktiv == "en" else "de"][d.month - 1]
-    return f"{m} {d.day}, {d.year}" if sprache.aktiv == "en" else f"{d.day}. {m} {d.year}"
+    m = MONATE["en" if language.aktiv == "en" else "de"][d.month - 1]
+    return f"{m} {d.day}, {d.year}" if language.aktiv == "en" else f"{d.day}. {m} {d.year}"
 
 
 def punkt_html(t: str) -> str:
@@ -104,7 +104,7 @@ class _Version(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(46, 42, 18, 24)
         lay.setSpacing(8)
-        for t in e.get("en" if sprache.aktiv == "en" else "de") or e["de"]:
+        for t in e.get("en" if language.aktiv == "en" else "de") or e["de"]:
             z = QLabel(punkt_html(t))
             z.setTextFormat(Qt.TextFormat.RichText)
             z.setWordWrap(True)

@@ -22,8 +22,8 @@ import threading
 import time
 import winsound
 
-from Lib import gta, signale
-from Lib.protokoll import protokoll
+from Lib import gta, signals
+from Lib.log import protokoll
 
 REGEL = "GTA-Hub-Anti-Save"
 IP = "192.81.241.171"
@@ -126,7 +126,7 @@ def umschalten() -> None:
     else:
         ok = an()
         _ton("fehler" if not ok or fehler else "an")
-    signale.aktualisieren()
+    signals.aktualisieren()
 
 
 def _ton(art: str) -> None:
@@ -152,7 +152,7 @@ def pruefen() -> None:
     if not seit:
         return
     if not gta.gta_da():
-        threading.Thread(target=lambda: (aus("GTA ist zu"), signale.aktualisieren()),
+        threading.Thread(target=lambda: (aus("GTA ist zu"), signals.aktualisieren()),
                          name="Anti-Save aus", daemon=True).start()
         return
     jetzt = time.time()

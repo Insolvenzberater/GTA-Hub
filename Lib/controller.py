@@ -25,8 +25,8 @@ import threading
 import time
 from ctypes import wintypes
 
-from . import pfade
-from .protokoll import protokoll
+from . import paths
+from .log import protokoll
 
 DATEI = "controller-aus.json"
 HID_KLASSE = "{745a17a0-74d3-11d0-b6fe-00a0c90f57da}"
@@ -206,7 +206,7 @@ def _aktivieren(geraet: str) -> int:
 
 
 def _merker() -> str:
-    return pfade.daten(DATEI)
+    return paths.daten(DATEI)
 
 
 def gemerkt() -> list:
@@ -220,7 +220,7 @@ def gemerkt() -> list:
 
 def _merken(liste: list) -> None:
     if liste:
-        pfade.daten_anlegen()
+        paths.daten_anlegen()
         with open(_merker(), "w", encoding="utf-8") as f:
             json.dump(liste, f, ensure_ascii=False)
     elif os.path.exists(_merker()):

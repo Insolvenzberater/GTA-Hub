@@ -5,7 +5,7 @@ auf. fn läuft – wie bei AutoHotkey ein eigener Timer-Thread – in einem eige
 """
 import threading
 
-from .protokoll import protokoll
+from .log import protokoll
 
 _timer: dict = {}
 _lock = threading.Lock()

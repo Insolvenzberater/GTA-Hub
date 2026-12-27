@@ -25,9 +25,9 @@ from PySide6.QtGui import (QBrush, QColor, QConicalGradient, QCursor, QFont, QFo
                            QPixmap, QTextLayout)
 from PySide6.QtWidgets import QLineEdit, QWidget
 
-from Module import kanal
-from . import chatzeichen, emojis, gifs, raenge, smileys, winapi, zeit
-from .sprache import ue
+from Module import channel
+from . import chaticons, emojis, gifs, ranks, smileys, winapi, clock
+from .language import ue
 
 # GTA-HUD-Farben (blau, grün, gelb, orange, lila, pink, türkis, rot) – je Name fest eine davon
 GTA_FARBEN = ("5DB6E5", "72CC72", "F0C850", "EA8E50", "9D86F0", "E0559F", "4DD0C4", "F06A6A")
@@ -94,20 +94,20 @@ def lesbar(farbe: str) -> str:
 
 def autor_farbe(name: str) -> str:
     """Discord-Rollenfarbe (wenn bekannt, aufgehellt) – sonst fest eine GTA-HUD-Farbe je Name."""
-    r = kanal.farb_rang(name)
+    r = channel.farb_rang(name)
     if r:                                               # 1.1.88: Farbe = Rang in der Crew -> so genau wie in Discord
         return r.farbe
-    f = kanal.farbe(name)
+    f = channel.farbe(name)
     if f:
         return lesbar(f)
-    if kanal.farblos(name):                             # keine Zufallsfarbe: die sähe aus wie ein Rang
+    if channel.farblos(name):                             # keine Zufallsfarbe: die sähe aus wie ein Rang
         return FARBLOS
     return GTA_FARBEN[zlib.crc32((name or "?").strip().lower().encode("utf-8")) % len(GTA_FARBEN)]
 
 
 def namensverlauf(name: str) -> tuple:
     """Farbverlauf des Namens wie in Discord, gut lesbar über GTA – () = einfarbig."""
-    return tuple(lesbar(f) for f in kanal.farbverlauf(name))
+    return tuple(lesbar(f) for f in channel.farbverlauf(name))
 
 
 def rang_sprueche() -> tuple:
@@ -119,14 +119,14 @@ def rang_sprueche() -> tuple:
 
 def _name_sig(name: str) -> tuple:
     """Farbe, Verlauf und Rang – ändert sich eins davon, wird die Nachricht neu gezeichnet."""
-    r = kanal.rang(name)
-    return autor_farbe(name), kanal.farbverlauf(name), r.name if r else ""
+    r = channel.rang(name)
+    return autor_farbe(name), channel.farbverlauf(name), r.name if r else ""
 
 
 def folgt(a: dict, b: dict) -> bool:
     """b hängt an a: gleicher Name direkt hintereinander, b ist keine Antwort, keine Einladungszeile dabei."""
     an = (a.get("autor") or "").strip()
-    return bool(an) and an == (b.get("autor") or "").strip() and not b.get("antwort") and not kanal.antwort_an_mich(a) \
+    return bool(an) and an == (b.get("autor") or "").strip() and not b.get("antwort") and not channel.antwort_an_mich(a) \
         and not nur_einladung(a) and not nur_einladung(b)
 
 
@@ -547,11 +547,11 @@ class ChatOverlay(_Zeiger, QWidget):
         self._scroll_von, self._scroll_seit = 0.0, 0.0
         self._streifen = None                    # alles, was _nachbar zum Bauen eines Blocks braucht
         self._schritt_um = 0.0                   # letzter Schritt einer gehaltenen Taste
-        self.ausblenden = kanal.alte_ausblenden()
+        self.ausblenden = channel.alte_ausblenden()
         self.auswahl = ""                        # Schlüssel der Nachricht, auf die geantwortet wird
         self.gesendet_um = 0.0                   # Eingabe hat gesendet -> Meldung oben zeigen
-        self.eingeklappt = kanal.eingeklappt()   # F7: nur ein dezenter Punkt, der neue Nachrichten anzeigt
-        self._geklappt_um = zeit.jetzt()
+        self.eingeklappt = channel.eingeklappt()   # F7: nur ein dezenter Punkt, der neue Nachrichten anzeigt
+        self._geklappt_um = clock.jetzt()
         self._n = []
         self._erst = {}                          # Schlüssel -> zuerst gesehen (ms)
         self._kanal = None
@@ -581,7 +581,7 @@ class ChatOverlay(_Zeiger, QWidget):
         if not hasattr(self, "_flug"):
             self._flug = ChatFlug(self)
         # 1.1.66: der Chat macht zuerst weich Platz, dann landet die Nachricht genau auf ihrer Zeile
-        jetzt = zeit.jetzt()
+        jetzt = clock.jetzt()
         self._landung = {"key": f"warte:{self._warte_nr + 1}", "von": jetzt + ChatFlug.PLATZ_AB, "an": jetzt + ChatFlug.ANKUNFT}
         self.ausstehend(text)
         if not self._flug.starten(kasten):
@@ -601,7 +601,7 @@ class ChatOverlay(_Zeiger, QWidget):
                 bild = b.get("bild") or self._block_bild(b)
                 ecke = self.mapToGlobal(QPoint(round(self._x0 or 0), round(unten - b["h"]) - b["rand"]))
                 return bild, ecke, 0.5 if str(b["key"]).startswith("warte:") else 1.0, b.get("inhalt", self.width())
-            f = self._zustand(b, zeit.jetzt())[2]
+            f = self._zustand(b, clock.jetzt())[2]
             unten -= b["h"] * (self.ALT_GROESSE + (1 - self.ALT_GROESSE) * f)
         return None
 
@@ -619,7 +619,7 @@ class ChatOverlay(_Zeiger, QWidget):
         (None = wie gerade)."""
         offen = self.offen if offen is None else offen
         x, y, b, h = r
-        g = self.groesse or kanal.overlay_groesse()
+        g = self.groesse or channel.overlay_groesse()
         w = max(240, int(b * g["breite"] / 100))
         hh = max(160, int(h * g["hoehe"] / 100))
         oben = int(h * g["oben"] / 100)
@@ -635,7 +635,7 @@ class ChatOverlay(_Zeiger, QWidget):
         # Bild an der neuen Stelle (auf langsamen PCs bis ~1 s). Jetzt gleitet nur die obere Kante im Bild.
         geo = self.flaeche(r, offen=True)
         self._oben_zu = max(0, self.flaeche(r, offen=False)[1] - geo[1])
-        g = self.groesse or kanal.overlay_groesse()
+        g = self.groesse or channel.overlay_groesse()
         s = max(0.6, r[3] / 1080 * g["schrift"] / 100)
         if geo == self._geo and s == self._s:
             return
@@ -656,9 +656,9 @@ class ChatOverlay(_Zeiger, QWidget):
 
     # --- Inhalt -------------------------------------------------------------------------------------------------
     def inhalt(self, stand=None) -> None:
-        d = kanal.daten
-        n = kanal.verlauf()
-        jetzt = zeit.jetzt()
+        d = channel.daten
+        n = channel.verlauf()
+        jetzt = clock.jetzt()
         if d["kanal"] != self._kanal:            # neuer Kanal / Start: Vorhandenes gilt als gelesen (kein Aufblitzen)
             self._kanal = d["kanal"]
             self._erst = {schluessel(x): jetzt - self.SICHTBAR - self.AUSBLENDEN for x in n}
@@ -685,11 +685,11 @@ class ChatOverlay(_Zeiger, QWidget):
                     self._erst[k] = alt if nr and nr < self._max_id else jetzt   # nachgeladene ältere blitzen nicht auf
                     if self._erst[k] == jetzt:
                         frisch.add(k)
-                    if self._erst[k] == jetzt and not kanal.von_mir(x) and not (
-                            self.gesendet_um and jetzt - self.gesendet_um < 8000 and not kanal.ich):
-                        if kanal.an_mich(x) or ton == "erwaehnt":
+                    if self._erst[k] == jetzt and not channel.von_mir(x) and not (
+                            self.gesendet_um and jetzt - self.gesendet_um < 8000 and not channel.ich):
+                        if channel.an_mich(x) or ton == "erwaehnt":
                             ton = "erwaehnt"
-                        elif kanal.sucht_hilfe(x) or ton == "gesuch":
+                        elif channel.sucht_hilfe(x) or ton == "gesuch":
                             ton = "gesuch"               # Wunsch 20.12.: jemand sucht Helfer (LF3 coke …)
                         else:
                             ton = "neu"
@@ -697,9 +697,9 @@ class ChatOverlay(_Zeiger, QWidget):
         self._ton(ton, jetzt)
         if n == self._n and getattr(self, "_estand", -1) != emojis.stand:
             self._bauen()                                # Wunsch 20.12.: neues Smiley-Foto -> gleich als Bild zeigen
-        if n == self._n and (warte_neu or self._aussehen != kanal.aussehen_stand):
+        if n == self._n and (warte_neu or self._aussehen != channel.aussehen_stand):
             self._bauen()                                # 1.1.92: Farbe/Rang erst nachträglich bekannt -> gleich zeigen
-        self._aussehen = kanal.aussehen_stand
+        self._aussehen = channel.aussehen_stand
         if n != self._n:
             aelter = bool(n and self._n and _nr(n[0]) and _nr(n[0]) < _nr(self._n[0]))
             self._n = n
@@ -712,7 +712,7 @@ class ChatOverlay(_Zeiger, QWidget):
         if self._lade_bis and jetzt > self._lade_bis:
             self._lade_bis = 0.0
             self._info = (ue("Keine älteren Nachrichten"), GRAU, jetzt + 2500)
-        m = (kanal.meldung, kanal.meldung_art)
+        m = (channel.meldung, channel.meldung_art)
         if self.gesendet_um and m[0] and m[:2] != self._meldung[:2] and jetzt - self.gesendet_um < 20000:
             self._meldung = (m[0], m[1], jetzt)
         self._tick(erzwingen=True)
@@ -743,22 +743,22 @@ class ChatOverlay(_Zeiger, QWidget):
                 rest += x["d"] * (1 - a * a * a * (a * (6 * a - 15) + 10))
         return rest
 
-    _aussehen = 0                                # kanal.aussehen_stand beim letzten Zeichnen
+    _aussehen = 0                                # channel.aussehen_stand beim letzten Zeichnen
     TON_ABSTAND = 1500                           # ms: der leise „Plopp“ höchstens so oft (Schwall = ein Ton)
     _ton_um = 0.0
 
     def _ton(self, art: str, jetzt: float) -> None:
         """Wunsch 20.12.: sehr dezenter Ton bei neuen Nachrichten, markanter bei @Erwähnung / Antwort an dich.
         Eigene Nachrichten klingen nicht."""
-        if not art or not kanal.ton_an():
+        if not art or not channel.ton_an():
             return
-        from Lib import klang
+        from Lib import sounds
         if art == "erwaehnt":
-            klang.chat_erwaehnt()
+            sounds.chat_erwaehnt()
         elif art == "gesuch":
-            klang.chat_gesuch()
+            sounds.chat_gesuch()
         elif jetzt - self._ton_um >= self.TON_ABSTAND:
-            klang.chat_neu()
+            sounds.chat_neu()
         else:
             return
         self._ton_um = jetzt
@@ -786,15 +786,15 @@ class ChatOverlay(_Zeiger, QWidget):
         self._warte_nr += 1
         # 1.1.39: mit dem Namen, unter dem deine letzte Nachricht im Kanal steht (Server-Spitzname) – so sieht die
         # wartende genauso aus wie die echte danach. Noch keine eigene im Spiegel: Rockstar-Name, dann Discord-Name.
-        zuletzt = next((x.get("autor", "") for x in reversed(self._n) if kanal.von_mir(x)), "")
-        autor = zuletzt or kanal.rockstar_name() or kanal.ich or ue("Du")
-        w = {"id": f"warte:{self._warte_nr}", "autor": autor, "text": [text], "zeit": "", "seit": zeit.jetzt(),
+        zuletzt = next((x.get("autor", "") for x in reversed(self._n) if channel.von_mir(x)), "")
+        autor = zuletzt or channel.rockstar_name() or channel.ich or ue("Du")
+        w = {"id": f"warte:{self._warte_nr}", "autor": autor, "text": [text], "zeit": "", "seit": clock.jetzt(),
              "farbe_autor": zuletzt}
         self._warte.append(w)
         # 1.1.66: fliegt sie noch, erst bei der Ankunft einblenden (ihr Platz entsteht schon vorher)
         # 1.1.104: sonst gleich im ersten Bild ganz da, ohne Einblenden – hängt der PC danach kurz, sieht man sie trotzdem
         self._erst[w["id"]] = self._landung["an"] if self._landung and self._landung["key"] == w["id"] \
-            else zeit.jetzt() - self.EINBLENDEN
+            else clock.jetzt() - self.EINBLENDEN
         self.ende = None
         self._bauen()
         self._tick(erzwingen=True)
@@ -820,12 +820,12 @@ class ChatOverlay(_Zeiger, QWidget):
             if norm(x) == norm(w) or (norm(w) and norm(w) in norm(x)):
                 return True
             kx, kw = (emojis.kern(" ".join(m.get("text") or [])) for m in (x, w))
-            return kx == kw and (bool(kw) or kanal.von_mir(x))   # nur Smileys: muss von dir sein
+            return kx == kw and (bool(kw) or channel.von_mir(x))   # nur Smileys: muss von dir sein
         alt = {schluessel(x) for x in self._n}
         # 1.1.34: nach dem TEXT zuordnen, nicht nach dem Namen – heißt man im Kanal anders als in Discord unten links
         # (Anzeigename), fand der Hub die eigene Nachricht nicht und die blasse blieb 25 s neben der echten stehen
         neu = [x for x in n if schluessel(x) not in alt and not nur_einladung(x)]
-        neu.sort(key=lambda x: not kanal.von_mir(x))             # eigene zuerst
+        neu.sort(key=lambda x: not channel.von_mir(x))             # eigene zuerst
         bleibt, geaendert = [], False
         for w in self._warte:
             passend = [x for x in neu if gleich(x, w)]
@@ -841,10 +841,10 @@ class ChatOverlay(_Zeiger, QWidget):
                     self._landung["key"] = schluessel(treffer)
                 geaendert = True
                 # eindeutig und nicht nur „ok“: unter diesem Namen schreibst du -> merken (Name, Ton, Erwähnungen)
-                if not kanal.von_mir(treffer) and len(passend) == 1 and len(norm(w)) >= 4 \
+                if not channel.von_mir(treffer) and len(passend) == 1 and len(norm(w)) >= 4 \
                         and norm(w) in norm(treffer):
-                    kanal.ich_lernen(treffer.get("autor", ""))
-            elif jetzt - w["seit"] > self.WARTE_MAX or (not kanal.sendet and kanal.meldung_art == "fehler"
+                    channel.ich_lernen(treffer.get("autor", ""))
+            elif jetzt - w["seit"] > self.WARTE_MAX or (not channel.sendet and channel.meldung_art == "fehler"
                                                         and jetzt - w["seit"] > 1500):
                 self._erst.pop(w["id"], None)
                 geaendert = True
@@ -860,7 +860,7 @@ class ChatOverlay(_Zeiger, QWidget):
 
     def autoren(self) -> list:
         erg = []
-        for x in reversed(self._n or kanal.daten["nachrichten"]):
+        for x in reversed(self._n or channel.daten["nachrichten"]):
             a = (x.get("autor") or "").strip()
             if a and a not in erg:
                 erg.append(a)
@@ -872,8 +872,8 @@ class ChatOverlay(_Zeiger, QWidget):
             if offen:
                 winapi.vorrang(True)
             self._klickbar(offen)
-            self._dunkel_seit = zeit.jetzt() if offen else 0.0
-            self._zu_seit = 0.0 if offen else zeit.jetzt()
+            self._dunkel_seit = clock.jetzt() if offen else 0.0
+            self._zu_seit = 0.0 if offen else clock.jetzt()
             if not offen:                        # Eingabe zu: wieder unten, Browser wieder ganz nach unten
                 self._hover = ""
                 self._zu_sprung = True           # 1.1.52: nicht durch alle älteren gleiten – kurz nachrutschen
@@ -884,9 +884,9 @@ class ChatOverlay(_Zeiger, QWidget):
             self._bauen()                        # mit T: lange Nachrichten ganz, ohne T: gekürzt
             self._bilder_fertig()                # 19.12.: erst alles fertig zeichnen, DANN läuft die Animation los
             if offen:                            # (sonst fehlen ihr die ersten Bilder – sah nach zu wenig FPS aus)
-                self._dunkel_seit = zeit.jetzt()
+                self._dunkel_seit = clock.jetzt()
             else:
-                self._zu_seit = zeit.jetzt()
+                self._zu_seit = clock.jetzt()
         if auswahl is not None:
             self.auswahl = auswahl
             if auswahl:
@@ -911,13 +911,13 @@ class ChatOverlay(_Zeiger, QWidget):
         if not self.offen:                       # T gerade zu: gleich unten, rutscht nur sanft nach (siehe paintEvent)
             self._scroll_alt = {}
             self.ende = neu
-            kanal.verlauf_setzen(neu is not None)
+            channel.verlauf_setzen(neu is not None)
             self._bauen()
             return
-        jetzt = zeit.jetzt()
+        jetzt = clock.jetzt()
         von, lage = self._ende_index(), self._unten + self._scroll_rest(jetzt)
         self.ende = neu
-        kanal.verlauf_setzen(neu is not None)
+        channel.verlauf_setzen(neu is not None)
         self._bauen()
         if not self._streifen:
             return
@@ -944,7 +944,7 @@ class ChatOverlay(_Zeiger, QWidget):
 
     def weiter_halten(self) -> bool:
         """Gehaltene Taste: darf jetzt der nächste Schritt kommen? Sonst liefe das Ziel dem Bild davon."""
-        jetzt = zeit.jetzt()
+        jetzt = clock.jetzt()
         rest = abs(self._scroll_rest(jetzt))
         if rest > self.SCROLL_VORRAT * self._s or (rest < 1 and jetzt - self._schritt_um < self.TASTE_TAKT):
             return False
@@ -1000,10 +1000,10 @@ class ChatOverlay(_Zeiger, QWidget):
     def aeltere(self) -> None:
         if self._lade_bis:
             return
-        if kanal.aeltere_laden():
-            self._lade_bis = zeit.jetzt() + 4000
+        if channel.aeltere_laden():
+            self._lade_bis = clock.jetzt() + 4000
         else:
-            self._info = (ue("Ältere Nachrichten gehen gerade nicht"), GRAU, zeit.jetzt() + 2500)
+            self._info = (ue("Ältere Nachrichten gehen gerade nicht"), GRAU, clock.jetzt() + 2500)
         self._tick(erzwingen=True)
 
     # --- Maus (nur bei offener Eingabe) -------------------------------------------------------------------------
@@ -1212,7 +1212,7 @@ class ChatOverlay(_Zeiger, QWidget):
         """folge = hängt an der Nachricht davor (gleicher Name: kein Kopf, Schiene geht oben weiter);
         weiter = die nächste hängt hier dran (Schiene geht unten weiter)."""
         s, f = self._s, self._f
-        autor = kanal.anzeige_name(n)                    # 1.1.39: genau wie im Kanal (auch eigene)
+        autor = channel.anzeige_name(n)                    # 1.1.39: genau wie im Kanal (auch eigene)
         farbe = autor_farbe(n.get("farbe_autor") or (n.get("autor") or "").strip() or autor)
         teile = []
         abstand = 9 * s
@@ -1220,7 +1220,7 @@ class ChatOverlay(_Zeiger, QWidget):
             voll = n["text"][-1]
             z = voll.lstrip("🎮").strip()
             status = z.split("–", 1)[1].strip() if "–" in z else z
-            tx = kanal._texte()
+            tx = channel._texte()
             # Wunsch 20.12.: „beigetreten“ violett statt blau – Blau gehört jetzt den @Erwähnungen
             st_farbe = GRUEN if voll.startswith(tx["beitreten"]) else ("B69CFF" if voll.startswith(tx["drin"]) else GRAU)
             fm = QFontMetricsF(f["chip"])
@@ -1243,9 +1243,9 @@ class ChatOverlay(_Zeiger, QWidget):
         if folge:
             abstand = 2 * s
         y = abstand
-        an_dich = kanal.antwort_an_mich(n)
+        an_dich = channel.antwort_an_mich(n)
         dich = bool(n.get("antwort") and an_dich)
-        gesuch = kanal.sucht_hilfe(n)
+        gesuch = channel.sucht_hilfe(n)
         # 1.3.8 (Wunsch 26.12.: Aussehen getauscht, Farben gleich): „Sucht Hilfe“ hat die Karte mit Rahmen, eine Antwort
         # an dich nur Schimmer und feinen Rahmen. Beides zugleich: die Antwort an dich geht vor.
         karte = bool(gesuch and not dich)
@@ -1281,29 +1281,29 @@ class ChatOverlay(_Zeiger, QWidget):
             y += fn.ascent()
             name = fn.elidedText(autor, Qt.TextElideMode.ElideRight, breite * self.ZITAT_BREITE)
             wer = n.get("farbe_autor") or (n.get("autor") or "").strip() or autor
-            rg = kanal.rang(wer)
+            rg = channel.rang(wer)
             # Rang: Verlauf fast nur in der eigenen Farbe – sie sagt ja, welcher es ist
             tn = _T(links, y, name, f["name"], farbe, verlauf=namensverlauf(wer) or (
-                "FF" + hell(farbe, 0.15).name()[1:] if kanal.farb_rang(wer) else farbe))
+                "FF" + hell(farbe, 0.15).name()[1:] if channel.farb_rang(wer) else farbe))
             teile.append(("t", tn))
             xr = links + tn.breite + 8 * s
             if rg:
-                sr = s * raenge.groesse(rg)
+                sr = s * ranks.groesse(rg)
                 fr, fl = gta_schrift(11.5 * sr, "kopf"), gta_schrift(11 * sr, "kopf")
                 fm_r, fm_c = QFontMetricsF(fr), QFontMetricsF(f["chip"])
                 rh = fm_r.height() + 2 * sr
                 rest = QFontMetricsF(f["zeit"]).horizontalAdvance(n.get("zeit") or "") + 16 * s \
                     + (fm_c.horizontalAdvance(ue("SUCHT HILFE")) + 12 * s if gesuch else 0)
                 # wird es eng, haben Uhrzeit und „SUCHT HILFE“ Vorrang: erst nur noch das Level, dann gar kein Abzeichen
-                lv, rf = f"LV {rg.lv}", raenge.schrift_farbe(rg)
-                for stuecke in (((ue("NEULING") if rg is raenge.NEULING else rg.name, fr, rf), (lv, fl, raenge.level_farbe(rg))), ((lv, fr, rf),)):
+                lv, rf = f"LV {rg.lv}", ranks.schrift_farbe(rg)
+                for stuecke in (((ue("NEULING") if rg is ranks.NEULING else rg.name, fr, rf), (lv, fl, ranks.level_farbe(rg))), ((lv, fr, rf),)):
                     weiten = [QFontMetricsF(x[1]).horizontalAdvance(x[0]) for x in stuecke]
-                    rb = sum(weiten) + 5 * sr * (len(weiten) - 1) + 2 * raenge.seite(rg) * sr
+                    rb = sum(weiten) + 5 * sr * (len(weiten) - 1) + 2 * ranks.seite(rg) * sr
                     if xr + rb + rest > links + breite:
                         continue
                     mitte_n = y - (fn.ascent() - fn.descent()) / 2
                     rr = QRectF(xr, mitte_n - rh / 2, rb, rh)
-                    tx, texte = rr.left() + raenge.seite(rg) * sr, []
+                    tx, texte = rr.left() + ranks.seite(rg) * sr, []
                     for (rt, ft, rfarbe), w in zip(stuecke, weiten):
                         texte.append(_T(tx, mitte_n + (fm_r.ascent() - fm_r.descent()) / 2, rt, ft, rfarbe))
                         tx += w + 5 * sr
@@ -1332,15 +1332,15 @@ class ChatOverlay(_Zeiger, QWidget):
         foto = fotos[0] if fotos else ""
         texte_n = list(n.get("text") or [])
         if foto:                                         # Bild da: der Platzhalter „📎 Anhang“ entfällt
-            texte_n = [z for z in texte_n if z != kanal._texte()["anhang"]]
-        elif n.get("bilder") and emojis.bilder_an() and kanal._texte()["anhang"] not in texte_n:
-            texte_n.append(kanal._texte()["anhang"])     # 1.1.105: Text schon da, Bild kommt noch
+            texte_n = [z for z in texte_n if z != channel._texte()["anhang"]]
+        elif n.get("bilder") and emojis.bilder_an() and channel._texte()["anhang"] not in texte_n:
+            texte_n.append(channel._texte()["anhang"])     # 1.1.105: Text schon da, Bild kommt noch
         nid = str(n.get("id", ""))
         gif = gifs.masse(nid) if n.get("art") == "gif" and gifs.an() else None
         if gif:                                          # 1.3.8: das GIF selbst statt „🎬 GIF“
-            texte_n = [z for z in texte_n if z != kanal._texte()["anhang"]]
-        platzhalter = kanal.anhang_text(n)               # 1.2.0: „🖼 Bild“, „🎬 GIF“ … statt „📎 Anhang“
-        texte_n = [platzhalter if z == kanal._texte()["anhang"] else z for z in texte_n]
+            texte_n = [z for z in texte_n if z != channel._texte()["anhang"]]
+        platzhalter = channel.anhang_text(n)               # 1.2.0: „🖼 Bild“, „🎬 GIF“ … statt „📎 Anhang“
+        texte_n = [platzhalter if z == channel._texte()["anhang"] else z for z in texte_n]
         laedt = None                                     # Platz der Ladeschnecke dahinter
         for z in texte_n:
             if kurz and self.MAX_ZEILEN and zeilen_n >= self.MAX_ZEILEN:
@@ -1542,7 +1542,7 @@ class ChatOverlay(_Zeiger, QWidget):
     # --- Eingeklappt (F7): nur ein Punkt ------------------------------------------------------------------------
     def einklappen(self, an: bool) -> None:
         self.eingeklappt = an
-        self._geklappt_um = zeit.jetzt()            # beim Auf- wie Zuklappen gilt alles bis jetzt als gesehen
+        self._geklappt_um = clock.jetzt()            # beim Auf- wie Zuklappen gilt alles bis jetzt als gesehen
         self._tick(erzwingen=True)
 
     def _neu_seit_zu(self) -> float:
@@ -1621,7 +1621,7 @@ class ChatOverlay(_Zeiger, QWidget):
         p.drawText(pr, int(Qt.AlignmentFlag.AlignCenter), txt)
 
     def _tick(self, erzwingen: bool = False) -> None:
-        jetzt = zeit.jetzt()
+        jetzt = clock.jetzt()
         werte = tuple((round(a * 255), round(dy)) for a, dy in (self._alpha(b, jetzt) for b in self._bloecke))
         ruhe = round(self.RUHE * 255)
         bewegt = any((0 < a < 255 and a != ruhe) or dy for a, dy in werte)   # schwach stehende = ruhig (250 ms)
@@ -1636,11 +1636,11 @@ class ChatOverlay(_Zeiger, QWidget):
         oa = 0.0 if zu else self._offen_anteil(jetzt)          # T auf/zu: Größe/Farbe gleiten (Wunsch 18.12.)
         bewegt = bewegt or 0 < oa < 1 or (not zu and self._offen_laeuft(jetzt)) or bool(self._x0_seit) \
             or bool(self._scroll_seit) or bool(self._schub)
-        sig = (werte, self.offen, self.auswahl, meld, info, bool(self._lade_bis), self._neuere, kanal.sendet,
+        sig = (werte, self.offen, self.auswahl, meld, info, bool(self._lade_bis), self._neuere, channel.sendet,
                round(self._dunkel(jetzt) * 255), round(oa * 2000), self.ausblenden, round(self._x0 or 0, 1),
                round(self._scroll_rest(jetzt), 1), self._scroll_alt is not None,
-               kanal.daten["kanal"], kanal.daten["hinweis"])
-        arbeit = () if zu else kanal.rang_arbeit()       # 1.3.7: liest gerade Ränge nach
+               channel.daten["kanal"], channel.daten["hinweis"])
+        arbeit = () if zu else channel.rang_arbeit()       # 1.3.7: liest gerade Ränge nach
         laden = not zu and any(b.get("laedt") and w[0] and self._laedt(b["n"])
                                for b, w in zip(self._bloecke, werte))   # 1.1.105: Bild kommt noch
         laden = laden or bool(arbeit)
@@ -1665,7 +1665,7 @@ class ChatOverlay(_Zeiger, QWidget):
         if self._landung and jetzt > self._landung["an"] + self.EINBLENDEN:
             self._landung = None
             self._sig = None
-        animiert = bewegt or kanal.sendet or bool(self._warte or self._landung) or bool(self._lade_bis) or 0 < meld < 255 \
+        animiert = bewegt or channel.sendet or bool(self._warte or self._landung) or bool(self._lade_bis) or 0 < meld < 255 \
             or 0 < info < 255 or 0 < dunkel < 1
         soll = 16 if animiert else 33 if laden or spielt else 250
         if self._uhr.isActive() and self._uhr.interval() != soll:
@@ -1681,7 +1681,7 @@ class ChatOverlay(_Zeiger, QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
-        jetzt = zeit.jetzt()
+        jetzt = clock.jetzt()
         if self.eingeklappt and not self.offen:          # F7: ganz versteckt – nur der Punkt
             self._punkt_malen(p, jetzt)
             p.end()
@@ -1977,11 +1977,11 @@ class ChatOverlay(_Zeiger, QWidget):
             elif t[0] == "karte":
                 gesuch_karte_malen(q, t[1], self._s)
             elif t[0] == "zeichen":
-                chatzeichen.malen(q, t[1], t[2], KARTE_DICH[:2] if t[2] == "antwort" else ("FFD978", "F0A92E"))
+                chaticons.malen(q, t[1], t[2], KARTE_DICH[:2] if t[2] == "antwort" else ("FFD978", "F0A92E"))
             elif t[0] == "strich":
                 q.fillRect(t[1], farbe_a(KARTE_DICH[1], 150))
             elif t[0] == "rang":
-                raenge.malen(q, t[1], t[2], t[3], s * raenge.groesse(t[2]), text_malen)
+                ranks.malen(q, t[1], t[2], t[3], s * ranks.groesse(t[2]), text_malen)
             elif t[0] == "chip":
                 pille_malen(q, t[1], t[2], hell(t[2], 0.35).name()[1:], 230)
                 tt = t[3]
@@ -2094,13 +2094,13 @@ class ChatOverlay(_Zeiger, QWidget):
 
     def _kopf_malen(self, p: QPainter, alpha: float, jetzt: float) -> None:
         """Kein Kanalname, keine Pille – nur kurze Hinweise, wenn etwas los ist: sendet …, ✓ Gesendet, Warnung."""
-        s, d = self._s, kanal.daten
+        s, d = self._s, channel.daten
         fk = self._f["klein"]
         fm = QFontMetricsF(fk)
         x, base = 16 * s, 3 * s + fm.ascent()
         maxb = self.width() - x - 4 * s
         meld = self._meldung[0] if self._meldung[0] and jetzt - self._meldung[2] < self.MELDUNG else ""
-        if kanal.sendet:
+        if channel.sendet:
             p.setOpacity(0.55 + 0.45 * abs(((jetzt / 600) % 2) - 1))
             text_malen(p, _T(x, base, ue("sendet …"), fk, TUERKIS), s, 0.8)
         elif self._lade_bis:
@@ -2120,7 +2120,7 @@ class ChatOverlay(_Zeiger, QWidget):
             text_malen(p, _T(x, base, fm.elidedText(d["hinweis"], Qt.TextElideMode.ElideRight, maxb), fk, GELB), s, 0.8)
         elif self.offen and not d["kanal"]:
             text_malen(p, _T(x, base, ue("Liest Discord …"), fk, GRAU), s, 0.8)
-        elif kanal.rang_arbeit():
+        elif channel.rang_arbeit():
             self._arbeit_malen(p, x, base, maxb, jetzt)
 
     SPRUCH = 4200                                # ms je Spruch
@@ -2129,7 +2129,7 @@ class ChatOverlay(_Zeiger, QWidget):
     def _arbeit_malen(self, p: QPainter, x: float, base: float, maxb: float, jetzt: float) -> None:
         """1.3.7 (Wunsch 26.12.: „coole Animation, motivierende Nachrichten, aber dezent“): blasse Zeile ganz oben, solange
         der Hub in einem ruhigen Moment Ränge nachliest. Drei Punkte wandern, die Sprüche wechseln weich."""
-        s, (seit, ende), fk = self._s, kanal.rang_arbeit(), self._f["klein"]
+        s, (seit, ende), fk = self._s, channel.rang_arbeit(), self._f["klein"]
         fm = QFontMetricsF(fk)
         rahmen = max(0.0, min(1.0, (jetzt - seit) / self.SPRUCH_WEICH, (ende - jetzt) / self.SPRUCH_WEICH))
         for i, fb in enumerate((TUERKIS, "9D86F0", "E0559F")):
@@ -2391,7 +2391,7 @@ class ChatFlug(QWidget):
         # breiter Chat fängt fast unter dem Kasten an: dann erst ganz hinunter, danach zur Seite
         frei = (self.overlay.x() - x - breite) / max(1.0, self.overlay.x() - x)
         self._quer = 0.25 if frei >= 0.35 else 0.55
-        self._seit = zeit.jetzt()
+        self._seit = clock.jetzt()
         self.setWindowOpacity(0.0)
         self._setzen(0.0)
         self.show()
@@ -2421,7 +2421,7 @@ class ChatFlug(QWidget):
         return True
 
     def _tick(self) -> None:
-        t = zeit.jetzt() - self._seit
+        t = clock.jetzt() - self._seit
         if t > self.ANKUNFT + self.UEBER or not self._setzen(t):
             self._uhr.stop()
             self.hide()
@@ -2450,12 +2450,12 @@ class ChatEingabe(_Zeiger, QWidget):
         if overlay is not None:
             overlay.eingabe = self
         self.feld = _EingabeFeld(self, self._taste)
-        self.feld.textChanged.connect(lambda _t: kanal.getippt())      # 1.3.15: solange keine Fotos im Browser
-        self.feld.setMaxLength(kanal.MAX_ZEICHEN)
+        self.feld.textChanged.connect(lambda _t: channel.getippt())      # 1.3.15: solange keine Fotos im Browser
+        self.feld.setMaxLength(channel.MAX_ZEICHEN)
         self.feld.returnPressed.connect(self._enter)
         self.feld.textEdited.connect(lambda _t: self._vorschlaege_neu())
         self.feld.cursorPositionChanged.connect(lambda *_a: self._vorschlaege_neu())
-        from .smileytafel import SmileyKnopf, SmileyTafel
+        from .smileypanel import SmileyKnopf, SmileyTafel
         self._bilder = None                      # Bildspeicher ohne Overlay (Tests)
         self.feld.bild = self._smiley_bild
         self.tafel = SmileyTafel(self._smiley_bild, self.smiley_einfuegen)
@@ -2480,7 +2480,7 @@ class ChatEingabe(_Zeiger, QWidget):
     def oeffnen(self, gta: int, r) -> None:
         self.gta, self.gta_rechteck = gta, r
         self.ist_offen = True
-        g = kanal.overlay_groesse()
+        g = channel.overlay_groesse()
         self._s = s = max(0.6, r[3] / 1080 * g["schrift"] / 100)
         x, y, w, h = (self.overlay or ChatOverlay()).flaeche(r)
         self._kz = round(26 * s)                 # Zeile über dem Feld (Antwort / Vorschläge / Hilfe)
@@ -2498,7 +2498,7 @@ class ChatEingabe(_Zeiger, QWidget):
         self.activateWindow()
         winapi.aktivieren(int(self.winId()))
         self.feld.setFocus()
-        self._offen_seit = zeit.jetzt()
+        self._offen_seit = clock.jetzt()
         self._wache.start()
         if self.rad:
             self.rad(True)
@@ -2512,7 +2512,7 @@ class ChatEingabe(_Zeiger, QWidget):
         self.feld._s = s
         self.feld.setFont(gta_schrift(17 * s))
         self.feld.setStyleSheet("QLineEdit { background: transparent; border: none; padding: 0; }")
-        self.feld.setPlaceholderText(ue("Nachricht an # {1}", kanal.daten["kanal"] or "…"))
+        self.feld.setPlaceholderText(ue("Nachricht an # {1}", channel.daten["kanal"] or "…"))
 
     def _zu(self) -> None:
         self.ist_offen = False
@@ -2534,7 +2534,7 @@ class ChatEingabe(_Zeiger, QWidget):
             return
         if self.tafel.isVisible():
             self.tafel.auffrischen()             # Ladebild fertig?
-        if kanal.sendet:
+        if channel.sendet:
             return
         vorne = winapi.vordergrund()
         if vorne == int(self.winId()):
@@ -2544,10 +2544,10 @@ class ChatEingabe(_Zeiger, QWidget):
             return
         if self.erlaubt(vorne):
             return
-        if kanal.nachlesen_vorne(vorne):
+        if channel.nachlesen_vorne(vorne):
             self._fokus()
             return
-        if vorne == self.gta and zeit.jetzt() - self._offen_seit < 600:
+        if vorne == self.gta and clock.jetzt() - self._offen_seit < 600:
             return
         self._zu()
 
@@ -2568,9 +2568,9 @@ class ChatEingabe(_Zeiger, QWidget):
         else:
             s = self._s
             g = getattr(self, "gta_rechteck", None)
-            kanal.smileys_pruefen()                  # was darf dieses Konto verschicken? (beim ersten Mal mit Ladebild)
+            channel.smileys_pruefen()                  # was darf dieses Konto verschicken? (beim ersten Mal mit Ladebild)
             self.tafel.auf(self.x(), self.y() - round(1 * s), self.width(), s, (g[1] + round(8 * s)) if g else 0,
-                           kanal.smileys_laden, kanal.smileys_stand)
+                           channel.smileys_laden, channel.smileys_stand)
             self.knopf.offen = True
             self.knopf.update()
             self._vorschlaege_neu()
@@ -2592,7 +2592,7 @@ class ChatEingabe(_Zeiger, QWidget):
         a = m.start() if m and (m.start() == 0 or t[m.start() - 1] == " ") else c
         neu = ("" if a == 0 or t[a - 1] == " " else " ") + name + " "
         rest = t[c:].lstrip(" ")
-        if len(t[:a] + neu + rest) <= kanal.MAX_ZEICHEN:
+        if len(t[:a] + neu + rest) <= channel.MAX_ZEICHEN:
             self.feld.setText(t[:a] + neu + rest)
             self._cursor_setzen(a + len(neu))
             self._vorschlaege_neu()
@@ -2615,25 +2615,25 @@ class ChatEingabe(_Zeiger, QWidget):
     PULS_FLOTT = 110                             # Kommt der Puls (nach 40 ms bestellt) bis dahin an, hängt der PC nicht.
 
     def _puls(self) -> None:
-        self._puls_um = zeit.jetzt()
+        self._puls_um = clock.jetzt()
 
     def _ruhe_abwarten(self, um: float) -> None:
         """Im Sende-Thread: auf einem flotten PC nur den Puls abwarten, sonst wie bisher bis zum Ende des Zuklappens."""
-        while zeit.jetzt() - um < self.RUHE_ZU:
+        while clock.jetzt() - um < self.RUHE_ZU:
             if um < self._puls_um:
                 if self._puls_um - um <= self.PULS_FLOTT:
                     return
                 break
-            zeit.schlafen(5)
-        zeit.schlafen(max(0.0, self.RUHE_ZU - (zeit.jetzt() - um)))
+            clock.schlafen(5)
+        clock.schlafen(max(0.0, self.RUHE_ZU - (clock.jetzt() - um)))
 
     def _enter(self) -> None:
         """1.1.104 (Video vom Bruder, 24.12.: 3 s bis zur blassen Nachricht): Sie wird als Allererstes gezeichnet, erst
         danach geht die Eingabe zu und das Senden los. Sein PC hatte zwischen Enter und dem nächsten Bild 2 s keine
         Rechenzeit für die Oberfläche – GTA nach vorne holen und Discord lesen liefen genau dann. Beides macht der
         Sende-Thread, das Lesen erst, wenn der Chat fertig zugeklappt ist."""
-        um, t = zeit.jetzt(), self.feld.text().strip()
-        gezeigt = bool(self.overlay) and kanal.kann_senden(t)
+        um, t = clock.jetzt(), self.feld.text().strip()
+        gezeigt = bool(self.overlay) and channel.kann_senden(t)
         if gezeigt:
             self.overlay.ausstehend(t)
             self.overlay.repaint()                   # gleich jetzt zeichnen, nicht erst im nächsten Takt
@@ -2643,13 +2643,13 @@ class ChatEingabe(_Zeiger, QWidget):
         self._zu()
         QTimer.singleShot(self.PULS, self._puls)
         if t and self.overlay:
-            self.overlay.gesendet_um = zeit.jetzt()
+            self.overlay.gesendet_um = clock.jetzt()
         def vorher() -> None:                        # 1.3.5: GTA sofort zurück, auch bei einer Antwort
             if gta:
                 winapi.zurueckgeben(gta)
             emojis.benutzt_merken(t)                 # schreibt eine Datei
             self._ruhe_abwarten(um)
-        geschickt = bool(t) and kanal.senden(t, gta, antwort, vorher=vorher)
+        geschickt = bool(t) and channel.senden(t, gta, antwort, vorher=vorher)
         if gezeigt and not geschickt:
             self.overlay.ausstehend_weg()
         if not geschickt and gta:
@@ -2671,7 +2671,7 @@ class ChatEingabe(_Zeiger, QWidget):
             return
         if self.erlaubt(winapi.vordergrund()):           # in die Karte geklickt: T bleibt offen
             return
-        if kanal.nachlesen_vorne(winapi.vordergrund()):
+        if channel.nachlesen_vorne(winapi.vordergrund()):
             self._fokus()
             return
         self._zu()
@@ -2819,7 +2819,7 @@ class ChatEingabe(_Zeiger, QWidget):
         while ende < len(t) and t[ende] == " ":
             ende += 1
         neu = t[:a] + "@" + name + " " + t[ende:]
-        self.feld.setText(neu[:kanal.MAX_ZEICHEN])
+        self.feld.setText(neu[:channel.MAX_ZEICHEN])
         self._cursor_setzen(a + len(name) + 2)
         self._vorschlaege = self._kandidaten(self._zyklus[0])[:4] if self._zyklus else []
         self.update()
@@ -3265,7 +3265,7 @@ class InfoMeldung(QWidget):
         hoehe = int(56 * s + len(zeilen) * fm.height())
         self.setGeometry(x + (b - breite) // 2, y + int(h * self.OBEN) + unter, breite, hoehe)
         self._stehen = max(1200, int(ms) + 400)          # in GTA etwas länger – man liest es aus dem Augenwinkel
-        self._seit = zeit.jetzt()
+        self._seit = clock.jetzt()
         self.setWindowOpacity(0.0)
         self.show()
         self.raise_()
@@ -3273,7 +3273,7 @@ class InfoMeldung(QWidget):
         self.update()
 
     def _tick(self) -> None:
-        t = zeit.jetzt() - self._seit
+        t = clock.jetzt() - self._seit
         if t < self.EIN:
             a = 1 - (1 - t / self.EIN) ** 3
         elif t < self.EIN + self._stehen:
@@ -3292,7 +3292,7 @@ class InfoMeldung(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
-        t = zeit.jetzt() - self._seit
+        t = clock.jetzt() - self._seit
         heben = (1 - min(1.0, t / self.EIN)) ** 3 * 8 * s
         r = QRectF(3 * s, 3 * s - heben, self.width() - 6 * s, self.height() - 6 * s)
         rund = 14 * s
@@ -3415,7 +3415,7 @@ class CommendMeldung(QWidget):
             breite = max(breite, self.width())
         self.setGeometry(x + (b - breite) // 2, y + int(h * self.OBEN), breite, hoehe)
         self._stehen = stehen
-        self._seit = zeit.jetzt() - (self.EIN if lief else 0)
+        self._seit = clock.jetzt() - (self.EIN if lief else 0)
         if not lief:
             self.setWindowOpacity(0.0)
         self.show()
@@ -3432,11 +3432,11 @@ class CommendMeldung(QWidget):
             if not fertig:
                 self._aus_seit = 0.0
             elif not self._aus_seit:
-                self._aus_seit = zeit.jetzt()
-            elif zeit.jetzt() - self._aus_seit > 1500:
+                self._aus_seit = clock.jetzt()
+            elif clock.jetzt() - self._aus_seit > 1500:
                 self._laeuft = None
-                self._stehen = max(0.0, zeit.jetzt() - self._seit - self.EIN)
-        t = zeit.jetzt() - self._seit
+                self._stehen = max(0.0, clock.jetzt() - self._seit - self.EIN)
+        t = clock.jetzt() - self._seit
         if t < self.EIN:
             a = t / self.EIN
             a = 1 - (1 - a) ** 3                              # weich auslaufend
@@ -3456,7 +3456,7 @@ class CommendMeldung(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
-        t = zeit.jetzt() - self._seit
+        t = clock.jetzt() - self._seit
         heben = (1 - min(1.0, t / self.EIN)) ** 3 * 10 * s   # gleitet beim Einblenden ein Stück von oben herein
         r = QRectF(3 * s, 3 * s - heben, self.width() - 6 * s, self.height() - 6 * s)
         rund = 16 * s
@@ -3509,7 +3509,7 @@ class CommendMeldung(QWidget):
         if laedt:                                         # Schnecke: dunkler Kreis, Bogen im Verlauf dreht sich
             p.setBrush(QColor(255, 255, 255, 18))
             p.drawEllipse(kreis)
-            w = -(zeit.jetzt() * 0.36) % 360
+            w = -(clock.jetzt() * 0.36) % 360
             g2 = QConicalGradient(kreis.center(), w)
             g2.setColorAt(0, farbe_a(PETROL, 255))
             g2.setColorAt(0.65, farbe_a(PETROL2, 140))

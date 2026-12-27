@@ -4,10 +4,10 @@ Für Cashflow (GTA zu oder abgestürzt) und Arena War; das Schließen nutzen auc
 
 Neu gebaut am 25.12. (vorher 1:1 das Arena-War-Skript mit festen Wartezeiten und Bildschnipseln für 1920×1080):
   - Auflösung egal: Texte liest die Windows-Texterkennung, die Lebensleiste zählt im Verhältnis zur Bildhöhe
-    (Lib\\gtabild.py). Jeder Menüpunkt wird erst gedrückt, wenn er wirklich markiert ist.
+    (Lib\\gtascreen.py). Jeder Menüpunkt wird erst gedrückt, wenn er wirklich markiert ist.
   - Im Hintergrund: GTA lädt hinter deinen Fenstern. Nach vorne kommt es nur für die Tasten (Story-Kachel ~2 s,
     Sitzung wählen ~5 s, Kontrolle ~2 s); nur dann sind Maus und Tastatur gesperrt.
-  - AFK: gleich als Fenster 1024×768 mit 60 FPS an deinem Platz (gtafenster.ziel) – kein Umstellen hinterher.
+  - AFK: gleich als Fenster 1024×768 mit 60 FPS an deinem Platz (gtawindow.ziel) – kein Umstellen hinterher.
   - Abstürze: Fehlerfenster von GTA, verschwundenes Spiel oder zu lange nichts -> alles zu und nochmal (VERSUCHE).
 Weg: Hauptmenü -> Story laden -> Pausenmenü -> Online -> Sitzung nur für Spieler mit Einladung. Direkt über „Freier
 Modus“ landet man in einer öffentlichen Sitzung und es dauert länger (gemessen: 69 s + Wechsel 24 s statt 55 s).
@@ -26,9 +26,9 @@ import winreg
 
 import psutil
 
-from Lib import bild, eingabe, gta, gtabild, pfade, signale, steamfest, winapi, zeit
-from Lib.protokoll import protokoll
-from Lib.sprache import ue
+from Lib import vision, sendkeys, gta, gtascreen, paths, signals, steamhold, winapi, clock
+from Lib.log import protokoll
+from Lib.language import ue
 
 
 class Stopp(Exception):
@@ -57,8 +57,8 @@ TASTE = {"Enter": "vk0Dsc1C", "Esc": "vk1Bsc01", "BackSpace": "vk08sc0E", "E": "
 PAD_HALTEN = 100                 # wie Cashflow: GTA im Hintergrund hat weniger FPS
 RB_MAX = 20                      # Controller: so oft RB, bevor "kommt nicht an"
 FOKUS_GRAB = 15000               # so lange nach dem Fenster holt GTA sich selbst den Fokus
-BILD_DATEI = pfade.daten("gta-start-screen.png")
-MENUE_BILD = pfade.daten("gta-start-menu-")      # + 1.png / 2.png
+BILD_DATEI = paths.daten("gta-start-screen.png")
+MENUE_BILD = paths.daten("gta-start-menu-")      # + 1.png / 2.png
 
 VERSUCHE = 3                     # so oft wird GTA gestartet, bevor der Hub aufgibt
 MAX_GESAMT = 1800000             # ms: alle Versuche zusammen
@@ -80,9 +80,9 @@ stufe_ab = [0.0] * len(STUFEN)
 stufe_bis = 0.0
 zuletzt = ""
 
-SETTINGS = pfade.SETTINGS
-SETTINGS_VORHER = os.path.join(pfade.GTA_ORDNER, "settings_vor-hub-start.xml")
-MARKER = pfade.daten("gta-settings-restore.txt")   # da = noch offen
+SETTINGS = paths.SETTINGS
+SETTINGS_VORHER = os.path.join(paths.GTA_ORDNER, "settings_vor-hub-start.xml")
+MARKER = paths.daten("gta-settings-restore.txt")   # da = noch offen
 STEAM_APP = 3240220
 EPIC_URL = ("com.epicgames.launcher://apps/b0cd075465c44f87be3b505ac04a2e46%3A122e5e90b7b8424d930be8bc1a7e05fb"
             "%3A8769e24080ea413b8ebca3f1b8c50951?action=launch&silent=true")
@@ -117,8 +117,8 @@ def ausfuehren(launcher: int, padd=None, als_fenster: bool = False, im_hintergru
     versteckt = unsichtbar and im_hintergrund and padd is not None
     vorher_fenster = winapi.vordergrund()
     fenster_seit, nutzer_drin = 0.0, False
-    ende = zeit.jetzt() + MAX_GESAMT
-    beginn = zeit.jetzt()
+    ende = clock.jetzt() + MAX_GESAMT
+    beginn = clock.jetzt()
     protokoll(f"===== GTA-Start ({'Controller' if pad else 'Tastatur'}, {'Epic' if launcher == 1 else 'Steam'}"
               f"{', kleines Fenster' if klein else ''}{', unsichtbar' if versteckt else ', im Hintergrund' if hinten else ''}) =====")
     ok = False
@@ -140,7 +140,7 @@ def ausfuehren(launcher: int, padd=None, als_fenster: bool = False, im_hintergru
     except Exception as e:
         fehler = f"Fehler: {e!r} (Zeile {e.__traceback__.tb_lineno if e.__traceback__ else 0})"
     finally:
-        stufe_bis = zeit.jetzt()
+        stufe_bis = clock.jetzt()
         if ok:
             fehler = ""
             log("ONLINE erreicht" if bis == "online" else "Hauptmenü erreicht")
@@ -210,18 +210,18 @@ def _einordnen() -> str:
     global _fenster_war_da, fenster_seit, _rauswurf
     _fenster_war_da, fenster_seit, _rauswurf = True, 1.0, False
     stufe("Schaue, wo GTA gerade steht", 3)
-    bis = zeit.jetzt() + 45000
-    while zeit.jetzt() < bis:
+    bis = clock.jetzt() + 45000
+    while clock.jetzt() < bis:
         s = sicht()
-        if gtabild.hauptmenue(s):
+        if gtascreen.hauptmenue(s):
             return "menue"
-        if gtabild.hinweisseite(s):
+        if gtascreen.hinweisseite(s):
             log("Hinweis von GTA: " + s.text())
-            _rauswurf = _rauswurf or gtabild.rausgeworfen(s)
+            _rauswurf = _rauswurf or gtascreen.rausgeworfen(s)
             with Vorne():
                 taste("Enter", 60, 800)
-            bis = zeit.jetzt() + MAX_ONLINE            # danach lädt GTA erst wieder
-        elif gtabild.leiste(s.bgr) or gtabild.pausenmenue(s):
+            bis = clock.jetzt() + MAX_ONLINE            # danach lädt GTA erst wieder
+        elif gtascreen.leiste(s.bgr) or gtascreen.pausenmenue(s):
             wo = _wo_bin_ich()
             if wo:
                 return wo
@@ -241,11 +241,11 @@ def _hochfahren(launcher: int) -> None:
 
     # --- 2. Steam-Konto (nur wenn im Hub bestätigt vorgemerkt), Einstellungen + starten ---
     if launcher != 1:
-        from Module import konten
-        if konten.wechsel_offen():
+        from Module import accounts
+        if accounts.wechsel_offen():
             stufe("Steam-Konto wechseln", 2)
-        if not konten.vor_gta_start(melden=log, halt=lambda: abbruch):
-            raise Stopp("Steam-Konto: " + konten.fehler)
+        if not accounts.vor_gta_start(melden=log, halt=lambda: abbruch):
+            raise Stopp("Steam-Konto: " + accounts.fehler)
     if _vor_start:
         _vor_start()
     else:
@@ -255,27 +255,27 @@ def _hochfahren(launcher: int) -> None:
     _warten(_gta_hwnd, MAX_FENSTER, "Kein GTA-Fenster gekommen", takt=100)
     _fenster_war_da = True
     log("GTA-Fenster da")
-    fenster_seit = fenster_seit or zeit.jetzt()
+    fenster_seit = fenster_seit or clock.jetzt()
     if klein:
-        from Module import gtafenster
-        gtafenster.vom_start(_gta_hwnd())
+        from Module import gtawindow
+        gtawindow.vom_start(_gta_hwnd())
     if hinten or pad:
         fokus_wache()                                  # GTA gleich wieder nach hinten
     if pad:                                            # Hintergrundmodus: erst jetzt, vorher ginge Steam dafür auf
-        steamfest.loslassen("cashflow")                # beim Spielstart wählt Steam neu -> Befehl nochmal schicken
-        steamfest.festhalten("cashflow")
+        steamhold.loslassen("cashflow")                # beim Spielstart wählt Steam neu -> Befehl nochmal schicken
+        steamhold.festhalten("cashflow")
 
     # --- 3. Hauptmenü oder "Überspringen" (Werbung für GTA+) ---
     stufe("Warte auf Hauptmenü", 3)
 
     def menue_da():
         s = sicht()
-        if s.hat(gtabild.UEBERSPRINGEN) and not gtabild.hauptmenue(s):
+        if s.hat(gtascreen.UEBERSPRINGEN) and not gtascreen.hauptmenue(s):
             log("'Überspringen' gefunden")
             with Vorne():
                 taste("Enter", 60, 600)
             return False
-        return gtabild.hauptmenue(s)
+        return gtascreen.hauptmenue(s)
     _warten(menue_da, MAX_MENUE, "Das Hauptmenü kommt nicht")
     log("Hauptmenü gefunden")
 
@@ -299,8 +299,8 @@ class Vorne:
         if aktiv != h and aktiv and brauchbar(aktiv):
             vorher_fenster = aktiv
         _vorne = True
-        from Lib import tasten
-        tasten.kuerzel.sperren("gtastart", _esc, True)
+        from Lib import hotkeys
+        hotkeys.kuerzel.sperren("gtastart", _esc, True)
         winapi.eingaben_sperren(True)
         for _ in range(4):
             if winapi.gta_aktiv():
@@ -309,7 +309,7 @@ class Vorne:
             winapi.warte_aktiv(h, 1.5)
         else:
             raise Nochmal("GTA kommt nicht nach vorne")
-        eingabe.reset_all_keys()
+        sendkeys.reset_all_keys()
         schlaf(FOKUS_PAUSE)
         return self
 
@@ -327,10 +327,10 @@ def _loslassen() -> None:
     if not _vorne:
         return
     _vorne = False
-    eingabe.reset_all_keys()
+    sendkeys.reset_all_keys()
     winapi.eingaben_sperren(False)
-    from Lib import tasten
-    tasten.kuerzel.entsperren("gtastart", True)
+    from Lib import hotkeys
+    hotkeys.kuerzel.entsperren("gtastart", True)
 
 
 def _esc() -> None:
@@ -361,9 +361,9 @@ def _story_waehlen() -> None:
             n = 0
             while True:
                 s = sicht()
-                if s.markiert(gtabild.STORY, 0, .35):
+                if s.markiert(gtascreen.STORY, 0, .35):
                     break
-                if n and not gtabild.hauptmenue(s) and not gtabild.hinweisseite(s):
+                if n and not gtascreen.hauptmenue(s) and not gtascreen.hinweisseite(s):
                     break                              # lädt schon
                 if n >= RB_MAX:
                     if pad:
@@ -376,9 +376,9 @@ def _story_waehlen() -> None:
                 log(f"Story-Kachel markiert nach {n}x {'RB' if pad else 'E'}")
             schlaf(350)                                # Kachel blendet noch ein
             taste("Enter", 60, 300)
-            bis = zeit.jetzt() + 5000
-            while zeit.jetzt() < bis:
-                if not gtabild.hauptmenue(sicht()):
+            bis = clock.jetzt() + 5000
+            while clock.jetzt() < bis:
+                if not gtascreen.hauptmenue(sicht()):
                     log("Story lädt")
                     return
                 schlaf(150)
@@ -400,7 +400,7 @@ def _zeile_markieren(muster: str, richtung: str, blind, oben: float = 0.0, unten
                 if s.hat(muster, oben, unten):
                     break
             else:
-                if blind is None or gtabild.laden(s) or s.hat(gtabild.LESBAR):
+                if blind is None or gtascreen.laden(s) or s.hat(gtascreen.LESBAR):
                     # 26.12.2026: Das Menü war lesbar, nur der Reiter nicht – blind landete er im Rockstar-Store
                     log(f"Text „{muster}“ nicht gefunden – drücke nicht blind weiter")
                     kontrollbild("nicht gefunden")
@@ -420,27 +420,27 @@ def _sitzung_waehlen(online: bool = False) -> None:
     online: aus GTA Online heraus – dort steht unten in der Liste „Spiel beenden“, also nie blind."""
     for mal in range(3):
         with Vorne():
-            if not gtabild.pausenmenue(sicht()):
+            if not gtascreen.pausenmenue(sicht()):
                 taste("Esc", 60, 350)
-            if _kurz(lambda: gtabild.pausenmenue(sicht()), 4000) \
-                    and _zeile_markieren(gtabild.ONLINE, "Right", 5, 0, .35, 10):
+            if _kurz(lambda: gtascreen.pausenmenue(sicht()), 4000) \
+                    and _zeile_markieren(gtascreen.ONLINE, "Right", 5, 0, .35, 10):
                 schlaf(200)
                 taste("Enter", 60, 350)                # in die Liste
-                if _zeile_markieren(gtabild.GTA_ONLINE, "Up", None if online else 1, .2):
+                if _zeile_markieren(gtascreen.GTA_ONLINE, "Up", None if online else 1, .2):
                     kontrollbild("soll 'GTA Online spielen' markiert sein", MENUE_BILD + "1.png")
                     taste("Enter", 60, 300)
-                    _kurz(lambda: sicht().hat(gtabild.EINLADUNG, .2), 4000)
-                    if _zeile_markieren(gtabild.EINLADUNG, "Down", None if online else 1, .2):
+                    _kurz(lambda: sicht().hat(gtascreen.EINLADUNG, .2), 4000)
+                    if _zeile_markieren(gtascreen.EINLADUNG, "Down", None if online else 1, .2):
                         kontrollbild("soll 'Sitzung nur auf Einladung' markiert sein", MENUE_BILD + "2.png")
                         taste("Enter", 60, 250)
-                        _kurz(lambda: gtabild.hinweisseite(sicht()), 4000)
+                        _kurz(lambda: gtascreen.hinweisseite(sicht()), 4000)
                         taste("Enter", 60, 400)        # „Bist du sicher …?“
-                        if _kurz(lambda: not gtabild.hinweisseite(sicht()), 3000):
+                        if _kurz(lambda: not gtascreen.hinweisseite(sicht()), 3000):
                             log("Einladungssitzung gewählt")
                             return
             log("Pausenmenü reagiert anders als erwartet – Menü zu und nochmal")
             for _ in range(4):                         # alles zu – mit der Rücktaste, Esc macht es sonst wieder auf
-                if gtabild.leiste(bild_jetzt()):
+                if gtascreen.leiste(bild_jetzt()):
                     break
                 taste("BackSpace", 60, 700)
     raise Nochmal("Die Einladungssitzung lässt sich nicht auswählen")
@@ -452,12 +452,12 @@ def _wo_bin_ich() -> str:
     with Vorne():
         for _ in range(3):
             taste("Esc", 60, 350)
-            _kurz(lambda: gtabild.pausenmenue(sicht()), 2500)
-            wo = gtabild.pausenmenue(sicht())
+            _kurz(lambda: gtascreen.pausenmenue(sicht()), 2500)
+            wo = gtascreen.pausenmenue(sicht())
             if wo:
                 break
         for _ in range(3):
-            if gtabild.leiste(bild_jetzt()):
+            if gtascreen.leiste(bild_jetzt()):
                 break
             taste("BackSpace", 60, 500)
     log({"online": "Kontrolle: GTA Online", "story": "Kontrolle: Story-Modus"}.get(wo, "Kontrolle: Pausenmenü nicht zu lesen"))
@@ -474,7 +474,7 @@ def bild_jetzt():
 
 
 def sicht() -> "gtabild.Sicht":
-    s = gtabild.Sicht(bild_jetzt())
+    s = gtascreen.Sicht(bild_jetzt())
     if s.bgr is not None and not s.gelesen:
         from Lib import ocr
         if "OCR-Sprache" in ocr._kaputt:
@@ -485,18 +485,18 @@ def sicht() -> "gtabild.Sicht":
 
 def _kurz(was, ms: float) -> bool:
     """Bis was() wahr ist, höchstens ms."""
-    bis = zeit.jetzt() + ms
+    bis = clock.jetzt() + ms
     while not was():
-        if zeit.jetzt() >= bis:
+        if clock.jetzt() >= bis:
             return False
         schlaf(80)
     return True
 
 
 def _warten(was, ms: float, grund: str, takt: float = SCHAUEN) -> None:
-    bis = zeit.jetzt() + ms
+    bis = clock.jetzt() + ms
     while not was():
-        if zeit.jetzt() >= bis:
+        if clock.jetzt() >= bis:
             raise Nochmal(f"{grund} ({round(ms / 1000)} s)")
         schlaf(takt)
 
@@ -504,13 +504,13 @@ def _warten(was, ms: float, grund: str, takt: float = SCHAUEN) -> None:
 def _warten_leiste(weg: float, stabil: float, ms: float, grund: str) -> None:
     """Bis die Lebensleiste stabil da ist – mit weg > 0 muss sie vorher so lange gefehlt haben (= es wird geladen).
     Geht an jedem Spawnpunkt. Hinweisseiten („Verbindung …“) bestätigt der Hub."""
-    bis = zeit.jetzt() + ms
+    bis = clock.jetzt() + ms
     weg_seit = da_seit = 0.0
     war_weg = weg <= 0
     naechster_text = 0.0
     while True:
-        jetzt = zeit.jetzt()
-        if gtabild.leiste(bild_jetzt()):
+        jetzt = clock.jetzt()
+        if gtascreen.leiste(bild_jetzt()):
             weg_seit = 0.0
             da_seit = da_seit or jetzt
             if war_weg and jetzt - da_seit >= stabil:
@@ -524,15 +524,15 @@ def _warten_leiste(weg: float, stabil: float, ms: float, grund: str) -> None:
             if jetzt >= naechster_text:
                 naechster_text = jetzt + 1500
                 s = sicht()
-                if gtabild.laden(s):
+                if gtascreen.laden(s):
                     with Vorne():
                         _laden_zu()
-                if gtabild.hinweisseite(s):
+                if gtascreen.hinweisseite(s):
                     log("Hinweis von GTA: " + s.text())
                     kontrollbild("Hinweis")
                     with Vorne():
                         taste("Enter", 60, 500)
-                elif jetzt - weg_seit > 8000 and gtabild.hauptmenue(s):
+                elif jetzt - weg_seit > 8000 and gtascreen.hauptmenue(s):
                     raise Nochmal("GTA ist zurück im Hauptmenü")
         if jetzt >= bis:
             raise Nochmal(f"{grund} ({round(ms / 1000)} s)")
@@ -556,9 +556,9 @@ def gta_fehlerfenster() -> str:
 def _absturz_pruefen() -> None:
     """Etwa jede Sekunde: Fehlerfenster? Spiel weg? (25.12.: „ERR_GEN_ZLIB_1“ – der Start wartete stur weiter.)"""
     global _geprueft
-    if zeit.jetzt() - _geprueft < 1000 or stufe_nr < 2:
+    if clock.jetzt() - _geprueft < 1000 or stufe_nr < 2:
         return
-    _geprueft = zeit.jetzt()
+    _geprueft = clock.jetzt()
     text = gta_fehlerfenster()
     if text:
         raise Nochmal("GTA meldet einen Fehler – " + text)
@@ -586,7 +586,7 @@ def stufe(text: str, nr: int = 0) -> None:
 def stufe_beginnt(nr: int, text: str) -> None:
     global stufe_nr, zuletzt
     stufe_nr = nr
-    stufe_ab[nr - 1] = zeit.jetzt()
+    stufe_ab[nr - 1] = clock.jetzt()
     zuletzt = text
 
 
@@ -607,7 +607,7 @@ def log(text: str, zeigen: bool = True) -> None:
     if zeigen and not text.startswith("-> "):
         zuletzt = text
     fokus = ("   [GTA hat Fokus]" if winapi.ist_aktiv(_gta_hwnd()) else "") if pad else ""
-    protokoll(f"GTA-Start +{int((zeit.jetzt() - beginn) // 1000):4}s  {text}{fokus}")
+    protokoll(f"GTA-Start +{int((clock.jetzt() - beginn) // 1000):4}s  {text}{fokus}")
 
 
 def kontrollbild(grund: str, datei: str = "") -> None:
@@ -633,7 +633,7 @@ def _gta_hwnd() -> int:
 def aufnahme():
     """Direkt aus dem GTA-Fenster (PrintWindow) – klappt auch, wenn GTA verdeckt ist. Minimiert gibt es kein Bild."""
     h = _gta_hwnd()
-    return bild.fenster(h) if h else None
+    return vision.fenster(h) if h else None
 
 
 def _laden_zu() -> None:
@@ -641,7 +641,7 @@ def _laden_zu() -> None:
     kontrollbild("Rockstar-Store offen")
     for k in ("BackSpace", "BackSpace", "BackSpace") + (() if pad else ("Esc",)):
         taste(k, 60, 900)
-        if not gtabild.laden(sicht()):
+        if not gtascreen.laden(sicht()):
             break
     raise Nochmal("Der Rockstar-Store ist aufgegangen – geschlossen, nichts bestätigt")
 
@@ -650,40 +650,40 @@ def taste(k: str, halten: float, warten: float) -> None:
     """Tastatur: Send {k Down}, Pause, Send {k Up}, RSleep(warten).
     Controller: gleicher Knopf am virtuellen Controller (mind. 100 ms), dann RSleep(warten).
     Vor jedem Enter: Ist der Rockstar-Store offen? Dann wird nichts bestätigt."""
-    if k == "Enter" and gtabild.laden(sicht()):
+    if k == "Enter" and gtascreen.laden(sicht()):
         _laden_zu()
     if pad:
         try:
-            pad.tap(PADTASTE[k], max(zeit.zufall(halten), PAD_HALTEN))
+            pad.tap(PADTASTE[k], max(clock.zufall(halten), PAD_HALTEN))
         except Exception as e:
             raise Stopp(f"Controller-Fehler: {e}")
     else:
-        eingabe.send(TASTE[k], False)
-        zeit.schlafen(zeit.zufall(halten))
-        eingabe.send(TASTE[k], True)
+        sendkeys.send(TASTE[k], False)
+        clock.schlafen(clock.zufall(halten))
+        sendkeys.send(TASTE[k], True)
     rsleep(warten)
 
 
 def rsleep(ziel: float) -> None:
-    schlaf(zeit.zufall(ziel))
+    schlaf(clock.zufall(ziel))
 
 
 def schlaf(ms: float) -> None:
     """Sleep, das alle 100 ms auf Stopp, Absturz und Zeitlimit schaut und GTA im Hintergrund hält."""
-    bis = zeit.jetzt() + ms
+    bis = clock.jetzt() + ms
     while True:
         if abbruch or (_halt and _halt()):
             raise Stopp("Gestoppt")
-        if zeit.jetzt() > ende:
+        if clock.jetzt() > ende:
             raise Stopp(f"Nach {round(MAX_GESAMT / 60000)} min aufgegeben ({schritt})")
         if not _vorne:
             _absturz_pruefen()
         if pad or (hinten and not _vorne):
             fokus_wache()
-        rest = bis - zeit.jetzt()
+        rest = bis - clock.jetzt()
         if rest <= 0:
             return
-        zeit.schlafen(min(100, rest))
+        clock.schlafen(min(100, rest))
 
 
 def fokus_wache() -> None:
@@ -695,15 +695,15 @@ def fokus_wache() -> None:
     h = _gta_hwnd()
     aktiv = winapi.vordergrund()
     if h and not fenster_seit:
-        fenster_seit = zeit.jetzt()
+        fenster_seit = clock.jetzt()
     if h and versteckt and aktiv != h and not (nutzer_drin and not winapi.minimiert(h)):
-        if zeit.jetzt() - fenster_seit > VERSTECK_NACH:
+        if clock.jetzt() - fenster_seit > VERSTECK_NACH:
             winapi.parken(h)                               # auch nochmal, wenn GTA sein Fenster beim Laden selbst verschiebt
     elif h and winapi.minimiert(h):
         winapi.ohne_fokus_zeigen(h)
     if h and klein and stufe_nr <= 3:                  # danach darfst du es verschieben
-        from Module import gtafenster
-        gtafenster.an_platz(h)
+        from Module import gtawindow
+        gtawindow.an_platz(h)
     if not h or aktiv != h:
         if aktiv and brauchbar(aktiv):
             vorher_fenster = aktiv
@@ -716,7 +716,7 @@ def fokus_wache() -> None:
     if nutzer_drin:
         return
     # GTA ist vorne: Hast du selbst reingetabbt? (Fenster schon länger da + gerade eben Eingabe)
-    if zeit.jetzt() - fenster_seit > FOKUS_GRAB and winapi.leerlauf_ms() < 1000:
+    if clock.jetzt() - fenster_seit > FOKUS_GRAB and winapi.leerlauf_ms() < 1000:
         nutzer_drin = True
         log("Du schaust in GTA rein – Start läuft weiter, bitte nichts drücken")
         return
@@ -774,12 +774,12 @@ def einstellungen_setzen() -> None:
     """Nur was für diesen Start nötig ist: Pause im Hintergrund aus, bei AFK dazu das kleine Fenster mit 60 FPS. Deine
     Auflösung bleibt sonst, wie sie ist. Vorher wird die settings.xml gesichert. Solange ein Zurückschreiben noch
     offen ist (Marker-Datei), bleibt die alte Sicherung stehen."""
-    from Module import gtaeinstellungen, gtafenster
+    from Module import gtasettings, gtawindow
     global gesichert
     gesichert = False
     if not os.path.exists(SETTINGS):
         return
-    gtaeinstellungen.abgleichen()                      # im Spiel geänderte Einstellungen vorher übernehmen
+    gtasettings.abgleichen()                      # im Spiel geänderte Einstellungen vorher übernehmen
     werte = dict(AFK_WERTE) if klein else {}
     if hinten or pad:
         werte["PauseOnFocusLoss"] = "0"                # lädt im Hintergrund weiter
@@ -791,9 +791,9 @@ def einstellungen_setzen() -> None:
     try:
         if not os.path.exists(MARKER) or not os.path.exists(SETTINGS_VORHER):
             shutil.copy2(SETTINGS, SETTINGS_VORHER)
-        pfade.daten_anlegen()
+        paths.daten_anlegen()
         with open(MARKER, "w", encoding="utf-8") as f:
-            f.write((gtafenster.MARKER_TEXT + " (vom GTA-Start)" if klein else "GTA wurde vom Hub mit Start-Einstellungen gestartet")
+            f.write((gtawindow.MARKER_TEXT + " (vom GTA-Start)" if klein else "GTA wurde vom Hub mit Start-Einstellungen gestartet")
                     + ": " + time.strftime("%Y%m%d%H%M%S"))
         gesichert = True
     except OSError:
@@ -825,8 +825,8 @@ def xml_wert(tag: str, w: str, datei: str = "") -> bool:
 
 def quelle() -> str:
     """Woher deine Einstellungen kommen: die verewigte Kopie im Hub, sonst die Sicherung."""
-    from Module import gtaeinstellungen
-    return gtaeinstellungen.DATEI if os.path.exists(gtaeinstellungen.DATEI) else SETTINGS_VORHER
+    from Module import gtasettings
+    return gtasettings.DATEI if os.path.exists(gtasettings.DATEI) else SETTINGS_VORHER
 
 
 def zurueckschreiben(grund: str) -> None:
@@ -917,23 +917,23 @@ def zu_machen(epic: bool, schlafen=None) -> str:
     """Alles von GTA schließen und warten, bis es wirklich weg ist und Steam GTA nicht mehr als laufend führt – dann
     kann „läuft bereits“ nicht passieren. Normal 3 s. Auch für Anti-Save und den Kontowechsel.
     -> "" oder der Grund, warum es nicht ging. schlafen(ms) darf eine Ausnahme werfen (Abbruch)."""
-    from Module import gtaton
-    schlafen = schlafen or zeit.schlafen
+    from Module import gtasound
+    schlafen = schlafen or clock.schlafen
     if offen() or _gta_hwnd():
-        gtaton.laut()                                  # Windows merkt sich "stumm" sonst fürs nächste GTA
+        gtasound.laut()                                  # Windows merkt sich "stumm" sonst fürs nächste GTA
         schliessen()
-        bis, nochmal = zeit.jetzt() + 30000, zeit.jetzt() + 1000
+        bis, nochmal = clock.jetzt() + 30000, clock.jetzt() + 1000
         while offen():
-            if zeit.jetzt() > bis:
+            if clock.jetzt() > bis:
                 return ue("GTA ließ sich nicht ganz schließen")
-            if zeit.jetzt() > nochmal:
+            if clock.jetzt() > nochmal:
                 schliessen()
-                nochmal = zeit.jetzt() + 1000
+                nochmal = clock.jetzt() + 1000
             schlafen(100)
         gta.frisch()
-    bis = zeit.jetzt() + 60000
+    bis = clock.jetzt() + 60000
     while not epic and steam_gta_laeuft():
-        if zeit.jetzt() > bis:
+        if clock.jetzt() > bis:
             return ue("Steam führt GTA nach 60 s noch als laufend")
         schlafen(100)
     return ""

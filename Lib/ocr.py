@@ -21,8 +21,8 @@ import time
 import cv2
 import numpy as np
 
-from . import pfade
-from .protokoll import protokoll
+from . import paths
+from .log import protokoll
 
 SKRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ocr.ps1")
 START_MAX = 10.0                 # s: so lange darf der Helfer zum Starten brauchen
@@ -136,10 +136,10 @@ def text(bild: np.ndarray, timeout: float = 2.0, mit_lage: bool = False):
         if not _proc or _proc.poll() is not None:
             return None
         try:
-            pfade.daten_anlegen()
+            paths.daten_anlegen()
             for _ in range(4):
                 _nr = (_nr + 1) % 4
-                datei = os.path.normpath(pfade.daten(f"ocr-{_nr}.png"))    # Windows-OCR mag keine „/“ im Pfad
+                datei = os.path.normpath(paths.daten(f"ocr-{_nr}.png"))    # Windows-OCR mag keine „/“ im Pfad
                 if cv2.imwrite(datei, bild):
                     break
             else:

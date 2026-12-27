@@ -12,10 +12,10 @@ import os
 import re
 import threading
 
-from . import emojis, pfade, zeit
-from .protokoll import protokoll
+from . import emojis, paths, clock
+from .log import protokoll
 
-ORDNER = pfade.daten("Gifs")
+ORDNER = paths.daten("Gifs")
 HOCH, BREIT = 144, 256                   # px: größte Ablage
 BILDER_MAX = 96                          # so viele Bilder je Streifen …
 TAKT_MIN, TAKT_MAX = 80, 160             # ms je Bild: … dafür laufen lange GIFs etwas gröber, sehr lange nur am Anfang
@@ -282,7 +282,7 @@ def faellig(nid) -> bool:
     if not nid.isdigit() or nid in _arbeitet or da(nid):
         return False
     n, um = _fehl.get(nid, (0, 0))
-    return n == 0 or n <= len(VERSUCHE) and zeit.jetzt() - um >= VERSUCHE[n - 1]
+    return n == 0 or n <= len(VERSUCHE) and clock.jetzt() - um >= VERSUCHE[n - 1]
 
 
 def will_foto(nid) -> bool:
@@ -309,7 +309,7 @@ def holen(nid, form: float, profil: str, andere=(), foto=None) -> None:
 
 def nicht_da(nid) -> None:
     """Nachricht (noch) nicht fertig aufgebaut – zählt als Fehlversuch, sonst fragte jedes Lesen neu."""
-    _fehl[str(nid)] = (_fehl.get(str(nid), (0, 0))[0] + 1, zeit.jetzt())
+    _fehl[str(nid)] = (_fehl.get(str(nid), (0, 0))[0] + 1, clock.jetzt())
 
 
 def _holen(nid, form, profil, andere, foto) -> None:
@@ -323,7 +323,7 @@ def _holen(nid, form, profil, andere, foto) -> None:
         protokoll(f"GIF: ging nicht ({e!r})")
     if not ok:
         n = _fehl.get(nid, (0, 0))[0] + 1
-        _fehl[nid] = (n, zeit.jetzt())
+        _fehl[nid] = (n, clock.jetzt())
         if n > len(VERSUCHE):
             protokoll("GIF: Video nicht eindeutig gefunden – bleibt bei „GIF“")
     _arbeitet.discard(nid)

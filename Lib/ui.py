@@ -13,7 +13,7 @@ from . import winapi
 
 
 def _ue(text: str) -> str:
-    from .sprache import ue                 # spät: sprache lädt ui nicht mit
+    from .language import ue                 # spät: sprache lädt ui nicht mit
     return ue(text)
 
 
@@ -48,8 +48,8 @@ def _akzent() -> str:
     w = os.environ.get("HUB_THEMA", "")
     if not w:
         try:
-            from . import ini, pfade
-            w = ini.lesen(pfade.daten("hub.ini"), "Hub", "Akzent", "nacht")
+            from . import ini, paths
+            w = ini.lesen(paths.daten("hub.ini"), "Hub", "Akzent", "nacht")
         except Exception:
             w = "nacht"
     return w if w in ("blau", "gruen", "nacht") else "nacht"
@@ -383,8 +383,8 @@ def hinweis(eltern, titel: str, text: str, warnung: bool = False) -> None:
 
 
 def _de() -> bool:
-    from . import sprache
-    return sprache.aktiv != "en"
+    from . import language
+    return language.aktiv != "en"
 
 
 def palette_dunkel(app) -> None:

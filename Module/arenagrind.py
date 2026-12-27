@@ -14,13 +14,13 @@ import os
 import re
 import subprocess
 
-from Lib import ini, pfade
+from Lib import ini, paths
 from Module import arenawar
 
 INI = arenawar.INI
 PC = arenawar.PC
-SPIELER_INI = pfade.daten("arena-players.ini")
-FINDTEXT_V1 = os.path.join(pfade.LIB, "FindTextV1.ahk")       # FindText-Werkzeug (AutoHotkey v1)
+SPIELER_INI = paths.daten("arena-players.ini")
+FINDTEXT_V1 = os.path.join(paths.LIB, "FindTextV1.ahk")       # FindText-Werkzeug (AutoHotkey v1)
 
 geaendert = False
 form = {"launcher": 0, "rolle": "winner", "spieler": 2, "h1_name": "", "h1_string": "", "h2_name": "",
@@ -62,7 +62,7 @@ def findtext_oeffnen() -> str:
 
 
 def ordner_oeffnen() -> None:
-    os.startfile(pfade.DATEN)
+    os.startfile(paths.DATEN)
 
 
 # ==============================================================================
@@ -100,7 +100,7 @@ def form_laden() -> None:
 
 def speichern(e: dict) -> None:
     global geaendert
-    pfade.daten_anlegen()
+    paths.daten_anlegen()
     ini.schreiben(INI, PC, "HelperName", e["h1_name"])
     ini.schreiben(INI, PC, "HelperString", e["h1_string"])
     ini.schreiben(INI, PC, "Helper2Name", e["h2_name"])
@@ -141,7 +141,7 @@ def spieler_liste() -> dict:
 def spieler_merken(name: str, string: str) -> None:
     if not name or not string:
         return
-    pfade.daten_anlegen()
+    paths.daten_anlegen()
     ini.schreiben(SPIELER_INI, "Spieler", name, string)
 
 

@@ -255,7 +255,7 @@ def fenster_rechteck(hwnd):
     return r.left, r.top, r.right - r.left, r.bottom - r.top
 
 
-gewollt = 0                      # 1.2.12: Fenster, das der Hub zuletzt mit Absicht nach vorne geholt hat (Lib/fokus.py)
+gewollt = 0                      # 1.2.12: Fenster, das der Hub zuletzt mit Absicht nach vorne geholt hat (Lib/focus.py)
 
 
 _alt_um = 0                              # wann aktivieren() zuletzt selbst Alt getippt hat (GetTickCount)
@@ -509,8 +509,8 @@ _park_offen = set()                  # 1.4.9: diese standen offen da, als ein Sk
 
 
 def _park_datei() -> str:
-    from . import pfade
-    return pfade.daten("gta-parked.json")
+    from . import paths
+    return paths.daten("gta-parked.json")
 
 
 def _park_merken() -> None:

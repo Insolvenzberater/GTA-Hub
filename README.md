@@ -153,7 +153,7 @@ text that stays readable on any background.
 | **Mute chat** | The speech bubble button next to it – chat sounds only, messages still arrive. |
 | **Turn controllers off** | Switches off all real controllers. Where the PC can't do that (cable, Xbox over Bluetooth), the hub disables them in Windows: Bluetooth for about 10 seconds, wired ones until you click again. The dot is green while one is on. |
 | **Settings** | Everything on one page with tabs. Three for **GTA**: hotkeys, mouse/camera/sound and graphics. Then the add-ons (FanControl, SignalRGB), the hub itself (updates, window size, colour, language, hardware controller) and the cloud backup. The hub window has its own title bar (drag it, double-click = maximize); drag its edge to any size, or pick 860 × 620, 1600 × 900 or 1920 × 1080. |
-| **Updates** | The hub looks for a new version at start, every hour and when you switch to it (at most every 10 minutes) and downloads it quietly in the background. Then a golden “Update” button appears on the left where the version number usually is: one click, a progress bar, a short restart. “What's new?” below it always shows the changes. The hub never installs anything by itself: only when you click or press Shift+F12. If a script is running, that has to wait. If something goes wrong, your old version stays. |
+| **Updates** | The hub looks for a new version at start, every hour and when you switch to it (at most every 10 minutes) and downloads it quietly in the background. Then a golden “Update” button appears on the left where the version number usually is: one click, a progress bar, a short restart. “What's new?” below it always shows the changes. The hub never installs anything by itself: only when you click or press Shift+F12. If a script is running, that has to wait. If something goes wrong, your old version stays. Every update does a test start before it is installed; if that fails, your version stays as it is. If an update gets interrupted or the hub no longer starts, it pulls itself fresh from GitHub and keeps your data. |
 
 <details>
 <summary><b>Scripts page: AFK, Cashflow, Arena Grind, Bot and Anti-Save</b> (against Rockstar's terms of service)</summary>
@@ -237,7 +237,7 @@ If Valve changes it, background mode stops working, the keyboard way doesn't.
 offers it when you switch the mode on. The command applies to every controller on your PC: while it is active, none of them
 controls the desktop or another game. If something gets mixed up afterwards, `steam://forceinputappid/0` helps.
 
-In the code it's all in [`Lib/steamfest.py`](Lib/steamfest.py).
+In the code it's all in [`Lib/steamhold.py`](Lib/steamhold.py).
 
 </details>
 

@@ -16,11 +16,11 @@ import re
 import threading
 import time
 
-from Lib import bild, gta, gtabild, ini, ocr, pfade, winapi, zeit
-from Lib.protokoll import protokoll
-from Lib.sprache import ue
+from Lib import vision, gta, gtascreen, ini, ocr, paths, winapi, clock
+from Lib.log import protokoll
+from Lib.language import ue
 
-INI = pfade.daten("hub.ini")
+INI = paths.daten("hub.ini")
 DISCORD_EXE = ("discord.exe", "discordptb.exe", "discordcanary.exe")
 LINK_MUSTER = re.compile(r"discord(?:app)?\.com/channels/(\d+|@me)/(\d+)(?:/(\d+))?", re.IGNORECASE)
 
@@ -70,7 +70,7 @@ def link_setzen(text: str) -> bool:
     text = text.strip()
     if text and not LINK_MUSTER.search(text):
         return False
-    pfade.daten_anlegen()
+    paths.daten_anlegen()
     ini.schreiben(INI, "Crew", "Link", text)
     if text and not _finden(kanaele(), text):
         _speichern(kanaele() + [{"link": text, "name": "", "eigen": False}])
@@ -106,7 +106,7 @@ def kanaele() -> list:
 
 def _speichern(liste: list) -> None:
     import json
-    pfade.daten_anlegen()
+    paths.daten_anlegen()
     ini.schreiben(INI, "Crew", "Kanaele", json.dumps(liste, ensure_ascii=False))
 
 
@@ -127,7 +127,7 @@ def kanal_waehlen(link_: str) -> bool:
     e = _finden(kanaele(), link_)
     if not e:
         return False
-    pfade.daten_anlegen()
+    paths.daten_anlegen()
     ini.schreiben(INI, "Crew", "Link", e["link"])
     return True
 
@@ -385,11 +385,11 @@ _aus_gta = False                # dieser Lauf kam über F10 (sonst über den Kno
 
 
 def frage_offen() -> bool:
-    return zeit.jetzt() < frage_bis
+    return clock.jetzt() < frage_bis
 
 
 def schon_gefragt() -> bool:
-    return bool(gefragt_um) and zeit.jetzt() - gefragt_um < FRAGE_PAUSE
+    return bool(gefragt_um) and clock.jetzt() - gefragt_um < FRAGE_PAUSE
 
 
 def frage_ablaufen(marke: float) -> None:
@@ -424,7 +424,7 @@ def einladung_erfragen() -> bool:
     if not chat_senden(FRAGE_TEXT):
         protokoll("Crew: im Chat fragen ging gerade nicht (Spiegel sendet schon oder ist aus)")
         return False
-    gefragt_um = zeit.jetzt()
+    gefragt_um = clock.jetzt()
     try:
         ini.schreiben(INI, "Crew", "LetzteFrage", FRAGE_TEXT)
     except OSError:
@@ -562,10 +562,10 @@ def _auf_platz_warten() -> None:
         global platz_text
         while laeuft and nr == _platz_nr:        # der Beitreten-Lauf räumt noch auf
             time.sleep(0.02)
-        start = da = zeit.jetzt()
+        start = da = clock.jetzt()
         drin_seit, war_voll, letzte = 0.0, False, None
         while nr == _platz_nr:
-            jetzt = zeit.jetzt()
+            jetzt = clock.jetzt()
             if gta.gta_da():
                 da = jetzt
             elif jetzt - da > PLATZ_GTA_WEG:
@@ -583,7 +583,7 @@ def _auf_platz_warten() -> None:
                     return
                 if art == "beitreten" and platz_frei is not None and nr == _platz_nr:
                     platz_frei()
-                zeit.schlafen(PLATZ_TAKT)
+                clock.schlafen(PLATZ_TAKT)
                 continue
             drin_seit = (drin_seit or jetzt) if art == "drin" else 0.0
             if drin_seit and jetzt - drin_seit >= PLATZ_DRIN:
@@ -602,7 +602,7 @@ def _auf_platz_warten() -> None:
                 platz_text = ue("{1}/{2} Spieler – trete bei …", n, hoch)
                 if platz_frei is not None and nr == _platz_nr:
                     platz_frei()                 # startet neu oder lässt es (Chat-Eingabe offen, Cashflow …) – dann gleich nochmal
-            zeit.schlafen(PLATZ_TAKT)
+            clock.schlafen(PLATZ_TAKT)
     threading.Thread(target=lauf, daemon=True, name="Crew-Platz").start()
     if platz_wartet is not None:
         try:
@@ -613,11 +613,11 @@ def _auf_platz_warten() -> None:
 
 def _warte(ms: float) -> bool:
     """Wartet, bricht bei „Abbrechen“ ab. False = abgebrochen."""
-    ende = zeit.jetzt() + ms
-    while zeit.jetzt() < ende:
+    ende = clock.jetzt() + ms
+    while clock.jetzt() < ende:
         if _abbruch:
             return False
-        zeit.schlafen(min(100, ende - zeit.jetzt()))
+        clock.schlafen(min(100, ende - clock.jetzt()))
     return not _abbruch
 
 
@@ -626,7 +626,7 @@ def _aufnahme(h):
     r = winapi.innen_rechteck(h)
     if not r or r[2] < 50 or r[3] < 50:
         return None, None
-    a = bild.fenster(h)
+    a = vision.fenster(h)
     return (a.bgra[:, :, :3].copy() if a is not None else None), r
 
 
@@ -775,7 +775,7 @@ def _beitreten() -> None:
             return
         laeuft = False
         if fragen == "gta":                      # vor der Karte: sie zeigt den ablaufenden Ring
-            frage_bis = zeit.jetzt() + FRAGE_ZEIT
+            frage_bis = clock.jetzt() + FRAGE_ZEIT
         if beitreten_rueckmeldung:               # Wunsch 21.12.: Ergebnis wie beim Commenden als Karte über GTA
             try:
                 beitreten_rueckmeldung(*erg)
@@ -809,7 +809,7 @@ def _spieler_in_sitzung():
         return None
 
     def lesen():
-        a = bild.fenster(g)
+        a = vision.fenster(g)
         if a is None:
             return None, ""
         H = a.bgra.shape[0]
@@ -822,14 +822,14 @@ def _spieler_in_sitzung():
     n, t = lesen()
     if n is None and not _z_druecken(g):
         return None
-    letzte, ende = None, zeit.jetzt() + LISTE_MAX
-    while zeit.jetzt() < ende and not _abbruch:
+    letzte, ende = None, clock.jetzt() + LISTE_MAX
+    while clock.jetzt() < ende and not _abbruch:
         n, t = lesen()
         if n and n == letzte:                    # zweimal dasselbe: die Liste ist fertig aufgebaut
             protokoll(f"Crew: GTA-Spielerliste: {n} Spieler in deiner Sitzung ({re.sub(chr(10), ' ', t)[:80]})")
             return n
         letzte = n
-        zeit.schlafen(120)
+        clock.schlafen(120)
     protokoll("Crew: GTA-Spielerliste nicht erkannt")
     return None
 
@@ -851,7 +851,7 @@ def _drin_klaeren() -> bool:
                 (ue("Discord zeigt „Beigetreten“"), ue("Nicht in der Lobby? Dann gleich nochmal F10")))
         return False
     if (n == 1 and m != 1) or (m and n * 2 < m):
-        _haengt_bis = zeit.jetzt() + HAENGT_MAX
+        _haengt_bis = clock.jetzt() + HAENGT_MAX
         return True
     _setzen(ue("Du bist schon in dieser Lobby („Beigetreten“)"), "ok",
             (ue("Schon in der Lobby"), ue("{1} Spieler in deiner Sitzung", n)))
@@ -914,7 +914,7 @@ class _Waechter:
             return
         if self.h and standbild_zeigen is not None:
             try:
-                a = bild.fenster(self.h)
+                a = vision.fenster(self.h)
                 self._standbild = a is not None and bool(standbild_zeigen(a, winapi.darueber(self.h)))
             except Exception as e:
                 protokoll(f"Crew: Standbild ging nicht ({e!r})")
@@ -929,7 +929,7 @@ class _Waechter:
                 winapi.unsichtbar(self.h, False)
             winapi.ohne_aktivierung(self.h, False)
         if self._standbild:
-            zeit.schlafen(STANDBILD_NACH)        # erst weg, wenn Windows das echte Fenster wieder zeichnet
+            clock.schlafen(STANDBILD_NACH)        # erst weg, wenn Windows das echte Fenster wieder zeichnet
             standbild_weg()
 
 
@@ -965,11 +965,11 @@ class _Annahme:
     def __init__(self, nid: str):
         self.nid, self.ok, self.neu = nid, False, False
         self.unklar = True                       # Knopf gerade nicht zu sehen (Nachricht nicht geladen)
-        self._start = self._zuletzt = zeit.jetzt()
+        self._start = self._zuletzt = clock.jetzt()
         self._weg = 0
 
     def sehen(self) -> bool:
-        jetzt = zeit.jetzt()
+        jetzt = clock.jetzt()
         if self.ok or jetzt - self._zuletzt < KNOPF_TAKT or beitreten_stand is None:
             return self.ok
         self._zuletzt = jetzt
@@ -1048,7 +1048,7 @@ def _in_der_app(vorher, versuch: int = 1, ziele=()) -> str:
     versuch 2: als Mausnachricht an den Knopf. -> "geklickt" / "drin" / "keine" / "beendet" / "abgelaufen" / "fehler" / "abbruch"."""
     if app_leser is None or app_art is None:
         return _gezielt(protokoll_link(link()), vorher, versuch)
-    kid, start = _kid(link()), zeit.jetzt()
+    kid, start = _kid(link()), clock.jetzt()
     h = discord_fenster()
     if h and winapi.wieder_sichtbar(h):
         protokoll("Crew: Discord war von einem früheren Lauf noch unsichtbar – wieder normal")
@@ -1068,7 +1068,7 @@ def _in_der_app(vorher, versuch: int = 1, ziele=()) -> str:
                     d = _app_lesen(h)
                     if d and d["url"]:
                         break
-                    zeit.schlafen(300)
+                    clock.schlafen(300)
                 da = bool(d and d["kanal_id"] == kid and d["liste"])
                 if not da and h and not war_min:
                     w.durchsichtig()             # ab hier wechselt die App den Kanal
@@ -1082,9 +1082,9 @@ def _in_der_app(vorher, versuch: int = 1, ziele=()) -> str:
                     _setzen(ue("Discord-App nicht gefunden – fürs Beitreten muss sie installiert sein"), "fehler",
                             (ue("Nicht beigetreten"), ue("Discord-App nicht gefunden")))
                     return "fehler"
-                ende = zeit.jetzt() + GEZIELT_START
-                while not (h or w.h) and zeit.jetzt() < ende and not _abbruch:
-                    zeit.schlafen(50)            # Discord startet erst
+                ende = clock.jetzt() + GEZIELT_START
+                while not (h or w.h) and clock.jetzt() < ende and not _abbruch:
+                    clock.schlafen(50)            # Discord startet erst
                 h = h or w.h
                 if not h:
                     _setzen(ue("Discord-Fenster nicht gefunden – läuft Discord?"), "fehler",
@@ -1116,13 +1116,13 @@ def _in_der_app(vorher, versuch: int = 1, ziele=()) -> str:
                 except Exception as e:
                     protokoll(f"Crew: Discord wieder nach unten ging nicht ({e!r})")
             if h and (per_link or gewechselt or gesprungen or war_min):
-                zeit.schlafen(150)
+                clock.schlafen(150)
                 if war_min or not lief:
                     winapi.minimieren(h)         # war minimiert bzw. lief nur im Tray -> wieder weg
                 elif not war_vorne and ueber:
                     winapi.unter_setzen(h, ueber)    # zurück in seine Ebene
                 if per_link or gewechselt or gesprungen:
-                    zeit.schlafen(WAECHTER_NACH)     # Discord holt sich gern noch einmal nach vorne
+                    clock.schlafen(WAECHTER_NACH)     # Discord holt sich gern noch einmal nach vorne
     if not war_vorne and vorher and vorher != h and winapi.existiert(vorher) and winapi.vordergrund() == h:
         winapi.aktivieren(vorher)
     if r is None:                                # Discord gibt über die Bedienungshilfe nichts heraus -> über das Bild
@@ -1130,7 +1130,7 @@ def _in_der_app(vorher, versuch: int = 1, ziele=()) -> str:
         return _gezielt(protokoll_link(link()), vorher, versuch)
     if r not in ("weg", "geklickt"):
         return r
-    protokoll(f"Crew: „Beitreten“ in Discord gedrückt nach {(zeit.jetzt() - start) / 1000:.1f} s (Versuch {versuch}, "
+    protokoll(f"Crew: „Beitreten“ in Discord gedrückt nach {(clock.jetzt() - start) / 1000:.1f} s (Versuch {versuch}, "
               f"Knopf danach {'weg' if r == 'weg' else 'noch da'})")
     _setzen(ue("„Beitreten“ geklickt – warte auf GTA …"), "ok")
     ok = r == "weg" or not gta.gta_da()
@@ -1151,9 +1151,9 @@ def _app_zurueck(h, vor: dict, w) -> None:
         if not (m.group(2) and app_leser.kanal_oeffnen(m.group(2))):
             w.durchsichtig()
             _link_oeffnen("discord://-" + m.group(0))
-        ende = zeit.jetzt() + APP_WECHSEL
-        while zeit.jetzt() < ende:
-            zeit.schlafen(APP_TAKT)
+        ende = clock.jetzt() + APP_WECHSEL
+        while clock.jetzt() < ende:
+            clock.schlafen(APP_TAKT)
             d = _app_lesen(h)
             if d and m.group(0) in d["url"]:
                 return
@@ -1172,9 +1172,9 @@ def _app_seitenleiste(h, kid: str) -> bool:
     except Exception as ex:
         protokoll(f"Crew: Seitenleiste ging nicht ({ex!r})")
         return False
-    ende = zeit.jetzt() + APP_WECHSEL
-    while zeit.jetzt() < ende and not _abbruch:
-        zeit.schlafen(APP_TAKT)
+    ende = clock.jetzt() + APP_WECHSEL
+    while clock.jetzt() < ende and not _abbruch:
+        clock.schlafen(APP_TAKT)
         d = _app_lesen(h)
         if d and d["kanal_id"] == kid:
             return True
@@ -1185,11 +1185,11 @@ def _app_warten(h, kid: str, ms: float, ziele=()) -> tuple:
     """Lesen, bis die Einladungen im Crew-Kanal da sind: eine offene -> sofort fertig, sonst nach APP_RUHE (Discord
     kennt den Stand frisch geladener Karten erst nach ein, zwei Sekunden) – steht eine der ziele schon da, aber noch ohne
     Stand, bis APP_KARTE_LAEDT. -> (Einladungen, Kanal war zu sehen)."""
-    liste, ab, unten, ende = [], 0.0, False, zeit.jetzt() + ms
+    liste, ab, unten, ende = [], 0.0, False, clock.jetzt() + ms
     while not _abbruch:
         d = _app_lesen(h)
         if d and d["kanal_id"] == kid and d["liste"]:
-            ab = ab or zeit.jetzt()
+            ab = ab or clock.jetzt()
             gesprungen = False
             if not unten:                        # hochgescrollt -> die neueste Einladung wäre nicht geladen
                 unten = True
@@ -1201,9 +1201,9 @@ def _app_warten(h, kid: str, ms: float, ziele=()) -> tuple:
             offen = any(a in ("beitreten", "drin") for a, _n, _z in liste[:VERSUCHE_MAX])
             fertig = {n for _a, n, _z in liste}
             laedt = any(n["id"] in ziele and n["id"] not in fertig and not einladung_alt(n["id"]) for n in d["nachrichten"])
-            if (offen and not gesprungen) or zeit.jetzt() - ab >= (APP_KARTE_LAEDT if laedt else APP_RUHE):
+            if (offen and not gesprungen) or clock.jetzt() - ab >= (APP_KARTE_LAEDT if laedt else APP_RUHE):
                 break
-        if zeit.jetzt() >= ende:
+        if clock.jetzt() >= ende:
             break
         _warte(APP_TAKT)
     return liste, bool(ab)
@@ -1217,21 +1217,21 @@ def _app_springen(h, nid: str, w) -> tuple:
     w.durchsichtig()                             # der Link holt Discord nach vorne – man sieht nichts davon
     if not m or not _link_oeffnen(f"discord://-/channels/{m.group(1)}/{m.group(2)}/{nid}"):
         return "", nid
-    art, ab, neben, ende = "", 0.0, 0.0, zeit.jetzt() + GEZIELT_SUCHEN
-    while zeit.jetzt() < ende and _warte(APP_TAKT):
+    art, ab, neben, ende = "", 0.0, 0.0, clock.jetzt() + GEZIELT_SUCHEN
+    while clock.jetzt() < ende and _warte(APP_TAKT):
         alle = _app_einladungen(_app_lesen(h))
         art = next((a for a, n, _z in alle if n == nid), "")
         if art in ("beitreten", "drin"):
             break
         andere = next((n for a, n, _z in alle if a == "beitreten"), "")
         if andere and not art:
-            neben = neben or zeit.jetzt()
-            if zeit.jetzt() - neben >= APP_RUHE:
+            neben = neben or clock.jetzt()
+            if clock.jetzt() - neben >= APP_RUHE:
                 protokoll("Crew: gemerkte Einladung nicht zu sehen – daneben steht eine andere offene")
                 return "beitreten", andere
         if art:
-            ab = ab or zeit.jetzt()
-            if zeit.jetzt() - ab >= APP_RUHE:    # Discord kennt den Stand frisch geladener Karten erst nach 1–2 s
+            ab = ab or clock.jetzt()
+            if clock.jetzt() - ab >= APP_RUHE:    # Discord kennt den Stand frisch geladener Karten erst nach 1–2 s
                 break
     protokoll(f"Crew: in Discord an der Einladung nachgesehen – {art or 'nicht zu sehen'}")
     return art, nid
@@ -1264,8 +1264,8 @@ def _app_druecken(h, liste: list, versuch: int) -> str:
         r = art
         if art == "beitreten":
             _setzen(ue("Einladung gefunden – „Beitreten“ in Discord …"))
-            r, ende = app_leser.einladung_druecken(h, nid, KNOPF_ARTEN, klick=versuch > 1), zeit.jetzt() + APP_KNOPF_WARTEN
-            while r in ("", "weg", "fehler") and zeit.jetzt() < ende and _warte(APP_TAKT):
+            r, ende = app_leser.einladung_druecken(h, nid, KNOPF_ARTEN, klick=versuch > 1), clock.jetzt() + APP_KNOPF_WARTEN
+            while r in ("", "weg", "fehler") and clock.jetzt() < ende and _warte(APP_TAKT):
                 app_leser.liste = None           # gerade neu gezeichnet: Liste frisch suchen, dann nochmal
                 r = app_leser.einladung_druecken(h, nid, KNOPF_ARTEN, klick=versuch > 1)
             ohne_knopf = ohne_knopf or r in ("", "weg", "fehler")
@@ -1273,9 +1273,9 @@ def _app_druecken(h, liste: list, versuch: int) -> str:
             if r == "drin":
                 liste = [(r, nid, wann)]
         if r == "geklickt":
-            ende = zeit.jetzt() + APP_NACH_KLICK
-            while zeit.jetzt() < ende:
-                zeit.schlafen(APP_TAKT)
+            ende = clock.jetzt() + APP_NACH_KLICK
+            while clock.jetzt() < ende:
+                clock.schlafen(APP_TAKT)
                 if app_leser.einladung_druecken(h, nid, KNOPF_ARTEN, nur_sehen=True) not in ("beitreten", "weg", "fehler"):
                     return "weg"
             return "geklickt"
@@ -1313,9 +1313,9 @@ def _gezielt(ziel: str, vorher, versuch: int = 1) -> str:
     _setzen(ue("Einladung gefunden – „Beitreten“ in Discord …"))
     with _Waechter(h, vorher, war_vorne) as w:
         os.startfile(ziel)                       # Discord springt direkt an die Nachricht (startet Discord, falls zu)
-        ende = zeit.jetzt() + (GEZIELT_FOKUS if lief else GEZIELT_START)
-        while zeit.jetzt() < ende and not _abbruch and not w.war_vorne:
-            zeit.schlafen(30)                    # Discord hat den Link verarbeitet, wenn es sich nach vorne holt
+        ende = clock.jetzt() + (GEZIELT_FOKUS if lief else GEZIELT_START)
+        while clock.jetzt() < ende and not _abbruch and not w.war_vorne:
+            clock.schlafen(30)                    # Discord hat den Link verarbeitet, wenn es sich nach vorne holt
         h = w.h
         if not h:
             _setzen(ue("Discord-Fenster nicht gefunden – läuft Discord?"), "fehler",
@@ -1327,8 +1327,8 @@ def _gezielt(ziel: str, vorher, versuch: int = 1) -> str:
         # 19.12.: Die App entscheidet (der Browser zeigt ohne laufendes GTA „abgelaufen“, wo die App „Beitreten“
         # zeigt). Es zählt NUR die unterste Karte auf dem Bild – die gesuchte, neueste Einladung. Früher nahm er den
         # untersten „Beitreten“-Knopf irgendwo; stand an der neuesten „Beigetreten“, traf das eine ältere darüber.
-        punkt, ende, art, gleich = None, zeit.jetzt() + GEZIELT_SUCHEN, "", 0
-        while zeit.jetzt() < ende and not _abbruch:
+        punkt, ende, art, gleich = None, clock.jetzt() + GEZIELT_SUCHEN, "", 0
+        while clock.jetzt() < ende and not _abbruch:
             b, r = _aufnahme(h)
             z = ocr.zeilen(b) if b is not None else None
             if z:
@@ -1372,12 +1372,12 @@ def _gezielt(ziel: str, vorher, versuch: int = 1) -> str:
             if _warte(ZURUECK_NACH) and zurueck_nach_beitritt():
                 winapi.taste_senden(render, 0x25, alt=True, erweitert=True)   # Alt+← : zurück zum vorigen Kanal
         finally:
-            zeit.schlafen(150)
+            clock.schlafen(150)
             if war_min or not lief:
                 winapi.minimieren(h)             # war minimiert bzw. lief nur im Tray -> wieder weg
             elif not war_vorne and ueber:
                 winapi.unter_setzen(h, ueber)    # zurück in seine Ebene
-            zeit.schlafen(WAECHTER_NACH)         # Discord holt sich gern noch einmal nach vorne – solange aufpassen
+            clock.schlafen(WAECHTER_NACH)         # Discord holt sich gern noch einmal nach vorne – solange aufpassen
     if not war_vorne and vorher and vorher != h and winapi.existiert(vorher) and winapi.vordergrund() != vorher:
         winapi.aktivieren(vorher)
     _gta_bestaetigen(vorher, h, (lambda: _gezielt(ziel, vorher, 2)) if versuch == 1 else None)
@@ -1387,7 +1387,7 @@ def _gezielt(ziel: str, vorher, versuch: int = 1) -> str:
 def _gta_text(g, ecke: bool = False):
     """GTA-Bild (auch im Hintergrund) -> OCR-Text der Bildmitte, wo GTA seine Abfragen zeigt. "" = kein Bild.
     ecke=True (1.1.33) -> (mitte, ecke): dazu die Ecke unten rechts, wo die Ladeanzeige steht."""
-    a = bild.fenster(g)
+    a = vision.fenster(g)
     if a is None:
         return ("", "") if ecke else ""
     b = a.bgra[:, :, :3]
@@ -1422,9 +1422,9 @@ def _gta_bestaetigen(vorher, discord, wiederholen=None, annahme=None) -> None:
     warten = GTA_WARTEN_BROWSER if annahme else GTA_WARTEN
     global _spaete_enter
     _spaete_enter = 0
-    start, treffer, fehler_n, gesehen = zeit.jetzt(), 0, 0, set()
+    start, treffer, fehler_n, gesehen = clock.jetzt(), 0, 0, set()
     erst, veraendert, holt, voll_n = None, False, False, 0
-    while zeit.jetzt() - start < warten:
+    while clock.jetzt() - start < warten:
         if not _warte(GTA_TAKT):
             _setzen(ue("Abgebrochen"), "warn", (ue("Abgebrochen"), ue("Beitreten abgebrochen")))
             return
@@ -1466,7 +1466,7 @@ def _gta_bestaetigen(vorher, discord, wiederholen=None, annahme=None) -> None:
         if voll_n >= 2:
             _schlange_ablehnen(g)
             return
-        if wiederholen and not holt and zeit.jetzt() - start > UNVERAENDERT_MS:
+        if wiederholen and not holt and clock.jetzt() - start > UNVERAENDERT_MS:
             protokoll("Crew: GTA zeigt nach dem Klick weder Frage noch Ladeanzeige – Klick kam wohl nicht an, "
                       "versuche es noch einmal")
             _setzen(ue("Klick kam nicht an – versuche es noch einmal …"))
@@ -1503,17 +1503,17 @@ def _schlange_ablehnen(g) -> bool:
     protokoll("Crew: Sitzung ist voll – lehne die Warteschlange ab")
     for _ in range(SCHLANGE_ESC_MAX):
         winapi.aktivieren(g)
-        zeit.schlafen(GTA_VOR_ENTER)
+        clock.schlafen(GTA_VOR_ENTER)
         if winapi.vordergrund() != g:
             break
         winapi.eingaben_sperren(True)
         try:
             winapi.taste("Escape", False)
-            zeit.schlafen(65)
+            clock.schlafen(65)
             winapi.taste("Escape", True)
         finally:
             winapi.eingaben_sperren(False)
-        zeit.schlafen(1000)
+        clock.schlafen(1000)
         if not warteschlange_frage(_gta_text(g)):
             _voll = True
             return True
@@ -1529,31 +1529,31 @@ def _aus_afk_zurueck() -> bool:
     g = winapi.gta_fenster()
 
     def aufnahme():
-        a = bild.fenster(g)
+        a = vision.fenster(g)
         return None if a is None else a.bgra
     if not g or winapi.minimiert(g):
         return True
     b = aufnahme()
-    if b is None or not b.size or float(b[::4, ::4, :3].mean()) >= gtabild.DUNKEL:      # normal: ~1 ms
+    if b is None or not b.size or float(b[::4, ::4, :3].mean()) >= gtascreen.DUNKEL:      # normal: ~1 ms
         return True
     ocr.starten()                                # direkt nach dem Hub-Start: kurz auf die Texterkennung warten
-    if not gtabild.rausgeworfen_bild(b):
+    if not gtascreen.rausgeworfen_bild(b):
         return True
     protokoll("Crew: GTA hat dich wegen Untätigkeit rausgeworfen – erst zurück zu GTA Online")
     _setzen(ue("Wegen Untätigkeit rausgeworfen – erst zurück zu GTA Online …"))
-    ende, da_seit, gedrueckt = zeit.jetzt() + AFK_ZURUECK_MAX, 0.0, 0
-    while zeit.jetzt() < ende and not _abbruch:
+    ende, da_seit, gedrueckt = clock.jetzt() + AFK_ZURUECK_MAX, 0.0, 0
+    while clock.jetzt() < ende and not _abbruch:
         b = aufnahme()
-        if b is not None and gtabild.leiste(b):
-            da_seit = da_seit or zeit.jetzt()
-            if zeit.jetzt() - da_seit >= 2000:
+        if b is not None and gtascreen.leiste(b):
+            da_seit = da_seit or clock.jetzt()
+            if clock.jetzt() - da_seit >= 2000:
                 protokoll("Crew: wieder in GTA Online – trete jetzt bei")
                 return True
         else:
             da_seit = 0.0
-            if gtabild.rausgeworfen_bild(b):
+            if gtascreen.rausgeworfen_bild(b):
                 winapi.aktivieren(g)
-                zeit.schlafen(GTA_VOR_ENTER)
+                clock.schlafen(GTA_VOR_ENTER)
                 if gedrueckt >= 3 or winapi.vordergrund() != g:
                     _setzen(ue("Drück in GTA einmal Enter und dann nochmal F10"), "warn",
                             (ue("Wegen Untätigkeit rausgeworfen"), ue("In GTA Enter drücken, dann nochmal F10")))
@@ -1562,12 +1562,12 @@ def _aus_afk_zurueck() -> bool:
                 winapi.eingaben_sperren(True)
                 try:
                     winapi.taste("Enter", False)
-                    zeit.schlafen(65)
+                    clock.schlafen(65)
                     winapi.taste("Enter", True)
                 finally:
                     winapi.eingaben_sperren(False)
-                zeit.schlafen(1500)
-        zeit.schlafen(300)
+                clock.schlafen(1500)
+        clock.schlafen(300)
     if _abbruch:
         _setzen(ue("Abgebrochen"), "warn", (ue("Abgebrochen"), ue("Beitreten abgebrochen")))
         return False
@@ -1577,7 +1577,7 @@ def _aus_afk_zurueck() -> bool:
 
 def _enter_in_gta(g) -> None:
     winapi.aktivieren(g)                         # Tasten nimmt GTA nur vorne an
-    zeit.schlafen(GTA_VOR_ENTER)
+    clock.schlafen(GTA_VOR_ENTER)
     if winapi.vordergrund() != g:
         _setzen(ue("GTA kam nicht nach vorne – bitte selbst mit Enter bestätigen"), "warn",
                 (ue("Fast geschafft"), ue("In GTA selbst mit Enter bestätigen")))
@@ -1585,7 +1585,7 @@ def _enter_in_gta(g) -> None:
     winapi.eingaben_sperren(True)
     try:
         winapi.taste("Enter", False)
-        zeit.schlafen(65)
+        clock.schlafen(65)
         winapi.taste("Enter", True)
     finally:
         winapi.eingaben_sperren(False)
@@ -1614,7 +1614,7 @@ def _nachsehen_starten(laedt: bool = False, gta_zu: bool = False) -> None:
 
     def lauf():
         global _spaete_enter
-        ganz = ende = zeit.jetzt() + (GTA_NACHSEHEN_START if gta_zu else GTA_NACHSEHEN)
+        ganz = ende = clock.jetzt() + (GTA_NACHSEHEN_START if gta_zu else GTA_NACHSEHEN)
         n, lud, ohne = 0, laedt, 0
         frage, voll_n, da = 0, 0, False
         gesehen = not gta_zu                     # GTA war zu: erst warten, bis sein Fenster kommt
@@ -1622,8 +1622,8 @@ def _nachsehen_starten(laedt: bool = False, gta_zu: bool = False) -> None:
         # sofort wieder auf und sah die späte Warteschlangen-Frage nie
         while laeuft and nr == _nachsehen_nr:
             time.sleep(0.02)
-        while zeit.jetzt() < ende and nr == _nachsehen_nr and not laeuft:
-            zeit.schlafen(GTA_NACHSEHEN_TAKT)
+        while clock.jetzt() < ende and nr == _nachsehen_nr and not laeuft:
+            clock.schlafen(GTA_NACHSEHEN_TAKT)
             g = winapi.gta_fenster()
             if not g:
                 if gesehen:
@@ -1662,7 +1662,7 @@ def _nachsehen_starten(laedt: bool = False, gta_zu: bool = False) -> None:
                     protokoll("Crew: Ladeanzeige ist weg – in der Lobby angekommen")
                     angekommen(ue("In der Crew-Lobby angekommen"))
                     lud, da = False, True                    # noch kurz auf die Warteschlangen-Frage achten
-                    ende = min(ende, zeit.jetzt() + GTA_NACH_ANKUNFT)
+                    ende = min(ende, clock.jetzt() + GTA_NACH_ANKUNFT)
             n = n + 1 if gta_fehler(t) and not da else 0     # angekommen: „fehlgeschlagen“ gehört dann zum Spiel
             if n >= 2 and nr == _nachsehen_nr and not laeuft:
                 _setzen(ue("GTA meldet beim Laden einen Fehler: {1}", _kurz_text(t)), "fehler")
@@ -1672,7 +1672,7 @@ def _nachsehen_starten(laedt: bool = False, gta_zu: bool = False) -> None:
                     except Exception as e:
                         protokoll(f"Crew: Rückmeldung ging nicht ({e!r})")
                 return
-        if zeit.jetzt() >= ende and not da:                  # lange nichts Auffälliges: „betritt …“ nicht ewig stehen lassen
+        if clock.jetzt() >= ende and not da:                  # lange nichts Auffälliges: „betritt …“ nicht ewig stehen lassen
             angekommen(ue("Lobby beigetreten"))
     threading.Thread(target=lauf, daemon=True, name="Crew-Nachsehen").start()
 
@@ -1784,7 +1784,7 @@ def fehlte(name: str) -> bool:
 
 
 def nachholen_geht() -> bool:
-    return bool(commend_fehlt) and zeit.jetzt() - commend_fehlt_um < NACHHOLEN_MAX
+    return bool(commend_fehlt) and clock.jetzt() - commend_fehlt_um < NACHHOLEN_MAX
 
 
 def nachholbar() -> tuple:
@@ -1945,25 +1945,25 @@ def _auf_liste_warten(g, alt=None):
     alt = Schrift der vorigen Seite: dann erst, wenn eine andere Seite da ist. -> (bgra, profil, schrift) oder Nones.
     Test 12.12.: GTA zeigt nach Z kurz noch die alte Reihenfolge und sortiert dann um – ein Bild mitten im
     Umsortieren mischte zwei Stände (falscher Spieler im Befehl)."""
-    ende = zeit.jetzt() + LISTE_MAX
+    ende = clock.jetzt() + LISTE_MAX
     ref, seit, best = None, 0.0, (None, None, None)
     while True:
-        a = bild.fenster(g)
+        a = vision.fenster(g)
         if a is not None:
             p_ = listen_profil(a.bgra)
             m = schrift_bild(a.bgra)
             if liste_offen(p_) and (alt is None or _schrift_anders(m, alt) > SCHRIFT_NEU):
                 if ref is not None and _gleiches_profil(p_, ref[1]) and _schrift_anders(m, ref[2]) < SCHRIFT_GLEICH:
-                    if zeit.jetzt() - seit >= LISTE_RUHIG:
+                    if clock.jetzt() - seit >= LISTE_RUHIG:
                         return a.bgra, p_, m
                 else:
-                    ref, seit = (a.bgra, p_, m), zeit.jetzt()
+                    ref, seit = (a.bgra, p_, m), clock.jetzt()
                 best = (a.bgra, p_, m)
             else:
                 ref = None
-        if zeit.jetzt() >= ende:
+        if clock.jetzt() >= ende:
             return best                          # letzte offene Liste (oder nichts)
-        zeit.schlafen(LISTE_TAKT)
+        clock.schlafen(LISTE_TAKT)
 
 
 def _farbe_gleich(a, b, ton: float = 10) -> bool:
@@ -2009,11 +2009,11 @@ def eigener_name() -> str:
     """Dein Name in GTA = Rockstar-Name (Wunsch 20.12.: nicht der Steam-Name – der kann ganz anders heißen). Gelernt
     aus dem Log des Rockstar Launchers; noch unbekannt -> der gerade im Launcher angemeldete, sonst der Hub-Name."""
     try:
-        from Module import konten
-        k = konten.aktiv() or {}
+        from Module import accounts
+        k = accounts.aktiv() or {}
         if k.get("rockstar"):
             return k["rockstar"]
-        r = konten.rockstar_angemeldet() if konten._launcher_seit() else None
+        r = accounts.rockstar_angemeldet() if accounts._launcher_seit() else None
         return r[0] if r else k.get("name", "")
     except Exception:
         return ""
@@ -2057,11 +2057,11 @@ def _z_druecken(g) -> bool:
     """GTA nach vorne, Z drücken (Eingaben nur dafür gesperrt). False = GTA kam nicht nach vorne."""
     if winapi.vordergrund() != g:
         winapi.aktivieren(g)
-        ende = zeit.jetzt() + GTA_VOR_ENTER
-        while winapi.vordergrund() != g and zeit.jetzt() < ende:
-            zeit.schlafen(20)
+        ende = clock.jetzt() + GTA_VOR_ENTER
+        while winapi.vordergrund() != g and clock.jetzt() < ende:
+            clock.schlafen(20)
         if winapi.vordergrund() == g:
-            zeit.schlafen(Z_NACH_FOKUS)          # GTA nimmt Tasten erst kurz nach dem Fokus an
+            clock.schlafen(Z_NACH_FOKUS)          # GTA nimmt Tasten erst kurz nach dem Fokus an
     if winapi.vordergrund() != g:
         return False
     vk = winapi.user32.MapVirtualKeyW(Z_SC, 1) or 0x5A
@@ -2069,7 +2069,7 @@ def _z_druecken(g) -> bool:
     winapi.eingaben_sperren(True)
     try:
         winapi.taste(name, False)
-        zeit.schlafen(65)
+        clock.schlafen(65)
         winapi.taste(name, True)
     finally:
         winapi.eingaben_sperren(False)
@@ -2092,7 +2092,7 @@ def _commend(senden: bool = False) -> None:
         _c_setzen(ue("Lese die Spielerliste …"))
         threading.Thread(target=ocr.starten, daemon=True).start()   # Texterkennung startet, während GTA die Liste zeigt
         bilder = []
-        a0 = bild.fenster(g)
+        a0 = vision.fenster(g)
         p0 = listen_profil(a0.bgra) if a0 is not None else None
         if not (p0 and liste_offen(p0)):         # Liste schon offen -> kein Z nötig
             if not _z_druecken(g):

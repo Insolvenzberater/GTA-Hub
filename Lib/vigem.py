@@ -8,7 +8,7 @@ import os
 import threading
 import time
 
-from . import zeit
+from . import clock
 
 
 class XUSB_REPORT(ctypes.Structure):
@@ -94,13 +94,13 @@ class Pad:
         self.plugged = True
         # Beim Einstecken richtet Windows den Xbox-Treiber noch ein -> warten, solange
         # "nicht eingesteckt" gemeldet wird (bis 20 s, wie im alten Hub)
-        beginn = zeit.jetzt()
+        beginn = clock.jetzt()
         while True:
             err = self._senden()
             if err == OK:
-                self.wartezeit = zeit.jetzt() - beginn
+                self.wartezeit = clock.jetzt() - beginn
                 break
-            if err != NICHT_EINGESTECKT or zeit.jetzt() - beginn > 20000:
+            if err != NICHT_EINGESTECKT or clock.jetzt() - beginn > 20000:
                 self.close()
                 raise PadFehler(text(err))
             time.sleep(0.2)
@@ -131,7 +131,7 @@ class Pad:
             else:
                 self.report.wButtons = BTN[name]
             self.update()
-        zeit.schlafen(halten)
+        clock.schlafen(halten)
         self.reset()
 
     def stick(self, x: int, y: int, halten: float) -> None:
@@ -140,7 +140,7 @@ class Pad:
             self.report.sThumbLX = x
             self.report.sThumbLY = y
             self.update()
-        zeit.schlafen(halten)
+        clock.schlafen(halten)
         self.reset()
 
     def close(self) -> None:

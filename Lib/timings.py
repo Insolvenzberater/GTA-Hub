@@ -18,9 +18,9 @@ import json
 import os
 import threading
 
-from . import dateien, eigene, pfade
+from . import files, custommacros, paths
 
-DATEI = pfade.daten("timings.json")
+DATEI = paths.daten("timings.json")
 SAETZE = ("60", "120")
 
 # Lesbare Tastennamen -> Tasten-Code (Scan-Codes wie in den Skripten)
@@ -222,7 +222,7 @@ def ist_system(id_: str) -> bool:
     return ".sys_" in id_
 MAKRO_SATZ = "120"                       # Makros: immer bei deinen 120 FPS
 
-# Makros auf der Seite Debug, jedes für sich (1.5.0): (Folge-id, Taste, Name, Zusatz). Deine eigenen: Lib/eigene.py
+# Makros auf der Seite Debug, jedes für sich (1.5.0): (Folge-id, Taste, Name, Zusatz). Deine eigenen: Lib/custommacros.py
 MAKROS = (("makro.f1", "F1", "Snack-Menü", ""), ("makro.f2", "F2", "Panzerungs-Menü", ""),
           ("makro.f3", "F3", "Auto einlagern", ""), ("makro.f5", "F5", "Sparrow bestellen", ""),
           ("makro.f6", "F6", "Sparrow einlagern", ""), ("makro.m3", "M3", "GTA Instant Stop", "am Controller die Home-Taste"))
@@ -246,11 +246,11 @@ def _laden() -> dict:
 
 
 def _speichern() -> None:
-    pfade.daten_anlegen()
+    paths.daten_anlegen()
     tmp = DATEI + ".neu"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(_daten, f, ensure_ascii=False, indent=1)
-    dateien.tauschen(tmp, DATEI)
+    files.tauschen(tmp, DATEI)
 
 
 def neu_laden() -> None:
@@ -272,7 +272,7 @@ def fps_jetzt() -> str:
     except OSError:
         pass
     try:
-        with open(pfade.SETTINGS, encoding="utf-8", errors="replace") as f:
+        with open(paths.SETTINGS, encoding="utf-8", errors="replace") as f:
             m = re.search(r'<FrameLimit value="(\d+)"', f.read())
         return "120" if m and int(m.group(1)) >= 100 else "60"
     except OSError:
@@ -285,8 +285,8 @@ def standard(id_: str):
 
 def holen(id_: str, satz: str = ""):
     """Aktuelle Zeiten (Folge = Liste von [Taste, Anzahl, Halten, Pause], Wert = ms)."""
-    if eigene.ist_eigenes(id_):                    # selbst gebautes Makro: ein Satz, kein Standard
-        return eigene.schritte(id_)
+    if custommacros.ist_eigenes(id_):                    # selbst gebautes Makro: ein Satz, kein Standard
+        return custommacros.schritte(id_)
     satz = satz or fps_jetzt()
     d = _laden()
     with _lock:
@@ -304,14 +304,14 @@ def wert(id_: str, satz: str = "") -> int:
 
 
 def geaendert(id_: str, satz: str) -> bool:
-    if eigene.ist_eigenes(id_):
+    if custommacros.ist_eigenes(id_):
         return False
     return id_ in _laden().get(satz, {})
 
 
 def setzen(id_: str, satz: str, neu) -> None:
-    if eigene.ist_eigenes(id_):
-        return eigene.aendern(id_, steps=neu)
+    if custommacros.ist_eigenes(id_):
+        return custommacros.aendern(id_, steps=neu)
     d = _laden()
     with _lock:
         if neu == standard(id_):

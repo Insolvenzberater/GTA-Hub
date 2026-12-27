@@ -18,12 +18,12 @@ import time
 
 import cv2
 
-from Lib import bild, eingabe, gtabild, ini, ocr, pfade, steamfest, winapi, zeit
-from Lib.protokoll import protokoll
-from Lib.sprache import ue
-from Module import crew, gtafenster
+from Lib import vision, sendkeys, gtascreen, ini, ocr, paths, steamhold, winapi, clock
+from Lib.log import protokoll
+from Lib.language import ue
+from Module import crew, gtawindow
 
-INI = pfade.daten("hub.ini")
+INI = paths.daten("hub.ini")
 TAKT = 700                    # ms zwischen zwei Blicken auf GTA
 AFK_ABSTAND = 45000           # ms: spätestens so oft eine Eingabe (Wunsch 21.12.)
 TOT_KLICK = 140               # ms zwischen zwei Klicks beim Wiederbeleben
@@ -77,7 +77,7 @@ def modul_setzen(k: str, wert: bool) -> None:
     module[k] = bool(wert)
     ini.schreiben(INI, "Bot", "Modul_" + k, "1" if wert else "0")
     if k == "afk" and wert:
-        _letzte_eingabe = zeit.jetzt()           # nicht sofort losrennen
+        _letzte_eingabe = clock.jetzt()           # nicht sofort losrennen
     protokoll(f"Bot: Modul „{MODULE[k][0]}“ {'an' if wert else 'aus'}")
 
 
@@ -101,7 +101,7 @@ def starten(merken: bool = True) -> bool:
         if an:
             return False
         an = True
-        _letzte_eingabe = zeit.jetzt()
+        _letzte_eingabe = clock.jetzt()
         threading.Thread(target=_lauf, name="Bot", daemon=True).start()
     if merken:
         ini.schreiben(INI, "Bot", "An", "1")   # Zweit-PC: nach einem Neustart des Hubs geht er von selbst wieder an
@@ -113,7 +113,7 @@ def stoppen(merken: bool = True) -> None:
     global an, zustand
     an = False
     zustand = ""
-    steamfest.loslassen("bot")
+    steamhold.loslassen("bot")
     if merken:
         ini.schreiben(INI, "Bot", "An", "0")
     protokoll("Bot: aus")
@@ -122,7 +122,7 @@ def stoppen(merken: bool = True) -> None:
 def _merken(text: str, art: str = "") -> None:
     global letzte, _letzte_eingabe
     letzte = f"{time.strftime('%H:%M:%S')}  {text}"
-    _letzte_eingabe = zeit.jetzt()
+    _letzte_eingabe = clock.jetzt()
     if art:
         zaehler[art] += 1
     protokoll("Bot: " + text)
@@ -132,7 +132,7 @@ def _merken(text: str, art: str = "") -> None:
 def _lesen(g, gross: bool = False):
     """-> (zeilen, aufnahme) – zeilen = [(text, x, y, b, h)] in Bildschirm-Koordinaten; None ohne Bild.
     gross: doppelt so groß lesen – die Knöpfe im Rockstar-Overlay („Confirm“, „Join Game“) sind klein."""
-    a = bild.fenster(g)
+    a = vision.fenster(g)
     if a is None:
         return None
     b = a.bgra[:, :, :3]
@@ -188,22 +188,22 @@ def entscheiden(zeilen, nur=None) -> tuple:
 def _vorne(g) -> bool:
     if winapi.ist_aktiv(g):
         return True
-    eingabe.win_activate(g)
-    if not eingabe.win_wait_active(g, 4):
+    sendkeys.win_activate(g)
+    if not sendkeys.win_wait_active(g, 4):
         return False
-    zeit.schlafen(400)
+    clock.schlafen(400)
     return True
 
 
 def _taste(name: str, halten: int = 60) -> None:
-    eingabe.send(name, False)
-    zeit.schlafen(halten)
-    eingabe.send(name, True)
+    sendkeys.send(name, False)
+    clock.schlafen(halten)
+    sendkeys.send(name, True)
 
 
 def _klick(x: int, y: int) -> None:
     winapi.maus_bewegen(x, y)
-    zeit.schlafen(120)
+    clock.schlafen(120)
     _taste("lbutton", 70)
 
 
@@ -218,9 +218,9 @@ def _einladung(g) -> None:
     if not (r and OVERLAY.search(" | ".join(t for t, *_ in r[0]))):   # Overlay noch zu -> Pos1
         _taste("home")
         protokoll("Bot: Einladung gesehen – Pos1 (Rockstar-Overlay)")
-    ende, schritt, letzte_zeilen = zeit.jetzt() + OVERLAY_WARTEN, "confirm", []
-    while an and zeit.jetzt() < ende:
-        zeit.schlafen(600)
+    ende, schritt, letzte_zeilen = clock.jetzt() + OVERLAY_WARTEN, "confirm", []
+    while an and clock.jetzt() < ende:
+        clock.schlafen(600)
         r = _lesen(g, gross=True)
         if not r:
             continue
@@ -237,12 +237,12 @@ def _einladung(g) -> None:
             if p:
                 _klick(*p)
                 protokoll("Bot: „Confirm“ geklickt – warte auf „Join Game“")
-                schritt, ende = "join", zeit.jetzt() + OVERLAY_WARTEN
+                schritt, ende = "join", clock.jetzt() + OVERLAY_WARTEN
     # nicht geklappt: Bild + Text fürs Nachbessern, Overlay wieder zu
     try:
-        a = bild.fenster(g)
+        a = vision.fenster(g)
         if a is not None:
-            a.speichern(pfade.daten("bot-overlay.png"))
+            a.speichern(paths.daten("bot-overlay.png"))
     except Exception:
         pass
     text = " | ".join(t for t, *_ in letzte_zeilen)[:300]
@@ -257,16 +257,16 @@ def _wiederbeleben(g) -> None:
     if not _vorne(g):
         return
     _merken(ue("Tot – Linksklick bis zum Wiedereinstieg"), "respawns")
-    ende, naechster_blick = zeit.jetzt() + TOT_MAX, zeit.jetzt() + 1500
-    while an and module["tot"] and zeit.jetzt() < ende:
+    ende, naechster_blick = clock.jetzt() + TOT_MAX, clock.jetzt() + 1500
+    while an and module["tot"] and clock.jetzt() < ende:
         _taste("lbutton", 40)
-        zeit.schlafen(TOT_KLICK)
-        if zeit.jetzt() >= naechster_blick:
-            naechster_blick = zeit.jetzt() + 1500
+        clock.schlafen(TOT_KLICK)
+        if clock.jetzt() >= naechster_blick:
+            naechster_blick = clock.jetzt() + 1500
             r = _lesen(g)
             if r and not TOT.search(" | ".join(t for t, *_ in r[0])):
                 break
-    _letzte_eingabe = zeit.jetzt()
+    _letzte_eingabe = clock.jetzt()
 
 
 def _markiert(a, zeile) -> bool:
@@ -294,9 +294,9 @@ def _bereit(g, zeile) -> None:
     bereit“): zuerst mit der Maus auf die Zeile zeigen (GTA markiert die Zeile unter dem Mauszeiger), dann mit ↓,
     jeder Schritt steht im Protokoll; klappt es nicht, liegt ein Bild in data\\bot-lobby.png."""
     global _bereit_um, zustand
-    if zeit.jetzt() - _bereit_um < BEREIT_PAUSE:
+    if clock.jetzt() - _bereit_um < BEREIT_PAUSE:
         return
-    _bereit_um = zeit.jetzt()
+    _bereit_um = clock.jetzt()
     zustand = ue("Lobby – macht sich bereit")
     if not _vorne(g):
         protokoll("Bot: Lobby – GTA ließ sich nicht nach vorne holen")
@@ -312,23 +312,23 @@ def _bereit(g, zeile) -> None:
         if _markiert(a, z):
             _taste("Enter", 80)
             protokoll(f"Bot: „{z[0]}“ markiert ({weg}) – Enter")
-            zeit.schlafen(900)
+            clock.schlafen(900)
             continue                                # nachsehen, ob „UNREADY“ weg ist
         if weg == "maus":                           # auf die Zeile zeigen: GTA markiert sie dann
             _t, x, y, b, h = z
             winapi.maus_bewegen(int(x + b / 2), int(y + h / 2))
-            zeit.schlafen(120)
+            clock.schlafen(120)
             winapi.maus_ruck(2, 0)                  # kleine Bewegung, damit GTA die Maus bemerkt
-            zeit.schlafen(300)
+            clock.schlafen(300)
             if versuch >= 1:
                 weg = "tasten"
             continue
         _taste("Down", 70)
-        zeit.schlafen(300)
+        clock.schlafen(300)
     try:
-        a = bild.fenster(g)
+        a = vision.fenster(g)
         if a is not None:
-            a.speichern(pfade.daten("bot-lobby.png"))
+            a.speichern(paths.daten("bot-lobby.png"))
     except Exception:
         pass
     protokoll("Bot: Lobby – „Bereit zum Spielen“ ließ sich nicht wählen (Bild in data\\bot-lobby.png)")
@@ -347,7 +347,7 @@ def _anti_afk_hinten() -> bool:
         return True
     if not cashflow.pad_verbinden():
         return False
-    steamfest.festhalten("bot")
+    steamhold.festhalten("bot")
     for y in (32767, -32768):
         cashflow.pad.stick(0, y, 450)
     cashflow.pad.reset()
@@ -357,8 +357,8 @@ def _anti_afk_hinten() -> bool:
 
 def _untaetig(zeilen, a) -> bool:
     """AFK-Bildschirm: „Wegen zu langer Untätigkeit aus der Sitzung geworfen“ auf schwarzer Seite."""
-    return bool(gtabild.RAUSWURF.search(" ".join(t for t, *_ in zeilen))) \
-        and float(a.bgra[::4, ::4, :3].mean()) < gtabild.DUNKEL and not gtabild.leiste(a.bgra)
+    return bool(gtascreen.RAUSWURF.search(" ".join(t for t, *_ in zeilen))) \
+        and float(a.bgra[::4, ::4, :3].mean()) < gtascreen.DUNKEL and not gtascreen.leiste(a.bgra)
 
 
 def _zurueck_ins_spiel(g) -> None:
@@ -367,14 +367,14 @@ def _zurueck_ins_spiel(g) -> None:
     zustand = ue("Rausgeworfen – geht zurück zu GTA Online")
     from Module import cashflow
     if not winapi.ist_aktiv(g) and _im_hintergrund() and cashflow.pad_verbinden():
-        steamfest.festhalten("bot")
+        steamhold.festhalten("bot")
         cashflow.pad.tap("A", 100)
     elif _vorne(g):
         _taste("Enter", 70)
     else:
         return
     _merken(ue("Wegen Untätigkeit rausgeworfen – zurück zu GTA Online"))
-    zeit.schlafen(1500)
+    clock.schlafen(1500)
 
 
 def _anti_afk(g, menue: bool) -> None:
@@ -385,12 +385,12 @@ def _anti_afk(g, menue: bool) -> None:
     if menue:                                       # Menü/Lobby: nur die Maus wackeln – verstellt nichts
         for dx in (40, -40, 25, -25):
             winapi.maus_ruck(dx, 0)
-            zeit.schlafen(60)
+            clock.schlafen(60)
         _merken(ue("Anti-AFK (Maus)"), "afk")
     else:                                           # freies Spiel: kurz vor und zurück
         for name in ("w", "s"):
             _taste(name, 450)
-            zeit.schlafen(80)
+            clock.schlafen(80)
         _merken(ue("Anti-AFK (W/S)"), "afk")
 
 
@@ -402,20 +402,20 @@ def _lauf() -> None:
             g = winapi.gta_fenster()
             if g and g != platziert and not winapi.minimiert(g):   # 1.3.5: einmal je GTA-Start an deinen Platz
                 platziert = g
-                gtafenster.platz_einnehmen(g)
+                gtawindow.platz_einnehmen(g)
             if not g:
                 zustand = ue("Wartet auf GTA")
-                zeit.schlafen(2000)
+                clock.schlafen(2000)
                 continue
             if winapi.minimiert(g):
                 if _im_hintergrund():                  # nur sichtbar machen, nicht nach vorne holen
                     winapi.parken(g)
                 else:
-                    eingabe.win_activate(g)
-                zeit.schlafen(1500)
+                    sendkeys.win_activate(g)
+                clock.schlafen(1500)
             r = _lesen(g)
             if r is None:
-                zeit.schlafen(TAKT)
+                clock.schlafen(TAKT)
                 continue
             zeilen, _a = r
             alles = " | ".join(t for t, *_ in zeilen)
@@ -425,7 +425,7 @@ def _lauf() -> None:
                 _zurueck_ins_spiel(g)
             elif raus:                                # Modul aus: in Ruhe lassen, W/S bringt hier nichts
                 zustand = ue("Wegen Untätigkeit rausgeworfen")
-                _letzte_eingabe = zeit.jetzt()
+                _letzte_eingabe = clock.jetzt()
             elif art == "einladung":
                 _einladung(g)
             elif art == "join":                       # Rückfrage aus dem Overlay steht noch offen
@@ -445,17 +445,17 @@ def _lauf() -> None:
             elif art == "bereit":
                 _bereit(g, w)
             elif art == "like":                       # Ergebnis-Bildschirm: Enter = Like (Wunsch 21.12.)
-                if zeit.jetzt() - _like_um >= LIKE_PAUSE and _vorne(g):
-                    _like_um = zeit.jetzt()
+                if clock.jetzt() - _like_um >= LIKE_PAUSE and _vorne(g):
+                    _like_um = clock.jetzt()
                     _taste("Enter", 80)
                     _merken(ue("Job bewertet: Like (Enter)"))
             else:
                 zustand = ue("Aktiv – wartet auf Einladungen") if module["einladung"] else \
                     ue("Aktiv") if any(module.values()) else ue("Alle Module sind aus")
-            if an and module["afk"] and zeit.jetzt() - _letzte_eingabe >= AFK_ABSTAND:
+            if an and module["afk"] and clock.jetzt() - _letzte_eingabe >= AFK_ABSTAND:
                 _anti_afk(g, bool(MENUE.search(alles)))
         except Exception as e:                      # nie den Hub mitreißen
             protokoll(f"Bot: Fehler {e!r}")
-            zeit.schlafen(2000)
-        zeit.schlafen(TAKT)
+            clock.schlafen(2000)
+        clock.schlafen(TAKT)
     zustand = ""

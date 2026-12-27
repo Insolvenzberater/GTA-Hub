@@ -8,9 +8,9 @@ import os
 import re
 import threading
 
-from Lib import dateien, pfade, zeit
+from Lib import files, paths, clock
 
-ORDNER = pfade.daten("Emojis")
+ORDNER = paths.daten("Emojis")
 MUSTER = re.compile(r":[A-Za-z0-9_~\-]{2,40}:")
 GANZ = re.compile(r"^:[A-Za-z0-9_~\-]{2,40}:$")
 NEU_VERSUCH = 15000                      # ms: so lange nach einem Fehlversuch nicht nochmal dasselbe Smiley
@@ -33,7 +33,7 @@ def schalter(name: str) -> bool:
 def schalter_setzen(name: str, wert: bool) -> None:
     from Lib import ini
     from Module import crew
-    pfade.daten_anlegen()
+    paths.daten_anlegen()
     if name == "Smileys":                                # die anderen beiden behalten, was sie gerade sind
         for x in ("Bilder", "GIFs"):
             ini.schreiben(crew.INI, "Crew", x, "1" if schalter(x) else "0")
@@ -91,7 +91,7 @@ def _geprueft_laden() -> set:
     if _geprueft is None:
         import json
         try:
-            with open(pfade.darin(ORDNER, "Emojis/checked.json"), encoding="utf-8") as f:
+            with open(paths.darin(ORDNER, "Emojis/checked.json"), encoding="utf-8") as f:
                 _geprueft = set(json.load(f))
         except (OSError, ValueError, TypeError):
             _geprueft = set()
@@ -104,7 +104,7 @@ def _geprueft_merken(name: str) -> None:
         return
     _geprueft.add(name)
     try:
-        with open(pfade.darin(ORDNER, "Emojis/checked.json"), "w", encoding="utf-8") as f:
+        with open(paths.darin(ORDNER, "Emojis/checked.json"), "w", encoding="utf-8") as f:
             json.dump(sorted(_geprueft), f, ensure_ascii=False)
     except OSError:
         pass
@@ -113,7 +113,7 @@ def _geprueft_merken(name: str) -> None:
 # --- 1.1.84: Smileys selbst verschicken -------------------------------------------------------------------------------
 # Ohne Nitro kommt ein Smiley nur als Bild an, wenn es zum Server der Crew gehört und nicht animiert ist. Alle anderen
 # macht Discord beim Abschicken zu Text (:name:) – verloren geht nichts (Echt-Test 23.12.). Was bei diesem Konto geht,
-# liest der Hub in Discords eigener Auswahl nach (kanal.smileys_pruefen): 1.1.104 – Discord hängt an jedes gesperrte
+# liest der Hub in Discords eigener Auswahl nach (channel.smileys_pruefen): 1.1.104 – Discord hängt an jedes gesperrte
 # Smiley ein Schloss, auch an animierte. Gesperrte zeigt die Auswahl gar nicht (Wunsch 24.12.). Mit Nitro
 # gehen auch animierte und die von allen Servern, auf denen man selbst ist.
 SENDBAR_FRISCH = 86400                   # s: danach nochmal nachsehen (neue Smileys, Nitro gekauft oder abgelaufen)
@@ -124,7 +124,7 @@ _benutzt = None                          # Name -> Zeitpunkt, zuletzt selbst ver
 def _json_laden(datei: str) -> dict:
     import json
     try:
-        with open(pfade.darin(ORDNER, "Emojis/" + datei), encoding="utf-8") as f:
+        with open(paths.darin(ORDNER, "Emojis/" + datei), encoding="utf-8") as f:
             d = json.load(f)
         return d if isinstance(d, dict) else {}
     except (OSError, ValueError):
@@ -135,10 +135,10 @@ def _json_schreiben(datei: str, d: dict) -> None:
     import json
     try:
         os.makedirs(ORDNER, exist_ok=True)
-        ziel = pfade.darin(ORDNER, "Emojis/" + datei)
+        ziel = paths.darin(ORDNER, "Emojis/" + datei)
         with open(ziel + ".neu", "w", encoding="utf-8") as f:
             json.dump(d, f, ensure_ascii=False)
-        dateien.tauschen(ziel + ".neu", ziel, 0.3)
+        files.tauschen(ziel + ".neu", ziel, 0.3)
     except OSError:
         pass
 
@@ -286,7 +286,7 @@ def braucht(name: str, kante: int) -> bool:
     """Lohnt sich ein Foto in dieser Größe? (neu, oder deutlich größer als das gespeicherte)"""
     if not GANZ.match(name):
         return False
-    if zeit.jetzt() - _versucht.get(name, -10 ** 9) < NEU_VERSUCH:
+    if clock.jetzt() - _versucht.get(name, -10 ** 9) < NEU_VERSUCH:
         return False
     return kante >= sichere_groesse(name) + 6
 
@@ -304,7 +304,7 @@ _vom_server = None                       # Namen, deren Bild sicher aus Discords
 
 
 def _andere_ordner() -> str:
-    return pfade.darin(ORDNER, "Emojis/Others")
+    return paths.darin(ORDNER, "Emojis/Others")
 
 
 def _andere_laden() -> dict:
@@ -473,7 +473,7 @@ def pfad(name: str) -> str:
 
 
 def fehlversuch(name: str) -> None:
-    _versucht[name] = zeit.jetzt()
+    _versucht[name] = clock.jetzt()
 
 
 def freistellen(bgra, hg):
@@ -714,7 +714,7 @@ def _abweichung(ref, kand, genau: bool) -> float:
 def _kennungen() -> dict:
     import json
     try:
-        with open(pfade.darin(ORDNER, "Emojis/ids.json"), encoding="utf-8") as f:
+        with open(paths.darin(ORDNER, "Emojis/ids.json"), encoding="utf-8") as f:
             return json.load(f)
     except (OSError, ValueError):
         return {}
@@ -724,7 +724,7 @@ def _kennung_merken(name: str, kennung: str) -> None:
     import json
     k = _kennungen()
     k[name] = kennung
-    with open(pfade.darin(ORDNER, "Emojis/ids.json"), "w", encoding="utf-8") as f:
+    with open(paths.darin(ORDNER, "Emojis/ids.json"), "w", encoding="utf-8") as f:
         json.dump(k, f, indent=1)
 
 
@@ -779,7 +779,7 @@ def _fremd_schaerfen(stamm: str, kandidaten: dict, stand_k) -> int:
     if ref is None or ref.ndim != 3 or ref.shape[2] != 4 or _verglichen.get("\0" + stamm) == stand_k:
         return 0
     _verglichen["\0" + stamm] = stand_k
-    zeit.schlafen(4)
+    clock.schlafen(4)
     grob = sorted((_abweichung(ref, img, False), i) for i, img in kandidaten.items())[:6]
     fein = sorted((_abweichung(ref, kandidaten[i], True), i) for _w, i in grob)
     if not fein or fein[0][0] > VERGLEICH_GUT or (len(fein) > 1 and fein[1][0] - fein[0][0] < VERGLEICH_ABSTAND):
@@ -811,13 +811,13 @@ def verbessern(profil: str) -> int:
     -> Anzahl verbessert. Höchstens einmal pro Minute, nie zweimal gleichzeitig."""
     global _verbessert_um, _verbessern_laeuft
     import cv2
-    if _verbessern_laeuft or zeit.jetzt() - _verbessert_um < 60000:
+    if _verbessern_laeuft or clock.jetzt() - _verbessert_um < 60000:
         return 0
     unscharf = [n for n, k in _laden().items() if k < HD]
     fremd = [s for s, k in _andere_laden().items() if k < HD]
     if not unscharf and not fremd:
         return 0
-    _verbessern_laeuft, _verbessert_um = True, zeit.jetzt()
+    _verbessern_laeuft, _verbessert_um = True, clock.jetzt()
     try:
         kandidaten = cache_smileys(profil)
         stand_k = frozenset(kandidaten)
@@ -838,7 +838,7 @@ def verbessern(profil: str) -> int:
                 if _verglichen.get(name) == stand_k:     # 1.3.9: nichts Neues im Zwischenspeicher – nicht jede Minute neu
                     continue
                 _verglichen[name] = stand_k
-                zeit.schlafen(4)                         # viele auf einmal: GTA und Overlay nicht ausbremsen
+                clock.schlafen(4)                         # viele auf einmal: GTA und Overlay nicht ausbremsen
                 grob = sorted((_abweichung(ref, img, False), i) for i, img in kandidaten.items() if i not in vergeben)[:6]
                 fein = sorted((_abweichung(ref, kandidaten[i], True), i) for _w, i in grob)
                 if not fein or fein[0][0] > VERGLEICH_GUT \
@@ -863,7 +863,7 @@ def verbessern(profil: str) -> int:
 # Der unsichtbare Browser zeichnet angehängte Bilder ohnehin – der Hub fotografiert das sichtbare Bild einmal ab
 # (data\Attachments\<Nachrichten-ID>.png) und das Overlay zeigt es als Vorschau. Discord nennt die Bild-Adresse in
 # den Bedienungshilfen nicht; ein Foto aus dem fertig gezeichneten Fenster reicht für die kleine Vorschau.
-ANHAENGE = pfade.daten("Attachments")
+ANHAENGE = paths.daten("Attachments")
 ANHANG_MAX = 640                         # px: längste Seite der Ablage
 ANHANG_BEHALTEN = 400                    # so viele Bilder bleiben liegen, ältere werden gelöscht
 _anh_fehl = {}                           # Nachrichten-ID -> Zahl der Fehlversuche (noch nicht geladen …)
@@ -918,13 +918,13 @@ def anhang_sucht(nid: str, dauer: int = ANHANG_LADEN) -> bool:
         return False
     if len(_anh_bis) > 2000:
         _anh_bis.clear()
-    _anh_bis[k] = zeit.jetzt() + dauer
+    _anh_bis[k] = clock.jetzt() + dauer
     return True
 
 
 def anhang_laedt(nid: str) -> bool:
     """Ladeschnecke neben „📎 Anhang“ zeigen? Nie endlos: nach der Zeit oder dem letzten Versuch ist Schluss."""
-    nid, jetzt = str(nid), zeit.jetzt()
+    nid, jetzt = str(nid), clock.jetzt()
     return bilder_an() and _anh_fehl.get(nid, (0, 0))[0] < ANHANG_VERSUCHE \
         and any(_anh_bis.get((nid, d), 0) > jetzt for d in (ANHANG_LADEN, ANHANG_LEER))
 
@@ -933,12 +933,12 @@ def anhang_versuchen(nid: str) -> bool:
     """1.1.76: nicht mehr nach 6 Versuchen (~9 s) für immer aufgeben – langsam geladene Bilder kamen so nie. Danach
     in größeren Abständen weiter, insgesamt ANHANG_VERSUCHE-mal."""
     n, um = _anh_fehl.get(nid, (0, 0))
-    return n < ANHANG_VERSUCHE and zeit.jetzt() - um >= (ANHANG_STUFEN[n] if n < len(ANHANG_STUFEN) else ANHANG_PAUSE)
+    return n < ANHANG_VERSUCHE and clock.jetzt() - um >= (ANHANG_STUFEN[n] if n < len(ANHANG_STUFEN) else ANHANG_PAUSE)
 
 
 def anhang_fehlversuch(nid: str) -> int:
     n = _anh_fehl.get(nid, (0, 0))[0] + 1
-    _anh_fehl[nid] = (n, zeit.jetzt())
+    _anh_fehl[nid] = (n, clock.jetzt())
     return n
 
 

@@ -90,7 +90,7 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 
 ### 🚗 Alle Garagen auf einen Blick
 
-<p align="center"><img src="docs/de-autos.png" width="760" alt="Seite Autos mit aufgeklappter Garage"></p>
+<p align="center"><img src="docs/de-cars.png" width="760" alt="Seite Autos mit aufgeklappter Garage"></p>
 
 - **Garagen scannen** (nur draußen, nicht in Garage, Unternehmen oder Villa): der Hub geht über das Interaktionsmenü durch jede Garage und liest alle Stellplätze mit
   der Windows-Texterkennung ein – auch leere Plätze, Etagen und Spezialgaragen (Firmengaragen, Nachtclub,
@@ -101,7 +101,7 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
   nur bei Events, auf der Straße, als Umbau oder gar nicht zu bekommen ist.
 - **Suchfeld:** findet in allen Reitern nach Auto, Marke oder Garage.
 
-<p align="center"><img src="docs/de-klassen.png" width="760" alt="Autos nach Klassen mit Höchstgeschwindigkeit"></p>
+<p align="center"><img src="docs/de-classes.png" width="760" alt="Autos nach Klassen mit Höchstgeschwindigkeit"></p>
 
 - **Anfordern:** Auto wählen, Doppelklick – der Hub ruft über das Handy den Mechaniker an, geht zur richtigen
   Garage und bestellt genau dieses Auto. Vorher prüft er, dass wirklich Garage und Auto stimmen.
@@ -136,8 +136,8 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 
 <table>
   <tr>
-    <td><img src="docs/de-konten.png" alt="Seite Konten"></td>
-    <td><img src="docs/de-fenster.png" alt="Seite Skripte mit dem Reiter AFK"></td>
+    <td><img src="docs/de-accounts.png" alt="Seite Konten"></td>
+    <td><img src="docs/de-window.png" alt="Seite Skripte mit dem Reiter AFK"></td>
   </tr>
   <tr>
     <td><b>Kontowechsel</b> ohne Passwort: Steam umstellen, GTA starten – fertig. Einstellungen und Tasten
@@ -156,7 +156,7 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 | **Chat stumm** | Knopf mit der Sprechblase daneben – nur die Chat-Töne, Nachrichten kommen weiter. |
 | **Controller ausschalten** | Schaltet alle echten Controller aus. Geht das vom PC aus nicht (Kabel, Xbox über Bluetooth), schaltet der Hub sie in Windows ab: Bluetooth für etwa 10 Sekunden, am Kabel, bis du nochmal klickst. Der Punkt leuchtet grün, solange einer an ist. |
 | **Einstellungen** | Alles auf einer Seite mit Reitern. Drei für **GTA**: Hotkeys, Maus/Kamera/Ton und Grafik. Dann die Erweiterungen (FanControl, SignalRGB), der Hub selbst (Updates, Fenstergröße, Farbe, Sprache, Hardware-Controller) und die Cloud-Sicherung. Das Hub-Fenster hat eine eigene Titelleiste (ziehen, Doppelklick = maximieren) und lässt sich frei am Rand ziehen oder auf 860 × 620, 1600 × 900 bzw. 1920 × 1080 stellen. |
-| **Updates** | Der Hub sucht beim Start, jede Stunde und beim Wechsel in den Hub (höchstens alle 10 Minuten) nach einer neuen Version und lädt sie still im Hintergrund. Dann steht links statt der Versionsnummer ein goldener Knopf „Update“: ein Klick, Ladebalken, kurzer Neustart. „Was ist neu?“ darunter zeigt immer die Änderungen. Von selbst installiert der Hub nichts: nur auf Klick oder mit Umschalt+F12. Läuft gerade ein Skript, geht das erst danach. Geht etwas schief, bleibt deine alte Version. |
+| **Updates** | Der Hub sucht beim Start, jede Stunde und beim Wechsel in den Hub (höchstens alle 10 Minuten) nach einer neuen Version und lädt sie still im Hintergrund. Dann steht links statt der Versionsnummer ein goldener Knopf „Update“: ein Klick, Ladebalken, kurzer Neustart. „Was ist neu?“ darunter zeigt immer die Änderungen. Von selbst installiert der Hub nichts: nur auf Klick oder mit Umschalt+F12. Läuft gerade ein Skript, geht das erst danach. Geht etwas schief, bleibt deine alte Version. Vor dem Einspielen startet das Update einmal zur Probe; geht das nicht, bleibt deine Version, wie sie ist. Bricht ein Update ab oder startet der Hub nicht mehr, zieht er sich selbst frisch von GitHub, deine Daten bleiben. |
 
 <details>
 <summary><b>Seite Skripte: AFK, Cashflow, Arena-Grind, Bot und Anti-Save</b> (gegen Rockstars Nutzungsbedingungen)</summary>
@@ -245,7 +245,7 @@ benutzen den Befehl auch. Ändert Valve etwas daran, geht der Hintergrundmodus n
 Hub ihn beim Einschalten an. Der Befehl gilt für alle Controller an deinem PC: Solange er aktiv ist, steuert keiner davon den
 Desktop oder ein anderes Spiel. Kommt danach etwas durcheinander, hilft `steam://forceinputappid/0`.
 
-Im Code steht alles in [`Lib/steamfest.py`](Lib/steamfest.py).
+Im Code steht alles in [`Lib/steamhold.py`](Lib/steamhold.py).
 
 </details>
 

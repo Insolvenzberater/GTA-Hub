@@ -10,8 +10,8 @@ Läuft jetzt als Thread im Hub statt als eigener Prozess. Gleich geblieben:
     (Der Hub selbst läuft weiter.)
 Neu im Hub:
   - Lüfter (FanControl NACHTMODUS) und Licht (Wallpaper Engine zu, SignalRGB an) nur noch,
-    wenn auf der Arena-Seite angehakt (Module\\nacht.py) – und beim Beenden wieder zurück, nicht nur bei F2.
-  - Solange Arena War läuft, sind Maus und Tastatur gesperrt (Lib\\tasten.py).
+    wenn auf der Arena-Seite angehakt (Module\\nightmode.py) – und beim Beenden wieder zurück, nicht nur bei F2.
+  - Solange Arena War läuft, sind Maus und Tastatur gesperrt (Lib\\hotkeys.py).
     Esc 1 s halten = Arena War beenden, F2 = Notaus wie bisher.
   - GTA ist nur für die Eingaben vorne, dazwischen hat der Desktop den Fokus – wie Raustabben:
     GTA bleibt sichtbar (Bilderkennung), läuft weiter und ist im Hintergrund stumm (Wunsch 12.12.).
@@ -33,9 +33,9 @@ import time
 
 import psutil
 
-from Lib import bild, eingabe, ini, pfade, signale, tasten, winapi, zeit
-from Lib.protokoll import protokoll
-from Module import arenawar_muster as M
+from Lib import vision, sendkeys, ini, paths, signals, hotkeys, winapi, clock
+from Lib.log import protokoll
+from Module import arenawar_patterns as M
 
 
 class _Stopp(Exception):
@@ -51,9 +51,9 @@ class _NeuLaden(Exception):
 
 
 PC = os.environ.get("COMPUTERNAME", "")
-INI = pfade.daten(f"ARENA_AFK_{PC}.ini")
-SETTINGS = pfade.SETTINGS
-SETTINGS_BACKUP = os.path.join(pfade.GTA_ORDNER, "settings_backup.xml")
+INI = paths.daten(f"ARENA_AFK_{PC}.ini")
+SETTINGS = paths.SETTINGS
+SETTINGS_BACKUP = os.path.join(paths.GTA_ORDNER, "settings_backup.xml")
 
 STANDARD_STRING_1 = ("|<Your Rockstar FindText String>*122$40.y09U00300a000AAzwtuzkn9YqBbvAaFMWQAmNxW9kn9Y68b3Aa"
                      "HMWQAmNBW9kTAna8a")
@@ -107,7 +107,7 @@ def starten() -> bool:
         return True
     _stopp = _panik = False
     seit = time.time()
-    tasten.kuerzel.sperren("arena", beenden)
+    hotkeys.kuerzel.sperren("arena", beenden)
     _thread = threading.Thread(target=_prozess, name="Arena War", daemon=True)
     _thread.start()
     return True
@@ -138,19 +138,19 @@ def panik() -> None:
     _thread.join(2)
     protokoll("Arena War: F2 Notaus")
     winapi.eingaben_sperren(False)
-    eingabe.reset_all_keys(mit_win=True)
+    sendkeys.reset_all_keys(mit_win=True)
     _prozess_schliessen("GTA5_Enhanced.exe")
     _prozess_schliessen("PlayGTAV.exe")
     _fenster_schliessen("Rockstar Games Launcher")
     for n in ("LauncherLauncher.exe", "Launcher.exe", "RockstarService.exe", "RockstarErrorHandler.exe",
               "SocialClubHelper.exe"):
         _prozess_schliessen(n)
-    zeit.schlafen(zeit.zufall(2000))
+    clock.schlafen(clock.zufall(2000))
     restore_original_gta_settings()
-    tasten.kuerzel.entsperren("arena")                # falls der Thread noch hängt
-    from Module import nacht
-    nacht.aus("arena")                                # Lüfter/Licht zurück (falls umgestellt)
-    signale.meldung("Skript beendet", "F2 wurde gepressed. GTA und das Skript wurden geschlossen.")
+    hotkeys.kuerzel.entsperren("arena")                # falls der Thread noch hängt
+    from Module import nightmode
+    nightmode.aus("arena")                                # Lüfter/Licht zurück (falls umgestellt)
+    signals.meldung("Skript beendet", "F2 wurde gepressed. GTA und das Skript wurden geschlossen.")
 
 
 # ==============================================================================
@@ -191,13 +191,13 @@ def _prozess() -> None:
             try:
                 if resume == 1:
                     ini.schreiben(INI, PC, "Resume", "0")    # direkt wieder 0, sonst Endlosschleife
-                    signale.meldung("Arena War", "Arena War AFK Script Auto-Resumed!")
+                    signals.meldung("Arena War", "Arena War AFK Script Auto-Resumed!")
                     protokoll("Arena War: Auto-Resume")
-                    _watchdog = zeit.jetzt()
+                    _watchdog = clock.jetzt()
                     _wd_starten(5000)
                     _hauptstart()
                 elif erster:
-                    signale.meldung("Arena War", "Arena War AFK Script gestartet (GTA Hub)")
+                    signals.meldung("Arena War", "Arena War AFK Script gestartet (GTA Hub)")
                     _starte_ablauf()
                     while True:                       # wie das Ende des Auto-Execute-Teils
                         _sleep(100)
@@ -206,10 +206,10 @@ def _prozess() -> None:
             except _Neustart:
                 # WatchdogCheck
                 _wd_an = False
-                eingabe.reset_all_keys(mit_win=True)
+                sendkeys.reset_all_keys(mit_win=True)
                 winapi.eingaben_sperren(False)
-                _restart_watchdog = zeit.jetzt()
-                _rc_an, _rc_takt = True, zeit.jetzt() + 5000
+                _restart_watchdog = clock.jetzt()
+                _rc_an, _rc_takt = True, clock.jetzt() + 5000
                 protokoll(f"Arena War: Watchdog -> GTA-Neustart ({'Winner' if mode else 'Helper'})")
                 try:
                     ok = restart_gta(mode)
@@ -231,29 +231,29 @@ def _prozess() -> None:
         _wd_an = _rc_an = False
         winapi.eingaben_sperren(False)               # nur dieser Thread kann es wieder freigeben
         if not _panik:
-            eingabe.reset_all_keys(mit_win=True)
-            from Module import nacht
-            nacht.aus_im_hintergrund("arena")         # F2 macht das selbst
-        tasten.kuerzel.entsperren("arena")
+            sendkeys.reset_all_keys(mit_win=True)
+            from Module import nightmode
+            nightmode.aus_im_hintergrund("arena")         # F2 macht das selbst
+        hotkeys.kuerzel.entsperren("arena")
         protokoll("Arena War: beendet")
-        signale.aktualisieren()
+        signals.aktualisieren()
 
 
 def _neu_laden_nach_timeout() -> None:
     """restartCheck: restartGTA hängt seit 15 min."""
     global _rc_an
     _rc_an = False
-    eingabe.reset_all_keys(mit_win=True)
+    sendkeys.reset_all_keys(mit_win=True)
     winapi.eingaben_sperren(False)
     ini.schreiben(INI, PC, "Resume", "1")
-    signale.meldung("Timeout Error!", "restartGTA hat sich aufgehangen. Skript wird neu geladen...")
+    signals.meldung("Timeout Error!", "restartGTA hat sich aufgehangen. Skript wird neu geladen...")
     protokoll("Arena War: restartGTA nach 15 min aufgegeben -> neu laden")
     _sleep(1500, pruefen=False)
 
 
 def _wd_starten(periode: float) -> None:
     global _wd_an, _wd_takt, _wd_periode
-    _wd_an, _wd_periode, _wd_takt = True, periode, zeit.jetzt() + periode
+    _wd_an, _wd_periode, _wd_takt = True, periode, clock.jetzt() + periode
 
 
 def _pruefen() -> None:
@@ -261,7 +261,7 @@ def _pruefen() -> None:
     global _wd_an, _wd_takt, _rc_takt
     if _stopp:
         raise _Stopp()
-    t = zeit.jetzt()
+    t = clock.jetzt()
     if _wd_an and t >= _wd_takt:
         while _wd_takt <= t:
             _wd_takt += _wd_periode
@@ -282,7 +282,7 @@ def _pruefen() -> None:
 def _hauptstart() -> None:
     global _watchdog
     while True:
-        _watchdog = zeit.jetzt()
+        _watchdog = clock.jetzt()
         park_mouse()
         while True:
             if finde_lang(M.Host, M.Host_DE):         # bin ich Host? ("Host" oben in der Spielerliste)
@@ -408,7 +408,7 @@ def restart_gta(is_winner: int) -> int:
     das macht seit 25.12. der gemeinsame GTA-Start (Module\\gtastart.py): kein festes Warten mehr (vorher 25 s nach dem
     Schließen, 15 s nach der Story), jeder Menüpunkt wird vor dem Enter geprüft, bei einem Absturz fängt er neu an.
     GTA bleibt dabei vorne. Danach wie im Original: RSleep(60) Tasten runter, 300 nach Tasten, 500 nach Enter."""
-    from Module import gtafenster, gtastart
+    from Module import gtawindow, gtastart
     allein = bool(is_winner) and winner_variant != 2           # lädt selbst, die anderen warten im Hauptmenü auf ihn
     _pruefen()
     winapi.eingaben_sperren(False)
@@ -418,7 +418,7 @@ def restart_gta(is_winner: int) -> int:
     if not ok:
         protokoll("Arena War: GTA-Start ging nicht – " + gtastart.fehler)
         return 0
-    gtafenster.platz_einnehmen(winapi.gta_fenster(), True)  # 1.3.5: Fensterposition gilt für alle AFK-Skripte
+    gtawindow.platz_einnehmen(winapi.gta_fenster(), True)  # 1.3.5: Fensterposition gilt für alle AFK-Skripte
     block(True)                                       # keine manuellen Klicks
     win_activate_gta()
 
@@ -545,12 +545,12 @@ def _spieler_einladen(name: str, string: str, mit_pause_danach: bool) -> None:
 
 def _starte_ablauf() -> None:
     global _watchdog
-    from Module import nacht
-    nacht.an("arena")                                 # Lüfter/Licht – nur wenn angehakt
+    from Module import nightmode
+    nightmode.an("arena")                                 # Lüfter/Licht – nur wenn angehakt
     _pruefen()
     apply_required_gta_settings()
     # F7-Logik direkt auslösen: Watchdog läuft sofort ab -> GTA-Neustart nach 500 ms
-    _watchdog = zeit.jetzt() - 500000
+    _watchdog = clock.jetzt() - 500000
     _wd_starten(500)
 
 
@@ -571,9 +571,9 @@ def apply_required_gta_settings() -> None:
 
 def restore_original_gta_settings() -> bool:
     """Deine Einstellungen zurück: die Kopie im Hub (immer aktuell), sonst die alte settings_backup.xml."""
-    from Module import gtaeinstellungen, gtafenster
-    for quelle in (gtaeinstellungen.DATEI, SETTINGS_BACKUP):
-        if os.path.exists(quelle) and not gtafenster.hub_werte(gtafenster.xml_werte(quelle)):
+    from Module import gtasettings, gtawindow
+    for quelle in (gtasettings.DATEI, SETTINGS_BACKUP):
+        if os.path.exists(quelle) and not gtawindow.hub_werte(gtawindow.xml_werte(quelle)):
             try:
                 shutil.copyfile(quelle, SETTINGS)
                 return True
@@ -587,25 +587,25 @@ def restore_original_gta_settings() -> bool:
 # ==============================================================================
 
 def _sleep(ms: float, pruefen: bool = True) -> None:
-    """Wie AutoHotkeys Sleep(ms) – gleiche echte Dauer (Lib\\zeit.py)."""
-    ende = zeit.jetzt() + ms
+    """Wie AutoHotkeys Sleep(ms) – gleiche echte Dauer (Lib\\clock.py)."""
+    ende = clock.jetzt() + ms
     while True:
         if pruefen:
             _pruefen()
-        rest = ende - zeit.jetzt()
+        rest = ende - clock.jetzt()
         if rest <= 0:
             return
-        zeit.schlafen(min(50, rest))
+        clock.schlafen(min(50, rest))
 
 
 def rsleep(target: float) -> None:
     """Varianz: 10 % des Zielwerts oder mindestens 10 ms."""
-    _sleep(zeit.zufall(target))
+    _sleep(clock.zufall(target))
 
 
 def send(vk: str, hoch: bool) -> None:
     _pruefen()
-    eingabe.send(vk, hoch)
+    sendkeys.send(vk, hoch)
 
 
 def druck(vk: str, halten: float, warten: float) -> None:
@@ -624,7 +624,7 @@ def block(an: bool) -> None:
 
 def reset_all_keys() -> None:
     _pruefen()
-    eingabe.reset_all_keys(mit_win=True)
+    sendkeys.reset_all_keys(mit_win=True)
 
 
 def win_activate_gta() -> None:
@@ -632,7 +632,7 @@ def win_activate_gta() -> None:
     h = winapi.finde_fenster(winapi.GTA_ENHANCED)
     if h:
         vorne = winapi.ist_aktiv(h)
-        eingabe.win_activate(h)
+        sendkeys.win_activate(h)
         if not vorne:                                 # 12.12.: GTA war im Hintergrund (gta_passiv) ->
             winapi.warte_aktiv(h, 5)                  # wie Cashflows focus_gta warten, bis es vorne ist,
             _sleep(500)                               # + 500 ms, sonst gehen die ersten Tasten verloren.
@@ -648,7 +648,7 @@ def gta_passiv() -> None:
 def finde(text: str):
     _pruefen()
     try:
-        return bild.finde(bild.bildschirm(), text, True)     # 1.3.5: alle Monitore, auch links vom Hauptmonitor
+        return vision.finde(vision.bildschirm(), text, True)     # 1.3.5: alle Monitore, auch links vom Hauptmonitor
     except ValueError as e:                           # z. B. FindText-String in einem Modus, den der Hub nicht kann
         if text not in _fehler_gemeldet:
             _fehler_gemeldet.add(text)
@@ -668,7 +668,7 @@ def maus(x: int, y: int) -> None:
 def klick(hoch: bool) -> None:
     """Click, Down / Click, Up (SendInput, ohne Pause)"""
     _pruefen()
-    eingabe.send("lbutton", hoch)
+    sendkeys.send("lbutton", hoch)
 
 
 def park_mouse() -> None:
@@ -682,9 +682,9 @@ def gta_click(x: int, y: int) -> None:
     maus(x, y)
     rsleep(250)                                       # kurze Pause vor dem Klick
     _pruefen()
-    eingabe.send_event("lbutton", False)
+    sendkeys.send_event("lbutton", False)
     _sleep(random.randint(80, 130))                   # so lange bleibt die Taste gedrückt
-    eingabe.send_event("lbutton", True)
+    sendkeys.send_event("lbutton", True)
     rsleep(300)                                       # Pause nach dem Klick
 
 
@@ -692,7 +692,7 @@ def type_human(text: str) -> None:
     """Buchstabe für Buchstabe (SendEvent, Tastenpause 10/10), dazwischen 50–110 ms."""
     for ch in text:
         _pruefen()
-        eingabe.send_event_zeichen(ch, 10, 10)
+        sendkeys.send_event_zeichen(ch, 10, 10)
         _sleep(random.randint(50, 110))
 
 
@@ -720,7 +720,7 @@ def _fenster_schliessen(klasse: str, exe: str = "") -> None:
     for h in winapi.fenster_liste():
         if winapi.fenster_klasse(h) == klasse and (not exe or winapi.prozess_name(winapi.fenster_pid(h)) == exe.lower()):
             winapi.schliessen(h)
-            zeit.schlafen(eingabe.WIN_DELAY)
+            clock.schlafen(sendkeys.WIN_DELAY)
             return
 
 
