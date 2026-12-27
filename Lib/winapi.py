@@ -548,6 +548,8 @@ def weg(hwnd) -> bool:
 def platz(hwnd):
     """Wie fenster_rechteck, bei einem geparkten Fenster aber sein eigentlicher Platz (mit der jetzigen Größe)."""
     r = fenster_rechteck(hwnd)
+    if geparkt(hwnd) and minimiert(hwnd):               # minimiert meldet Windows 160 × 28 – so klein ging GTA danach auf (1.4.7)
+        return _park[int(hwnd)]
     if r and geparkt(hwnd) and _daneben(r):
         p = _park[int(hwnd)]
         return p[0], p[1], r[2], r[3]
@@ -577,12 +579,12 @@ def parken(hwnd) -> bool:
         r = (n.left, n.top, n.right - n.left, n.bottom - n.top)
     else:
         r = fenster_rechteck(hwnd)
-    if not r or r[2] <= 0 or r[3] <= 0:
+    if not r or r[2] < 200 or r[3] < 150:
         return False
     if _daneben(r):
         if geparkt(hwnd) and not klein:
             return True
-        r = (*(_park.get(int(hwnd)) or hauptbildschirm_ecke())[:2], r[2], r[3])
+        r = (*(_park.get(int(hwnd)) or (0, 0))[:2], r[2], r[3])   # der Hauptbildschirm fängt immer bei 0, 0 an
     for alt in [k for k in _park if not existiert(k)]:
         del _park[alt]
     _park[int(hwnd)] = r
@@ -592,10 +594,6 @@ def parken(hwnd) -> bool:
         platzieren(hwnd, x + b + 50, y + h + 50, r[2], r[3], 4, 4)
     user32.SetWindowPos(HWND(int(hwnd)), HWND(1), x + b + 50, y + h + 50, 0, 0, 0x4011)   # BOTTOM; NOSIZE|NOACTIVATE|ASYNC
     return True
-
-
-def hauptbildschirm_ecke() -> tuple:
-    return tuple(hauptbildschirm()[:2])
 
 
 def entparken(hwnd, klein: bool = False) -> bool:
