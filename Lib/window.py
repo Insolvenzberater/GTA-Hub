@@ -1059,39 +1059,74 @@ class ChatTonKnopf(Knopf):
 
 
 class PadKnopf(Knopf):
-    """1.5.5 (Wunsch 27.12.: „Meldeleuchte, die den Status klar macht“): Leuchtpunkt vor dem Text – grün = ein Controller ist an,
-    grau = abgeschaltet oder keiner da. Punkt und Text stehen zusammen in der Mitte."""
-    leuchtet = False
-    D, LUECKE = 7.0, 6.0
+    """1.5.7 (Wunsch 27.12.: „nicht zu groß, lieber ein Icon“ – „einen schönen“): kleine Taste mit selbst gezeichnetem Controller.
+    an = leuchtet mint, aus = grau mit Strich hindurch (wie die Ton-Tasten darüber), kein = matt."""
+    zustand = "kein"
 
-    def leuchte(self, an: bool) -> None:
-        if an != self.leuchtet:
-            self.leuchtet = an
+    def zeigen(self, zustand: str) -> None:
+        if zustand != self.zustand:
+            self.zustand = zustand
             self.update()
 
-    def _links(self) -> float:
-        breite = self.D + self.LUECKE + QFontMetricsF(self.font()).horizontalAdvance(self.text())
-        return max(6.0, (self.width() - breite) / 2)
-
-    def setzen(self, text: str) -> None:
-        super().setzen(text)
-        self.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-        self.setContentsMargins(int(round(self._links() + self.D + self.LUECKE)), 0, 0, 0)
+    @staticmethod
+    def umriss() -> QPainterPath:
+        """Gehäuse in einem Feld von 24×17, Mitte bei (12, 8.5)."""
+        w = QPainterPath(QPointF(7.2, 1.6))
+        w.cubicTo(8.6, 1.6, 8.9, 2.7, 10.2, 2.7)          # linke Schulter in die Mulde
+        w.lineTo(13.8, 2.7)
+        w.cubicTo(15.1, 2.7, 15.4, 1.6, 16.8, 1.6)
+        w.cubicTo(19.6, 1.6, 21.0, 3.4, 21.8, 6.6)        # rechte Flanke in den Griff
+        w.cubicTo(22.5, 9.4, 23.1, 12.4, 22.5, 14.2)
+        w.cubicTo(21.9, 16.1, 19.9, 16.3, 18.6, 14.8)
+        w.cubicTo(17.4, 13.4, 16.8, 12.0, 15.2, 12.0)
+        w.lineTo(8.8, 12.0)
+        w.cubicTo(7.2, 12.0, 6.6, 13.4, 5.4, 14.8)
+        w.cubicTo(4.1, 16.3, 2.1, 16.1, 1.5, 14.2)
+        w.cubicTo(0.9, 12.4, 1.5, 9.4, 2.2, 6.6)
+        w.cubicTo(3.0, 3.4, 4.4, 1.6, 7.2, 1.6)
+        w.closeSubpath()
+        return w
 
     def paintEvent(self, e) -> None:
         super().paintEvent(e)
+        an, m = self.zustand == "an", QRectF(self.rect()).center()
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setPen(Qt.PenStyle.NoPen)
-        m = QPointF(self._links() + self.D / 2, self.height() / 2 + 0.5)
-        if self.leuchtet:                                # weicher Schein wie bei der Version
-            g = QRadialGradient(m, 9)
-            g.setColorAt(0.0, _qf(F.GRUEN, 110))
-            g.setColorAt(1.0, _qf(F.GRUEN, 0))
+        if an:                                           # weicher Schein dahinter
+            g = QRadialGradient(m, 15)
+            g.setColorAt(0.0, _qf(A.H1, 70))
+            g.setColorAt(1.0, _qf(A.H1, 0))
+            p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QBrush(g))
-            p.drawEllipse(m, 9, 9)
-        p.setBrush(_qf(F.GRUEN) if self.leuchtet else _qf(F.LEISE, 150))
-        p.drawEllipse(m, self.D / 2, self.D / 2)
+            p.drawEllipse(m, 15, 13)
+        p.save()
+        p.translate(m.x() - 12 * 0.92, m.y() - 8.8 * 0.92)
+        p.scale(0.92, 0.92)
+        linie = _qf(A.H1) if an else _qf(F.GEDIMMT if self.zustand != "kein" else F.AUS)
+        g = QLinearGradient(0, 0, 24, 17)                # Mint -> Türkis wie die Konto-Kachel
+        g.setColorAt(0, linie)
+        g.setColorAt(1, _qf(A.H2) if an else linie)
+        flaeche = QLinearGradient(0, 1, 0, 16)
+        for pos, d in ((0, 70 if an else 34), (1, 18 if an else 10)):
+            c = QColor(linie)
+            c.setAlpha(d)
+            flaeche.setColorAt(pos, c)
+        p.setPen(QPen(QBrush(g), 1.35, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        p.setBrush(QBrush(flaeche))
+        p.drawPath(self.umriss())
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(QBrush(g), 1.25, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        p.drawLine(QPointF(7.0, 4.9), QPointF(7.0, 8.5))        # Steuerkreuz
+        p.drawLine(QPointF(5.2, 6.7), QPointF(8.8, 6.7))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QBrush(g))
+        for x, y in ((17.0, 4.8), (17.0, 8.6), (15.1, 6.7), (18.9, 6.7)):   # vier Knöpfe
+            p.drawEllipse(QPointF(x, y), 0.85, 0.85)
+        p.restore()
+        if self.zustand == "aus":
+            for farbe, breite in ((F.BTN_NORM, 4.4), (F.GEDIMMT, 1.6)):     # erst eine Lücke, dann der Strich
+                p.setPen(QPen(_qf(farbe), breite, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+                p.drawLine(QPointF(m.x() - 9, m.y() - 8), QPointF(m.x() + 9, m.y() + 8))
         p.end()
 
 
@@ -1236,9 +1271,10 @@ class HubFenster(QWidget):
                              fg=F.AUS, bg=F.BG2, ausrichtung="mitte", mitte=True)
         self.gta_fen.setToolTip(ue("GTA ins Fenster 1024×768 mit 60 FPS (deine Tastenfolge)"))
         self.gta_fen.geklickt.connect(lambda: self.hub.gta_modus_klick("fenster"))
-        self.pad_knopf = PadKnopf(self, kx, yv + kh + 6, 136, kh, ue("Controller ausschalten"), groesse=8, gewicht=600,
-                               fg=F.AUS, bg=F.BG2, ausrichtung="mitte", mitte=True)
+        self.pad_knopf = PadKnopf(self, kx, yv + kh + 6, 38, kh, "", fg=F.AUS, bg=F.BG2, ausrichtung="mitte", mitte=True)
         self.pad_knopf.geklickt.connect(self.hub.controller_klick)
+        self.pad_status = beschriften(self.gta_karte, kx - 12 + 48, yv + kh + 6 - gy, 92, kh, "", groesse=8, gewicht=600,
+                                      fg=F.LEISE, mitte=True)
 
         # Versions-Plakette: grün = aktuell, gelb = Update da (mit Knopf)
         self.version_plakette = VersionsPlakette(self, 12, HOEHE - 106, 124, 30)
@@ -1283,6 +1319,20 @@ class HubFenster(QWidget):
         self.hub._update_suchen()
         self.version_plakette.setzen("sucht", update.neueste, ue("Sucht nach Updates …"))
         QTimer.singleShot(int(SUCHE_MIN * 1000) + 30, self.aktualisieren)
+
+    def pad_zeigen(self, zustand: str) -> None:
+        """Controller-Taste und Text daneben: an · aus (vom Hub ausgeschaltet) · kein · schaltet. Kein Rot: aus ist gewollt."""
+        text, farbe, tipp = {
+            "an": (ue("Verbunden"), F.GRUEN,
+                   ue("Alle angeschlossenen Controller ausschalten. Der virtuelle vom Hub (AFK) läuft weiter.")),
+            "aus": (ue("Ausgeschaltet"), F.GEDIMMT, ue("Controller wieder einschalten")),
+            "schaltet": (ue("Schaltet …"), F.GEDIMMT, ""),
+        }.get(zustand, (ue("Nicht verbunden"), F.LEISE, ue("Gerade ist kein Controller angeschlossen")))
+        self.pad_knopf.zeigen(zustand)
+        self.pad_knopf.farbe(F.TEXT, F.BG2 if zustand == "kein" else F.BTN_NORM)
+        self.pad_knopf.setToolTip(tipp)
+        self.pad_status.setzen(text)
+        self.pad_status.farbe(farbe)
 
     def _update_streifen_setzen(self) -> None:
         st, h = update.stand, self.hub
@@ -4390,14 +4440,7 @@ class HubFenster(QWidget):
                                  if still else ue("Chat stumm schalten – nur die Chat-Töne, GTA bleibt laut"))
         self.chat_ton.update()
         da, weg = controller.stand()
-        # 1.5.5: der Text sagt, was der Klick macht; kein Rot – abgeschaltet ist gewollt und kein Fehler (Wunsch 27.12.)
-        self.pad_knopf.setzen(ue("Schaltet …") if controller.laeuft else ue("Controller einschalten") if weg else
-                              ue("Controller ausschalten"))
-        self.pad_knopf.leuchte(bool(da))
-        self.pad_knopf.farbe(F.TEXT if da or weg else F.AUS, F.BTN_NORM if da or weg else F.BG2)
-        self.pad_knopf.setToolTip(ue("Vom Hub in Windows abgeschaltet – klicken: wieder einschalten") if weg else
-                                  ue("Alle angeschlossenen Controller ausschalten. Der virtuelle vom Hub (AFK) läuft weiter.") if da else
-                                  ue("Gerade ist kein Controller angeschlossen"))
+        self.pad_zeigen("schaltet" if controller.laeuft else "aus" if weg else "an" if da else "kein")
         voll, fen = self.hub.gta_modus_moeglich()
         # 1.1.19: der aktuelle Modus ist „gewählt“ (grün), der andere ein normaler Knopf zum Wechseln
         for k, wechselbar, aktuell in ((self.gta_voll, voll, fen and not voll), (self.gta_fen, fen, voll and not fen)):
@@ -6526,7 +6569,7 @@ class Hub(QObject):
                 text = ue("Ließ sich nicht ausschalten – steht im Protokoll")
             self.bote.controller_fertig.emit(text)
         threading.Thread(target=lauf, daemon=True, name="Controller aus").start()
-        self.fenster.pad_knopf.setzen(ue("Schaltet …"))
+        self.fenster.pad_zeigen("schaltet")
 
     def _controller_fertig(self, text: str) -> None:
         self.info(text, 4000)

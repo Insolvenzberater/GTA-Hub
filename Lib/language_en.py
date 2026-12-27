@@ -2437,8 +2437,7 @@ EN.update({
     "Einladung ist da, aber Discord nimmt den Klick nicht an – versuch es gleich nochmal": "There is an invite, but Discord doesn't take the click – try again in a moment",
     "Einladung ist da – F10 nochmal drücken": "There is an invite – press F10 again",
     # 1.5.4: Controller ausschalten
-    "Controller ausschalten": "Turn controllers off", "Controller einschalten": "Turn controllers on", "Schaltet …": "Switching …",
-    "Vom Hub in Windows abgeschaltet – klicken: wieder einschalten": "Switched off in Windows by the hub – click to switch back on",
+    "Schaltet …": "Switching …",
     "Alle angeschlossenen Controller ausschalten. Der virtuelle vom Hub (AFK) läuft weiter.":
         "Switch off all connected controllers. The hub's virtual one (AFK) keeps running.",
     "Gerade ist kein Controller angeschlossen": "No controller is connected right now",
@@ -2452,4 +2451,7 @@ EN.update({
     # 1.5.6: Update-Sicherung
     "Probestart ging nicht": "Test start failed",
     "Der Hub hat sich nach einem Startfehler selbst repariert": "The hub repaired itself after a failed start",
+    # 1.5.7: Controller-Taste mit Symbol
+    "Verbunden": "Connected", "Nicht verbunden": "Not connected", "Ausgeschaltet": "Switched off",
+    "Controller wieder einschalten": "Turn the controllers back on",
 })
