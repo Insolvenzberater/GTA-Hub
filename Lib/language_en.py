@@ -61,7 +61,6 @@ EN = {
  'Makros': 'Macros',
  'Einstellungen': 'Settings',
  '● Controller: DLL fehlt': '● Controller: DLL missing',
- '● Treiber fehlt – klicken': '● Driver missing – click',
  '● Controller verbunden': '● Controller connected',
  '● Controller-Fehler': '● Controller error',
  '● Controller bereit': '● Controller ready',
@@ -185,46 +184,12 @@ EN = {
  'Kein Zugriff auf den ViGEmBus-Treiber': 'No access to the ViGEmBus driver',
  'Bitte die 64-Bit-Version von AutoHotkey verwenden.': 'Please use the 64-bit version of AutoHotkey.',
  'ViGEmClient.dll konnte nicht geladen werden.': 'ViGEmClient.dll could not be loaded.',
- 'Cashflow simuliert einen Xbox-Controller.\nDadurch kann GTA im Hintergrund bleiben.\n\nDafür wird gebraucht:\n  1. ViGEmBus-Treiber\n  2. ViGEmClient.dll (64-Bit) in:\n      {1}\n\nStatus:\n': 'Cashflow '
-                                                                                                                                                                                                   'simulates '
-                                                                                                                                                                                                   'an '
-                                                                                                                                                                                                   'Xbox '
-                                                                                                                                                                                                   'controller.\n'
-                                                                                                                                                                                                   'That '
-                                                                                                                                                                                                   'way '
-                                                                                                                                                                                                   'GTA '
-                                                                                                                                                                                                   'can '
-                                                                                                                                                                                                   'stay '
-                                                                                                                                                                                                   'in '
-                                                                                                                                                                                                   'the '
-                                                                                                                                                                                                   'background.\n'
-                                                                                                                                                                                                   '\n'
-                                                                                                                                                                                                   'This '
-                                                                                                                                                                                                   'needs:\n'
-                                                                                                                                                                                                   '  '
-                                                                                                                                                                                                   '1. '
-                                                                                                                                                                                                   'ViGEmBus '
-                                                                                                                                                                                                   'driver\n'
-                                                                                                                                                                                                   '  '
-                                                                                                                                                                                                   '2. '
-                                                                                                                                                                                                   'ViGEmClient.dll '
-                                                                                                                                                                                                   '(64-bit) '
-                                                                                                                                                                                                   'in:\n'
-                                                                                                                                                                                                   '      '
-                                                                                                                                                                                                   '{1}\n'
-                                                                                                                                                                                                   '\n'
-                                                                                                                                                                                                   'Status:\n',
- '  Treiber: {1}': '  Driver: {1}',
  'installiert': 'installed',
  'FEHLT': 'MISSING',
  'vorhanden': 'present',
  'verbunden': 'connected',
  'nicht verbunden': 'not connected',
  '  Letzter Fehler: {1}': '  Last error: {1}',
- 'ViGEmBus-Treiber jetzt installieren? (Windows fragt danach evtl. nach einem Neustart)': 'Install the ViGEmBus driver '
-                                                                                          'now? (Windows may ask for a '
-                                                                                          'restart afterwards)',
- 'Installer nicht gefunden:\n{1}': 'Installer not found:\n{1}',
  'Neu starten geht erst, wenn Cashflow bzw. GTA-Start gestoppt ist': 'Restart only works once Cashflow / GTA start is '
                                                                      'stopped',
  'Erst deine GTA-Einstellungen speichern oder verwerfen': 'Save or discard your GTA settings first',
@@ -455,7 +420,6 @@ EN.update({
 # Neu: Tastatur wieder Hauptweg, Eingabe-Sperre, Nacht-Extras
 EN.update({
     "Controller: DLL fehlt": "Controller: DLL missing",
-    "Treiber fehlt – klicken": "Driver missing – click",
     "Controller verbunden": "Controller connected",
     "Controller-Fehler": "Controller error",
     "GTA ist zu: „GTA + Cashflow“ startet GTA, geht bis in eine Lobby und legt dann los. "
@@ -2179,12 +2143,8 @@ EN.update({
         'Background mode off – GTA briefly comes to the front for key presses again',
     'Hintergrundmodus an – GTA kommt nie nach vorne, Maus und Tastatur bleiben frei':
         'Background mode on – GTA never comes to the front, mouse and keyboard stay free',
-    'Im Hintergrundmodus steuert der Hub GTA über einen virtuellen Xbox-Controller. GTA kommt dafür nie nach vorne.\n\nDafür braucht es einmalig den kostenlosen Treiber ViGEmBus. Er liegt schon beim Hub.\n\nStatus:\n':
-        'In background mode the hub controls GTA through a virtual Xbox controller. GTA never comes to the front for it.\n\nThis needs the free ViGEmBus driver once. It already comes with the hub.\n\nStatus:\n',
     'Hintergrundmodus':
         'Background mode',
-    'Treiber jetzt installieren? Schalte den Hintergrundmodus danach nochmal ein.':
-        'Install the driver now? Turn background mode on again afterwards.',
     'Anti-AFK (Hintergrund)':
         'Anti-AFK (background)',
     '● AFK  ·  noch {1}':
@@ -2271,7 +2231,7 @@ EN.update({
     "Unsichtbar": "Invisible",
     "Kleines Fenster": "Small window",
     "Im Vordergrund": "In the foreground",
-    "Unsichtbar: GTA ist weg vom Bildschirm und läuft trotzdem weiter.\nKleines Fenster: GTA bleibt sichtbar, klein an deinem Platz.\nIm Vordergrund: GTA ist minimiert und kommt für jede Taste kurz nach vorne. Geht ohne Treiber.": "Invisible: GTA is gone from the screen and keeps running.\nSmall window: GTA stays visible, small, at your place.\nIn the foreground: GTA is minimised and comes to the front for a moment for every key. Works without a driver.",
+    "Unsichtbar: GTA ist weg vom Bildschirm und läuft trotzdem weiter.\nKleines Fenster: GTA bleibt sichtbar, klein an deinem Platz.\nIm Vordergrund: GTA ist minimiert und kommt für jede Taste kurz nach vorne. Braucht keine Zusatzprogramme.": "Invisible: GTA is gone from the screen and keeps running.\nSmall window: GTA stays visible, small, at your place.\nIn the foreground: GTA is minimised and comes to the front for a moment for every key. Needs no extra programs.",
     "Platz ändern": "Change place",
     "Wie lange?": "How long?",
     "Bis ich stoppe": "Until I stop",
@@ -2291,7 +2251,7 @@ EN.update({
     "Zweit-Account spielt mit": "Second account plays along",
     "Für einen zweiten Account an einem anderen PC: Er nimmt deine Einladungen an und bleibt online.": "For a second account on another PC: it accepts your invites and stays online.",
     "Im Hintergrund": "In the background",
-    "Im Hintergrund: GTA kommt nie nach vorne.\nIm Vordergrund: GTA kommt für jede Taste kurz nach vorne. Geht ohne Treiber.": "In the background: GTA never comes to the front.\nIn the foreground: GTA comes to the front for a moment for every key. Works without a driver.",
+    "Im Hintergrund: GTA kommt nie nach vorne.\nIm Vordergrund: GTA kommt für jede Taste kurz nach vorne. Braucht keine Zusatzprogramme.": "In the background: GTA never comes to the front.\nIn the foreground: GTA comes to the front for a moment for every key. Needs no extra programs.",
     "Was macht er?": "It should",
     "Mehr zum Bot": "More on the bot",
     "Kein AFK, du spielst selbst: Solange Anti-Save an ist, kann GTA nicht speichern. So bleibt das Finale nach der Auszahlung offen.": "Not AFK, you play yourself: while Anti-Save is on, GTA can't save. That keeps the finale open after the payout.",
@@ -2362,7 +2322,6 @@ EN.update({
     "Anti-Save einschalten": "Turn on Anti-Save",
     "Geht nur, wenn GTA läuft.": "Only works while GTA is running.",
     "✋  Selbst eingesammelt": "✋  Collected myself",
-    "Treiber jetzt installieren? Wähle danach nochmal aus, wo GTA sein soll.": "Install the driver now? Afterwards pick again where GTA should be.",
     "Platz für GTA": "Place for GTA",
     "Zieh GTA dahin, wo es beim AFK stehen soll": "Drag GTA to where it should sit while AFK",
     "Bewegt dich regelmäßig, damit GTA dich nicht rauswirft. Sammelt nichts ein.": "Moves you regularly so GTA doesn't kick you. Collects nothing.",
@@ -2462,4 +2421,23 @@ EN.update({
         "Controller off – in a few seconds its own button works again",
     "Controller aus – klicken oder neu einstecken schaltet ihn wieder ein": "Controller off – click or plug it in again to turn it back on",
     "Verbunden": "Connected", "Nicht verbunden": "Not connected", "Ausgeschaltet": "Switched off",
+    'Hintergrundsteuerung': 'Background control',
+    'Der virtuelle Controller lässt sich gerade nicht einstecken. Starte den PC einmal neu, dann geht es meistens wieder.': "The virtual controller can't be plugged in right now. Restart the PC once, that usually fixes it.",
+    'Installiere ViGEmBus …': 'Installing ViGEmBus …',
+    'Lade HidHide …': 'Downloading HidHide …',
+    'Installiere HidHide …': 'Installing HidHide …',
+    'Gleich fertig …': 'Almost done …',
+    'AFK im Hintergrund braucht zwei Programme': 'AFK in the background needs two programs',
+    'Der Hub steuert GTA dann über einen eigenen Controller, und du machst nebenbei etwas anderes. Beide sind kostenlos und gehören zusammen.': 'The hub then controls GTA with its own controller while you do something else. Both are free and belong together.',
+    'Der virtuelle Controller, mit dem der Hub GTA steuert': 'The virtual controller the hub uses to control GTA',
+    'Versteckt ihn vor allen anderen Spielen, damit dort nichts mitgesteuert wird': 'Hides it from all other games, so nothing gets controlled there by accident',
+    'Ohne: GTA im Vordergrund': 'Without: GTA in the foreground',
+    'AFK geht auch ohne die beiden Programme, dann kommt GTA für jede Taste kurz nach vorne.': 'AFK also works without the two programs, GTA then comes to the front for a moment for every key.',
+    'Schon da': 'Already there',
+    'Fehlt noch': 'Still missing',
+    'Fertig. Starte den PC einmal neu, erst dann ist der Controller für andere Spiele unsichtbar.': 'Done. Restart the PC once, only then is the controller invisible to other games.',
+    'Alles da.': 'Everything is there.',
+    'Hat nicht geklappt: {1}': "That didn't work: {1}",
+    'ViGEmBus liegt beim Hub, HidHide lädt er von GitHub (8 MB). Danach muss der PC einmal neu starten.': 'ViGEmBus comes with the hub, HidHide is downloaded from GitHub (8 MB). The PC needs one restart afterwards.',
+    'Beide installieren': 'Install both',
 })

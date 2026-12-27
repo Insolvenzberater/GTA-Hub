@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QFrame, QInpu
 
 from Module import (antisave, arenagrind, arenawar, cars, bot, cashflow, crew, extensions, vehicles, gtasettings, gtawindow, gtastart, gtakeys, gtasound, channel, webmap,
                     accounts, macros, nightmode, webchannel)
-from . import changelog, controller, custommacros, gta, ini, sounds, paths, backup, signals, language, steamhold, timings, update, winapi, clock
+from . import background, changelog, controller, custommacros, gta, ini, sounds, paths, backup, signals, language, steamhold, timings, update, winapi, clock
 from .version import VERSION
 from .chatoverlay import CommendMeldung, InfoMeldung, KartenGriff, KartenHalter, ChatEingabe, ChatOverlay, KartenLeiste, Minimap, schluessel as chat_schluessel
 from .gtaoptions import GruppenWahl
@@ -2648,7 +2648,7 @@ class HubFenster(QWidget):
         self.sk_wo.gewaehlt.connect(self.hub.wo_klick)
         self.sk_wo.setToolTip(ue("Unsichtbar: GTA ist weg vom Bildschirm und läuft trotzdem weiter.\n"
                                  "Kleines Fenster: GTA bleibt sichtbar, klein an deinem Platz.\n"
-                                 "Im Vordergrund: GTA ist minimiert und kommt für jede Taste kurz nach vorne. Geht ohne Treiber."))
+                                 "Im Vordergrund: GTA ist minimiert und kommt für jede Taste kurz nach vorne. Braucht keine Zusatzprogramme."))
         x = reihe(x, z[0], ch, "afk", [self.sk_wo], ("ruhe",))
         self.sk_platz = Klein(s, 0, 0, ch, ue("Platz ändern"), "🖥️", gr)
         self.sk_platz.geklickt.connect(self.hub.platz_klick)
@@ -2713,7 +2713,7 @@ class HubFenster(QWidget):
         x = frage_("bot", zy, ue("Wo ist GTA?"))
         self.sk_bot_wo = Wahl(s, 0, 0, ch, [("unsichtbar", ue("Im Hintergrund")), ("vorne", ue("Im Vordergrund"))], gr, je(11, 15))
         self.sk_bot_wo.gewaehlt.connect(lambda w: self.hub.wo_klick("fenster" if w != "vorne" and cashflow.sichtbar else w))
-        self.sk_bot_wo.setToolTip(ue("Im Hintergrund: GTA kommt nie nach vorne.\nIm Vordergrund: GTA kommt für jede Taste kurz nach vorne. Geht ohne Treiber."))
+        self.sk_bot_wo.setToolTip(ue("Im Hintergrund: GTA kommt nie nach vorne.\nIm Vordergrund: GTA kommt für jede Taste kurz nach vorne. Braucht keine Zusatzprogramme."))
         reihe(x, zy, ch, "bot", [self.sk_bot_wo])
         x0 = x = frage_("bot", zy + zh, ue("Was macht er?"))
         my = zy + zh + (zh - ch) // 2
@@ -4939,7 +4939,7 @@ class Hub(QObject):
         self.db_test_start, self.db_test_gesamt = 0.0, 1.0    # für den Ladebalken (ms)
         self.db_test_marken = []          # Anteile, an denen ein neuer Schritt beginnen sollte
         self.db_test_system = []          # (von, bis) Anteile mit fester Systemzeit (GTA nach vorne holen)
-        self._treiber = (0.0, False)
+        self._paket = (0.0, False)
         self.neustart_versuche, self._neustart_naechste = 0, float("inf")
         # „Aktualisiert · Was ist neu?“: neuer als die Version, bei der der Changelog zuletzt offen war (neu_von)
         self.neu_von = changelog.gesehen_bis() or update.gerade_aktualisiert().get("von", "")
@@ -5504,12 +5504,12 @@ class Hub(QObject):
             return
         self.fenster.hinweis(text, ms)
 
-    def treiber_da(self) -> bool:
-        """ViGEmBus installiert? (Registry, alle 5 s neu gelesen)"""
-        t, wert = self._treiber
-        if time.monotonic() - t > 5:
-            wert = winapi.treiber_da()
-            self._treiber = (time.monotonic(), wert)
+    def paket_da(self) -> bool:
+        """ViGEmBus und HidHide installiert? (Registry, alle 5 s neu gelesen)"""
+        t, wert = self._paket
+        if not t or time.monotonic() - t > 5:
+            wert = background.da()
+            self._paket = (time.monotonic(), wert)
         return wert
 
     def modul_status(self, key: str) -> tuple:
@@ -5987,14 +5987,14 @@ class Hub(QObject):
             gtawindow.speichern((hm[0], hm[1]))
 
     def wo_klick(self, wo: str) -> None:
-        """Wo ist GTA beim AFK: "unsichtbar" | "fenster" | "vorne" (Tastatur, ohne Treiber)."""
+        """Wo ist GTA beim AFK: "unsichtbar" | "fenster" | "vorne" (Tastatur, braucht keine Programme)."""
         if cashflow.aktiv() or cars.laeuft:
             self.info(ue("Geht nicht, solange ein Skript Tasten schickt"), 3000)
             return
         if wo == "vorne":
             cashflow.set_modus("tastatur")
-        elif not os.path.exists(paths.DLL) or not self.treiber_da():
-            self.controller_hilfe()
+        elif not self.hintergrund_da():
+            self.fenster.aktualisieren()
             return
         elif cashflow.modus == "controller" or cashflow.set_modus("controller"):
             cashflow.sichtbar_setzen(wo == "fenster")
@@ -6066,6 +6066,9 @@ class Hub(QObject):
             return
         if cashflow.stoppt() and cashflow.stopp_phase != "monitor":
             self.info(ue("GTA wird gerade noch zurückgestellt – gleich nochmal"))
+            return
+        if cashflow.modus == "controller" and not self.hintergrund_da():
+            self.fenster.aktualisieren()
             return
         if cashflow.modus == "tastatur":                 # GTA bleibt vorne – nichts vom Hub darüber
             self.platz_machen()
@@ -6785,24 +6788,20 @@ class Hub(QObject):
         self.fenster.aktualisieren()
 
     # --- Controller ------------------------------------------------------------
+    def hintergrund_da(self) -> bool:
+        """Beide Programme installiert? Sonst geht das Fenster auf, das sie erklärt und installiert."""
+        if self.paket_da() and os.path.exists(paths.DLL):
+            return True
+        HintergrundDialog(self).exec()
+        self._paket = (0.0, False)
+        return self.paket_da() and os.path.exists(paths.DLL)
+
     def controller_hilfe(self) -> None:
-        treiber = winapi.treiber_da()
-        text = (ue("Im Hintergrundmodus steuert der Hub GTA über einen virtuellen Xbox-Controller. GTA kommt dafür nie nach "
-                   "vorne.\n\nDafür braucht es einmalig den kostenlosen Treiber ViGEmBus. Er liegt schon beim Hub.\n\nStatus:\n")
-                + ue("  Treiber: {1}", ue("installiert") if treiber else ue("FEHLT")) + "\n"
-                + "  DLL: " + (ue("vorhanden") if os.path.exists(paths.DLL) else ue("FEHLT")) + "\n"
-                + "  Controller: " + (ue("verbunden") if cashflow.pad else ue("nicht verbunden")))
-        if cashflow.pad_fehler:
-            text += "\n" + ue("  Letzter Fehler: {1}", ue(cashflow.pad_fehler))
-        if treiber:
-            hinweis(self.fenster, ue("Hintergrundmodus"), text)
-            return
-        if frage(self.fenster, ue("Hintergrundmodus"), text + "\n\n" + ue("Treiber jetzt installieren? Wähle danach nochmal aus, wo GTA sein soll.")):
-            if not os.path.exists(paths.TREIBER_MSI):
-                hinweis(self.fenster, "GTA Hub", ue("Installer nicht gefunden:\n{1}", paths.TREIBER_MSI), True)
-                return
-            protokoll("ViGEmBus-Treiber: Installation gestartet")
-            subprocess.Popen(["msiexec.exe", "/i", paths.TREIBER_MSI])
+        """Der virtuelle Controller ließ sich nicht einstecken."""
+        if self.hintergrund_da():
+            hinweis(self.fenster, ue("Hintergrundsteuerung"),
+                    ue("Der virtuelle Controller lässt sich gerade nicht einstecken. Starte den PC einmal neu, dann geht es meistens wieder.")
+                    + ("\n\n" + ue(cashflow.pad_fehler) if cashflow.pad_fehler else ""))
 
     # --- Neu laden / Beenden ---------------------------------------------------
     def neu_laden(self, nachgesehen: bool = False) -> None:
@@ -7206,6 +7205,93 @@ class PlatzDialog(QDialog):
         self.hub.gta_platz_zuruecksetzen()
         self.hub._platz_da()
         self._zeigen()
+
+    def showEvent(self, e) -> None:
+        super().showEvent(e)
+        dunkel(self)
+
+
+class HintergrundDialog(QDialog):
+    """Die zwei Programme für die Hintergrundsteuerung: wofür sie sind, was schon da ist, zusammen installieren (1.5.14)."""
+    STAND = {"vigem": "Installiere ViGEmBus …", "laden": "Lade HidHide …", "hidhide": "Installiere HidHide …"}
+    PROZENT = {"vigem": 20, "laden": 45, "hidhide": 75}
+
+    def __init__(self, hub: Hub):
+        super().__init__(hub.fenster)
+        self.hub = hub
+        self.setWindowTitle(ue("Hintergrundsteuerung"))
+        self.setStyleSheet(f"QDialog {{ background: #{F.BG}; }}")
+        x, y, w = 24, 20, 520
+
+        def text(yy, breite, inhalt, **stil) -> int:
+            t = Text(self, stil.pop("x", x), yy, breite, None, inhalt, umbruch=True, **stil)
+            t.resize(t.width(), max(t.height(), t.heightForWidth(t.width())))
+            return yy + t.height()
+        y = text(y, w, ue("AFK im Hintergrund braucht zwei Programme"), groesse=13, gewicht=700, fg=F.WEISS) + 6
+        y = text(y, w, ue("Der Hub steuert GTA dann über einen eigenen Controller, und du machst nebenbei etwas anderes. "
+                          "Beide sind kostenlos und gehören zusammen."), groesse=10, fg=F.LEISE) + 18
+        self.zeilen = {}
+        zweck = {"ViGEmBus": ue("Der virtuelle Controller, mit dem der Hub GTA steuert"),
+                 "HidHide": ue("Versteckt ihn vor allen anderen Spielen, damit dort nichts mitgesteuert wird")}
+        for name in background.programme():
+            Text(self, x, y, 200, None, name, groesse=11, gewicht=700, fg=F.WEISS)
+            self.zeilen[name] = Text(self, x + 200, y + 1, w - 200, None, "", groesse=9, gewicht=600, ausrichtung="rechts")
+            y = text(y + 24, w, zweck[name], groesse=9, fg=F.TEXT) + 14
+        self.balken = Fortschritt(self, x, y + 2, w, 7)
+        self.balken.hide()
+        self.stand = Text(self, x, y + 16, w, 40, "", groesse=9, fg=F.LEISE, umbruch=True)
+        y += 16 + 40 + 12
+        self.spaeter = Klein(self, x, y + 2, 34, ue("Ohne: GTA im Vordergrund"))
+        self.spaeter.setToolTip(ue("AFK geht auch ohne die beiden Programme, dann kommt GTA für jede Taste kurz nach vorne."))
+        self.spaeter.geklickt.connect(self._ohne)
+        self.los = StartKnopf(self, 0, y, 38, 10)
+        self.los.geklickt.connect(self._klick)
+        self.rechts = x + w
+        self.setFixedSize(w + 2 * x, y + 38 + 20)
+        self.fertig = False
+        self.uhr = QTimer(self)
+        self.uhr.timeout.connect(self._zeigen)
+        self.uhr.start(250)
+        self._zeigen()
+
+    def _zeigen(self) -> None:
+        for name, da in background.programme().items():
+            if name in self.zeilen:
+                self.zeilen[name].setzen(ue("Schon da") if da else ue("Fehlt noch"))
+                self.zeilen[name].farbe(F.GRUEN if da else F.LEISE)
+        s, laeuft = background.stand, background.laeuft
+        self.balken.setVisible(laeuft)
+        self.balken.setzen((lambda: self.PROZENT.get(background.stand, 95)) if laeuft else None)
+        self.fertig = background.da() and not laeuft
+        if laeuft:
+            text, knopf, art = ue(self.STAND.get(s, "Gleich fertig …")), ue("Installiert …"), "warten"
+        elif self.fertig:
+            text = (ue("Fertig. Starte den PC einmal neu, erst dann ist der Controller für andere Spiele unsichtbar.")
+                    if background.neustart_noetig() or s == "neustart" else ue("Alles da."))
+            knopf, art = ue("Fertig"), "ok"
+        elif s.startswith("fehler:"):
+            text, knopf, art = ue("Hat nicht geklappt: {1}", s[7:]), ue("Nochmal versuchen"), "ok"
+        else:
+            text = ue("ViGEmBus liegt beim Hub, HidHide lädt er von GitHub (8 MB). Danach muss der PC einmal neu starten.")
+            knopf, art = ue("Beide installieren"), "ok"
+        self.stand.setzen(text)
+        self.los.setzen(knopf, art)
+        self.los.move(self.rechts - self.los.width(), self.los.y())
+        self.spaeter.setVisible(not laeuft and not self.fertig)
+
+    def _klick(self) -> None:
+        if background.laeuft:
+            return
+        if self.fertig:
+            self.accept()
+            return
+        background.installieren()
+        self._zeigen()
+
+    def _ohne(self) -> None:
+        if not cashflow.aktiv() and not cars.laeuft:
+            cashflow.set_modus("tastatur")
+        self.reject()
 
     def showEvent(self, e) -> None:
         super().showEvent(e)

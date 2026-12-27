@@ -1018,11 +1018,6 @@ def reg_lesen(wurzel, pfad: str, name: str, standard=None):
         return standard
 
 
-def treiber_da() -> bool:
-    """ViGEmBus ist installiert, wenn Windows den Treiber-Dienst kennt."""
-    return bool(reg_lesen(winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Services\ViGEmBus", "ImagePath", ""))
-
-
 # --- Logo in der Taskleiste (Wunsch 14.12.) ------------------------------------------------------------------------
 _ICONS = {}
 

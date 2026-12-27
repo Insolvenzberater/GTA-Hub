@@ -6,7 +6,10 @@
 # 4. optional Autostart: Aufgabe „GTA Hub“ bei der Anmeldung (fragt einmal nach Adminrechten,
 #    danach startet der Hub ohne Rückfrage unsichtbar im Tray)
 #
-# Nichts außerhalb des Hub-Ordners wird angefasst – außer Python (winget), den Verknüpfungen und der Aufgabe.
+# 5. optional Hintergrundsteuerung fürs AFK: ViGEmBus und HidHide, immer beide (Lib\background_setup.ps1)
+#
+# Das Fenster zeigt vorher jedes Programm, das dazukommt. Nichts außerhalb des Hub-Ordners wird angefasst – außer Python
+# (winget), den Verknüpfungen, der Aufgabe und, wenn gewählt, den beiden Programmen aus 5.
 
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Windows.Forms
@@ -38,7 +41,23 @@ $T = @{
     Los        = 'Installieren'
     Starten    = 'GTA Hub starten'
     Schliessen = 'Schließen'
-    Bereit     = 'Klick auf „Installieren“. Die Pakete landen nur im Hub-Ordner (.venv). Fehlt Python 3.12, wird es für deinen Benutzer installiert.'
+    Bereit     = 'Klick auf „Installieren“. Oben siehst du alles, was dazukommt.'
+    Liste      = 'Das wird installiert'
+    Hinten     = 'Hintergrundsteuerung für AFK (optional)'
+    HintenInfo = 'GTA läuft beim AFK unsichtbar weiter, du machst nebenbei etwas anderes. Dafür braucht es beide Programme.'
+    ZPython    = 'Damit läuft der Hub'
+    Pakete2    = 'Pakete für Python'
+    ZPakete    = 'Oberfläche und Bilderkennung, nur im Hub-Ordner'
+    ZVigem     = 'Virtueller Controller, mit dem der Hub GTA steuert'
+    ZHid       = 'Versteckt ihn vor allen anderen Spielen'
+    Da         = 'schon da'
+    Neu        = 'kommt dazu'
+    Nicht      = 'nicht dabei'
+    HVigem     = 'Installiere ViGEmBus … (Windows fragt einmal nach)'
+    HLaden     = 'Lade HidHide von GitHub …'
+    HHid       = 'Installiere HidHide …'
+    HNeustart  = 'Starte den PC vor dem ersten AFK im Hintergrund einmal neu.'
+    HFehler    = 'Die Hintergrundsteuerung ließ sich nicht installieren. Der Hub bietet sie beim ersten AFK nochmal an.'
     SuchePy    = 'Suche Python 3.12 …'
     LadePy     = 'Installiere Python 3.12 (winget) – kann 1–2 Minuten dauern …'
     KeinWinget = 'Python 3.12 fehlt und winget ist nicht da. Installiere Python 3.12 von python.org (Haken bei „Add to PATH“) und starte Setup.cmd erneut.'
@@ -60,7 +79,23 @@ $T = @{
     Los        = 'Install'
     Starten    = 'Start GTA Hub'
     Schliessen = 'Close'
-    Bereit     = 'Click “Install”. Packages only go into the hub folder (.venv). If Python 3.12 is missing, it gets installed for your user.'
+    Bereit     = 'Click “Install”. Everything that gets added is listed above.'
+    Liste      = 'This gets installed'
+    Hinten     = 'Background control for AFK (optional)'
+    HintenInfo = 'GTA keeps running invisibly during AFK while you do something else. This needs both programs.'
+    ZPython    = 'Runs the hub'
+    Pakete2    = 'Python packages'
+    ZPakete    = 'Interface and image recognition, hub folder only'
+    ZVigem     = 'Virtual controller the hub uses to control GTA'
+    ZHid       = 'Hides it from all other games'
+    Da         = 'already there'
+    Neu        = 'gets added'
+    Nicht      = 'not included'
+    HVigem     = 'Installing ViGEmBus … (Windows asks once)'
+    HLaden     = 'Downloading HidHide from GitHub …'
+    HHid       = 'Installing HidHide …'
+    HNeustart  = 'Restart the PC once before your first AFK in the background.'
+    HFehler    = 'Background control could not be installed. The hub offers it again on your first AFK.'
     SuchePy    = 'Looking for Python 3.12 …'
     LadePy     = 'Installing Python 3.12 (winget) – may take 1–2 minutes …'
     KeinWinget = 'Python 3.12 is missing and winget isn''t available. Install Python 3.12 from python.org (tick “Add to PATH”) and run Setup.cmd again.'
@@ -104,7 +139,7 @@ $BG = Farbe 0 0 0; $BG2 = Farbe 7 11 10; $TXT = Farbe 230 236 233; $DIM = Farbe 
 $CYAN = Farbe 110 231 160; $GRUEN = Farbe 110 231 160; $TUERKIS = Farbe 34 211 238
 $KARTE1 = Farbe 26 38 35; $KARTE2 = Farbe 14 18 23; $GEW = Farbe 10 40 29; $GEWH = Farbe 14 52 38
 $f = New-Object System.Windows.Forms.Form
-$f.Text = "GTA Hub Setup"; $f.ClientSize = New-Object System.Drawing.Size(560, 470)
+$f.Text = "GTA Hub Setup"; $f.ClientSize = New-Object System.Drawing.Size(560, 716)
 $f.FormBorderStyle = "None"; $f.StartPosition = "CenterScreen"; $f.ShowInTaskbar = $true
 $f.BackColor = $BG; $f.ForeColor = $TXT; $f.Font = New-Object System.Drawing.Font("Segoe UI", 10)
 if (Test-Path $Ico) { $f.Icon = New-Object System.Drawing.Icon($Ico) }
@@ -121,11 +156,14 @@ function Gerundet([System.Drawing.RectangleF]$r, [single]$rad) {
 $f.Add_Paint({ param($s, $e)
     $g = $e.Graphics; $g.SmoothingMode = "AntiAlias"
     $r = New-Object System.Drawing.RectangleF(0.5, 0.5, ($f.ClientSize.Width - 1.5), ($f.ClientSize.Height - 1.5))
-    $karte = New-Object System.Drawing.RectangleF(16, 100, ($f.ClientSize.Width - 32), 176)
-    $kp = Gerundet $karte 14
-    $kb = New-Object System.Drawing.Drawing2D.LinearGradientBrush($karte, $KARTE1, $KARTE2, 45)
-    $g.FillPath($kb, $kp)
-    $g.DrawPath((New-Object System.Drawing.Pen((Farbe 110 231 160 120), 1.3)), $kp)
+    foreach ($o in @(@(100, 176), @(288, 270))) {
+        $karte = New-Object System.Drawing.RectangleF(16, $o[0], ($f.ClientSize.Width - 32), $o[1])
+        $kp = Gerundet $karte 14
+        $kb = New-Object System.Drawing.Drawing2D.LinearGradientBrush($karte, $KARTE1, $KARTE2, 45)
+        $g.FillPath($kb, $kp)
+        $g.DrawPath((New-Object System.Drawing.Pen((Farbe 110 231 160 120), 1.3)), $kp)
+    }
+    Liste-Malen $g
     $rb = New-Object System.Drawing.Drawing2D.LinearGradientBrush($r, (Farbe 110 231 160 235), (Farbe 34 211 238 190), 90)
     $g.DrawPath((New-Object System.Drawing.Pen($rb, 1.6)), (Gerundet $r 8))
 })
@@ -187,8 +225,41 @@ foreach ($c in @($cDesk, $cAuto)) { Stil $c; $c.TextAlign = "MiddleLeft"; $c.Pad
 $cDesk.Checked = $true
 $f.Controls.AddRange(@($cDesk, $cAuto))
 
+# Zweite Karte: jedes Programm mit Zweck und Stand. Die beiden unteren gibt es nur zusammen, darum ein Schalter für beide.
+function Dienst-Da($n) { Test-Path "HKLM:\SYSTEM\CurrentControlSet\Services\$n" }
+$script:HatVigem = Dienst-Da "ViGEmBus"; $script:HatHid = Dienst-Da "HidHide"
+$script:HidGeht = $script:HatHid -or -not (Test-Path "HKLM:\SYSTEM\CurrentControlSet\Enum\SWD\SYNTHETICGAMEPADENUM")
+$script:HatHinten = $script:HatVigem -and ($script:HatHid -or -not $script:HidGeht)
+$cHinten = New-Object System.Windows.Forms.CheckBox; $cHinten.SetBounds(32, 400, 496, 34)
+Stil $cHinten; $cHinten.TextAlign = "MiddleLeft"; $cHinten.Padding = New-Object System.Windows.Forms.Padding(10, 0, 0, 0)
+$cHinten.Checked = $script:HatHinten; $cHinten.AutoCheck = -not $script:HatHinten      # schon eingerichtet: nichts zu wählen
+$cHinten.Add_CheckedChanged({ if ($script:Phase) { Texte }; $f.Invalidate() })
+$f.Controls.Add($cHinten)
+
+$FName = New-Object System.Drawing.Font("Segoe UI Semibold", 9.5); $FKlein = New-Object System.Drawing.Font("Segoe UI", 8.5)
+$FTitel = New-Object System.Drawing.Font("Segoe UI Semibold", 8.5)
+function Schreiben($g, $text, $schrift, $farbe, $x, $y, $w, $h, $rechts = $false) {
+    $fl = [System.Windows.Forms.TextFormatFlags]"NoPadding, WordBreak, NoPrefix"
+    if ($rechts) { $fl = $fl -bor [System.Windows.Forms.TextFormatFlags]::Right }
+    [System.Windows.Forms.TextRenderer]::DrawText($g, $text, $schrift, (New-Object System.Drawing.Rectangle($x, $y, $w, $h)), $farbe, $fl)
+}
+function Zeile($g, $y, $name, $zweck, $da, $dabei) {
+    Schreiben $g $name $FName $(if ($da -or $dabei) { $TXT } else { $DIM }) 32 $y 300 18
+    Schreiben $g $zweck $FKlein $DIM 32 ($y + 18) 400 16
+    $stand = if ($da) { tx "Da" } elseif ($dabei) { tx "Neu" } else { tx "Nicht" }
+    Schreiben $g $stand $FTitel $(if ($dabei -and -not $da) { $TUERKIS } elseif ($da) { $GRUEN } else { $DIM }) 408 ($y + 8) 120 18 $true
+}
+function Liste-Malen($g) {
+    Schreiben $g (tx "Liste") $FTitel $DIM 32 298 300 18
+    Zeile $g 318 "Python 3.12" (tx "ZPython") $script:HatPython $true
+    Zeile $g 357 (tx "Pakete2") (tx "ZPakete") $false $true
+    Schreiben $g (tx "HintenInfo") $FKlein $DIM 32 440 496 34
+    Zeile $g 475 "ViGEmBus" (tx "ZVigem") $script:HatVigem $cHinten.Checked
+    if ($script:HidGeht) { Zeile $g 514 "HidHide" (tx "ZHid") $script:HatHid $cHinten.Checked }
+}
+
 # Fortschritt: schmaler Balken mit Verlauf statt Windows-Balken
-$bar = New-Object GlattesPanel; $bar.SetBounds(24, 296, 512, 8); $bar.BackColor = $BG
+$bar = New-Object GlattesPanel; $bar.SetBounds(24, 576, 512, 8); $bar.BackColor = $BG
 $bar | Add-Member -NotePropertyName Value -NotePropertyValue 0
 $bar.Add_Paint({ param($s, $e)
     $g = $e.Graphics; $g.SmoothingMode = "AntiAlias"
@@ -201,10 +272,10 @@ $bar.Add_Paint({ param($s, $e)
 })
 $f.Controls.Add($bar)
 $status = New-Object System.Windows.Forms.Label
-$status.SetBounds(24, 316, 512, 86); $status.ForeColor = $TXT; $status.BackColor = $BG; $f.Controls.Add($status)
+$status.SetBounds(24, 594, 512, 64); $status.ForeColor = $TXT; $status.BackColor = $BG; $f.Controls.Add($status)
 
 $knopf = New-Object System.Windows.Forms.Button
-$knopf.SetBounds(336, 410, 200, 40); $knopf.FlatStyle = "Flat"; $knopf.BackColor = $GEW; $knopf.ForeColor = $GRUEN
+$knopf.SetBounds(336, 660, 200, 40); $knopf.FlatStyle = "Flat"; $knopf.BackColor = $GEW; $knopf.ForeColor = $GRUEN
 $knopf.FlatAppearance.BorderSize = 1; $knopf.FlatAppearance.BorderColor = $GRUEN
 $knopf.FlatAppearance.MouseOverBackColor = $GEWH; $knopf.FlatAppearance.MouseDownBackColor = (Farbe 18 66 48)
 $knopf.Font = New-Object System.Drawing.Font("Segoe UI", 10, [System.Drawing.FontStyle]::Bold); $knopf.Cursor = "Hand"
@@ -214,8 +285,11 @@ function Haken($c) { if ($c.Checked) { [char]0x2713 + "   " } else { [char]0x25C
 function Texte {
     $unter.Text = tx "Untertitel"; $lSprache.Text = tx "Sprache"
     $cDesk.Text = (Haken $cDesk) + (tx "Desktop"); $cAuto.Text = (Haken $cAuto) + (tx "Autostart")
+    $cHinten.Text = (Haken $cHinten) + (tx "Hinten"); $f.Invalidate()
     if ($script:Phase -eq "bereit") { $knopf.Text = tx "Los"; $status.Text = tx "Bereit" }
-    elseif ($script:Phase -eq "fertig") { $knopf.Text = tx "Starten"; $status.Text = tx "Fertig" }
+    elseif ($script:Phase -eq "fertig") {
+        $knopf.Text = tx "Starten"; $status.Text = (tx "Fertig") + $(if ($script:Nachsatz) { "`n" + (tx $script:Nachsatz) } else { "" })
+    }
 }
 $rDe.Add_CheckedChanged({ if ($rDe.Checked) { $script:L = "de"; Texte } })
 $rEn.Add_CheckedChanged({ if ($rEn.Checked) { $script:L = "en"; Texte } })
@@ -268,9 +342,31 @@ function Verknuepfung($datei, $argumente) {
     $l.IconLocation = "$Ico,0"; $l.Description = "GTA Hub"; $l.Save()
 }
 
+function Hintergrund-Einrichten {
+    Schritt (tx "HVigem") 97
+    $datei = Join-Path $env:TEMP ("gta-hub-" + [guid]::NewGuid().ToString("N") + ".txt")
+    $stand = ""
+    try {
+        $p = Start-Process -FilePath "powershell.exe" -Verb RunAs -WindowStyle Hidden -PassThru -ArgumentList (
+            "-NoProfile -ExecutionPolicy Bypass -File `"$PSScriptRoot\background_setup.ps1`" -Stand `"$datei`" -Protokoll `"$Log`"")
+        do {
+            $aus = $p.HasExited
+            $neu = try { [IO.File]::ReadAllText($datei) } catch { "" }
+            if ($neu -and $neu -ne $stand) {
+                $stand = $neu
+                if ($stand -eq "laden") { Schritt (tx "HLaden") 98 } elseif ($stand -eq "hidhide") { Schritt (tx "HHid") 99 }
+            }
+            [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 50
+        } while (-not $aus)
+    } catch { Protokoll ("Hintergrundsteuerung: " + $_) }          # Rückfrage von Windows abgelehnt
+    finally { Remove-Item $datei -Force -ErrorAction SilentlyContinue }
+    $script:HatVigem = Dienst-Da "ViGEmBus"; $script:HatHid = Dienst-Da "HidHide"
+    $script:Nachsatz = if ($stand -in "neustart", "fertig") { "HNeustart" } else { "HFehler" }
+}
+
 function Installieren {
     $script:Phase = "laeuft"; $knopf.Enabled = $false; $rDe.Enabled = $false; $rEn.Enabled = $false
-    $cDesk.Enabled = $false; $cAuto.Enabled = $false
+    foreach ($c in @($cDesk, $cAuto, $cHinten)) { $c.AutoCheck = $false }
     Protokoll "=== Setup $(Get-Date -Format 'yyyy-MM-dd HH:mm') ($script:L) ==="
 
     # 1. Python
@@ -302,7 +398,7 @@ function Installieren {
 
     # 3. Sprache + Verknüpfungen
     Schritt (tx "Spracheint") 88
-    $code = "import sys; sys.path.insert(0, r'$Root'); from Lib import sprache; sprache.setzen('$script:L')"
+    $code = "import sys; sys.path.insert(0, r'$Root'); from Lib import language; language.setzen('$script:L')"
     if ((Ausfuehren $VPy @("-c", $code)) -ne 0) { throw "hub.ini" }
     Schritt (tx "Links") 92
     $start = Join-Path ([Environment]::GetFolderPath("Programs")) "GTA Hub.lnk"
@@ -329,6 +425,9 @@ function Installieren {
         }
     }
 
+    # 5. Hintergrundsteuerung: klappt sie nicht, ist der Hub trotzdem fertig eingerichtet
+    if ($cHinten.Checked -and -not $script:HatHinten -and -not $script:Test) { Hintergrund-Einrichten }
+
     $bar.Value = 100; $bar.Invalidate()
     $script:Phase = "fertig"; Texte
     $status.ForeColor = $CYAN
@@ -337,11 +436,16 @@ function Installieren {
 }
 
 $script:Phase = "bereit"
+$script:Nachsatz = ""
+$script:HatPython = [bool]((Python-Pruefen $VPy) -or (Python-Finden))
 Texte
 # Nur für Tests: ohne Verknüpfungen/Autostart sofort installieren und schließen
 if ($env:GTAHUB_SETUP_BILD) {        # README-Bild: Fenster zeichnen und gleich wieder zu
     if ($env:GTAHUB_SETUP_SPRACHE -eq "en") { $rEn.Checked = $true } else { $rDe.Checked = $true }
     $cAuto.Checked = $true
+    # Immer dasselbe Bild, egal was an diesem PC schon da ist
+    $script:HatPython = $script:HatVigem = $script:HatHid = $script:HatHinten = $false; $script:HidGeht = $true
+    $cHinten.AutoCheck = $true; $cHinten.Checked = ($env:GTAHUB_SETUP_HINTEN -ne "0"); Texte
     $f.Add_Shown({ $b = New-Object System.Drawing.Bitmap($f.Width, $f.Height); $f.DrawToBitmap($b, (New-Object System.Drawing.Rectangle(0, 0, $f.Width, $f.Height)))
                    $b.Save($env:GTAHUB_SETUP_BILD, [System.Drawing.Imaging.ImageFormat]::Png); $f.Close() })
 }

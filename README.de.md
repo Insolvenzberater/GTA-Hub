@@ -242,13 +242,18 @@ benutzen den Befehl auch. Ändert Valve etwas daran, geht der Hintergrundmodus n
   deine Bildschirme, solange ein Skript läuft. Klickst du es an, rückt es sofort an seinen Platz zurück, danach ist es wieder
   minimiert.
 
-**Was du brauchst:** Steam Input für GTA an, GTA über Steam gestartet und einmalig den Treiber ViGEmBus. Fehlt er, bietet der
-Hub ihn beim Einschalten an. Der Befehl gilt für alle Controller an deinem PC: Solange er aktiv ist, steuert keiner davon den
+**Was du brauchst:** Steam Input für GTA an, GTA über Steam gestartet und einmalig zwei kostenlose Programme:
+**ViGEmBus** ist der virtuelle Controller, **HidHide** versteckt ihn vor allen anderen Spielen. Sie gehören zusammen, der Hub
+installiert immer beide. Fehlt eins, bietet er sie beim Einschalten an, danach muss der PC einmal neu starten. Der Befehl gilt für alle Controller an deinem PC: Solange er aktiv ist, steuert keiner davon den
 Desktop oder ein anderes Spiel. Kommt danach etwas durcheinander, hilft `steam://forceinputappid/0`.
 
 Windows 11 lässt sich selbst mit dem Controller bedienen, sobald Taskleiste, Tray, Startmenü oder eine Windows-App vorne ist. Der
 virtuelle Controller würde dort mitklicken. Darum nimmt der Hub so einem Fenster vor jedem Druck sofort den Fokus weg, Apps bekommen
 ihn kurz danach zurück. Das steht in [`Lib/padguard.py`](Lib/padguard.py).
+
+HidHide lässt nur Steam und GTA an den virtuellen Controller. Der Hub trägt das erst ein, wenn ein Skript ihn braucht, und nimmt es
+danach wieder heraus, auch nach einem Absturz. Deine echten Controller und eigene Einträge in HidHide fasst er nicht an
+([`Lib/hidhide.py`](Lib/hidhide.py)).
 
 Im Code steht alles in [`Lib/steamhold.py`](Lib/steamhold.py).
 
@@ -260,7 +265,8 @@ Im Code steht alles in [`Lib/steamhold.py`](Lib/steamhold.py).
 - Python 3.12 – installiert das Setup selbst, wenn es fehlt
 - **Steam Input muss für GTA an bleiben** (Steam → GTA V Enhanced → Eigenschaften → Controller), sonst kommt der
   virtuelle Controller nicht im Spiel an
-- Für den Hintergrundmodus: der Treiber **ViGEmBus** – der Installer liegt in `Lib/`, der Hub bietet ihn an
+- Nur für AFK im Hintergrund: **ViGEmBus** und **HidHide**, immer beide zusammen. Das Setup und der Hub bieten sie an; ohne sie
+  geht AFK „Im Vordergrund“
 - Texterkennung (Safes, Personal, Crew, Autos): die in Windows eingebaute OCR. Der Hub versteht GTA auf
   **Deutsch und Englisch**; für deutsches GTA braucht Windows die Sprache Deutsch (bei deutschem Windows schon da). Die
   englischen Texte von Safes, Personal und Garagen stammen aus den Spieltexten und liefen noch nicht in einem echten
@@ -277,7 +283,8 @@ Im Code steht alles in [`Lib/steamhold.py`](Lib/steamhold.py).
 3. Sprache wählen, Haken setzen, **Installieren**. Das Setup holt Python 3.12 (falls es fehlt), legt die Umgebung
    `.venv` an, installiert alle Pakete und legt die Verknüpfung **GTA Hub** mit Logo ins Startmenü (und auf Wunsch
    auf den Desktop). Mit „Mit Windows starten“ startet der Hub bei jeder Anmeldung unsichtbar im Tray – ohne
-   Admin-Rückfrage.
+   Admin-Rückfrage. Das Fenster zeigt vorher jedes Programm, das dazukommt. Willst du AFK im Hintergrund laufen lassen, setz
+   den Haken bei „Hintergrundsteuerung“, dann kommen ViGEmBus und HidHide dazu.
 4. Ab jetzt startest du den Hub über die Verknüpfung **GTA Hub** – nicht über `GTA-Hub.pyw`.
 
 <img src="docs/de-setup.png" width="460" alt="Setup">
@@ -418,7 +425,7 @@ das Skript schon, wirkt der Haken sofort.
 | Eingaben | Win32 `SendInput` per ctypes, markiert, damit der eigene Tastatur-Hook sie ignoriert |
 | Tastenkürzel | eigener Low-Level-Hook (`WH_KEYBOARD_LL`), hängt sich neu ein, sobald GTA vorne ist |
 | Eingabe-Sperre | Low-Level-Hooks für Tastatur und Maus schlucken alles Unmarkierte, dazu `BlockInput` während des Sendens |
-| Controller | ViGEmBus + `ViGEmClient.dll` |
+| Controller | ViGEmBus + `ViGEmClient.dll`, HidHide versteckt ihn vor anderen Spielen |
 | GTA stumm | pycaw (Windows-Audio-Sitzungen, nur GTA) |
 | Wartezeiten | echte Millisekunden (Halten = Taste runter bis hoch, Pause = hoch bis zur nächsten); Standardwerte in `Lib/timings.py`, deine Änderungen in `data\timings.json` |
 
@@ -448,6 +455,7 @@ Dieses Projekt hat nichts mit Rockstar Games oder Take-Two Interactive zu tun.
 
 - [ViGEmBus](https://github.com/nefarius/ViGEmBus) (BSD-3-Clause) und
   [ViGEmClient](https://github.com/nefarius/ViGEmClient) (MIT) von Nefarius Software Solutions e.U. – virtueller Controller
+- [HidHide](https://github.com/nefarius/HidHide) (MIT), auch von Nefarius – versteckt ihn vor anderen Spielen
 - Fahrzeugwerte: [Broughy1322](https://docs.google.com/spreadsheets/d/1nQND3ikiLzS3Ij9kuV-rVkRtoYetb79c52JWyafb4m4) (Höchstgeschwindigkeit, Rundenzeiten, Preise) und
   [metoxys](https://docs.google.com/spreadsheets/d/1Mz0V4opO54dNoOO3aCPI5kI_PqfOfSyauNhtH-aNIeA) (Beschleunigung, Bremsweg, Kurvengrip);
   deutsche Namen und Fahrwerte aus [gta-v-data-dumps](https://github.com/DurtyFree/gta-v-data-dumps). Was niemand gemessen hat, ist

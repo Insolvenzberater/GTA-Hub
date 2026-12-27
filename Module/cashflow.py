@@ -26,7 +26,7 @@ import threading
 import time
 from datetime import datetime, timezone
 
-from Lib import language, vision, sendkeys, gta, gtascreen, ini, ocr, paths, steamhold, hotkeys, timer, timings, vigem, winapi, clock
+from Lib import language, vision, sendkeys, gta, gtascreen, ini, ocr, paths, steamhold, hidhide, hotkeys, timer, timings, vigem, winapi, clock
 from Lib.log import protokoll
 from Lib.language import ue
 
@@ -1770,15 +1770,19 @@ def _pad_rein() -> bool:
     if pad:
         return True
     try:
+        hidhide.vor_einstecken()         # kein anderes Spiel sieht ihn, auch nicht für einen Moment
         pad = vigem.Pad(paths.DLL)
+        hidhide.nach_einstecken()
         pad_fehler = ""
         if pad.wartezeit >= 1000:
             protokoll(f"Controller eingesteckt – Windows brauchte {pad.wartezeit / 1000:.1f} s")
         clock.schlafen(500)              # GTA kurz Zeit geben, den Controller zu sehen
+        hidhide.nach_einstecken()
         _pad_um = clock.jetzt()
         return True
     except Exception as e:
         pad = None
+        hidhide.aufraeumen()
         pad_fehler = str(e)
         status = "pad_fehler"
         protokoll("Controller-Fehler: " + str(e))
@@ -1803,6 +1807,7 @@ def pad_trennen(immer: bool = False) -> None:
     except Exception:
         pass
     pad = None
+    hidhide.aufraeumen()
 
 
 def _pad_gebraucht() -> bool:
@@ -1822,6 +1827,8 @@ def pad_aufraeumen() -> None:
         if pad and not _pad_gebraucht():
             pad_trennen(True)
             protokoll("Virtueller Controller ausgesteckt – GTA gehört wieder deinem eigenen")
+        elif pad:
+            hidhide.takt()
     finally:
         _pad_lock.release()
 

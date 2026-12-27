@@ -220,7 +220,7 @@ def main() -> int:
     daten_uebernehmen()
     fehler_protokollieren()
 
-    from Lib import gta, paths, language, steamhold, hotkeys, winapi
+    from Lib import gta, hidhide, paths, language, steamhold, hotkeys, winapi
     from Lib.log import protokoll
     from Lib.ui import palette_dunkel
     import threading
@@ -238,6 +238,7 @@ def main() -> int:
     from Lib import controller
     if controller.gemerkt():                      # Hub war weg, während er Controller abgeschaltet hatte -> wieder an
         controller.einschalten("Hub-Start")
+    hidhide.aufraeumen()                          # … und mit eingestecktem Controller -> nichts bleibt versteckt
     steamhold.aufraeumen(steamhold.steam_da())    # Hub war mitten im Hintergrundmodus weg -> Steam zurückstellen
     antisave.reste_weg()                     # Firewall-Regel vom letzten Mal -> weg (sonst speichert GTA nie)
 
