@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QFrame, QInpu
 
 from Module import (antisave, arenagrind, arenawar, autos, bot, cashflow, crew, erweiterungen, fahrzeuge, gtaeinstellungen, gtafenster, gtastart, gtatasten, gtaton, kanal, karte,
                     konten, makros, nacht, webkanal)
-from . import changelog, eigene, gta, ini, klang, pfade, sicherung, signale, sprache, steamfest, timings, update, winapi, zeit
+from . import changelog, controller, eigene, gta, ini, klang, pfade, sicherung, signale, sprache, steamfest, timings, update, winapi, zeit
 from .version import VERSION
 from .chatoverlay import CommendMeldung, InfoMeldung, KartenGriff, KartenHalter, ChatEingabe, ChatOverlay, KartenLeiste, Minimap, schluessel as chat_schluessel
 from .gtaoptionen import GruppenWahl
@@ -156,6 +156,7 @@ class Bote(QObject):
     standbild = Signal()             # 1.1.68: Standbild von Discord zeigen/wegnehmen – der Auftrag liegt in StandBild.auftraege
     platz_wartet = Signal()          # 1.1.103: Sitzung voll, Warteschlange abgelehnt -> Karte mit Ladeschnecke
     platz_frei = Signal()            # … Platz ist frei -> Ton + neuer Versuch
+    controller_fertig = Signal(str)  # 1.5.4: Knopf „Controller aus“ ist durch
     einladung_fragen = Signal()      # 1.1.36: Beitreten per Knopf fand keine Einladung -> im Chat fragen?
 
 
@@ -1165,8 +1166,8 @@ class HubFenster(QWidget):
         Text(self, 184, 0, 1, HOEHE, "", bg=F.LINIE)                    # Trennlinie
 
         # GTA: starten / schließen / Fenster-Modus – als eine Karte
-        gy = HOEHE - 258
-        self.gta_karte = Karte(self, 12, gy, 160, 142, rund=12)
+        gy = HOEHE - 292                                   # 1.5.4: eine Reihe mehr (Controller)
+        self.gta_karte = Karte(self, 12, gy, 160, 176, rund=12)
         self.gta_karte.verlauf = True
         beschriften(self.gta_karte, 12, 9, 60, None, "GTA", groesse=7, gewicht=700, fg=F.LEISE)
         self.gta_status = beschriften(self.gta_karte, 60, 8, 88, None, "", groesse=8, gewicht=700, fg=F.LEISE,
@@ -1198,6 +1199,9 @@ class HubFenster(QWidget):
                              fg=F.AUS, bg=F.BG2, ausrichtung="mitte", mitte=True)
         self.gta_fen.setToolTip(ue("GTA ins Fenster 1024×768 mit 60 FPS (deine Tastenfolge)"))
         self.gta_fen.geklickt.connect(lambda: self.hub.gta_modus_klick("fenster"))
+        self.pad_knopf = Knopf(self, kx, yv + kh + 6, 136, kh, "🎮  " + ue("Controller aus"), groesse=9, gewicht=700,
+                               fg=F.AUS, bg=F.BG2, ausrichtung="mitte", mitte=True)
+        self.pad_knopf.geklickt.connect(self.hub.controller_klick)
 
         # Versions-Plakette: grün = aktuell, gelb = Update da (mit Knopf)
         self.version_plakette = VersionsPlakette(self, 12, HOEHE - 106, 124, 30)
@@ -4348,6 +4352,12 @@ class HubFenster(QWidget):
         self.chat_ton.setToolTip(ue("Chat ist stumm (nur die Töne, Nachrichten kommen weiter) – klicken: Töne wieder an")
                                  if still else ue("Chat stumm schalten – nur die Chat-Töne, GTA bleibt laut"))
         self.chat_ton.update()
+        da, weg = controller.stand()
+        self.pad_knopf.setzen("🎮  " + (ue("Schaltet …") if controller.laeuft else ue("Controller an") if weg else ue("Controller aus")))
+        self.pad_knopf.farbe(F.ROT if weg else F.TEXT if da else F.AUS, F.ROT_BG if weg else F.BTN_NORM if da else F.BG2)
+        self.pad_knopf.setToolTip(ue("Vom Hub in Windows abgeschaltet – klicken: wieder einschalten") if weg else
+                                  ue("Alle angeschlossenen Controller ausschalten. Der virtuelle vom Hub (AFK) läuft weiter.") if da else
+                                  ue("Gerade ist kein Controller angeschlossen"))
         voll, fen = self.hub.gta_modus_moeglich()
         # 1.1.19: der aktuelle Modus ist „gewählt“ (grün), der andere ein normaler Knopf zum Wechseln
         for k, wechselbar, aktuell in ((self.gta_voll, voll, fen and not voll), (self.gta_fen, fen, voll and not fen)):
@@ -4838,6 +4848,7 @@ class Hub(QObject):
         self.bote.standbild.connect(self.standbild.auftrag)
         crew.standbild_zeigen, crew.standbild_weg = standbild_haken(self.standbild, self.bote.standbild.emit)
         self.bote.einladung_fragen.connect(self.einladung_fragen_dialog)
+        self.bote.controller_fertig.connect(self._controller_fertig)
         crew.einladung_fragen = self.bote.einladung_fragen.emit
         self.bote.platz_wartet.connect(self.platz_wartet)
         self.bote.platz_frei.connect(self.platz_frei)
@@ -6447,6 +6458,36 @@ class Hub(QObject):
             from Lib import klang
             klang.chat_neu()
         self.info(ue("🔊 Chat-Töne wieder an") if an else ue("🔇 Chat stumm"), 1500)
+        self.fenster.aktualisieren()
+
+    def controller_klick(self) -> None:
+        """1.5.4: alle echten Controller aus – oder die in Windows abgeschalteten wieder an."""
+        da, weg = controller.stand()
+        if controller.laeuft:
+            return
+        if not da and not weg:
+            self.info(ue("Gerade ist kein Controller angeschlossen"), 2000)
+            return
+
+        def lauf():
+            try:
+                if weg:
+                    an, nicht = controller.einschalten()
+                    text = ue("Ging nicht – ein Neustart des PCs schaltet ihn sicher wieder ein") if nicht else ue("Controller wieder an")
+                else:
+                    aus, windows, nicht = controller.ausschalten()
+                    text = (ue("Ließ sich nicht ausschalten – steht im Protokoll") if nicht else
+                            ue("Controller in Windows abgeschaltet – derselbe Knopf schaltet ihn wieder ein") if windows else
+                            ue("Controller ausgeschaltet"))
+            except Exception as e:                       # nie den Hub mitreißen
+                protokoll(f"Controller: Fehler {e!r}")
+                text = ue("Ließ sich nicht ausschalten – steht im Protokoll")
+            self.bote.controller_fertig.emit(text)
+        threading.Thread(target=lauf, daemon=True, name="Controller aus").start()
+        self.fenster.pad_knopf.setzen("🎮  " + ue("Schaltet …"))
+
+    def _controller_fertig(self, text: str) -> None:
+        self.info(text, 4000)
         self.fenster.aktualisieren()
 
     def gta_schliessen_klick(self) -> None:

@@ -154,6 +154,7 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 | **Vollbild / Fenster** | Ein Klick schaltet GTA zwischen randlosem Vollbild und Fenster 1024 × 768 um (über GTAs eigenes Menü). |
 | **GTA stumm / minimieren** | Knöpfe in der Seitenleiste – stumm nur für GTA, im Windows-Lautstärkemixer. |
 | **Chat stumm** | Knopf mit der Sprechblase daneben – nur die Chat-Töne, Nachrichten kommen weiter. |
+| **Controller aus** | Schaltet alle echten Controller aus. Geht das vom PC aus nicht (Kabel, Xbox über Bluetooth), schaltet der Hub sie in Windows ab, bis du nochmal klickst. |
 | **Einstellungen** | Alles auf einer Seite mit Reitern. Drei für **GTA**: Hotkeys, Maus/Kamera/Ton und Grafik. Dann die Erweiterungen (FanControl, SignalRGB), der Hub selbst (Updates, Fenstergröße, Farbe, Sprache, Hardware-Controller) und die Cloud-Sicherung. Das Hub-Fenster hat eine eigene Titelleiste (ziehen, Doppelklick = maximieren) und lässt sich frei am Rand ziehen oder auf 860 × 620, 1600 × 900 bzw. 1920 × 1080 stellen. |
 | **Updates** | Der Hub sucht beim Start, jede Stunde und beim Wechsel in den Hub (höchstens alle 10 Minuten) nach einer neuen Version und lädt sie still im Hintergrund. Dann steht links statt der Versionsnummer ein goldener Knopf „Update“: ein Klick, Ladebalken, kurzer Neustart. „Was ist neu?“ darunter zeigt immer die Änderungen. Von selbst installiert der Hub nichts: nur auf Klick oder mit Umschalt+F12. Läuft gerade ein Skript, geht das erst danach. Geht etwas schief, bleibt deine alte Version. |
 

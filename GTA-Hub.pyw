@@ -235,6 +235,9 @@ def main() -> int:
     if not os.path.exists(pfade.DLL):
         cashflow.modus = "tastatur"
     nacht.aus_im_hintergrund()               # Hub war mitten im Skript weg -> Lüfter/Licht zurück
+    from Lib import controller
+    if controller.gemerkt():                      # Hub war weg, während er Controller abgeschaltet hatte -> wieder an
+        controller.einschalten("Hub-Start")
     steamfest.aufraeumen(steamfest.steam_da())    # Hub war mitten im Hintergrundmodus weg -> Steam zurückstellen
     antisave.reste_weg()                     # Firewall-Regel vom letzten Mal -> weg (sonst speichert GTA nie)
 
@@ -476,6 +479,8 @@ def main() -> int:
             pass
         cashflow.pad_trennen(True)
         winapi.park_ende()                   # GTA nie ohne Hub neben dem Bildschirm stehen lassen
+        if controller.gemerkt():
+            controller.einschalten("Hub beendet")    # ohne Hub gäbe es den Knopf zum Einschalten nicht
         steamfest.alles_los()                # Steam wählt den Controller wieder selbst
         if antisave.aktiv():
             antisave.aus("Hub beendet")     # sonst speichert GTA nie mehr

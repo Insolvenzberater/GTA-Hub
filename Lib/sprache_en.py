@@ -2436,4 +2436,15 @@ EN.update({
     "GTA wird gerade noch zurückgestellt – gleich nochmal": "GTA is still being put back – try again in a moment",
     "Einladung ist da, aber Discord nimmt den Klick nicht an – versuch es gleich nochmal": "There is an invite, but Discord doesn't take the click – try again in a moment",
     "Einladung ist da – F10 nochmal drücken": "There is an invite – press F10 again",
+    # 1.5.4: Controller ausschalten
+    "Controller aus": "Controllers off", "Controller an": "Controllers on", "Schaltet …": "Switching …",
+    "Vom Hub in Windows abgeschaltet – klicken: wieder einschalten": "Switched off in Windows by the hub – click to switch back on",
+    "Alle angeschlossenen Controller ausschalten. Der virtuelle vom Hub (AFK) läuft weiter.":
+        "Switch off all connected controllers. The hub's virtual one (AFK) keeps running.",
+    "Gerade ist kein Controller angeschlossen": "No controller is connected right now",
+    "Ging nicht – ein Neustart des PCs schaltet ihn sicher wieder ein": "That didn't work – restarting the PC will switch it back on for sure",
+    "Controller wieder an": "Controllers back on",
+    "Ließ sich nicht ausschalten – steht im Protokoll": "Could not be switched off – see the log",
+    "Controller in Windows abgeschaltet – derselbe Knopf schaltet ihn wieder ein": "Controllers switched off in Windows – the same button switches them back on",
+    "Controller ausgeschaltet": "Controllers switched off",
 })
