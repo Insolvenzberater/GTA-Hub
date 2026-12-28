@@ -279,11 +279,11 @@ In the code it's all in [`Lib/steamhold.py`](Lib/steamhold.py).
 1. Download **`GTA-Hub-….zip`** from [Releases](https://github.com/Insolvenzberater/GTA-Hub/releases/latest) and
    unzip it, e.g. to `Documents\GTA-Hub`.
 2. Double-click **`Setup.cmd`**. If Windows says “Windows protected your PC”: “More info” → “Run anyway”.
-3. Pick the language, tick the boxes, **Install**. The setup gets Python 3.12 (if missing), creates the `.venv`
+3. Pick the language, choose the extras, **Install**. The setup gets Python 3.12 (if missing), creates the `.venv`
    environment, installs all packages and puts a **GTA Hub** shortcut with the logo into the Start menu (and on the
    desktop if you like). With “Start with Windows” the hub starts hidden in the tray at every sign-in – without an
-   admin prompt. The window lists every program that gets added. If you want AFK to run in the background, tick “Background
-   control”, which adds ViGEmBus and HidHide.
+   admin prompt. If you want AFK to run in the background while you play something else, turn on
+   “AFK in the background”. It adds ViGEmBus and HidHide, and the window shows every step.
 4. From now on start the hub with the **GTA Hub** shortcut – not with `GTA-Hub.pyw`.
 
 <img src="docs/en-setup.png" width="460" alt="Setup">

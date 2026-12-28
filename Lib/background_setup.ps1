@@ -12,7 +12,7 @@
 # Ausnahme: Gibt es am PC das Gerät „XBOX Synthetic Gamepad Bus“, legt HidHide es lahm (github.com/nefarius/HidHide, Issue 223).
 # Dann bleibt HidHide weg.
 #
-# Stand für das Fenster: eine Zeile in -Stand: vigem | laden | hidhide | fertig | neustart | fehler:<Grund>
+# Stand für das Fenster: eine Zeile in -Stand: vigem | laden | pruefen | hidhide | fertig | neustart | fehler:<Grund>
 param([string]$Stand = "", [string]$Protokoll = "", [switch]$NurLaden)
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
@@ -65,6 +65,7 @@ try {
         $exe = Join-Path $ordner "HidHide_1.5.230_x64.exe"
         [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
         Invoke-WebRequest -Uri $Url -OutFile $exe -UseBasicParsing
+        Melde "pruefen"
         if ((Get-FileHash $exe -Algorithm SHA256).Hash -ne $Summe) { throw "HidHide: SHA256" }
         $s = Get-AuthenticodeSignature $exe
         if ($s.Status -ne "Valid" -or $s.SignerCertificate.Subject -notlike "CN=Nefarius Software Solutions*") { throw "HidHide: Signature" }

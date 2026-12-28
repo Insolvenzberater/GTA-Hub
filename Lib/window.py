@@ -1060,7 +1060,7 @@ class ChatTonKnopf(Knopf):
 
 class PadKnopf(Knopf):
     """1.5.8 (Wunsch 27.12.): eine Kachel – links der selbst gezeichnete Controller, daneben der Stand, alles ein Klick.
-    an = leuchtet mint · geht = blendet gleich beim Klick aus (1.5.11) · aus = vom Hub abgeschaltet, mit Strich ·
+    an = wie ein gewählter Knopf („Vollbild“) · geht = blendet gleich beim Klick aus (1.5.11) · aus = vom Hub abgeschaltet, mit Strich ·
     kein = matt. Kein Rot: aus ist gewollt."""
     HOVER = {"an": "Ausschalten", "aus": "Einschalten"}    # beim Drüberfahren: was der Klick macht
     zustand, text_, licht = "kein", "", 0.0                  # licht 0..1: wie stark er gerade leuchtet
@@ -1109,7 +1109,10 @@ class PadKnopf(Knopf):
 
     def paintEvent(self, e) -> None:
         super().paintEvent(e)
-        l, m = self.licht, QPointF(20.0, self.height() / 2)
+        klick = self.HOVER.get(self.zustand, "") if self._hover and not controller.laeuft else ""
+        text = ue(klick) if klick else self.text_
+        links = round((self.width() - 24 - 7 - QFontMetricsF(self.font()).horizontalAdvance(text)) / 2)
+        l, m = self.licht, QPointF(links + 12.0, self.height() / 2)
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
@@ -1118,24 +1121,8 @@ class PadKnopf(Knopf):
             x, y = QColor("#" + a), QColor("#" + b)
             return QColor(*(round(u + (v - u) * l) for u, v in zip(x.getRgb()[:3], y.getRgb()[:3])), d)
         matt = F.AUS if self.zustand == "kein" else F.GEDIMMT
-        r = QRectF(self.rect()).adjusted(0.75, 0.75, -0.75, -0.75)
-        if l > 0:                                        # verbunden: Kachel im Konto-Look (Mint -> Türkis)
-            f, k = QLinearGradient(r.topLeft(), r.bottomRight()), QLinearGradient(r.topLeft(), r.bottomRight())
-            for pos, farbe in ((0, A.H1), (1, A.H2)):
-                f.setColorAt(pos, _qf(farbe, round((52 if self._hover else 34) * l)))
-                k.setColorAt(pos, _qf(farbe, round(190 * l)))
-            p.setPen(QPen(QBrush(k), 1.2))
-            p.setBrush(QBrush(f))
-            p.drawRoundedRect(r, self._rund, self._rund)
-            g = QRadialGradient(m, 15)                   # weicher Schein hinter dem Controller
-            g.setColorAt(0.0, _qf(A.H1, round(75 * l)))
-            g.setColorAt(1.0, _qf(A.H1, 0))
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QBrush(g))
-            p.drawEllipse(m, 15, 13)
         p.save()
-        p.translate(m.x() - 12 * 0.92, m.y() - 8.8 * 0.92)
-        p.scale(0.92, 0.92)
+        p.translate(m.x() - 12, m.y() - 8.5)
         g = QLinearGradient(0, 0, 24, 17)                # Mint -> Türkis wie die Konto-Kachel
         g.setColorAt(0, misch(matt, A.H1))
         g.setColorAt(1, misch(matt, A.H2))
@@ -1158,10 +1145,9 @@ class PadKnopf(Knopf):
                 p.setPen(QPen(_qf(farbe), breite, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
                 p.drawLine(QPointF(m.x() - 9, m.y() - 8), QPointF(m.x() + 9, m.y() + 8))
         p.setFont(self.font())
-        klick = self.HOVER.get(self.zustand, "") if self._hover and not controller.laeuft else ""
-        p.setPen(_qf(F.TEXT) if klick else misch(F.LEISE if self.zustand == "kein" else F.GEDIMMT, A.H1))
-        p.drawText(QRectF(39, 0, self.width() - 43, self.height()),
-                   int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), ue(klick) if klick else self.text_)
+        p.setPen(_qf(F.WEISS) if klick else misch(F.LEISE if self.zustand == "kein" else F.GEDIMMT, F.BLAU_HELL))
+        p.drawText(QRectF(links + 31, 0, self.width() - links - 31, self.height()),
+                   int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), text)
         p.end()
 
 
@@ -1273,30 +1259,29 @@ class HubFenster(QWidget):
         Text(self, 184, 0, 1, HOEHE, "", bg=F.LINIE)                    # Trennlinie
 
         # GTA: starten / schließen / Fenster-Modus – als eine Karte
-        gy = HOEHE - 292                                   # 1.5.4: eine Reihe mehr (Controller)
-        self.gta_karte = Karte(self, 12, gy, 160, 176, rund=12)
+        gy = HOEHE - 288                                   # 1.5.4: eine Reihe mehr (Controller)
+        self.gta_karte = Karte(self, 12, gy, 160, 172, rund=12)
         self.gta_karte.verlauf = True
         beschriften(self.gta_karte, 12, 9, 60, None, "GTA", groesse=7, gewicht=700, fg=F.LEISE)
         self.gta_status = beschriften(self.gta_karte, 60, 8, 88, None, "", groesse=8, gewicht=700, fg=F.LEISE,
                                       ausrichtung="rechts")
-        kh, kx, kw = 28, 24, 98
+        kh, kx, kw, hw = 28, 24, 101, 65                   # 1.5.17: alle Reihen an denselben Kanten
         self.gta_an = Knopf(self, kx, gy + 30, kw, kh, ue("▶  Starten"), groesse=9, gewicht=700, fg=F.AUS, bg=F.BG2,
                             ausrichtung="mitte", mitte=True)
         self.gta_an.geklickt.connect(self.hub.gta_starten_klick)
-        self.gta_min = Knopf(self, kx + kw + 6, gy + 30, 32, kh, "🗕", groesse=10, fg=F.AUS, bg=F.BG2,
+        self.gta_min = Knopf(self, kx + kw + 6, gy + 30, 29, kh, "🗕", groesse=10, fg=F.AUS, bg=F.BG2,
                              ausrichtung="mitte", mitte=True)
         self.gta_min.setToolTip(ue("GTA minimieren"))
         self.gta_min.geklickt.connect(self.hub.gta_minimieren_klick)
-        self.gta_zu = Knopf(self, kx, gy + 30 + kh + 6, kw - 32, kh, ue("Schließen"), groesse=8.5, gewicht=700,
+        self.gta_zu = Knopf(self, kx, gy + 30 + kh + 6, hw, kh, ue("Schließen"), groesse=8.5, gewicht=700,
                             fg=F.AUS, bg=F.BG2, ausrichtung="mitte", mitte=True)
         self.gta_zu.geklickt.connect(self.hub.gta_schliessen_klick)
-        self.gta_ton = Knopf(self, kx + kw - 26, gy + 30 + kh + 6, 29, kh, "🔊", groesse=10, fg=F.GEDIMMT, bg=F.BG2,
+        self.gta_ton = Knopf(self, kx + hw + 6, gy + 30 + kh + 6, 30, kh, "🔊", groesse=10, fg=F.GEDIMMT, bg=F.BG2,
                              ausrichtung="mitte", mitte=True)
         self.gta_ton.geklickt.connect(self.hub.gta_ton_klick)
-        self.chat_ton = ChatTonKnopf(self, kx + kw + 9, gy + 30 + kh + 6, 29, kh, "💬", groesse=10, fg=F.GEDIMMT, bg=F.BG2,
+        self.chat_ton = ChatTonKnopf(self, kx + kw + 6, gy + 30 + kh + 6, 29, kh, "💬", groesse=10, fg=F.GEDIMMT, bg=F.BG2,
                                      ausrichtung="mitte", mitte=True)
         self.chat_ton.geklickt.connect(self.hub.chat_ton_klick)
-        hw = (136 - 6) // 2
         yv = gy + 30 + 2 * (kh + 6)
         self.gta_voll = Knopf(self, kx, yv, hw, kh, ue("Vollbild"), groesse=9, gewicht=700, fg=F.AUS, bg=F.BG2,
                               ausrichtung="mitte", mitte=True)
@@ -1373,7 +1358,7 @@ class HubFenster(QWidget):
                     else ue("Am Kabel: klicken oder neu einstecken schaltet ihn wieder ein")),
         }.get(zustand, (ue("Nicht verbunden"), ue("Gerade ist kein Controller an. Sobald du einen einschaltest, steht es hier.")))
         self.pad_knopf.zeigen(zustand, text)
-        self.pad_knopf.farbe(F.TEXT, F.BG2 if zustand == "kein" else F.BTN_NORM)
+        self.pad_knopf.farbe(F.TEXT, {"an": F.BLAU_BG, "kein": F.BG2}.get(zustand, F.BTN_NORM))    # an: wie „Vollbild“
         self.pad_knopf.setToolTip(tipp)
 
     def _update_streifen_setzen(self) -> None:
@@ -7224,8 +7209,8 @@ class PlatzDialog(QDialog):
 
 class HintergrundDialog(QDialog):
     """Die zwei Programme für die Hintergrundsteuerung: wofür sie sind, was schon da ist, zusammen installieren (1.5.14)."""
-    STAND = {"vigem": "Installiere ViGEmBus …", "laden": "Lade HidHide …", "hidhide": "Installiere HidHide …"}
-    PROZENT = {"vigem": 20, "laden": 45, "hidhide": 75}
+    STAND = {"vigem": "Installiere ViGEmBus …", "laden": "Lade HidHide …", "pruefen": "Prüfe den Download …", "hidhide": "Installiere HidHide …"}
+    PROZENT = {"vigem": 20, "laden": 45, "pruefen": 65, "hidhide": 75}
 
     def __init__(self, hub: Hub):
         super().__init__(hub.fenster)

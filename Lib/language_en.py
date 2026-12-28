@@ -2437,6 +2437,7 @@ EN.update({
     'Der virtuelle Controller lässt sich gerade nicht einstecken. Starte den PC einmal neu, dann geht es meistens wieder.': "The virtual controller can't be plugged in right now. Restart the PC once, that usually fixes it.",
     'Installiere ViGEmBus …': 'Installing ViGEmBus …',
     'Lade HidHide …': 'Downloading HidHide …',
+    'Prüfe den Download …': 'Verifying the download …',
     'Installiere HidHide …': 'Installing HidHide …',
     'Gleich fertig …': 'Almost done …',
     'AFK im Hintergrund braucht zwei Programme': 'AFK in the background needs two programs',
