@@ -58,6 +58,15 @@ def abschnitt_lesen(datei: str, abschnitt: str) -> dict:
     return erg
 
 
+def abschnitte(datei: str) -> list:
+    """Namen aller Abschnitte."""
+    if not os.path.exists(datei):
+        return []
+    buf = ctypes.create_unicode_buffer(32768)
+    n = _k32.GetPrivateProfileStringW(None, None, None, buf, 32768, datei)
+    return [a for a in ctypes.wstring_at(ctypes.addressof(buf), n).split("\0") if a]
+
+
 def schreiben(datei: str, abschnitt: str, schluessel: str, wert) -> None:
     if not os.path.exists(datei):
         os.makedirs(os.path.dirname(datei), exist_ok=True)

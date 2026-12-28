@@ -56,10 +56,18 @@ def alter_ahk_hub() -> bool:
     return False
 
 
+def erster_start() -> bool:
+    """Gab es den Hub hier noch nie? Das Setup legt die hub.ini schon mit der Sprache an, deshalb zählt, ob sonst noch
+    etwas drinsteht – nicht, ob es die Datei gibt."""
+    from Lib import ini, paths
+    h = paths.daten("hub.ini")
+    return not any(set(ini.abschnitt_lesen(h, a)) - ({"Sprache"} if a == "Hub" else set()) for a in ini.abschnitte(h))
+
+
 def sicherung_anbieten(app) -> None:
     """Wunsch 19.12.: Erster Start ohne Daten (z. B. nach Windows neu): Cloud-Sicherung suchen und anbieten."""
-    from Lib import paths, backup
-    if os.path.isfile(paths.daten("hub.ini")):
+    from Lib import backup
+    if not erster_start():
         return
     try:
         quelle = backup.finden()
@@ -76,7 +84,7 @@ def sicherung_anbieten(app) -> None:
         backup.wiederherstellen(quelle)
 
 
-def standards_festschreiben() -> None:
+def standards_festschreiben(neu: bool) -> None:
     """Wunsch 19.12.: Alles, was sichtbar am PC oder in GTA von selbst etwas tut, ist für neue Nutzer aus
     (anhaken = an, die Wahl wird gespeichert). Bestehende Hubs behalten, was bisher galt: dort werden die alten
     Vorgaben einmal fest eingetragen, bevor die neuen (aus) greifen."""
@@ -84,7 +92,7 @@ def standards_festschreiben() -> None:
     h = paths.daten("hub.ini")
     if ini.lesen(h, "Hub", "Standards", "") == "2":
         return
-    if os.path.isfile(h):                          # bestehender Hub: bisherige Vorgaben (an) festhalten
+    if not neu:                                    # bestehender Hub: bisherige Vorgaben (an) festhalten
         for abschnitt, schluessel in (("Cashflow", "FensterAFK"), ("Nacht", "Luefter"), ("Nacht", "Licht"),
                                       ("Makros", "An")):
             if ini.lesen(h, abschnitt, schluessel, "") == "":
@@ -217,8 +225,9 @@ def main() -> int:
 
     sicherung_anbieten(app)
     from Lib import unlock
-    unlock.festlegen()                       # vor standards_festschreiben: das schreibt schon in die hub.ini
-    standards_festschreiben()
+    neu = erster_start()                     # nach der Sicherung: mit zurückgeholten Daten ist es kein neuer Hub mehr
+    unlock.festlegen(neu)
+    standards_festschreiben(neu)
     daten_uebernehmen()
     fehler_protokollieren()
 

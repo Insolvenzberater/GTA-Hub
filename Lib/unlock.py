@@ -9,13 +9,10 @@ def _datei() -> str:
     return paths.daten("hub.ini")
 
 
-def festlegen() -> None:
-    """Einmal beim Start, bevor der Hub selbst etwas in die hub.ini schreibt. Das Setup legt die Datei schon mit der
-    Sprache an – sie allein heißt also noch nicht, dass es den Hub hier schon gab."""
-    h = _datei()
-    if ini.lesen(h, "Skripte", "Frei", "") == "":
-        alt = ini.lesen(h, "Hub", "Standards", "") or ini.lesen(h, "Fenster", "Seite", "")
-        setzen(bool(alt))
+def festlegen(neu: bool) -> None:
+    """Beim Start: Steht noch nichts fest, sind die Skripte bei einem neuen Hub zu und bei einem bestehenden offen."""
+    if ini.lesen(_datei(), "Skripte", "Frei", "") == "":
+        setzen(not neu)
 
 
 def an() -> bool:
