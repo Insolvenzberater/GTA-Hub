@@ -844,7 +844,7 @@ class ChatOverlay(_Zeiger, QWidget):
                 if not channel.von_mir(treffer) and len(passend) == 1 and len(norm(w)) >= 4 \
                         and norm(w) in norm(treffer):
                     channel.ich_lernen(treffer.get("autor", ""))
-            elif jetzt - w["seit"] > self.WARTE_MAX or (not channel.sendet and channel.meldung_art == "fehler"
+            elif jetzt - w["seit"] > self.WARTE_MAX or (not channel.sendet and channel.meldung_art in ("fehler", "warn")
                                                         and jetzt - w["seit"] > 1500):
                 self._erst.pop(w["id"], None)
                 geaendert = True

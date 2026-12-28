@@ -2286,6 +2286,7 @@ def _senden(text: str, zurueck: int, antwort: dict | None = None, vorher=None) -
         else:
             _senden_uia(h, text, antwort)
     except Exception as ex:
+        protokoll(f"Kanal-Spiegel: Senden fehlgeschlagen {ex!r}")
         _meldung(ue("Fehler: {1}", repr(ex)), "fehler")
     finally:
         if _gesperrt:
@@ -2301,34 +2302,54 @@ def _senden(text: str, zurueck: int, antwort: dict | None = None, vorher=None) -
             _wecken.set()
 
 
+NEUER_VERSUCH = 700          # ms vor dem zweiten Versuch: was gerade lädt (GIF, Bild), steht dann
+
+
+class NichtGesendet(Exception):
+    """Nachricht ging nicht raus, mit dem Grund für die Anzeige. nochmal=False: Enter war schon gedrückt – kein zweiter
+    Versuch, damit nie etwas doppelt im Kanal steht."""
+    def __init__(self, grund: str, nochmal: bool = True):
+        super().__init__(grund)
+        self.nochmal = nochmal
+
+
 def _senden_hintergrund(h, text: str, antwort: dict | None = None) -> bool:
     """Nachricht im unsichtbaren Browser schicken, ohne ihn nach vorne zu holen: Feld per Nachricht anklicken,
     Zeichen als Nachrichten tippen, prüfen, Enter, prüfen. GTA behält den Fokus, das Overlay bleibt einfach stehen.
     Bricht es nach „Antworten“ ab, wird die Antwort verworfen (Esc) – sonst ginge die nächste Nachricht als Antwort raus."""
     r = winapi.kind_fenster(h, "Chrome_RenderWidgetHostHWND") or h
-    ok = _senden_hinten_los(h, r, text, antwort)
-    if not ok and antwort:
-        winapi.taste_senden(r, 0x1B)
-    return ok
+    for versuch in (1, 2):
+        try:
+            _senden_hinten_los(h, r, text, antwort)
+            return True
+        except NichtGesendet as e:                   # sicher nicht abgeschickt: einmal neu, erst dann aufgeben (28.12.)
+            grund, nochmal = str(e), e.nochmal
+        protokoll(f"Kanal-Spiegel: nicht gesendet ({versuch}. Versuch): {grund}")
+        if antwort:
+            winapi.taste_senden(r, 0x1B)
+        if not nochmal:
+            break
+        if versuch == 1:
+            webchannel.aufraeumen(h)                 # ein Fenster, das beim Klicken aufging, stünde sonst im Weg
+            clock.schlafen(NEUER_VERSUCH)
+    _meldung(grund, "fehler")
+    return False
 
 
-def _senden_hinten_los(h, r, text: str, antwort: dict | None) -> bool:
-    """-> abgeschickt?"""
+def _senden_hinten_los(h, r, text: str, antwort: dict | None) -> None:
+    """Kommt zurück, wenn abgeschickt – sonst NichtGesendet."""
     global _leiste_log
     with _leser_lock:
         d = _leser.lesen(h, crew.KNOPF_ARTEN, _texte(), 5)
         if d is None or not d["liste"] or d["kanal_id"] != webchannel.kanal_id(crew.link()):
-            _meldung(ue("Nicht im Crew-Kanal – nichts gesendet"), "warn")
-            return False
+            raise NichtGesendet(ue("Nicht im Crew-Kanal – nichts gesendet"))
         if d["feld_frei"] is None:
-            _meldung(ue("Kein Eingabefeld (darfst du dort schreiben?) – nichts gesendet"), "warn")
-            return False
+            raise NichtGesendet(ue("Kein Eingabefeld (darfst du dort schreiben?) – nichts gesendet"))
         voll = not d["feld_frei"]                    # Wunsch 20.12.: alter Text im Feld wird gelöscht, nicht abgebrochen
         p = _leser.feld_mitte()
         alt = _leser.antwort_leiste()                # alte, offene Antwort (z. B. von Hand) – nicht mitschicken
     if not p:
-        _meldung(ue("Eingabefeld nicht erreichbar – nichts gesendet"), "warn")
-        return False
+        raise NichtGesendet(ue("Eingabefeld nicht erreichbar – nichts gesendet"))
     _feld_klick(h, r, p, H_NACH_KLICK)               # danach hält Discord sein Fenster für benutzt: nötig für „Antworten“
     if alt:
         winapi.taste_senden(r, 0x1B)
@@ -2351,14 +2372,12 @@ def _senden_hinten_los(h, r, text: str, antwort: dict | None) -> bool:
     if voll or _c_feld():
         _c_leeren(r, p)
         if _c_feld():
-            _meldung(ue("Alter Text im Discord-Feld ließ sich nicht löschen – nichts gesendet"), "warn")
-            return False
+            raise NichtGesendet(ue("Alter Text im Discord-Feld ließ sich nicht löschen – nichts gesendet"))
         protokoll("Kanal-Spiegel: alten Text im Discord-Eingabefeld gelöscht")
     winapi.zeichen_senden(r, text, H_ZEICHEN)
     if not _warte_feld(text):
         _c_leeren(r)
-        _meldung(ue("Text kam nicht richtig an – nicht abgeschickt"), "warn")
-        return False
+        raise NichtGesendet(ue("Text kam nicht richtig an – nicht abgeschickt"))
     clock.schlafen(VOR_ENTER)
     winapi.taste_senden(r, 0x0D)
     ende = clock.jetzt() + ABGESCHICKT_MAX
@@ -2371,12 +2390,10 @@ def _senden_hinten_los(h, r, text: str, antwort: dict | None) -> bool:
             clock.schlafen(50)
         if _c_feld():
             _c_leeren(r)
-            _meldung(ue("Discord hat nicht abgeschickt – nichts gesendet"), "warn")
-            return False
+            raise NichtGesendet(ue("Discord hat nicht abgeschickt – nichts gesendet"), nochmal=False)
     protokoll(f"Kanal-Spiegel: Nachricht gesendet ({len(text)} Zeichen, {webchannel.browser()[0]}, im Hintergrund{art})")
     _meldung(ue("Gesendet") if not art else ue("Gesendet – als Antwort an {1}", antwort.get("autor", ""))
              if art == ", als Antwort" else ue("Gesendet – Antworten ging nicht, mit @Erwähnung"), "ok")
-    return True
 
 
 def _gleich(a, b) -> bool:

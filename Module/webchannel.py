@@ -550,6 +550,7 @@ ANTWORT_LEISTE = re.compile(r"^\s*(antwort(en|est|et)?\s+(an|auf)\b|du\s+antwort
                             r"|^\s*(antwort(en)?\s+abbrechen|cancel\s+reply)\s*$", re.IGNORECASE)
 ANTWORT_KLASSE = re.compile(r"replyBar", re.IGNORECASE)   # Discords Leiste „Antwort an …“ über dem Feld
 ANTWORT_MAX = 900                            # so lange darf Discord bis zur Antwort-Leiste brauchen
+STILL_TAKT, STILL_MAX = 60, 1500    # ms: Lage zweimal gleich = steht; länger warten wir nicht
 # „(Bearbeitet)“ / „(edited)“ am Ende, dahinter Discords versteckter Datums-Tooltip (enthält eine Ziffer)
 BEARBEITET = re.compile(r"\s*\((bearbeitet|edited)\)[ \t]*(?:[^\n]*\d[^\n]*)?\s*$", re.IGNORECASE)
 
@@ -1818,6 +1819,19 @@ class Leser:
         uia = _automation()
         return self.doc.FindFirst(4, uia.CreatePropertyCondition(AUTO_ID, kennung)) or None
 
+    @staticmethod
+    def _steht_still(el):
+        """Lage eines Elements, sobald sie sich nicht mehr ändert (ein ladendes GIF schiebt den Chat). None = kommt nicht zur Ruhe."""
+        alt, ende = None, clock.jetzt() + STILL_MAX
+        while clock.jetzt() < ende:
+            q = el.CurrentBoundingRectangle
+            neu = (q.left, q.top, q.right, q.bottom)
+            if neu == alt:
+                return q
+            alt = neu
+            clock.schlafen(STILL_TAKT)
+        return None
+
     def _antworten_menue(self, nid: str, r: int) -> bool:
         """1.3.5: Rechtsklick auf die Nachricht, „Antworten“ im Menü. Alles als Mausnachricht: SetFocus (der alte Weg)
         holte den Browser nach vorne und nahm GTA den Fokus."""
@@ -1827,27 +1841,36 @@ class Leser:
             li = self._eintrag(nid)
             if li is None or self.doc is None:
                 return False
-            q, lr = li.CurrentBoundingRectangle, self._sichtbar(uia)
+            q, lr = self._steht_still(li), self._sichtbar(uia)
+            if q is None:
+                return False
             if q.top < lr.top or q.bottom > lr.bottom:   # nicht (ganz) im Bild
                 li.GetCurrentPattern(M_SCROLLITEM).QueryInterface(U.IUIAutomationScrollItemPattern).ScrollIntoView()
                 clock.schlafen(400)
-                q = li.CurrentBoundingRectangle
-            oben, unten = max(q.top, lr.top), min(q.bottom, lr.bottom)
-            if unten - oben < 6:
-                return False
-            for anteil in (0.62, 0.35):                  # rechts vom Text ist meist frei; auf einem Namen käme ein anderes Menü
+            for anteil in (0.62, 0.35, 0.62):            # rechts vom Text ist meist frei; auf einem Namen käme ein anderes Menü
+                q = self._steht_still(li)
+                if q is None:
+                    return False
+                oben, unten = max(q.top, lr.top), min(q.bottom, lr.bottom)
+                if unten - oben < 6:
+                    return False
                 winapi.rechtsklick_senden(r, int(q.left + (q.right - q.left) * anteil), int(unten - min(10, (unten - oben) / 2)))
-                offen, ende, punkt = True, clock.jetzt() + ANTWORT_MAX, None
+                offen, ab, punkt = True, clock.jetzt(), None
+                ende = ab + ANTWORT_MAX
                 while punkt is None and clock.jetzt() < ende:
                     clock.schlafen(40)
                     punkt = self._menue_punkt("message-reply")
-                if punkt is None:
+                # 28.12.: Rutschte der Chat beim Rechtsklick (GIF lädt), gehört das Menü zu einer anderen Nachricht -> zu und
+                # neu. Der Browser meldet die Lage verspätet, also erst nachsehen, wenn sie den Rechtsklick sicher kennt.
+                if punkt is not None:
+                    clock.schlafen(max(0, ab + LAGE_NACHLAUF - clock.jetzt()))
+                p = self._steht_still(punkt) if punkt is not None else None
+                jetzt = li.CurrentBoundingRectangle
+                if p is None or (jetzt.top, jetzt.bottom) != (q.top, q.bottom):
                     winapi.taste_senden(r, 0x1B)
                     clock.schlafen(120)
                     offen = False
                     continue
-                clock.schlafen(60)                        # das Menü schiebt sich erst an seinen Platz
-                p = punkt.CurrentBoundingRectangle
                 winapi.klick_senden(r, (p.left + p.right) // 2, (p.top + p.bottom) // 2)
                 ende = clock.jetzt() + ANTWORT_MAX
                 while clock.jetzt() < ende:
