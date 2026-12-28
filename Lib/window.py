@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QFrame, QInpu
 
 from Module import (antisave, arenagrind, arenawar, cars, bot, cashflow, crew, extensions, vehicles, gtasettings, gtawindow, gtastart, gtakeys, gtasound, channel, webmap,
                     accounts, macros, nightmode, webchannel)
-from . import background, changelog, controller, custommacros, gta, ini, sounds, paths, backup, signals, language, steamhold, timings, update, winapi, clock
+from . import background, changelog, controller, custommacros, gta, ini, sounds, paths, backup, signals, language, steamhold, timings, unlock, update, winapi, clock
 from .version import VERSION
 from .chatoverlay import CommendMeldung, InfoMeldung, KartenGriff, KartenHalter, ChatEingabe, ChatOverlay, KartenLeiste, Minimap, schluessel as chat_schluessel
 from .gtaoptions import GruppenWahl
@@ -1217,7 +1217,7 @@ class HubFenster(QWidget):
             seite = ini.lesen(paths.daten("hub.ini"), "Fenster", "Seite", "konten")
         if seite in ("gtatasten", "erweiterungen"):          # bis 1.4.9 eigene Seiten
             seite = "einstellungen"
-        self.seite_zeigen(seite if seite in self.seiten else "konten")
+        self.seite_zeigen(seite if seite in self.seiten and self._frei(seite) else "konten")
 
     # --------------------------------------------------------------------------
     # SEITENLEISTE
@@ -1225,6 +1225,10 @@ class HubFenster(QWidget):
     NAV = (("crew", "Overlay", "💬"), ("makros", "Hotkeys", "⌨️"), ("autos", "Autos", "🚗"), ("skripte", "Skripte", "⚡"),
            None, ("debug", "Debug", "🛠️"), ("einstellungen", "Einstellungen", "⚙️"))
     NAV_ZU = {"cashflow": "skripte", "arena": "skripte", "antisave": "skripte", "bot": "skripte"}   # Unterseiten -> Eintrag
+
+    def _frei(self, seite: str) -> bool:
+        """Gehört die Seite zu den Skripten, muss sie freigeschaltet sein (Lib\\unlock.py)."""
+        return unlock.an() or self.NAV_ZU.get(seite, seite) != "skripte"
 
     def _rahmen_stil(self) -> None:
         """Ohne Windows-Rahmen: trotzdem Minimieren über die Taskleiste, Win+Pfeiltasten und runde Ecken (Win 11)."""
@@ -1253,7 +1257,8 @@ class HubFenster(QWidget):
         ky = 40 + d                                        # darüber: HubBanner
         self.ko_box = ProfilKarte(self, 12, ky, 160, 60)          # 1.1.6: Profil als Hingucker
         self.ko_box.geklickt.connect(lambda: self.seite_zeigen("konten"))
-        self.navi = Navigation(self, 12, ky + 72, 160, [(e[0], ue(e[1]), e[2]) if e else None for e in self.NAV],
+        self.navi = Navigation(self, 12, ky + 72, 160, [(e[0], ue(e[1]), e[2]) if e else None for e in self.NAV
+                                                          if not e or self._frei(e[0])],
                                je(31, 40))   # 1.1.31: Namen übersetzt (vorher stand „Autos“/„Skripte“ auch auf Englisch)
         self.navi.gewaehlt.connect(self.seite_zeigen)
         Text(self, 184, 0, 1, HOEHE, "", bg=F.LINIE)                    # Trennlinie
@@ -3246,6 +3251,8 @@ class HubFenster(QWidget):
         for art, titel, liste in self.HK_GRUPPEN:
             if art == "makros":
                 liste = macros.LISTE
+            elif art == "hub" and not unlock.an():
+                titel, liste = "HUB", tuple(e for e in liste if e[0] != "F8")
             gruppen.append((art, ue(titel), self.HK_FARBEN[art], [(ue(a), ue(b)) for a, b in liste]))
         self.hk_tafel = TastenTafel(s, CX - s.OX, y, GW, 100, ue("Tasten in GTA"),
                                     ue("Greifen nur, wenn GTA vorne ist – sonst bleiben die Tasten frei"), "🎛️",
@@ -3382,7 +3389,8 @@ class HubFenster(QWidget):
         s.titel(ue("Einstellungen"), ue("GTA, ohne ins Spiel zu müssen, und alles zum Hub"), AKZENT["einstellungen"])
         y0 = je(74, 122, 132)
         self.gt = GtaSeite(self, s, CX, y0, GW, HOEHE - je(16, 30), je,
-                           [("erweiterungen", ue("Erweiterungen")), ("hub", "Hub"), ("sicherung", ue("Sicherung"))])
+                           ([("erweiterungen", ue("Erweiterungen"))] if unlock.an() else [])     # nur für die Skripte
+                           + [("hub", "Hub"), ("sicherung", ue("Sicherung"))])
         self.es_teile, self.es_hoch = [], {}                 # (Reiter, Teil) · Reiter -> Höhe des Feldes
         th, P, lw = je(30, 38), je(16, 24), je(112, 180)
         ix, iw, oben = CX + P, GW - 2 * P, y0 + th + je(14, 24)
@@ -3429,7 +3437,13 @@ class HubFenster(QWidget):
         self.es_steam.geklickt.connect(self.hub.steam_meldung_klick)
         zeile("hub", y + 5 * zh, ue("Steam-Meldung"), self.es_steam,
               ue("„Controller verbunden“ kommt von Steam. Dort aus: Benachrichtigungen → „Wenn ich einen Controller verbinde oder trenne“"))
-        self.es_hoch["hub"] = y + 6 * zh + je(8, 14) - y0
+        frei = unlock.an()
+        self.es_skripte = Klein(s, 0, 0, ch, ue("Ausblenden") if frei else ue("Freischalten …"), gr=gr)
+        self.es_skripte.geklickt.connect(self.hub.skripte_frei_klick)
+        zeile("hub", y + 6 * zh, ue("Skripte"), self.es_skripte,
+              ue("AFK, Cashflow, Arena-Grind, Bot und Anti-Save sind sichtbar. Sie können zum Bann führen.") if frei else
+              ue("Lassen GTA von allein laufen. Nicht erlaubt bei Rockstar, dein Konto kann dafür gebannt werden."))
+        self.es_hoch["hub"] = y + 7 * zh + je(8, 14) - y0
 
         # --- Sicherung ---------------------------------------------------------------------------------------------------
         y = kopf("sicherung", ue("Cloud-Sicherung"),
@@ -3586,11 +3600,12 @@ class HubFenster(QWidget):
         s = self.seiten["debug"] = Seite(self)
         s.titel("Debug", ue("Welche Tasten der Hub drückt und wie lange er wartet. Änderungen gelten sofort."), AKZENT["debug"])
         self.db_satz = timings.fps_jetzt()
+        reiter = [r for r in self.DB_REITER if r[0] != "cashflow" or unlock.an()]
         b = ini.lesen(paths.daten("hub.ini"), "Debug", "Reiter", "makros")
-        self.db_bereich = b if b in dict(self.DB_REITER) else "makros"
+        self.db_bereich = b if b in dict(reiter) else "makros"
         self.db_zeilen = []                       # je Zeile der Liste: (Art, id, Schritt-Index, Satz)
         y0, th, P, ende = je(74, 122, 132), je(30, 38), je(12, 18), HOEHE - je(16, 30)
-        self.db_reiter = ReiterFeld(s, CX - s.OX, y0, CW, ende - y0, [(k, ue(n)) for k, n in self.DB_REITER], th, je(9, 10.5))
+        self.db_reiter = ReiterFeld(s, CX - s.OX, y0, CW, ende - y0, [(k, ue(n)) for k, n in reiter], th, je(9, 10.5))
         self.db_reiter.setzen(self.db_bereich)
         self.db_reiter.gewaehlt.connect(self.db_oeffnen)
         ix, rx = CX + P, CX + CW - P              # Innenkanten des Feldes
@@ -4298,6 +4313,8 @@ class HubFenster(QWidget):
     # SEITENWECHSEL + EINSTELLUNGEN
     # --------------------------------------------------------------------------
     def seite_zeigen(self, name: str) -> None:
+        if not self._frei(name):
+            name = "konten"
         for k, w in self.seiten.items():
             w.setVisible(k == name)
         if name != getattr(self, "seite", None) and name in self.seiten:
@@ -5877,6 +5894,27 @@ class Hub(QObject):
         masse_setzen(name)
         self._fenster_neu_bauen()
         protokoll("Fenstergröße: " + groesse_text(name))
+
+    def skripte_frei_klick(self) -> None:
+        """Einstellungen -> Hub: Seite „Skripte“ freischalten (erst nach der Warnung) oder wieder ausblenden."""
+        frei = not unlock.an()
+        if cashflow.aktiv() or cashflow.hochfahren or gtastart.laeuft or macros.laeuft or arenagrind.laeuft() or bot.an or antisave.aktiv():
+            self.info(ue("Geht, sobald kein Skript mehr läuft"), 3000)
+            return
+        if frei and auswahl(self.fenster, ue("Skripte freischalten"), ue(
+                "Das ist ernst gemeint: Damit kannst du dein GTA-Konto verlieren.\n\n"
+                "Cashflow, AFK, Arena-Grind und Bot spielen GTA Online, während du nicht davor sitzt. Anti-Save ist ein Exploit. "
+                "Beides verstößt gegen Rockstars Nutzungsbedingungen.\n\n"
+                "Rockstar kann dein Konto dafür zurücksetzen, zeitweise sperren oder für immer bannen. Der Hub kann das nicht "
+                "verhindern und niemand kann es rückgängig machen. Du nutzt die Skripte auf eigenes Risiko.\n\n"
+                "Alles andere im Hub funktioniert auch ohne sie."),
+                [ue("Verstanden, freischalten"), ue("Abbrechen")], warnung=True, vorwahl=1) != 0:
+            return
+        unlock.setzen(frei)
+        protokoll("Skripte: " + ("freigeschaltet" if frei else "ausgeblendet"))
+        self._fenster_neu_bauen()
+        if frei:
+            self.fenster.seite_zeigen("skripte")
 
     def _fenster_platzieren(self, f) -> None:
         """Wunsch 20.12.: Nach Umschalt+F12 / Neustart an derselben Stelle wie zuletzt. Ohne gemerkte Stelle (oder liegt

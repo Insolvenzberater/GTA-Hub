@@ -216,6 +216,8 @@ def main() -> int:
         return 0
 
     sicherung_anbieten(app)
+    from Lib import unlock
+    unlock.festlegen()                       # vor standards_festschreiben: das schreibt schon in die hub.ini
     standards_festschreiben()
     daten_uebernehmen()
     fehler_protokollieren()
@@ -335,7 +337,7 @@ def main() -> int:
     k.neu("F7", hub.bote.overlay_taste.emit, gta=True)                                 # F7 = Chat-Overlay ein/aus
     k.neu("F10", hub.bote.beitreten_taste.emit, gta=True)   # F10 = beitreten (1.1.36: ohne Link -> Hinweis über GTA)
     k.neu("F11", hub.bote.commend_taste.emit, gta=True)                                # F11 = Crew commenden
-    k.neu("F8", hub.bote.cashflow_taste.emit, gta=True)            # Wunsch 20.12.: F8 = Cashflow einmal einsammeln
+    k.neu("F8", hub.bote.cashflow_taste.emit, unlock.an, gta=True)            # Wunsch 20.12.: F8 = Cashflow einmal einsammeln
     macros.eigene_anmelden()                               # 1.5.0: selbst gebaute Makros
     k.maus_rad(hub.bote.chat_rad.emit)                     # Mausrad, solange die T-Eingabe offen ist
     hub.chat_eingabe.rad = k.rad_setzen
@@ -501,7 +503,7 @@ def main() -> int:
     winapi.park_start()                      # nach einem Absturz: GTA zurück an seinen Platz
     try:
         from Module import bot
-        if bot.gemerkt():                      # Zweit-PC: war der Bot an, geht er nach dem Neustart wieder an
+        if unlock.an() and bot.gemerkt():                      # Zweit-PC: war der Bot an, geht er nach dem Neustart wieder an
             bot.starten(merken=False)
     except Exception as e:
         protokoll(f"Bot: Start ging nicht ({e!r})")

@@ -133,19 +133,11 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
   markiert den alten Wert auf dem Regler und holt ihn mit einem Klick zurück.
 - Alles gilt für alle Profile und kommt in GTA an, sobald GTA zu ist.
 
-### 👥 Konten und ⚡ Skripte
+### 👥 Konten
 
-<table>
-  <tr>
-    <td><img src="docs/de-accounts.png" alt="Seite Konten"></td>
-    <td><img src="docs/de-window.png" alt="Seite Skripte mit dem Reiter AFK"></td>
-  </tr>
-  <tr>
-    <td><b>Kontowechsel</b> ohne Passwort: Steam umstellen, GTA starten – fertig. Einstellungen und Tasten
-      gelten für alle Profile.</td>
-    <td><b>Skripte:</b> aussuchen, was GTA machen soll, und starten. GTA verschwindet sofort vom Bildschirm und läuft unsichtbar weiter. Bitte vorher den Hinweis unten lesen.</td>
-  </tr>
-</table>
+<p align="center"><img src="docs/de-accounts.png" width="760" alt="Seite Konten"></p>
+
+- **Kontowechsel ohne Passwort:** Steam umstellen, GTA starten – fertig. Einstellungen und Tasten gelten für alle Profile.
 
 ### Außerdem
 
@@ -160,7 +152,12 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 | **Updates** | Der Hub sucht beim Start, jede Stunde und beim Wechsel in den Hub (höchstens alle 10 Minuten) nach einer neuen Version und lädt sie still im Hintergrund. Dann steht links statt der Versionsnummer ein goldener Knopf „Update“: ein Klick, Ladebalken, kurzer Neustart. „Was ist neu?“ darunter zeigt immer die Änderungen. Von selbst installiert der Hub nichts: nur auf Klick oder mit Umschalt+F12. Läuft gerade ein Skript, geht das erst danach. Geht etwas schief, bleibt deine alte Version. Vor dem Einspielen startet das Update einmal zur Probe; geht das nicht, bleibt deine Version, wie sie ist. Bricht ein Update ab oder startet der Hub nicht mehr, zieht er sich selbst frisch von GitHub, deine Daten bleiben. |
 
 <details>
-<summary><b>Seite Skripte: AFK, Cashflow, Arena-Grind, Bot und Anti-Save</b> (gegen Rockstars Nutzungsbedingungen)</summary>
+<summary><b>Seite Skripte: AFK, Cashflow, Arena-Grind, Bot und Anti-Save</b> (gegen Rockstars Nutzungsbedingungen, Bann möglich)</summary>
+
+In einem neuen Hub ist diese Seite ausgeblendet. Freischalten kannst du sie unter **Einstellungen → Hub → Skripte**, dort steht
+auch, was du damit riskierst. Dazu kommen dann F8, der Reiter „Erweiterungen“ und die Timings der Skripte unter „Debug“.
+
+<p align="center"><img src="docs/de-window.png" width="760" alt="Seite Skripte mit dem Reiter AFK"></p>
 
 Alle liegen auf der Seite **Skripte** und bleiben aus, bis du sie startest. AFK, Cashflow, Arena-Grind und Bot automatisieren
 GTA Online, während du nicht davor sitzt, Anti-Save ist ein Exploit. Das verstößt gegen Rockstars Nutzungsbedingungen
@@ -274,7 +271,7 @@ Im Code steht alles in [`Lib/steamhold.py`](Lib/steamhold.py).
 - Python 3.12 – installiert das Setup selbst, wenn es fehlt
 - **Steam Input muss für GTA an bleiben** (Steam → GTA V Enhanced → Eigenschaften → Controller), sonst kommt der
   virtuelle Controller nicht im Spiel an
-- Nur für AFK im Hintergrund: **ViGEmBus** und **HidHide**, immer beide zusammen. Das Setup und der Hub bieten sie an; ohne sie
+- Nur für AFK im Hintergrund: **ViGEmBus** und **HidHide**, immer beide zusammen. Der Hub bietet sie beim ersten AFK an; ohne sie
   geht AFK „Im Vordergrund“
 - Texterkennung (Safes, Personal, Crew, Autos): die in Windows eingebaute OCR. Der Hub versteht GTA auf
   **Deutsch und Englisch**; für deutsches GTA braucht Windows die Sprache Deutsch (bei deutschem Windows schon da). Die
@@ -292,8 +289,7 @@ Im Code steht alles in [`Lib/steamhold.py`](Lib/steamhold.py).
 3. Sprache wählen, Extras anklicken, **Installieren**. Das Setup holt Python 3.12 (falls es fehlt), legt die Umgebung
    `.venv` an, installiert alle Pakete und legt die Verknüpfung **GTA Hub** mit Logo ins Startmenü (und auf Wunsch
    auf den Desktop). Mit „Mit Windows starten“ startet der Hub bei jeder Anmeldung unsichtbar im Tray – ohne
-   Admin-Rückfrage. Willst du AFK im Hintergrund laufen lassen und nebenbei etwas anderes
-   spielen, schalte „AFK im Hintergrund“ ein. Dann kommen ViGEmBus und HidHide dazu, und das Fenster zeigt jeden Schritt.
+   Admin-Rückfrage.
 4. Ab jetzt startest du den Hub über die Verknüpfung **GTA Hub** – nicht über `GTA-Hub.pyw`.
 
 <img src="docs/de-setup.png" width="460" alt="Setup">

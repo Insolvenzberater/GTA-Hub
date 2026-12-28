@@ -185,7 +185,12 @@ public class Flaeche : System.Windows.Forms.Panel {
 }
 "@
 [void][HubFenster]::SetProcessDPIAware()
-$BREIT = 680; $HOCH = 704
+# AFK im Hintergrund gehört zu den Skripten: erst zeigen, wenn die im Hub freigeschaltet sind (Lib/unlock.py)
+$iniDa = Join-Path $Daten "hub.ini"
+$ZeigHinten = if ($env:GTAHUB_SETUP_BILD) { $env:GTAHUB_SETUP_SKRIPTE -eq "1" }
+              else { (Test-Path $iniDa) -and [bool](Select-String -Path $iniDa -Pattern "^\s*Frei\s*=\s*1" -ErrorAction SilentlyContinue) }
+$KURZ = if ($ZeigHinten) { 0 } else { 318 }                # so viel kürzer ist das Fenster ohne diesen Teil
+$BREIT = 680; $HOCH = 704 - $KURZ
 $K = 1.0
 if ($env:GTAHUB_SETUP_SKALA) { $K = [double]::Parse($env:GTAHUB_SETUP_SKALA, [Globalization.CultureInfo]::InvariantCulture) }
 elseif (-not $env:GTAHUB_SETUP_BILD) {
@@ -211,7 +216,7 @@ function Dienst-Da($n) { Test-Path "HKLM:\SYSTEM\CurrentControlSet\Services\$n" 
 $script:HatVigem = Dienst-Da "ViGEmBus"; $script:HatHid = Dienst-Da "HidHide"
 $script:HidGeht = $script:HatHid -or -not (Test-Path "HKLM:\SYSTEM\CurrentControlSet\Enum\SWD\SYNTHETICGAMEPADENUM")
 $script:HatHinten = $script:HatVigem -and ($script:HatHid -or -not $script:HidGeht)
-$script:Hinten = $script:HatHinten; $script:Desktop = $true; $script:Autostart = $false
+$script:Hinten = $script:HatHinten -and $ZeigHinten; $script:Desktop = $true; $script:Autostart = $false
 $script:Prozent = 0; $script:Status = ""; $script:Gerade = ""; $script:Erledigt = @(); $script:Nachsaetze = @()
 $script:Maus = ""; $script:Fokus = ""; $script:Orte = [ordered]@{}; $script:Licht = 0.0
 
@@ -353,30 +358,30 @@ function Malen($g) {
     [void](Pille $g "auto" $x 204 (tx "Autostart") $script:Autostart)
     Schreib $g (tx $(if ($script:Autostart) { "AutoInfo" } else { "ExtraInfo" })) (Schrift 11.5) $DIM 104 243
     # Darunter, abgesetzt: der Hintergrundmodus
-    Hintergrund-Malen $g
+    if ($ZeigHinten) { Hintergrund-Malen $g }
     # Unten: Knopf, beim Installieren der Fortschritt
     if ($script:Phase -eq "laeuft") {
-        Schreib $g $script:Status (Schrift 13 1) $TXT 26 624 560 20
-        Schreib $g "$($script:Prozent) %" (Schrift 13 1) $MINT 556 624 98 20 "Far"
-        $r = Feld 24 652 632 10; Kachel $g $r 5 (Pinsel (Farbe 255 255 255 18)) $null
-        $r = Feld 24 652 ([Math]::Max(10, 632 * $script:Prozent / 100)) 10; Kachel $g $r 5 (Verlauf (Feld 24 652 632 10) $MINT $TUERKIS 0) $null
+        Schreib $g $script:Status (Schrift 13 1) $TXT 26 (624 - $KURZ) 560 20
+        Schreib $g "$($script:Prozent) %" (Schrift 13 1) $MINT 556 (624 - $KURZ) 98 20 "Far"
+        $r = Feld 24 (652 - $KURZ) 632 10; Kachel $g $r 5 (Pinsel (Farbe 255 255 255 18)) $null
+        $r = Feld 24 (652 - $KURZ) ([Math]::Max(10, 632 * $script:Prozent / 100)) 10; Kachel $g $r 5 (Verlauf (Feld 24 (652 - $KURZ) 632 10) $MINT $TUERKIS 0) $null
         $lx = 24 + ($r.Width + 60) * $script:Licht - 60          # Licht läuft durch: man sieht, dass es arbeitet
         $c = $g.Clip; $p = Gerundet $r 5; $g.SetClip($p, "Intersect")
-        $lr = Feld $lx 652 60 10; $lb = Verlauf $lr (Farbe 255 255 255 0) (Farbe 255 255 255 120) 0; $lb.SetBlendTriangularShape(0.5)
+        $lr = Feld $lx (652 - $KURZ) 60 10; $lb = Verlauf $lr (Farbe 255 255 255 0) (Farbe 255 255 255 120) 0; $lb.SetBlendTriangularShape(0.5)
         $g.FillRectangle($lb, $lr); $g.Clip = $c
-        Schreib $g (tx "Offen") (Schrift 11.5) $DIM 26 671
+        Schreib $g (tx "Offen") (Schrift 11.5) $DIM 26 (671 - $KURZ)
     } else {
         $wort = tx $(switch ($script:Phase) { "bereit" { "Los" } "fertig" { "Starten" } default { "Schliessen" } })
-        $w = (Breite $g $wort (Schrift 15 2)) + 52; $r = Feld 24 626 $w 48; $h = Ort "haupt" $r
+        $w = (Breite $g $wort (Schrift 15 2)) + 52; $r = Feld 24 (626 - $KURZ) $w 48; $h = Ort "haupt" $r
         if ($script:Phase -eq "fehler") { Kachel $g $r 11 (Pinsel (Farbe 255 255 255 $(if ($h) { 26 } else { 12 }))) (Pinsel (Farbe 255 255 255 80)) }
         else { Kachel $g $r 11 (Verlauf $r $(if ($h) { Farbe 140 243 184 } else { $MINT }) $(if ($h) { Farbe 80 224 246 } else { $TUERKIS }) 10) $null }
-        Schreib $g $wort (Schrift 15 2) $(if ($script:Phase -eq "fehler") { $TXT } else { Farbe 5 22 18 }) 24 639 $w 24 "Center"
+        Schreib $g $wort (Schrift 15 2) $(if ($script:Phase -eq "fehler") { $TXT } else { Farbe 5 22 18 }) 24 (639 - $KURZ) $w 24 "Center"
         $tx2 = 24 + $w + 18; $tw = $BREIT - 24 - $tx2
-        if ($script:Phase -eq "bereit") { Schreib $g (tx "Bereit") (Schrift 12.5) $DIM $tx2 641 $tw 40 }
+        if ($script:Phase -eq "bereit") { Schreib $g (tx "Bereit") (Schrift 12.5) $DIM $tx2 (641 - $KURZ) $tw 40 }
         elseif ($script:Phase -eq "fertig") {
-            Schreib $g (tx "FertigTitel") (Schrift 14 2) $MINT $tx2 $(if ($script:Nachsaetze) { 614 } else { 628 }) $tw 20
-            Schreib $g ((@("Fertig") + $script:Nachsaetze | ForEach-Object { tx $_ }) -join "`n") (Schrift 12) $DIM $tx2 $(if ($script:Nachsaetze) { 634 } else { 648 }) $tw 66
-        } else { Schreib $g $script:Status (Schrift 12.5) $ROT $tx2 624 $tw 70 }
+            Schreib $g (tx "FertigTitel") (Schrift 14 2) $MINT $tx2 $(if ($script:Nachsaetze) { (614 - $KURZ) } else { (628 - $KURZ) }) $tw 20
+            Schreib $g ((@("Fertig") + $script:Nachsaetze | ForEach-Object { tx $_ }) -join "`n") (Schrift 12) $DIM $tx2 $(if ($script:Nachsaetze) { (634 - $KURZ) } else { (648 - $KURZ) }) $tw 66
+        } else { Schreib $g $script:Status (Schrift 12.5) $ROT $tx2 (624 - $KURZ) $tw 70 }
     }
 }
 $bild.Add_Paint({ param($s, $e) Malen $e.Graphics })
@@ -557,7 +562,7 @@ function Installieren {
     }
 
     # 5. Hintergrundsteuerung: klappt sie nicht, ist der Hub trotzdem fertig eingerichtet
-    if ($script:Hinten -and -not $script:HatHinten -and -not $script:Test) { Hintergrund-Einrichten }
+    if ($ZeigHinten -and $script:Hinten -and -not $script:HatHinten -and -not $script:Test) { Hintergrund-Einrichten }
 
     $script:Prozent = 100; $script:Phase = "fertig"; $bild.Invalidate()
     Protokoll "fertig"

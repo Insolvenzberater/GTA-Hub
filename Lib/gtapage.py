@@ -8,7 +8,7 @@ import subprocess
 from PySide6.QtCore import QObject, Signal
 
 from Module import antisave, gtasettings, gtagraphics, gtakeys as gt, channel, accounts, macros
-from . import custommacros, gta, ini, paths
+from . import custommacros, gta, ini, paths, unlock
 from .gtaoptions import GruppenWahl, OptionenListe
 from .gtakeyboard import BREIT, HOCH, TASTEN_BREIT, Tastatur
 from .cards import ReiterFeld, SuchFeld
@@ -23,8 +23,10 @@ vorher: dict = {}                                          # (Reiter, Schlüssel
 
 def hub_tasten() -> dict:
     """{taste: wofür} – diese Tasten fängt der Hub in GTA ab, dort kommen sie nicht an."""
-    aus = {"KEY_F7": ue("Chat-Overlay ein/aus"), "KEY_F8": ue("Cashflow einmal einsammeln"), "KEY_F10": ue("Crew-Lobby beitreten"),
+    aus = {"KEY_F7": ue("Chat-Overlay ein/aus"), "KEY_F10": ue("Crew-Lobby beitreten"),
            "KEY_F11": ue("Crew commenden")}
+    if unlock.an():
+        aus["KEY_F8"] = ue("Cashflow einmal einsammeln")
     if channel.an():
         aus["KEY_T"] = ue("Chat schreiben + Karte")
     if antisave.aktiv():

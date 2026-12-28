@@ -130,19 +130,11 @@ text that stays readable on any background.
   value on the slider and brings it back with one click.
 - Everything applies to all profiles and reaches GTA as soon as GTA is closed.
 
-### 👥 Accounts and ⚡ scripts
+### 👥 Accounts
 
-<table>
-  <tr>
-    <td><img src="docs/en-accounts.png" alt="Accounts page"></td>
-    <td><img src="docs/en-window.png" alt="Scripts page with the AFK tab"></td>
-  </tr>
-  <tr>
-    <td><b>Account switching</b> without a password: switch Steam, start GTA – done. Settings and key bindings
-      apply to all profiles.</td>
-    <td><b>Scripts:</b> pick what GTA should do and start. GTA disappears from the screen at once and keeps running invisibly. Please read the note below first.</td>
-  </tr>
-</table>
+<p align="center"><img src="docs/en-accounts.png" width="760" alt="Accounts page"></p>
+
+- **Account switching without a password:** switch Steam, start GTA – done. Settings and key bindings apply to all profiles.
 
 ### More
 
@@ -157,7 +149,12 @@ text that stays readable on any background.
 | **Updates** | The hub looks for a new version at start, every hour and when you switch to it (at most every 10 minutes) and downloads it quietly in the background. Then a golden “Update” button appears on the left where the version number usually is: one click, a progress bar, a short restart. “What's new?” below it always shows the changes. The hub never installs anything by itself: only when you click or press Shift+F12. If a script is running, that has to wait. If something goes wrong, your old version stays. Every update does a test start before it is installed; if that fails, your version stays as it is. If an update gets interrupted or the hub no longer starts, it pulls itself fresh from GitHub and keeps your data. |
 
 <details>
-<summary><b>Scripts page: AFK, Cashflow, Arena Grind, Bot and Anti-Save</b> (against Rockstar's terms of service)</summary>
+<summary><b>Scripts page: AFK, Cashflow, Arena Grind, Bot and Anti-Save</b> (against Rockstar's terms of service, can get you banned)</summary>
+
+In a new hub this page is hidden. You can unlock it under **Settings → Hub → Scripts**, which also tells you what you're
+risking. F8, the “Add-ons” tab and the script timings under “Debug” come with it.
+
+<p align="center"><img src="docs/en-window.png" width="760" alt="Scripts page with the AFK tab"></p>
 
 All of these live on the **Scripts** page and stay off unless you start them. AFK, Cashflow, Arena Grind and Bot automate
 GTA Online while you're away from the keyboard, Anti-Save is an exploit. That's against Rockstar's terms of service and
@@ -265,7 +262,7 @@ In the code it's all in [`Lib/steamhold.py`](Lib/steamhold.py).
 - Python 3.12 – the setup installs it if it's missing
 - **Steam Input must stay ON for GTA** (Steam → GTA V Enhanced → Properties → Controller), otherwise the virtual
   controller doesn't reach the game
-- Only for AFK in the background: **ViGEmBus** and **HidHide**, always both together. The setup and the hub offer them; without them
+- Only for AFK in the background: **ViGEmBus** and **HidHide**, always both together. The hub offers them on your first AFK; without them
   AFK works “In the foreground”
 - Text recognition (safes, staff, crew, cars) uses the OCR built into Windows. The hub
   understands GTA in **English and German**; for German GTA Windows needs the German language pack. The English wording of
@@ -282,8 +279,7 @@ In the code it's all in [`Lib/steamhold.py`](Lib/steamhold.py).
 3. Pick the language, choose the extras, **Install**. The setup gets Python 3.12 (if missing), creates the `.venv`
    environment, installs all packages and puts a **GTA Hub** shortcut with the logo into the Start menu (and on the
    desktop if you like). With “Start with Windows” the hub starts hidden in the tray at every sign-in – without an
-   admin prompt. If you want AFK to run in the background while you play something else, turn on
-   “AFK in the background”. It adds ViGEmBus and HidHide, and the window shows every step.
+   admin prompt.
 4. From now on start the hub with the **GTA Hub** shortcut – not with `GTA-Hub.pyw`.
 
 <img src="docs/en-setup.png" width="460" alt="Setup">
