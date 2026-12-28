@@ -654,6 +654,8 @@ def taste(k: str, halten: float, warten: float) -> None:
         _laden_zu()
     if pad:
         try:
+            from Module import cashflow
+            cashflow.uebergeben()                      # sagt Bescheid, falls GTA vielleicht noch auf deinen Controller hört
             pad.tap(PADTASTE[k], max(clock.zufall(halten), PAD_HALTEN))
         except Exception as e:
             raise Stopp(f"Controller-Fehler: {e}")

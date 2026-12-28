@@ -33,7 +33,8 @@ WAS ES BRAUCHT
 
 EIGENER CONTROLLER
   „Eigener Hardware-Controller bleibt bei GTA“ ist seit 1.4.1 von Anfang an angehakt (Skripte-Seite): echt_takt hält dieselbe Belegung fest, solange GTA läuft. Du steuerst GTA mit deinem
-  Controller weiter, während du nebenbei Browser oder Discord bedienst. Dafür braucht es keinen Treiber. Der Haken geht raus,
+  Controller weiter, während du nebenbei Browser oder Discord bedienst. Dafür braucht es keinen Treiber. Läuft ein Skript, kommt
+  deiner nicht in GTA an (seit 1.5.15, Lib\\padbridge.py) und steuert nur, was sonst offen ist. Der Haken geht raus,
   wenn jemand neben GTA ein anderes Spiel mit dem Controller spielen will.
 """
 import os

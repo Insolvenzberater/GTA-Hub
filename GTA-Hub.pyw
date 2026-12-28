@@ -238,7 +238,12 @@ def main() -> int:
     from Lib import controller
     if controller.gemerkt():                      # Hub war weg, während er Controller abgeschaltet hatte -> wieder an
         controller.einschalten("Hub-Start")
-    hidhide.aufraeumen()                          # … und mit eingestecktem Controller -> nichts bleibt versteckt
+    from Lib import padbridge
+    cashflow.melden = lambda t: hub.bote.info.emit(t, 8000)
+    if padbridge.laeuft():                        # Neustart: der Controller vom Hub steckt noch in GTA
+        hidhide.weiter()
+    else:
+        hidhide.aufraeumen()                      # … und mit eingestecktem Controller -> nichts bleibt versteckt
     steamhold.aufraeumen(steamhold.steam_da())    # Hub war mitten im Hintergrundmodus weg -> Steam zurückstellen
     antisave.reste_weg()                     # Firewall-Regel vom letzten Mal -> weg (sonst speichert GTA nie)
 
@@ -346,7 +351,7 @@ def main() -> int:
         gtastart.nach_gta_ende()             # nach GTA-Ende: Einstellungen zurück,
         gtasettings.pause_aus()         # Pause aus,
         gtawindow.aufraeumen()              # AFK-Fenster 1024x768 nach GTA-Ende nicht stehen lassen,
-        cashflow.pad_aufraeumen()            # Controller raus
+        cashflow.pad_takt()                  # Controller vom Hub: rein, durchreichen, raus
         steamhold.echt_takt(gta.gta_laeuft(), winapi.gta_aktiv())    # dein Controller bleibt bei GTA
         antisave.pruefen()                   # Anti-Save: GTA zu -> aus, lange an -> erinnern
         accounts.pruefen()                     # Konten: Profilordner lernen / Hauptkonto-Einstellungen klonen
@@ -363,6 +368,7 @@ def main() -> int:
         gesperrt_seit[0] = gesperrt_seit[0] + 1 if k.gesperrt else 0
         if gesperrt_seit[0] and gesperrt_seit[0] % 5 == 0:
             k.neu_einhaengen()
+        cashflow.pad_durch()
         soll = cashflow.aktiv() or arenawar.laeuft()
         if soll != wach[0]:
             wach[0] = soll
@@ -480,6 +486,7 @@ def main() -> int:
         except Exception:
             pass
         cashflow.pad_trennen(True)
+        padbridge.loslassen()                # läuft GTA noch, reicht der Helfer deinen Controller weiter durch
         winapi.park_ende()                   # GTA nie ohne Hub neben dem Bildschirm stehen lassen
         if controller.gemerkt():
             controller.einschalten("Hub beendet")    # ohne Hub gäbe es den Knopf zum Einschalten nicht

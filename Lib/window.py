@@ -3440,7 +3440,11 @@ class HubFenster(QWidget):
         self.es_echt.umgeschaltet.connect(self.hub.controller_bleibt_klick)
         zeile("hub", y + 4 * zh, je(ue("Controller"), ue("Hardware-Controller")), self.es_echt,
               ue("Er steuert GTA auch, wenn Browser oder Discord vorne ist. Aus, wenn du nebenbei ein anderes Spiel damit spielst."))
-        self.es_hoch["hub"] = y + 5 * zh + je(8, 14) - y0
+        self.es_steam = Klein(s, 0, 0, ch, ue("Steam öffnen"), gr=gr)
+        self.es_steam.geklickt.connect(self.hub.steam_meldung_klick)
+        zeile("hub", y + 5 * zh, ue("Steam-Meldung"), self.es_steam,
+              ue("„Controller verbunden“ kommt von Steam. Dort aus: Benachrichtigungen → „Wenn ich einen Controller verbinde oder trenne“"))
+        self.es_hoch["hub"] = y + 6 * zh + je(8, 14) - y0
 
         # --- Sicherung ---------------------------------------------------------------------------------------------------
         y = kopf("sicherung", ue("Cloud-Sicherung"),
@@ -6050,6 +6054,13 @@ class Hub(QObject):
 
     def afk_gta_zu_klick(self, an: bool) -> None:
         cashflow.afk_einstellen(gta_zu=an)
+
+    def steam_meldung_klick(self) -> None:
+        """Den Schalter selbst umzulegen wäre ein Eingriff in fremde Einstellungen: nur hinführen."""
+        try:
+            os.startfile("steam://open/settings")
+        except OSError as e:
+            self.info(ue("Ging nicht auf: {1}", e), 4000)
 
     def controller_bleibt_klick(self, an: bool) -> None:
         steamhold.echt_setzen(an)

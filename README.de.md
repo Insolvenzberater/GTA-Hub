@@ -244,14 +244,22 @@ benutzen den Befehl auch. Ändert Valve etwas daran, geht der Hintergrundmodus n
 
 **Was du brauchst:** Steam Input für GTA an, GTA über Steam gestartet und einmalig zwei kostenlose Programme:
 **ViGEmBus** ist der virtuelle Controller, **HidHide** versteckt ihn vor allen anderen Spielen. Sie gehören zusammen, der Hub
-installiert immer beide. Fehlt eins, bietet er sie beim Einschalten an, danach muss der PC einmal neu starten. Der Befehl gilt für alle Controller an deinem PC: Solange er aktiv ist, steuert keiner davon den
+installiert immer beide. Fehlt eins, bietet er sie beim Einschalten an, danach muss der PC einmal neu starten. Es kommen nur
+die Treiber dazu, ohne Startmenü-Einträge, Verknüpfungen oder Updater. Entfernen kannst du sie in Windows unter „Installierte Apps“.
+Der Befehl gilt für alle Controller an deinem PC: Solange er aktiv ist, steuert keiner davon den
 Desktop oder ein anderes Spiel. Kommt danach etwas durcheinander, hilft `steam://forceinputappid/0`.
+
+**Dein eigener Xbox-Controller** bleibt die ganze Zeit verbunden. Läuft ein Skript, kommt er nicht in GTA an, und du kannst nebenbei
+ein anderes Spiel damit spielen. Danach steuert er GTA wieder. GTA hört immer nur auf einen Controller, darum reicht der Hub
+deinen an seinen virtuellen weiter, solange GTA läuft. Startest du den Hub erst, wenn du GTA schon mit dem Controller spielst,
+und bewegt sich bei AFK dann nichts, schalte ihn einmal aus und wieder ein. Andere Controller (PlayStation, Switch) reicht der Hub nicht weiter.
+Steam meldet ihn einmal, sobald GTA läuft. Die Meldung schaltest du in Steam unter Einstellungen → Benachrichtigungen ab.
 
 Windows 11 lässt sich selbst mit dem Controller bedienen, sobald Taskleiste, Tray, Startmenü oder eine Windows-App vorne ist. Der
 virtuelle Controller würde dort mitklicken. Darum nimmt der Hub so einem Fenster vor jedem Druck sofort den Fokus weg, Apps bekommen
 ihn kurz danach zurück. Das steht in [`Lib/padguard.py`](Lib/padguard.py).
 
-HidHide lässt nur Steam und GTA an den virtuellen Controller. Der Hub trägt das erst ein, wenn ein Skript ihn braucht, und nimmt es
+HidHide lässt nur Steam und GTA an den virtuellen Controller. Der Hub trägt das erst ein, wenn er den Controller einsteckt, und nimmt es
 danach wieder heraus, auch nach einem Absturz. Deine echten Controller und eigene Einträge in HidHide fasst er nicht an
 ([`Lib/hidhide.py`](Lib/hidhide.py)).
 

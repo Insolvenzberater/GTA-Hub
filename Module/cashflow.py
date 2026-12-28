@@ -26,7 +26,8 @@ import threading
 import time
 from datetime import datetime, timezone
 
-from Lib import language, vision, sendkeys, gta, gtascreen, ini, ocr, paths, steamhold, hidhide, hotkeys, timer, timings, vigem, winapi, clock
+from Lib import language, vision, sendkeys, gta, gtascreen, ini, ocr, paths, steamhold, hidhide, hotkeys, timer, timings, winapi, clock
+from Lib import background, controller, padbridge
 from Lib.log import protokoll
 from Lib.language import ue
 
@@ -130,6 +131,11 @@ SAFE_NAMEN = ("Nachtclub", "Spielhalle", "Agentur", "Schrotthandel", "Kautionsb�
 pad = None
 _pad_um = 0.0                    # zuletzt gebraucht (clock.jetzt)
 _pad_lock = threading.RLock()
+_pad_thread = None
+_pad_fehlt = ""
+_andere_pads = None              # es gibt hier Controller, die kein Xbox-Controller sind (None = noch nicht nachgesehen)
+melden = protokoll               # der Hub hängt hier seine Meldung auf dem Bildschirm ein
+_hinweis_pid = 0                 # diesem GTA schon gesagt, dass es vielleicht noch auf deinen Controller hört
 PAD_RUHE = 5000                  # ms: so lange nach der letzten Benutzung bleibt er noch stecken
 PAD_BOT = 150000                 # … beim Bot, der sich alle ein, zwei Minuten bewegt
 pad_fehler = ""
@@ -617,6 +623,7 @@ def _fenster_hinten(tun) -> None:
         return
     steamhold.festhalten("fenster")
     war_klein = _hinten_zeigen()
+    uebergeben()
     try:
         tun()
     finally:
@@ -1427,6 +1434,7 @@ def durchgang() -> None:
         pad_verbinden()                      # in der Pause war er ausgesteckt
         steamhold.festhalten("cashflow")
         war_klein = _hinten_zeigen()
+        uebergeben()
     holen = 0 if not tastatur or (h and winapi.ist_aktiv(h)) else \
         timings.wert("cashflow.sys_aktivieren") + timings.wert("cashflow.sys_fokus") + timings.wert("cashflow.fokus") \
         + (timings.wert("cashflow.fokus_minimiert") if h and winapi.minimiert(h) else 0)
@@ -1603,6 +1611,7 @@ def anti_afk() -> None:
         try:
             steamhold.festhalten("cashflow")
             klein = _hinten_zeigen()         # minimiert: für die Bewegung ohne Fokus hinter alle Fenster
+            uebergeben()
             for _ in range(3):               # offene Menüs zu (B = Rücktaste), sonst landet der Stick darin
                 if not gestartet or pausiert or not pad or sequenz_aktiv:
                     break
@@ -1767,21 +1776,16 @@ def pad_verbinden() -> bool:
 def _pad_rein() -> bool:
     global pad, pad_fehler, status, _pad_um
     _pad_um = clock.jetzt()
-    if pad:
+    if pad and padbridge.laeuft():
         return True
-    try:
-        hidhide.vor_einstecken()         # kein anderes Spiel sieht ihn, auch nicht für einen Moment
-        pad = vigem.Pad(paths.DLL)
-        hidhide.nach_einstecken()
+    try:                                 # auch, wenn der Helfer mittendrin weg war: einfach neu einstecken
+        pad = _bruecke()
         pad_fehler = ""
-        if pad.wartezeit >= 1000:
-            protokoll(f"Controller eingesteckt – Windows brauchte {pad.wartezeit / 1000:.1f} s")
-        clock.schlafen(500)              # GTA kurz Zeit geben, den Controller zu sehen
-        hidhide.nach_einstecken()
         _pad_um = clock.jetzt()
         return True
     except Exception as e:
         pad = None
+        padbridge.beenden()
         hidhide.aufraeumen()
         pad_fehler = str(e)
         status = "pad_fehler"
@@ -1789,9 +1793,40 @@ def _pad_rein() -> bool:
         return False
 
 
+def _bruecke():
+    """Controller vom Hub: steckt er schon (Lib\\padbridge.py), übernimmt ihn das Skript einfach."""
+    neu = not padbridge.laeuft()
+    if neu:
+        hidhide.vor_einstecken()         # kein anderes Spiel sieht ihn, auch nicht für einen Moment
+    p = padbridge.Pad(_gta_pid())
+    if neu:
+        hidhide.nach_einstecken()
+        if p.wartezeit >= 1000:
+            protokoll(f"Controller eingesteckt – Windows brauchte {p.wartezeit / 1000:.1f} s")
+        clock.schlafen(500)              # GTA kurz Zeit geben, den Controller zu sehen
+        hidhide.nach_einstecken()
+    return p
+
+
+def _gta_pid() -> int:
+    return gta.pid("GTA5_Enhanced.exe") or gta.pid("GTA5.exe")
+
+
+def uebergeben() -> None:
+    """1.5.15: GTA hört nur auf einen Controller (Lib\\padbridge.py). Kann das noch deiner sein, nimmt ihn dir der Hub nicht weg,
+    sondern sagt einmal Bescheid."""
+    global _hinweis_pid
+    pid = _gta_pid()
+    if not pad or not pid or pid == _hinweis_pid or padbridge.erster():
+        return
+    _hinweis_pid = pid
+    protokoll("Controller: GTA hört vielleicht noch auf deinen eigenen – dann hilft einmal aus- und wieder einschalten")
+    melden(ue("Bewegt sich bei AFK nichts? Dann schalte deinen Controller einmal aus und wieder ein"))
+
+
 def pad_trennen(immer: bool = False) -> None:
-    """Läuft GTA, wird hier nur losgelassen; ausgesteckt wird ein paar Sekunden später in pad_aufraeumen (gleich danach
-    stellt der Hub oft noch das Fenster zurück). Sofort raus: GTA zu, Wechsel auf Tastatur, Hub zu (immer=True)."""
+    """Läuft GTA, wird hier nur losgelassen; deinen Controller lässt pad_takt ein paar Sekunden später wieder durch (gleich
+    danach stellt der Hub oft noch das Fenster zurück). Sofort: GTA zu, Wechsel auf Tastatur, Hub zu (immer=True)."""
     global pad
     steamhold.loslassen("cashflow")
     if not pad:
@@ -1802,12 +1837,9 @@ def pad_trennen(immer: bool = False) -> None:
         except Exception:
             pass
         return
-    try:
-        pad.close()
-    except Exception:
-        pass
+    pad.close()
     pad = None
-    hidhide.aufraeumen()
+    pad_durch()
 
 
 def _pad_gebraucht() -> bool:
@@ -1818,19 +1850,73 @@ def _pad_gebraucht() -> bool:
     return clock.jetzt() - _pad_um < ruhe
 
 
-def pad_aufraeumen() -> None:
-    """Alle 5 s aus dem Hub: braucht ihn kein Skript mehr -> Controller ausstecken, auch wenn GTA noch läuft (1.5.9). Vorher
-    blieb er bis zum GTA-Ende drin: Dein eigener Controller kam dann nur auf Platz 2 und ging im Spiel nicht (27.12.)."""
-    if not pad or not _pad_lock.acquire(blocking=False):     # steckt gerade jemand ein: nicht warten, das ist die Oberfläche
+def _pad_bleibt() -> bool:
+    """Bleibt der Hub-Controller drin, solange GTA läuft? Nur wenn ihn sonst kein Spiel sieht und deiner durchgereicht werden kann.
+    Wer einmal einen anderen Controller als Xbox benutzt hat, behält das alte Verhalten: drin nur, solange ein Skript läuft."""
+    global _andere_pads
+    if modus != "controller" or not hidhide.geladen() or not background.da():
+        return False
+    if _andere_pads is None:
+        _andere_pads = ini.lesen(INI, "Hintergrund", "AndererController", "0") == "1"
+    if not _andere_pads and controller.ohne_xinput():
+        _andere_pads = True
+        ini.schreiben(INI, "Hintergrund", "AndererController", "1")
+        protokoll("Controller: Deiner lässt sich nicht durchreichen – der vom Hub steckt nur, solange ein Skript läuft")
+    return not _andere_pads
+
+
+def pad_durch() -> None:
+    """Jede Sekunde: Darf dein Controller gerade in GTA ankommen? Mit dem Haken immer, sonst nur, wenn GTA vorne ist."""
+    padbridge.takt(_gta_pid(), steamhold.echt or winapi.gta_aktiv())
+
+
+def pad_takt() -> None:
+    """Alle 5 s aus dem Hub: braucht ihn kein Skript mehr, kommt dein Controller wieder in GTA an; ohne GTA geht er heraus."""
+    global _pad_thread
+    if not _pad_lock.acquire(blocking=False):                # steckt gerade jemand ein: nicht warten, das ist die Oberfläche
         return
     try:
         if pad and not _pad_gebraucht():
             pad_trennen(True)
-            protokoll("Virtueller Controller ausgesteckt – GTA gehört wieder deinem eigenen")
-        elif pad:
+            protokoll("Skript braucht den Controller nicht mehr – GTA gehört wieder deinem eigenen")
+        if pad or padbridge.laeuft():
             hidhide.takt()
+            if not pad and (not _gta_pid() or not _pad_bleibt()):
+                padbridge.beenden()
+                hidhide.aufraeumen()
+        elif _gta_pid() and _pad_bleibt() and not (_pad_thread and _pad_thread.is_alive()):
+            _pad_thread = threading.Thread(target=_pad_vorneweg, daemon=True, name="Controller-Helfer")
+            _pad_thread.start()
     finally:
         _pad_lock.release()
+
+
+def _pad_vorneweg() -> None:
+    """GTA läuft: Der Hub-Controller geht gleich hinein und meldet sich, bevor deiner etwas drückt."""
+    global _pad_fehlt
+    if ini.lesen(INI, "Hintergrund", "ControllerErklaert", "0") != "1":              # nur beim allerersten Mal
+        ini.schreiben(INI, "Hintergrund", "ControllerErklaert", "1")
+        melden(ue("Steam meldet gleich noch einen Controller. Das ist der vom Hub, deiner funktioniert ganz normal weiter."))
+    steamhold.festhalten("vorneweg")                         # GTA soll ihn auch hören, wenn es gerade nicht vorne ist
+    try:
+        with _pad_lock:
+            if pad or padbridge.laeuft():
+                return
+            try:
+                _bruecke().close()
+                pad_durch()
+            except Exception as e:
+                padbridge.beenden()
+                hidhide.aufraeumen()
+                if str(e) != _pad_fehlt:                     # nicht alle 5 s dasselbe ins Protokoll
+                    _pad_fehlt = str(e)
+                    protokoll(f"Controller: Der vom Hub ließ sich nicht einstecken ({e})")
+                return
+        _pad_fehlt = ""
+        protokoll("Controller: Der vom Hub steckt und reicht deinen an GTA durch")
+        clock.schlafen(padbridge.MELDEN * 1000)              # ohne Sperre: ein Skript darf in der Zeit schon starten
+    finally:
+        steamhold.loslassen("vorneweg")
 
 
 # ==============================================================================

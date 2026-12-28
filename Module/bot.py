@@ -348,6 +348,7 @@ def _anti_afk_hinten() -> bool:
     if not cashflow.pad_verbinden():
         return False
     steamhold.festhalten("bot")
+    cashflow.uebergeben()
     for y in (32767, -32768):
         cashflow.pad.stick(0, y, 450)
     cashflow.pad.reset()
@@ -368,6 +369,7 @@ def _zurueck_ins_spiel(g) -> None:
     from Module import cashflow
     if not winapi.ist_aktiv(g) and _im_hintergrund() and cashflow.pad_verbinden():
         steamhold.festhalten("bot")
+        cashflow.uebergeben()
         cashflow.pad.tap("A", 100)
     elif _vorne(g):
         _taste("Enter", 70)

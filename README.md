@@ -236,14 +236,21 @@ If Valve changes it, background mode stops working, the keyboard way doesn't.
 
 **What you need:** Steam Input on for GTA, GTA started through Steam and, once, two free programs: **ViGEmBus** is the
 virtual controller, **HidHide** hides it from all other games. They belong together, the hub always installs both. If one is
-missing, the hub offers them when you switch the mode on; the PC needs one restart afterwards. The command applies to every controller on your PC: while it is active, none of them
+missing, the hub offers them when you switch the mode on; the PC needs one restart afterwards. Only the drivers are
+added, with no Start menu entries, shortcuts or updater. You can remove them in Windows under “Installed apps”. The command applies to every controller on your PC: while it is active, none of them
 controls the desktop or another game. If something gets mixed up afterwards, `steam://forceinputappid/0` helps.
+
+**Your own Xbox controller** stays connected the whole time. While a script runs, it does not reach GTA, so you can play another
+game with it. Afterwards it controls GTA again. GTA only ever listens to one controller, so the hub passes yours on through its
+virtual one for as long as GTA is running. If you start the hub when you are already playing GTA with the controller and nothing
+moves during AFK, turn it off and on again once. Other controllers (PlayStation, Switch) are not passed on.
+Steam announces it once when GTA is running. You can turn that message off in Steam under Settings → Notifications.
 
 Windows 11 itself can be used with a controller whenever the taskbar, tray, Start menu or a Windows app is in front. The virtual
 controller would click around in there. So before every press the hub takes the focus away from such a window at once, and apps get it
 back shortly after. See [`Lib/padguard.py`](Lib/padguard.py).
 
-HidHide only lets Steam and GTA see the virtual controller. The hub adds this when a script needs the controller and removes it again
+HidHide only lets Steam and GTA see the virtual controller. The hub adds this when it plugs the controller in and removes it again
 afterwards, even after a crash. It never touches your real controllers or your own HidHide entries
 ([`Lib/hidhide.py`](Lib/hidhide.py)).
 

@@ -4,6 +4,11 @@
 # ViGEmBus liegt beim Hub. HidHide kommt direkt von GitHub (nefarius/HidHide) und wird nur gestartet, wenn Prüfsumme und
 # Signatur stimmen. Was schon da ist, bleibt unberührt.
 #
+# Sauber (1.5.15): Installiert werden nur die Treiber, ohne Verknüpfungen, ohne den Updater von HidHide (Datei liegt da, wird
+# aber nicht eingerichtet) und ohne die Kopie des Installers in C:\ProgramData. Dazu wird er ausgepackt und das Paket darin
+# mit einer Anpassung (Transform) installiert; das Paket selbst bleibt unverändert und signiert. Entfernen geht ganz normal
+# über Windows → Installierte Apps. Darum liegen die Treiber auch nicht im Hub-Ordner: Wäre der weg, ginge das nicht mehr.
+#
 # Ausnahme: Gibt es am PC das Gerät „XBOX Synthetic Gamepad Bus“, legt HidHide es lahm (github.com/nefarius/HidHide, Issue 223).
 # Dann bleibt HidHide weg.
 #
@@ -26,6 +31,25 @@ function Starte($exe, $argumente) {
     if ($p.ExitCode -notin 0, 1641, 3010) { throw "$(Split-Path -Leaf $exe): $($p.ExitCode)" }
 }
 
+function Ruf($ding, $name, $werte, $art = "InvokeMethod") { $ding.GetType().InvokeMember($name, $art, $null, $ding, $werte) }
+function Anpassung($msi, $mst) {
+    # Unterschied zwischen dem Original und einer Kopie ohne Verknüpfungen und Updater
+    $kopie = "$mst.msi"
+    Copy-Item $msi $kopie
+    $w = New-Object -ComObject WindowsInstaller.Installer
+    $alt = Ruf $w "OpenDatabase" @($msi, 0)
+    $neu = Ruf $w "OpenDatabase" @($kopie, 1)
+    foreach ($sql in 'DELETE FROM `Shortcut`', "DELETE FROM ``InstallExecuteSequence`` WHERE ``Action``='RegisterUpdater'") {
+        $v = Ruf $neu "OpenView" @($sql)
+        [void](Ruf $v "Execute" $null)
+        [void](Ruf $v "Close" $null)
+    }
+    [void](Ruf $neu "Commit" $null)
+    if (-not (Ruf $neu "GenerateTransform" @($alt, $mst))) { throw "HidHide: Transform" }
+    [void](Ruf $neu "CreateTransformSummaryInfo" @($alt, $mst, 0, 0))
+    foreach ($x in $v, $neu, $alt, $w) { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($x) }
+}
+
 $ordner = $null
 try {
     $neu = $false
@@ -44,9 +68,14 @@ try {
         if ((Get-FileHash $exe -Algorithm SHA256).Hash -ne $Summe) { throw "HidHide: SHA256" }
         $s = Get-AuthenticodeSignature $exe
         if ($s.Status -ne "Valid" -or $s.SignerCertificate.Subject -notlike "CN=Nefarius Software Solutions*") { throw "HidHide: Signature" }
+        New-Item -ItemType Directory -Path "$ordner\paket" | Out-Null      # muss es schon geben, sonst packt er nichts aus
+        Starte $exe "/extract:`"$ordner\paket`" /exenoui"
+        $paket = (Get-ChildItem "$ordner\paket" -Recurse -Filter "HidHide.msi" | Select-Object -First 1).FullName
+        if (-not $paket) { throw "HidHide: MSI" }
+        Anpassung $paket "$ordner\hub.mst"
         if (-not $NurLaden) {
             Melde "hidhide"
-            Starte $exe "/exenoui /qn /norestart"
+            Starte "msiexec.exe" "/i `"$paket`" TRANSFORMS=`"$ordner\hub.mst`" /qn /norestart"
             $neu = $true
         }
     }

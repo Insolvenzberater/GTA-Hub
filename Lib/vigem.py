@@ -87,6 +87,9 @@ class Pad:
             self.client = None
             raise PadFehler(text(err))
         self.target = self.d.vigem_target_x360_alloc()
+        self.rein()
+
+    def rein(self) -> None:
         err = self.d.vigem_target_add(self.client, self.target)
         if err != OK:
             self.close()
@@ -104,6 +107,14 @@ class Pad:
                 self.close()
                 raise PadFehler(text(err))
             time.sleep(0.2)
+
+    def raus(self) -> None:
+        """Nur ausstecken; rein() steckt denselben Controller wieder ein."""
+        with self.lock:
+            if self.plugged:
+                self.reset()
+                self.d.vigem_target_remove(self.client, self.target)
+                self.plugged = False
 
     def _senden(self) -> int:
         return self.d.vigem_target_x360_update(self.client, self.target, self.report)

@@ -253,6 +253,15 @@ def nach_einstecken() -> None:
             _melden(f"nicht ganz versteckt ({e.strerror or e!r})")
 
 
+def weiter() -> None:
+    """Der Hub wurde neu gestartet, sein Controller steckt noch (padbridge): beim Verstecken weitermachen."""
+    global _aktiv, _vorher
+    with _lock:
+        d = _lesen()
+        _vorher = _virtuelle() - set(d.get("kennungen", {}))
+        _aktiv = bool(d.get("weg"))
+
+
 def takt() -> None:
     """Alle 5 s, solange er steckt: GTA oder Steam kam erst danach dazu."""
     if not _aktiv or not _lock.acquire(blocking=False):

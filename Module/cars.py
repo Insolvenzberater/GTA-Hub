@@ -766,6 +766,7 @@ def _hinten_ablauf(g, arbeit) -> bool:
         if klein:                                # minimiert gibt es kein Bild zum Lesen
             winapi.parken(g)
             clock.schlafen(900)
+        cashflow.uebergeben()
         _pad = cashflow.pad
         arbeit(g)
     finally:

@@ -100,6 +100,20 @@ class _Schluessel(ctypes.Structure):
 VERBUNDEN = _Schluessel(0x83DA6326, 0x97A6, 0x4088, (ctypes.c_ubyte * 8)(0x94, 0x53, 0xA1, 0x92, 0x3F, 0x57, 0x3B, 0x29), 15)
 
 
+AKKU = _Schluessel(0x104EA319, 0x6EE2, 0x4701, (ctypes.c_ubyte * 8)(0xBD, 0x47, 0x8D, 0xDB, 0xF4, 0x25, 0xBB, 0xE5), 2)
+
+
+def akku(geraete: list) -> str:
+    """Zuletzt gemeldeter Akkustand (Bluetooth) fürs Protokoll, auch wenn sie schon weg sind. "" = unbekannt."""
+    erg = []
+    for g in geraete:
+        n, art, w, laenge = _knoten(g), wintypes.ULONG(), ctypes.c_ubyte(0), wintypes.ULONG(1)
+        if n is not None and _cm.CM_Get_DevNode_PropertyW(n, ctypes.byref(AKKU), ctypes.byref(art), ctypes.byref(w),
+                                                          ctypes.byref(laenge), 0) == 0:
+            erg.append(f"{w.value} %")
+    return ", ".join(erg)
+
+
 def _verbunden(geraet: str) -> bool:
     if not geraet.upper().startswith("BTH"):
         return True                                  # Kabel und Funk-Empfänger: da = da
@@ -151,6 +165,12 @@ def alle() -> list:
             if g and g not in erg and _verbunden(g):
                 erg[g] = next(iter(_wert(g, FREUNDLICH) or _wert(g, NAME) or _wert(hid, NAME)), "Controller")
     return list(erg.items())
+
+
+def ohne_xinput() -> bool:
+    """Gibt es einen echten Controller, den Windows nicht als Xbox-Controller führt (PlayStation, Switch, Lenkrad …)?"""
+    return any("IG_" not in hid.upper() and "VID_045E" not in hid.upper() and "VID&02045E" not in hid.upper()
+               for hid in _hid_geraete() if any(SPIEL in h for h in _wert(hid, HARDWARE_IDS)) and _verbunden(_geraet(hid)))
 
 
 # --- ausschalten ---------------------------------------------------------------------------------------------------
