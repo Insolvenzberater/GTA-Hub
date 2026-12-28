@@ -351,7 +351,8 @@ py -3.12 -m venv .venv
 | Enter | senden – nur in den gemerkten Crew-Kanal, Slash-Befehle sind gesperrt |
 | Esc, Klick daneben, Alt+Tab | Eingabe schließen, zurück nach unten |
 
-- „• • • N neuere ↓“ unten zeigt, dass du hochgeblättert bist.
+- Bist du hochgeblättert, steht unten der Pfeil „N neuere“: Ein Klick springt ganz nach unten. Beim Raustabben merkt sich
+  der Chat die Stelle. Ein bis drei Nachrichten höher geht er bei der nächsten neuen von selbst wieder runter.
 - Gesendet wird, indem der Hub das unsichtbare Browserfenster kurz nach vorne holt, ins leere Discord-Eingabefeld
   tippt und Enter drückt. Ist das Feld nicht leer oder der Kanal ein anderer, sendet er nichts und sagt warum.
 

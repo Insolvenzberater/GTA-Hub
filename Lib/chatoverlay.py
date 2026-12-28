@@ -531,6 +531,8 @@ class ChatOverlay(_Zeiger, QWidget):
         self._gefiltert = []                     # alle Nachrichten fürs Overlay (Einladungen: nur die neueste)
         self._bcache, self._bgeo = {}, None      # fertige Blöcke (mit Bild) je Nachricht
         self._neuere = 0                         # beim Blättern: so viele neuere stehen unten drunter
+        self._gemerkt = None                     # 28.12.: hier stand der Chat beim Raustabben -> beim nächsten T wieder dort
+        self._pfeil, self._pfeil_hover = QRectF(), False   # Knopf „nach unten“ (zuletzt gemalt)
         self._max_id = 0
         self._lade_bis = 0.0                     # ältere werden gerade nachgeladen (bis)
         self._info = ("", "", 0.0)               # kurzer Hinweis oben (Text, Farbe, bis)
@@ -702,11 +704,15 @@ class ChatOverlay(_Zeiger, QWidget):
         self._aussehen = channel.aussehen_stand
         if n != self._n:
             aelter = bool(n and self._n and _nr(n[0]) and _nr(n[0]) < _nr(self._n[0]))
+            nah = self.offen and self.ende is not None and 0 < self._neuere <= self.KLEBEN and not self.auswahl \
+                and bool(frisch) and jetzt - self._blaettern_um > self.KLEBEN_RUHE
             self._n = n
             if self._lade_bis and aelter:
                 self._lade_bis = 0.0
                 self._info = (ue("Ältere Nachrichten geladen – ↑ weiter"), TUERKIS, jetzt + 2000)
             self._bauen()
+            if nah:                              # 28.12.: nur ein bis drei hochgeblättert -> von selbst zur neuesten
+                self._ende_setzen(None)
             if eigene and frisch:
                 self._einschieben(frisch, [self._wechsel.get(k, k) for k in eigene], hoehe, jetzt)
         if self._lade_bis and jetzt > self._lade_bis:
@@ -866,9 +872,19 @@ class ChatOverlay(_Zeiger, QWidget):
                 erg.append(a)
         return erg
 
-    def setzen(self, offen=None, auswahl=None) -> None:
+    KLEBEN = 3                                   # so wenige Nachrichten hochgeblättert zählt noch als „unten“
+
+    def setzen(self, offen=None, auswahl=None, merken: bool = False) -> None:
+        """merken (beim Zumachen): nur rausgetabbt – beim nächsten Öffnen steht der Chat wieder an derselben Stelle.
+        Dazwischen zeigt er wie immer die neuesten, sonst verpasst man beim Spielen etwas."""
         if offen is not None and offen != self.offen:
+            if not offen:
+                self._gemerkt = self.ende if merken and self._neuere > self.KLEBEN else None
+                self._pfeil_hover = False
             self.offen = offen
+            if offen and self._gemerkt in {schluessel(x) for x in self._gefiltert}:
+                self.ende = self._gemerkt
+                channel.verlauf_setzen(True)
             if offen:
                 winapi.vorrang(True)
             self._klickbar(offen)
@@ -891,8 +907,10 @@ class ChatOverlay(_Zeiger, QWidget):
             self.auswahl = auswahl
             if auswahl:
                 self._zeigen(auswahl)
-            elif self.ende is not None:
+            elif self.ende is not None and self.ende != self._gemerkt:
                 self._ende_setzen(None)
+        if self.offen:
+            self._gemerkt = None
         self._tick(erzwingen=True)
 
     # --- Verlauf (blättern) ---------------------------------------------------------------------------------------
@@ -987,8 +1005,19 @@ class ChatOverlay(_Zeiger, QWidget):
         b = self._bloecke[0]                             # oben nur angeschnitten: erst noch dorthin blättern
         return b["key"] == schluessel(self._gefiltert[0]) and not b.get("teil")
 
+    _blaettern_um = 0.0
+    KLEBEN_RUHE = 1200                           # ms nach dem letzten Blättern: vorher zieht ihn keine neue Nachricht runter
+
+    def nach_unten(self) -> None:
+        """Pfeil unten: direkt zur neuesten Nachricht."""
+        if self.auswahl and self.eingabe is not None:
+            self.eingabe._waehlen(None)          # Antwort-Auswahl weiter oben loslassen
+        self._ende_setzen(None)
+        self._tick(erzwingen=True)
+
     def blaettern(self, schritte: int) -> None:
         """schritte > 0 = nach oben (älter). Oben angekommen: Discord ältere nachladen lassen."""
+        self._blaettern_um = clock.jetzt()
         if not self._gefiltert:
             return
         if schritte > 0 and self.ganz_oben():
@@ -1028,6 +1057,10 @@ class ChatOverlay(_Zeiger, QWidget):
     def mousePressEvent(self, e) -> None:
         if not self.offen or self.eingabe is None:
             return
+        if self._neuere and self._pfeil.contains(e.position()):
+            if e.button() == Qt.MouseButton.LeftButton:
+                self.nach_unten()
+            return
         b = self._block_bei(e.position().y())
         if b is None or not b["waehlbar"]:
             return
@@ -1037,16 +1070,17 @@ class ChatOverlay(_Zeiger, QWidget):
             self.eingabe.erwaehnen(b["n"])
 
     def mouseMoveEvent(self, e) -> None:
-        b = self._block_bei(e.position().y()) if self.offen else None
+        pfeil = self.offen and bool(self._neuere) and self._pfeil.contains(e.position())
+        b = self._block_bei(e.position().y()) if self.offen and not pfeil else None
         k = b["key"] if b is not None and b["waehlbar"] else ""
-        if k != self._hover:
-            self._hover = k
-            self.setCursor(Qt.CursorShape.PointingHandCursor if k else Qt.CursorShape.ArrowCursor)
+        if k != self._hover or pfeil != self._pfeil_hover:
+            self._hover, self._pfeil_hover = k, pfeil
+            self.setCursor(Qt.CursorShape.PointingHandCursor if k or pfeil else Qt.CursorShape.ArrowCursor)
             self.update()
 
     def leaveEvent(self, e) -> None:
-        if self._hover:
-            self._hover = ""
+        if self._hover or self._pfeil_hover:
+            self._hover, self._pfeil_hover = "", False
             self.update()
 
     def wheelEvent(self, e) -> None:
@@ -1638,7 +1672,7 @@ class ChatOverlay(_Zeiger, QWidget):
             or bool(self._scroll_seit) or bool(self._schub)
         sig = (werte, self.offen, self.auswahl, meld, info, bool(self._lade_bis), self._neuere, channel.sendet,
                round(self._dunkel(jetzt) * 255), round(oa * 2000), self.ausblenden, round(self._x0 or 0, 1),
-               round(self._scroll_rest(jetzt), 1), self._scroll_alt is not None,
+               round(self._scroll_rest(jetzt), 1), self._scroll_alt is not None, self._pfeil_hover,
                channel.daten["kanal"], channel.daten["hinweis"])
         arbeit = () if zu else channel.rang_arbeit()       # 1.3.7: liest gerade Ränge nach
         laden = not zu and any(b.get("laedt") and w[0] and self._laedt(b["n"])
@@ -2063,18 +2097,31 @@ class ChatOverlay(_Zeiger, QWidget):
         p.drawRoundedRect(r, 6 * s, 6 * s)
 
     def _neuere_malen(self, p: QPainter) -> None:
-        """Beim Blättern unten: drei Punkte im Verlauf + „N neuere ↓“ (es gibt Neueres unter dem Bild)."""
-        s = self._s
+        """Hochgeblättert: Knopf unten – runder Pfeil und „N neuere“, ein Klick springt zur neuesten Nachricht."""
+        s, hover = self._s, self._pfeil_hover
         f = self._f["klein"]
         fm = QFontMetricsF(f)
-        mitte = self.height() - 4 * s - self._hinweis_hoehe() / 2
-        x = 16 * s
-        for i, fb in enumerate((TUERKIS, "9D86F0", "E0559F")):
-            p.setPen(QPen(QColor(0, 0, 0, 210), 1.4 * s))
-            p.setBrush(QColor("#" + fb))
-            p.drawEllipse(QPointF(x + i * 10 * s, mitte), 3.2 * s, 3.2 * s)
-        t = ue("{1} neuere", self._neuere) + "  ↓"
-        text_malen(p, _T(x + 30 * s, mitte + (fm.ascent() - fm.descent()) / 2, t, f, "DCE2EA"), s, 0.8)
+        t = ue("{1} neuere", self._neuere)
+        h = min(self._hinweis_hoehe() - 2 * s, 24 * s)
+        r = QRectF(14 * s, self.height() - 4 * s - self._hinweis_hoehe() / 2 - h / 2, h + 7 * s + fm.horizontalAdvance(t) + 11 * s, h)
+        self._pfeil = r.adjusted(-4 * s, -3 * s, 4 * s, 3 * s)
+        g = QLinearGradient(r.topLeft(), r.topRight())
+        g.setColorAt(0, QColor("#6EE7A0"))
+        g.setColorAt(1, QColor("#22D3EE"))
+        p.setPen(QPen(QBrush(g), (1.6 if hover else 1.1) * s))
+        p.setBrush(QColor(14, 40, 42, 245) if hover else QColor(10, 16, 20, 225))
+        p.drawRoundedRect(r, h / 2, h / 2)
+        m, d = QPointF(r.left() + h / 2, r.center().y()), h * 0.17
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QBrush(g))
+        p.drawEllipse(m, h / 2 - 3 * s, h / 2 - 3 * s)
+        p.setPen(QPen(QColor(6, 20, 20), 1.9 * s, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        p.drawLine(QPointF(m.x(), m.y() - d * 1.25), QPointF(m.x(), m.y() + d * 1.2))
+        p.drawPolyline([QPointF(m.x() - d, m.y() + d * 0.25), QPointF(m.x(), m.y() + d * 1.25), QPointF(m.x() + d, m.y() + d * 0.25)])
+        p.setFont(f)
+        p.setPen(QColor("#FFFFFF" if hover else "#DCE2EA"))
+        p.drawText(QRectF(r.left() + h + 4 * s, r.top(), r.width(), h),
+                   int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), t)
 
     def _auswahl_malen(self, p: QPainter, b: dict) -> None:
         s = self._s
@@ -2514,7 +2561,7 @@ class ChatEingabe(_Zeiger, QWidget):
         self.feld.setStyleSheet("QLineEdit { background: transparent; border: none; padding: 0; }")
         self.feld.setPlaceholderText(ue("Nachricht an # {1}", channel.daten["kanal"] or "…"))
 
-    def _zu(self) -> None:
+    def _zu(self, merken: bool = False) -> None:
         self.ist_offen = False
         self._wache.stop()
         if self.rad:
@@ -2522,7 +2569,7 @@ class ChatEingabe(_Zeiger, QWidget):
         self.tafel_zu()
         self.hide()
         if self.overlay:
-            self.overlay.setzen(offen=False, auswahl="")
+            self.overlay.setzen(offen=False, auswahl="", merken=merken)
         if self.bei_zu:
             self.bei_zu()
 
@@ -2549,7 +2596,7 @@ class ChatEingabe(_Zeiger, QWidget):
             return
         if vorne == self.gta and clock.jetzt() - self._offen_seit < 600:
             return
-        self._zu()
+        self._zu(merken=True)
 
     def wheelEvent(self, e) -> None:
         if self.overlay is not None:
@@ -2674,7 +2721,7 @@ class ChatEingabe(_Zeiger, QWidget):
         if channel.nachlesen_vorne(winapi.vordergrund()):
             self._fokus()
             return
-        self._zu()
+        self._zu(merken=True)
 
     def _fokus(self) -> None:
         if not self.isActiveWindow():

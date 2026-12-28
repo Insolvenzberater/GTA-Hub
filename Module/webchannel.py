@@ -667,7 +667,7 @@ def _spieleinladung(zubehoer: Knoten) -> tuple:
     return ("beitreten", spieler) if spieler else ("laedt", "")
 
 
-def nachricht(li: Knoten, knopf_arten: dict, texte: dict, vorher: str = "") -> dict:
+def nachricht(li: Knoten, knopf_arten: dict, texte: dict, vorher: str = "", bots=()) -> dict:
     """Ein Eintrag „chat-messages-…“ -> {"id","autor","zeit","text":[…],"antwort"[,"folge"]}.
     vorher = Autor der Nachricht davor: Schreibt jemand mehrmals hintereinander, zeigt Discord den Namen nur über
     der ersten – die folgenden bekommen ihn von dort („folge“: True)."""
@@ -746,14 +746,20 @@ def nachricht(li: Knoten, knopf_arten: dict, texte: dict, vorher: str = "") -> d
             text.append(texte["anhang"])         # Text und GIF: das GIF nicht verschweigen
         if texte["anhang"] in text and art:
             erg["art"] = art
-        if n_bild:
+        # 28.12.: auch mit Bild darin (z. B. Foto rechts neben dem Text) – sonst kam nur das kleine Foto ohne den Kasten
+        bot_karte = zubehoer_einladung and text == [texte["anhang"]] and (ist_bot(autor_k) if autor_k else autor in bots) \
+            and sum(1 for k in zubehoer.alle() if k.typ == T_TEXT and re.search(r"[^\W\d]", k.name)) >= 2    # Zahlen: Reaktionen
+        if n_bild and not bot_karte:
             erg["bilder"] = n_bild
         # 1.1.55 (Wunsch 21.12.): Karte eines Bots ohne eigenen Text (z. B. „✅ 2 commendations sent“) – statt
         # „📎 Anhang“ die ganze Karte abfotografieren und als Bild zeigen. Nur mit Inhalt (≥ 2 Texte), nie bei einer
         # GTA-Einladung (die hat oben schon ihre Zeile bekommen) – so wird keine halb geladene Karte zum Bild.
-        elif text == [texte["anhang"]] and erg.get("art") in (None, "link") \
+        elif bot_karte or text == [texte["anhang"]] and erg.get("art") in (None, "link") \
                 and sum(1 for k in zubehoer.alle() if k.typ == T_TEXT and k.name) >= 2:
             erg["bilder"], erg["karte"] = 1, True
+            erg.pop("art", None)                 # es ist die ganze Karte, nicht nur ihr Bild
+            if n_bild:
+                erg["karte_bild"] = True
         elif text == [texte["anhang"]] and zubehoer_einladung and not erg.get("art"):
             erg["leer"] = True                   # 1.1.105: Discord hat (noch) nicht gesagt, was angehängt ist
     # 1.1.81: Bot-Aushänge erkennen (botfilter entscheidet, was der Chat davon nicht zeigt)
@@ -949,7 +955,8 @@ class Leser:
         self.zuord_versuche = {}                 # Nachrichten-ID -> so oft schon nach ihren Smileys gesehen
         self.bots = set()                        # Namen mit Schild „APP“
         self.foto_fertig = {}                    # Nachricht -> (Zahl ihrer Bilder beim Foto, ganze Karte?)
-        self.karte_seit = {}                     # Nachricht -> wann zuerst als Karte ohne Bild gelesen
+        self.karte_seit = {}                     # Nachricht -> wann zuerst als Karte gelesen
+        self.karte_ohne = set()                  # Karten, deren Foto entstand, bevor ihr Bild da war -> dann nochmal
         self.rollen_erlaubt = lambda: not gezeigt   # darf fürs Foto gerade gerollt werden? (channel.py setzt mehr)
 
     def _suchen(self, uia, root) -> None:
@@ -1019,7 +1026,7 @@ class Leser:
                         el = kids.GetElement(i)
                         k = _knoten(el)
                         if NACHRICHT_ID.match(k.aid):
-                            m = nachricht(k, knopf_arten, texte, vorher)
+                            m = nachricht(k, knopf_arten, texte, vorher, self.bots)
                             erg["nachrichten"].append(m)
                             vorher = m["autor"] or vorher
                             if m["autor"] and not m.get("folge") and m["autor"] not in self.bots \
@@ -1143,8 +1150,9 @@ class Leser:
         if clock.jetzt() - self.anhang_zuletzt < 1500:
             return
         offen = [n for n in nachrichten[-25:] if n.get("bilder") and n.get("id", "").isdigit() and not n.get("weg")
-                 and len(emojis.anhang_pfade(n["id"], bool(n.get("karte")))) < min(n["bilder"], emojis.ANHANG_PRO_NACHRICHT)
-                 and self.foto_fertig.get(n["id"]) != (n["bilder"], bool(n.get("karte"))) and emojis.anhang_versuchen(n["id"])]
+                 and (n.get("karte_bild") and n["id"] in self.karte_ohne or
+                      len(emojis.anhang_pfade(n["id"], bool(n.get("karte")))) < min(n["bilder"], emojis.ANHANG_PRO_NACHRICHT)
+                      and self.foto_fertig.get(n["id"]) != (n["bilder"], bool(n.get("karte")))) and emojis.anhang_versuchen(n["id"])]
         # 1.1.81: Karte mit Bild darin – solange das Bild lädt, sieht sie wie eine reine Karte aus. Darum kurz warten,
         # sonst hängt es vom Moment des Lesens ab, ob die Karte oder das Bild im Chat landet.
         for n in offen:
@@ -1405,6 +1413,10 @@ class Leser:
                 if emojis.anhang_speichern(n["id"], st, nr, bool(n.get("karte"))):
                     neu += 1
             self.foto_fertig[n["id"]] = (n["bilder"], bool(n.get("karte")))
+            if n.get("karte") and not n.get("karte_bild"):
+                self.karte_ohne.add(n["id"])
+            else:
+                self.karte_ohne.discard(n["id"])
         if neu:
             protokoll(f"Bilder: {neu} Bild(er) aus dem Chat abfotografiert")
 

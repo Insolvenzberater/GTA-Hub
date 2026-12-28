@@ -339,7 +339,8 @@ py -3.12 -m venv .venv
 | Enter | Send – only to the remembered crew channel, slash commands are blocked |
 | Esc, click elsewhere, Alt+Tab | Close the input, back to the bottom |
 
-- "• • • N newer ↓" at the bottom shows that you're scrolled up.
+- When you're scrolled up, the arrow "N newer" sits at the bottom: one click jumps all the way down. If you tab out, the
+  chat remembers the spot. One to three messages up, it goes back down by itself with the next new message.
 - To send, the hub briefly brings the hidden browser window to the front, types into Discord's empty message
   box and presses Enter. If the box isn't empty or the channel is a different one, it sends nothing and tells
   you why.
