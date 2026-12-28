@@ -262,6 +262,7 @@ GTA_LAEDT = re.compile(r"wird\s+betreten|betritt\s+gta|joining|beitritt\s+l[äa]
                        r"entering\s+gta|lade\s+gta", re.IGNORECASE)
 
 
+GTA_BETRITT = re.compile(r"wird\s+betreten|betritt\s+gta|wird\s+beigetreten|\bjoining\b|entering\s+gta", re.IGNORECASE)   # unten rechts
 GTA_HOLT = re.compile(r"werden\s+abgerufen|details\s+der\s+gta|retrieving", re.IGNORECASE)   # GTA hat den Klick und arbeitet
 
 
@@ -742,13 +743,14 @@ def _beitreten() -> None:
     global laeuft, _ergebnis, _nachsehen_nr, frage_bis, _fehlversuche, _haengt
     vorher = winapi.vordergrund()
     _ergebnis = None
+    eigene = bool(_laedt_nr) and _laedt_nr == _nachsehen_nr      # GTA lädt noch vom letzten F10
     fragen = ""                                  # 1.1.36: "gta" / "hub" = keine Einladung -> fragen anbieten
     _nachsehen_nr += 1                           # ein altes Nachsehen (vorheriger Beitritt) hört auf
     try:
         if not protokoll_link(link()):
             _setzen(ue("Erst den Link zum Discord-Kanal eintragen"), "warn", (ue("Nicht beigetreten"), ue("Erst den Kanal-Link eintragen")))
             return
-        if not _aus_afk_zurueck():
+        if not _aus_afk_zurueck() or _betritt_schon(eigene):
             return
         ziele = _im_chat_suchen()
         r = "abbruch" if ziele is None else _in_der_app(vorher, 1, ziele)
@@ -1263,6 +1265,8 @@ def _app_druecken(h, liste: list, versuch: int) -> str:
     for i, (art, nid, wann) in enumerate(liste[:VERSUCHE_MAX]):
         r = art
         if art == "beitreten":
+            if versuch == 1 and _betritt_schon(False):       # erst während der Suche losgeladen
+                return "andere"
             _setzen(ue("Einladung gefunden – „Beitreten“ in Discord …"))
             r, ende = app_leser.einladung_druecken(h, nid, KNOPF_ARTEN, klick=versuch > 1), clock.jetzt() + APP_KNOPF_WARTEN
             while r in ("", "weg", "fehler") and clock.jetzt() < ende and _warte(APP_TAKT):
@@ -1364,6 +1368,8 @@ def _gezielt(ziel: str, vorher, versuch: int = 1) -> str:
                     _setzen(ue("„Beitreten“ in Discord nicht gefunden – bitte selbst klicken"), "warn",
                             (ue("Nicht beigetreten"), ue("„Beitreten“ in Discord nicht gefunden")))
                 return art
+            if versuch == 1 and _betritt_schon(False):
+                return "andere"
             # 1.1.27: erst drüberfahren, kurz warten, dann drücken/loslassen – Discord nimmt den Klick sonst
             # manchmal nicht an (21.12.: „geklickt“, aber GTA blieb im Hauptmenü)
             winapi.klick_senden(render, *punkt, langsam=True)
@@ -1400,8 +1406,36 @@ def _gta_text(g, ecke: bool = False):
     t = ocr.text(mitte.copy()) or ""
     if not ecke:
         return t
-    unten = b[int(hh * 0.86): hh, int(ww * 0.55): ww]   # kleine Schrift: in Originalgröße lesen
-    return t, ocr.text(unten.copy()) or ""
+    return t, _ecke_text(a)
+
+
+def _ecke_text(a) -> str:
+    """Ladeanzeige unten rechts aus einer GTA-Aufnahme. Kleine Schrift: in Originalgröße lesen."""
+    hh, ww = a.bgra.shape[:2]
+    return ocr.text(a.bgra[int(hh * 0.86): hh, int(ww * 0.55): ww, :3].copy()) or ""
+
+
+def _betritt_schon(eigene: bool) -> bool:
+    """1.5.16 (Wunsch 28.12.): Steht in GTA schon „GTA Online wird betreten“, bevor der Hub auf die Einladung klickt, ist GTA
+    unterwegs in eine Sitzung und nimmt keine Einladung an -> nicht klicken, sondern Bescheid sagen (die Meldung steht dann).
+    eigene = es ist noch der Beitritt vom letzten F10."""
+    g = winapi.gta_fenster()
+    if not g or winapi.minimiert(g):             # minimiert: das Bild wäre alt
+        return False
+    for i in range(2):                           # zweimal gelesen, damit ein Lesefehler nichts abbricht
+        if i:
+            clock.schlafen(250)
+        a = vision.fenster(g)
+        if a is None or not GTA_BETRITT.search(_ecke_text(a)):
+            return False
+    if eigene:
+        _setzen(ue("GTA ist schon auf dem Weg in die Crew-Lobby"), "warn",
+                (ue("Lobby lädt schon"), ue("GTA ist schon auf dem Weg in die Crew-Lobby")))
+        _nachsehen_starten(laedt=True)           # weiter auf „Sitzung voll“ und Fehler achten
+    else:
+        _setzen(ue("Beitreten geht gerade nicht – GTA betritt schon eine andere Lobby"), "warn",
+                (ue("Beitreten geht gerade nicht"), ue("GTA betritt schon eine andere Lobby")))
+    return True
 
 
 def _aehnlich(a: str, b: str) -> float:
@@ -1595,6 +1629,7 @@ def _enter_in_gta(g) -> None:
 
 AFK_ZURUECK_MAX = 150000      # ms: so lange darf GTA nach dem AFK-Bildschirm laden
 _nachsehen_nr = 0
+_laedt_nr = 0                   # Nummer des Nachsehens, solange GTA noch in die Lobby vom letzten F10 lädt
 SPAETE_ENTER_MAX = 3
 _spaete_enter = 0
 
@@ -1604,16 +1639,17 @@ def _nachsehen_starten(laedt: bool = False, gta_zu: bool = False) -> None:
     kommt eine zweite Karte. Endet nach GTA_NACHSEHEN, sobald ein neuer Beitritt startet oder GTA zu ist.
     1.1.37 (Wunsch 21.12.): Ist die Ladeanzeige wieder weg, steht im Hub „In der Crew-Lobby angekommen“ statt
     weiter „GTA betritt die Crew-Lobby …“. laedt = die Ladeanzeige war beim Start schon zu sehen."""
-    global _nachsehen_nr
+    global _nachsehen_nr, _laedt_nr
     _nachsehen_nr += 1
     nr = _nachsehen_nr
+    _laedt_nr = nr if laedt else 0
 
     def angekommen(text: str) -> None:
         if nr == _nachsehen_nr and not laeuft and meldung_art == "ok":
             _setzen(text, "ok")
 
     def lauf():
-        global _spaete_enter
+        global _spaete_enter, _laedt_nr
         ganz = ende = clock.jetzt() + (GTA_NACHSEHEN_START if gta_zu else GTA_NACHSEHEN)
         n, lud, ohne = 0, laedt, 0
         frage, voll_n, da = 0, 0, False
@@ -1656,11 +1692,13 @@ def _nachsehen_starten(laedt: bool = False, gta_zu: bool = False) -> None:
                 continue
             if gta_laedt(ecke) or gta_laedt(t):
                 lud, ohne, da, ende = True, 0, False, ganz
+                _laedt_nr = nr if nr == _nachsehen_nr else _laedt_nr
             elif lud:
                 ohne += 1
                 if ohne >= 2 and not gta_fehler(t):          # zweimal hintereinander keine Ladeanzeige: drin
                     protokoll("Crew: Ladeanzeige ist weg – in der Lobby angekommen")
                     angekommen(ue("In der Crew-Lobby angekommen"))
+                    _laedt_nr = 0 if _laedt_nr == nr else _laedt_nr
                     lud, da = False, True                    # noch kurz auf die Warteschlangen-Frage achten
                     ende = min(ende, clock.jetzt() + GTA_NACH_ANKUNFT)
             n = n + 1 if gta_fehler(t) and not da else 0     # angekommen: „fehlgeschlagen“ gehört dann zum Spiel

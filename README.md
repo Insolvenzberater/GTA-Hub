@@ -48,6 +48,7 @@ text that stays readable on any background.
 - **Join (F10):** the hub presses *Join* on the newest open GTA invite in your Discord app and confirms the question in
   GTA. Discord stays in the background and your mouse stays where it is. No open invite? It offers to ask for one. If
   GTA is closed, the button in the hub turns the chat on first and looks there.
+- **GTA is already joining a session?** Then the hub doesn't press the invite and tells you instead.
 - **Session full?** The hub declines GTA's queue, waits until fewer than 30 players are in, then plays a sound and tries
   again. Press F10 again to stop waiting.
 - **Discord still shows *Joined*?** The hub compares it with the player list in GTA. If you are somewhere else by now, it

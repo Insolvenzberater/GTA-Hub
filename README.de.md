@@ -48,6 +48,7 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 - **Beitreten (F10):** der Hub drückt „Beitreten“ an der neuesten offenen GTA-Einladung in deiner Discord-App und
   bestätigt die Frage in GTA. Discord bleibt im Hintergrund, deine Maus bleibt, wo sie ist. Keine Einladung offen? Dann
   bietet er an, im Chat nach einer zu fragen. Ist GTA zu, schaltet der Knopf im Hub erst den Chat ein und sucht dort.
+- **GTA betritt gerade schon eine Sitzung?** Dann klickt der Hub nicht auf die Einladung, sondern sagt dir Bescheid.
 - **Sitzung voll?** Der Hub lehnt die GTA-Warteschlange ab, wartet, bis weniger als 30 Spieler drin sind, und versucht es
   dann mit einem Ton neu. Nochmal F10 bricht das Warten ab.
 - **Discord zeigt noch „Beigetreten“?** Der Hub vergleicht mit der Spielerliste in GTA. Bist du längst woanders, wartet er
