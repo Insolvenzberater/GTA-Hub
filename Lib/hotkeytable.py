@@ -5,7 +5,7 @@ from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QFontMetricsF, QLinearGradient, QPainter, QPen
 
 from . import custommacros
-from .gtakeyboard import BREIT, HOCH, TASTEN_BREIT, Tastatur
+from .gtakeyboard import BREIT, TASTEN_BREIT, Tastatur, hoch
 from .gtaoptions import LINKS, GruppenWahl
 from .language import ue
 from .steplist import taste_aus
@@ -30,6 +30,7 @@ class Belegung(Tastatur):
     hell = die Maus liegt in der Liste auf ihrer Zeile"""
     umgelegt = Signal(str, int, list)                      # (Kennung, vk, Zusatztasten); vk 0 = keine Taste mehr
     wartet = Signal(bool)
+    legende_arten = (("frei", "frei"), ("hub", "Hub"), ("gta", "GTA"))
     nimmt = ""                                             # Kennung, die gerade auf eine Taste wartet
     zeigt = ""                                             # gewählte Kennung
     hell = ""                                              # Kennung unter der Maus in der Liste
@@ -37,8 +38,8 @@ class Belegung(Tastatur):
     def __init__(self, eltern, x, y, w, h, maus: bool, pruefen):
         """Sucht sich im Platz w x h die passende Größe. pruefen(vk, mods, Kennung) -> True, wenn die Taste dafür geht"""
         breit = BREIT if maus else TASTEN_BREIT
-        je_ = min(w / breit, h / HOCH)
-        super().__init__(eltern, x + (w - int(je_ * breit)) // 2, y + (h - int(je_ * HOCH)) // 2, int(je_ * breit), int(je_ * HOCH), maus_daneben=maus)
+        je_ = min(w / breit, h / hoch(maus))
+        super().__init__(eltern, x + (w - int(je_ * breit)) // 2, y + (h - int(je_ * hoch(maus))) // 2, int(je_ * breit), int(je_ * hoch(maus)), maus_daneben=maus)
         self.vk, self.mods, self.pruefen = _vk_tafel(), set(), pruefen
         self.zeilen, self.gta = [], set()
         self.aufnahme.connect(self._aufnahme)
@@ -74,7 +75,7 @@ class Belegung(Tastatur):
             if t and z["id"] == self.hell:
                 heller |= {t} | {m for m, art in _MOD.items() if art in z["mods"]}
         stand, mods = {}, self.mods or (set(wahl["mods"]) if wahl else set())
-        for t, _ in self.felder + self.tote:
+        for t, _ in self.felder:
             vk = self.vk.get(t, 0)
             if wahl and (vk and vk == wahl["vk"] and not self.mods or t in _MOD and _MOD[t] in mods):
                 art = "wahl"
@@ -101,54 +102,6 @@ class Belegung(Tastatur):
         if id_ and (not vk or self.pruefen(vk, tuple(mods), id_)):       # geht sie nicht, wartet er einfach weiter
             self.waehlen("")
             self.umgelegt.emit(id_, vk, mods)
-
-    @staticmethod
-    def farben(art: str, hv: bool) -> tuple:
-        """(Fläche, Rand, Schrift) – eine Farbe für den Hub, alles andere bleibt neutral"""
-        if art == "hub":
-            return QColor(*A.RGB, 170 if hv else 92), QColor(*A.RGB, 255), QColor("#FFFFFF")
-        if art == "frei":
-            return QColor(255, 255, 255, 70 if hv else 26), QColor(255, 255, 255, 255 if hv else 190), QColor("#FFFFFF")
-        if art == "gta":
-            return QColor(255, 255, 255, 40 if hv else 20), QColor(255, 255, 255, 70 if hv else 0), QColor("#C3CAD3" if hv else "#7F8996")
-        return QColor(0, 0, 0, 0), QColor(255, 255, 255, 14), QColor("#39404A")
-
-    def _bunt(self, p, r: QRectF, rund: float, st: tuple, hv: bool) -> QColor:
-        art, punkt, hell = st
-        if art == "wahl":
-            g = QLinearGradient(r.topLeft(), r.bottomRight())
-            g.setColorAt(0, QColor("#" + A.H1))
-            g.setColorAt(1, QColor("#" + A.H2))
-            flaeche, rand, text = QBrush(g), QColor("#FFFFFF"), QColor("#06120E")
-        else:
-            flaeche, rand, text = self.farben(art, hv or hell)
-        if hell:
-            rand = QColor("#FFFFFF")
-        p.setBrush(flaeche)
-        p.setPen(QPen(rand, 1.8 if art == "wahl" or hell else 1.2) if rand.alpha() else QPen(Qt.PenStyle.NoPen))
-        p.drawRoundedRect(r, rund, rund)
-        if punkt and art != "wahl":
-            d = max(4.0, r.height() * 0.16)
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor("#" + A.H1))
-            p.drawEllipse(QRectF(r.right() - d - 4, r.top() + 4, d, d))
-        return text
-
-    def _legende(self, p, gr: float) -> None:
-        f = schrift(gr, 600)
-        p.setFont(f)
-        d, h, fm, teile = gr + 4, self.tote[0][1].height(), QFontMetricsF(f), (("frei", ue("frei")), ("hub", "Hub"), ("gta", "GTA"))
-        breit = sum(d + 7 + fm.horizontalAdvance(t) for _, t in teile) + 2 * gr * 2.4
-        x = self.legende_ab + 4 if self.legende_ab > 2 else (self.width() - breit) / 2
-        for art, text in teile:
-            flaeche, rand, _ = self.farben(art, False)
-            p.setPen(QPen(rand if rand.alpha() else QColor(255, 255, 255, 40), 1.2))
-            p.setBrush(flaeche)
-            p.drawRoundedRect(QRectF(x, self.reihe + h / 2 - d / 2, d, d), 3.5, 3.5)
-            p.setPen(QColor("#C3CAD3"))
-            b = fm.horizontalAdvance(text) + 2
-            p.drawText(QRectF(x + d + 7, self.reihe, b, h), LINKS, text)
-            x += d + 7 + b + gr * 2.4
 
     def frei(self, t: str) -> bool:
         return self.stand.get(t, ("",))[0] == "frei"

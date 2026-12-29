@@ -207,7 +207,7 @@ class _Inhalt(QWidget):
             p.setPen(QColor("#" + F.LEISE))
             p.drawText(r.adjusted(0, 0, -34, 0), RECHTS, z["text"])
         elif art == "taste":
-            self._tasten(p, z, zonen, zone)
+            self._tasten(p, z, zonen, zone, hover)
         elif art == "an":
             self._schalter(p, z, zonen["schalter"])
         elif art == "wahl":
@@ -226,15 +226,17 @@ class _Inhalt(QWidget):
         p.drawLine(QPointF(c.x() - 4.8, c.y() - 7), QPointF(c.x() - 4.8, c.y() - 2.6))
         p.drawLine(QPointF(c.x() - 4.8, c.y() - 2.6), QPointF(c.x() - 0.6, c.y() - 2.6))
 
-    def _tasten(self, p, z, zonen, zone) -> None:
+    def _tasten(self, p, z, zonen, zone, hover: bool) -> None:
+        legt = z.get("legt") if hover and zone != "zurueck" else ""      # im Bild gewählte Taste: hier würde sie landen
+        ziel = min(int(zone[-1]) if zone.startswith("platz") else 0, len(z["tasten"]))
         for i in (0, 1):
             r, nimmt = zonen[f"platz{i}"], z.get("nimmt") == i
             (text, sorte), hell = z["tasten"][i] if i < len(z["tasten"]) else ("", ""), zone == f"platz{i}"
             f = schrift(self.l.gr, 700)
-            if nimmt:
+            if nimmt or legt and i == ziel:
                 p.setPen(QPen(_verlauf(r), 1.6))
                 p.setBrush(QColor(*A.RGB, 70))
-                farbe, text = "#FFFFFF", ue("Taste …")
+                farbe, text = "#FFFFFF", ue("Taste …") if nimmt else legt
             elif sorte == "hub":
                 p.setPen(QPen(QColor(VIOLETT.red(), VIOLETT.green(), VIOLETT.blue(), 200 if hell else 130), 1))
                 p.setBrush(QColor(VIOLETT.red(), VIOLETT.green(), VIOLETT.blue(), 46))

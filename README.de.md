@@ -125,10 +125,10 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 
 <p align="center"><img src="docs/de-hotkeys.png" width="760" alt="GTA-Hotkeys mit Tastatur-Bild"></p>
 
-- **Tasten ändern, ohne ins Spiel zu müssen:** in der Zeile auf die Taste klicken, dann die neue drücken oder im Bild
-  anklicken. Belegte Tasten leuchten. Ein Klick ins Bild zeigt alles, was auf einer Taste liegt.
-- **Nichts wird still ersetzt:** der Hub fragt vorher und zeigt, was sich für andere Aktionen ändert.
-- **F13 bis F24** gibt es auf normalen Tastaturen nicht. Dort kannst du Aktionen ablegen, die nie stören sollen.
+- **Tasten ändern, ohne ins Spiel zu müssen:** Aktion und neue Taste anklicken, egal was zuerst. Belegte
+  Tasten leuchten, freie sind weiß umrandet. Ein Klick ins Bild zeigt auch alles, was auf einer Taste liegt.
+- **Nichts wird still ersetzt:** der Hub zeigt, was sich für andere Aktionen ändert, und übernimmt alles erst mit „Speichern“.
+- **F13 bis F24** stehen über der Tastatur, normale Tastaturen haben sie nicht. Dort kannst du Aktionen ablegen, die nie stören sollen.
 - **Maus, Kamera, Ton und Grafik:** sortierte Listen wie im GTA-Menü, mit Reglern, Schaltern und Suche. Bei Grafik ist jeder
   Wert der `settings.xml` dabei.
 - **Dein alter Wert bleibt sichtbar:** bei Einstellungen wie der Maus-Empfindlichkeit fragt der Hub vor der ersten Änderung,

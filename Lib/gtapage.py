@@ -1,16 +1,18 @@
 """Seite „GTA-Hotkeys und Grafik“ (Wunsch 25.12.): Tasten, Menü-Einstellungen und Grafik von GTA im Hub ändern.
 1.4.1 (Wunsch 26.12.): links die Bereiche, rechts eine sortierte Liste wie im GTA-Menü, jede Zeile mit ihrem Regler, Schalter
 oder ihren Tasten. 29.12.: Alles ist erst ein Entwurf, in GTAs Dateien kommt es mit „Speichern“ (oder mit „Verwerfen“ gar nicht).
-Eingewöhntes wird dabei einmal aufgezählt; der alte Wert bleibt markiert (↺ holt ihn zurück). Ein Klick auf die Tastatur zeigt nur, was auf der Taste liegt – geändert wird über das Tastenfeld in der Zeile."""
+Eingewöhntes wird dabei einmal aufgezählt; der alte Wert bleibt markiert (↺ holt ihn zurück). 1.6.10: Aktion und Taste anklicken, in
+beliebiger Reihenfolge. Nach einem Klick auf die Tastatur steht oben in der Liste, was auf der Taste liegt."""
 import os
 import subprocess
 
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtWidgets import QWidget
 
 from Module import gtasettings, gtagraphics, gtakeys as gt, accounts
 from . import gta, hubkeys, ini, paths
 from .gtaoptions import GruppenWahl, OptionenListe
-from .gtakeyboard import BREIT, HOCH, TASTEN_BREIT, Tastatur
+from .gtakeyboard import BREIT, TASTEN_BREIT, Tastatur, grund, hoch
 from .cards import ReiterFeld, SuchFeld
 from .language import ue
 from .log import protokoll
@@ -60,23 +62,30 @@ class GtaSeite(QObject):
         self.basis_bel, self.basis_werte = {}, {}
         ix, iw = x + ip, w - 2 * ip
         y += th + je(10, 16)
-        # --- unten die Tastatur (nur Hotkeys)
-        breit = TASTEN_BREIT if self.klein else BREIT
-        kb = min(iw, int(breit * 42))
-        kh = int(min(kb / breit, je(27, 42)) * HOCH)
-        kx, ky = ix + (iw - kb) // 2, unten - ip + je(4, 2) - kh
-        self.tastatur = Tastatur(s, kx - o, ky, kb, kh, maus_daneben=not self.klein)
+        # --- 1.6.10 wie die Hotkeys-Seite: links die Bereiche, rechts oben die Tastatur (nur Hotkeys), darunter die Liste.
+        # Im kleinen Fenster ist rechts zu wenig Platz: Tastatur unten über die ganze Breite
+        kw, kn, luft, kp = je(140, 210), je(26, 30), je(10, 22), je(8, 14)
+        tx, breit = ix + kw + luft, TASTEN_BREIT if self.klein else BREIT
+        bx, bb = (ix, iw) if self.klein else (tx, ix + iw - tx)
+        t = min((bb - 2 * kp) / breit, 27 if self.klein else (unten - y) * 0.05)
+        kb, kh = int(t * breit), int(t * hoch(not self.klein))
+        by = unten - ip + 4 - kh - 2 * kp if self.klein else y
+        self.grund = grund(s, bx - o, by, bb, kh + 2 * kp)
+        self.tastatur = Tastatur(s, bx - o + (bb - kb) // 2, by + kp, kb, kh, maus_daneben=not self.klein)
         self.tastatur.geklickt.connect(self.taste_ansehen)
         self.tastatur.gewaehlt.connect(self.taste_gewaehlt)
         self.tastatur.gezeigt.connect(self._zeigen)
         self.tastatur.aufnahme.connect(lambda an: self._aufnahme(an))
-        self.info = s.text(kx, ky - je(22, 28), kb, je(20, 24), "", groesse=je(8.5, 10), fg=F.GEDIMMT, mitte=True, kuerzen=True)
+        iy = by - 22 if self.klein else by + kh + 2 * kp + 6
+        self.info = s.text(bx + 2, iy, bb - 4, je(20, 24), "", groesse=je(8.5, 10), fg=F.GEDIMMT, mitte=True, kuerzen=True)
         # --- links die Bereiche, rechts die Liste
-        kw, kn = je(140, 210), je(26, 30)
-        tx = ix + kw + je(8, 16)
-        self.enden = {True: ky - je(26, 34), False: unten - ip}
-        self.y1, self.kn = y, kn                           # y0 Bereiche links, y1 Liste rechts
-        self.y0 = y + je(th + 4, 0)
+        self.anfang = {True: y if self.klein else iy + 28, False: y}      # der Liste, mit und ohne Tastatur
+        self.enden = {True: by - 26 if self.klein else unten - ip, False: unten - ip}
+        self.kn, self.y0 = kn, y + je(th + 4, 0)
+        self.strich = QWidget(s)
+        self.strich.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        self.strich.setStyleSheet("background: rgba(255, 255, 255, 38);")
+        self.strich.setGeometry(int(tx - o - luft / 2), int(y), 1, 10)
         self.gruppen = GruppenWahl(s, ix - o, self.y0, kw, self.enden[True] - self.y0 - kn - 8, je(26, 34), je(9, 10.5))
         self.gruppen.gewaehlt.connect(self.gruppe_setzen)
         bw = (kw - 6) // 2
@@ -95,10 +104,11 @@ class GtaSeite(QObject):
         self.liste.taste.connect(self.platz_waehlen)
         self.liste.weg.connect(self.taste_weg)
         self.liste.zurueck.connect(self.zeile_zurueck)
-        self.liste.gewaehlt.connect(self.aktion_waehlen)
+        self.liste.gewaehlt.connect(lambda a: self.platz_waehlen(a, 0))
         self.leer = s.text(tx, y + 20, self.tw - 20, 24, ue("Nichts gefunden"), groesse=10, fg=F.GEDIMMT, mitte=True)
         self.leer.setVisible(False)
         self.art, self.gruppe, self.aktion, self.platz, self.nur_taste = "", {}, "", None, ""
+        self.absicht = set()                               # Aktionen, die man selbst auf F13 bis F24 gelegt hat
         self.bel, self.werte, self.hub, self.stand, self.verlauf, self.auswahlen = {}, {}, {}, None, [], {}
         k = ini.lesen(paths.daten("hub.ini"), "GTA-Hotkeys", "Ansicht", "")
         self.reiter_setzen(k if k in self.reiter.felder else "tasten", merken=False)
@@ -108,10 +118,10 @@ class GtaSeite(QObject):
         self.reiter.setzen(k)
         self.tastatur.aufnehmen(False)
         war, self.fremd = self.fremd, k if k in self.fremde else ""
-        for w in (self.gruppen, self.liste, self.suche, self.status, self.k_zurueck, self.k_sichern):
+        for w in (self.gruppen, self.liste, self.suche, self.status, self.k_zurueck, self.k_sichern, self.strich):
             w.setVisible(not self.fremd)
         if self.fremd:
-            for w in (self.tastatur, self.info, self.k_standard, self.k_datei, self.leer, self.k_verwerfen):
+            for w in (self.grund, self.tastatur, self.info, self.k_standard, self.k_datei, self.leer, self.k_verwerfen):
                 w.hide()
             if merken:
                 ini.schreiben(paths.daten("hub.ini"), "GTA-Hotkeys", "Ansicht", k)
@@ -124,14 +134,17 @@ class GtaSeite(QObject):
         if gleich:
             return
         t = k == "tasten"
-        for w in (self.tastatur, self.info, self.k_standard):
+        for w in (self.grund, self.tastatur, self.info, self.k_standard):
             w.setVisible(t)
         self.k_datei.setVisible(k == "grafik")
         ende, je = self.enden[t], self.je
         for b in (self.k_zurueck, self.k_standard, self.k_datei):
             b.move(b.x(), ende - self.kn)
         self.gruppen.resize(self.gruppen.width(), ende - self.y0 - self.kn - 8)
-        self.liste.resize(self.tw, ende - self.y1)
+        oben = self.anfang[t]
+        self.liste.setGeometry(self.liste.x(), int(oben), int(self.tw), int(ende - oben))
+        self.leer.move(self.leer.x(), int(oben + 20))
+        self.strich.resize(1, int(ende - self.strich.y()))
         self.liste.hoch, self.liste.spalten = (je(32, 36), je(1, 2)) if t else (je(38, 46), 1)
         self.stand = None
         if merken:
@@ -145,7 +158,7 @@ class GtaSeite(QObject):
         return [(g[0], gt._de(g[1:])) for g in l if da is None or g[0] in da]
 
     def gruppe_setzen(self, g: str) -> None:
-        self.gruppe[self.art], self.nur_taste = g, ""
+        self.gruppe[self.art] = g
         self.tastatur.aufnehmen(False)
         self.suche.blockSignals(True)
         self.suche.clear()
@@ -153,7 +166,6 @@ class GtaSeite(QObject):
         self.fuellen(oben=True)
 
     def _gesucht(self) -> None:
-        self.nur_taste = ""
         self.fuellen(oben=True)
 
     # --- Zeilen -----------------------------------------------------------------------------------------------------------
@@ -184,10 +196,9 @@ class GtaSeite(QObject):
         such, gruppen = self.suche.text().strip().lower(), self._gruppen_liste()
         g = self.gruppe.get(self.art) or gruppen[0][0] if gruppen else ""
         alle, zeilen = self._abschnitte(), []
-        if self.nur_taste:
-            t = self.nur_taste
-            alle = [(b, kopf, [a for a in l if t in self.bel[a]]) for b, kopf, l in alle]
-        elif such:
+        t = self.nur_taste
+        darauf = gt.auf_taste(self.bel, t) if t else []
+        if such:
             if self.art == "tasten":
                 genau = {a for a, ts in self.bel.items() if such in [gt.taste_text(t).lower() for t in ts]}
                 nur = len(such) == 1 or genau and such[0] == "f" and such[1:].isdigit()
@@ -197,18 +208,23 @@ class GtaSeite(QObject):
                         for b, kopf, l in alle]
         else:
             alle = [x for x in alle if x[0] == g]
-        if self.nur_taste in self.hub:
-            zeilen.append({"art": "kopf", "name": ue("Hub: {1}", self.hub[self.nur_taste])})
-        for _, kopf, l in alle:
+        if t in self.hub:
+            zeilen.append({"art": "kopf", "name": ue("Hub: {1}", self.hub[t])})
+        if darauf:
+            zeilen += [{"art": "kopf", "name": ue("Liegt auf {1}", gt.taste_text(t))}] + [self._zeile(a) for a in darauf]
+        for _, kopf, l in alle if t not in gt.FEST else ():
+            l = [k for k in l if k not in darauf]
             if l:
-                if such or self.nur_taste or len(alle) > 1:
+                if t:                                      # jede Zeile hier ist ein Ziel für die gewählte Taste
+                    zeilen.append({"art": "kopf", "name": ue("Auf {1} legen: {2}", gt.taste_text(t), kopf)})
+                elif such or len(alle) > 1:
                     zeilen.append({"art": "kopf", "name": kopf})
-                zeilen += [self._zeile(k) for k in l]
-        self.gruppen.setzen(gruppen, "" if such or self.nur_taste else g)
+                zeilen += [{**self._zeile(k), "legt": gt.taste_text(t)} if t else self._zeile(k) for k in l]
+        self.gruppen.setzen(gruppen, "" if such else g)
         self.liste.setzen(zeilen, oben)
-        self.leer.setVisible(not zeilen and bool(such or self.nur_taste))
-        if self.nur_taste and not zeilen:
-            self.leer.setzen(ue("Auf {1} liegt in GTA nichts", gt.taste_text(self.nur_taste)))
+        self.leer.setVisible(not zeilen and bool(such or t))
+        if t in gt.FEST and not zeilen:
+            self.leer.setzen(gt._de(gt.FEST[t]))
         elif not zeilen:
             self.leer.setzen(ue("Nichts gefunden"))
         if self.art == "tasten":
@@ -221,9 +237,9 @@ class GtaSeite(QObject):
         ts, std, felder, tipps = self.bel[a], gt.AKTION[a]["std"], [], {}
         for i, t in enumerate(ts[:2]):
             tot = t in gt.TOT
-            felder.append((ue("aus") if tot and len(ts) == 1 else gt.taste_text(t), "hub" if t in self.hub else "tot" if tot else ""))
+            felder.append((gt.taste_text(t), "hub" if t in self.hub else "tot" if tot else ""))
             tipps[f"platz{i}"] = (ue("Fängt der Hub ab: {1}", self.hub[t]) if t in self.hub else
-                                  ue("Ausgeschaltet, liegt auf {1}. Klicken und eine Taste wählen.", gt.taste_text(t)) if tot else
+                                  ue("{1} gibt es auf normalen Tastaturen nicht, dort stört die Aktion nie. Klicken: andere Taste wählen", gt.taste_text(t)) if tot else
                                   ue("Klicken: andere Taste wählen, Rechtsklick: entfernen"))
         tipps.setdefault("platz1", ue("Zweite Taste dazu"))
         nimmt = self.platz if self.tastatur.nimmt_auf and a == self.aktion else None
@@ -325,6 +341,7 @@ class GtaSeite(QObject):
         for d in self.entwurf.values():
             d.clear()
         self.verlauf.clear()
+        self.absicht.clear()
         self.tastatur.aufnehmen(False)
         self.stand = None
         self.aktualisieren()
@@ -333,7 +350,7 @@ class GtaSeite(QObject):
         """Eingewöhntes und Aktionen ohne normale Taste: das zählt „Speichern“ vorher einmal auf."""
         aus = []
         for a, ts in self.entwurf["tasten"].items():
-            if all(t in gt.TOT for t in ts):
+            if all(t in gt.TOT for t in ts) and a not in self.absicht:
                 aus.append(ue("„{1}“ hat keine normale Taste mehr", gt.text(a)))
         for n, v in self.entwurf["werte"].items():
             if n in gt.SENSIBEL:
@@ -429,32 +446,40 @@ class GtaSeite(QObject):
 
     # --- Tastatur-Bild ----------------------------------------------------------------------------------------------------
     def _tastatur_malen(self) -> None:
-        """Leuchtet: was im gewählten Bereich belegt ist – beim Wählen einer Taste alles, was der Aktion im Weg wäre."""
-        st, a = {t: "hub" for t in self.hub}, self.aktion
+        """Leuchtet: was im gewählten Bereich belegt ist – beim Wählen einer Taste, was der Aktion im Weg wäre. Grau: nimmt GTA in
+        einem anderen Bereich oder der Hub. Weiß umrandet: ganz frei."""
+        st, a, nimmt = {}, self.aktion, self.tastatur.nimmt_auf
         g = {self.gruppe.get("tasten") or gt.GRUPPEN[0][0]}
         if a and (self.nur_taste or self.suche.text().strip()):
             g = {gt.AKTION[a]["g"]}
         im = {t for b, ts in self.bel.items() if gt.AKTION[b]["g"] in g for t in ts}
-        for t, _ in self.tastatur.felder + self.tastatur.tote:
+        alle = {t for ts in self.bel.values() for t in ts} | set(self.hub)
+        for t, _ in self.tastatur.felder:
             if a and t in self.bel[a] or t == self.nur_taste:
                 st[t] = "wahl"
-            elif self.tastatur.nimmt_auf and not gt.erlaubt(a, t) or t in gt.FEST:
+            elif nimmt and not gt.erlaubt(a, t) or t in gt.FEST:
                 st[t] = "fest"
-            elif t not in st and (gt.konflikte(self.bel, a, t) if self.tastatur.nimmt_auf else t in im):
+            elif t not in self.hub and (gt.konflikte(self.bel, a, t) if nimmt else t in im):
                 st[t] = "belegt"
+            else:
+                st[t] = "woanders" if t in alle else "frei"
         self.tastatur.setzen(st)
         self._zeigen(self.tastatur._hover)
 
     def _zeigen(self, t: str) -> None:
         """Zeile über der Tastatur: was liegt auf der Taste unter der Maus, sonst was man hier tun kann."""
-        nimmt, a = self.tastatur.nimmt_auf, self.aktion
-        self.info.farbe(F.WEISS if nimmt else F.GEDIMMT)
+        nimmt, a, wahl = self.tastatur.nimmt_auf, self.aktion, self.nur_taste
+        self.info.farbe(F.WEISS if nimmt or wahl else F.GEDIMMT)
+        if not t and wahl and wahl not in gt.FEST:
+            t = gt.taste_text(wahl)
+            self.info.setzen(self.je(ue("{1} gewählt, jetzt die Aktion anklicken", t),
+                                     ue("{1} ist gewählt. Klick jetzt die Aktion an, die darauf soll. Nochmal auf {1} klicken bricht ab.", t)))
+            return
         if not t:
-            self.info.setzen(self.je(ue("Taste für „{1}“ drücken oder anklicken, Esc bricht ab", gt.text(a)),
-                                     ue("Neue Taste für „{1}“: drück sie auf deiner Tastatur oder klick sie im Bild an. Esc bricht ab. F13 bis F24 "
-                                        "gibt es nur im Bild, dort stört nichts.", gt.text(a))) if nimmt else
-                             self.je(ue("Klick oben auf eine Taste, um sie zu ändern"),
-                                     ue("Zum Ändern oben auf die Taste einer Aktion klicken. Ein Klick hier im Bild zeigt, was auf der Taste liegt.")))
+            self.info.setzen(self.je(ue("Taste für „{1}“ im Bild anklicken, Esc bricht ab", gt.text(a)),
+                                     ue("Klick im Bild die neue Taste für „{1}“ an. Esc bricht ab.", gt.text(a))) if nimmt else
+                             self.je(ue("Aktion und Taste anklicken, egal was zuerst"),
+                                     ue("Zum Ändern eine Aktion und ihre neue Taste anklicken, egal was zuerst")))
             return
         name = gt.taste_text(t)
         if t in gt.FEST and not (nimmt and gt.erlaubt(a, t)):
@@ -474,26 +499,32 @@ class GtaSeite(QObject):
         self.info.setzen(f"{name}:  {s}")
 
     def taste_ansehen(self, t: str) -> None:
-        """Klick im Bild, ohne dass gerade eine Taste gewählt wird: alles zeigen, was darauf liegt. Nochmal = wieder zurück."""
-        self.suche.blockSignals(True)
-        self.suche.clear()
-        self.suche.blockSignals(False)
+        """Klick im Bild, ohne dass gerade eine Taste gewählt wird: zeigen, was darauf liegt, und auf die Aktion warten,
+        die darauf soll. Nochmal = wieder zurück."""
         self.nur_taste, self.aktion = "" if t == self.nur_taste else t, ""
         self.fuellen(oben=True)
 
-    def aktion_waehlen(self, a: str) -> None:
-        self.tastatur.aufnehmen(False)
-        self.aktion = "" if a == self.aktion else a
-        self.fuellen()
-
     # --- Tasten ändern ----------------------------------------------------------------------------------------------------
     def platz_waehlen(self, a: str, i: int) -> None:
-        """Klick auf ein Tastenfeld: ab jetzt zählt die nächste Taste. Nochmal darauf = doch nicht."""
+        """Klick auf eine Zeile oder ihr Tastenfeld. Ist im Bild schon eine Taste gewählt, bekommt die Aktion sie sofort, sonst wartet
+        sie auf die nächste. Nochmal darauf = doch nicht."""
+        t, self.nur_taste = self.nur_taste, ""
+        if t and t not in self.bel[a]:
+            self.aktion, self.platz = a, min(i, len(self.bel[a]))
+            self.taste_gewaehlt(t)
+            self.aktion = ""
+            self.fuellen()
+            self.liste.hinrollen(a)
+            return
+        if t and not self.suche.text().strip():            # lag schon darauf: in ihrem Bereich weitermachen
+            self.gruppe["tasten"] = gt.AKTION[a]["g"]
         nochmal = self.tastatur.nimmt_auf and (a, i) == (self.aktion, self.platz)
         self.tastatur.aufnehmen(False)
         if not nochmal:
             self.aktion, self.platz = a, min(i, len(self.bel[a]))
             self.tastatur.aufnehmen(True)
+            if t:
+                self.liste.hinrollen(a)
 
     def _aufnahme(self, an: bool) -> None:
         if self.art == "tasten" and self.bel:
@@ -514,6 +545,7 @@ class GtaSeite(QObject):
                     ue("hat dann keine normale Taste mehr") if ersatz else ue("behält {1}", gt.taste_text(neu[b][0]))) for b, ersatz in folgen]
         if t in self.hub:
             teile.insert(0, ue("{1} kommt in GTA nicht an, solange der Hub sie für „{2}“ nutzt", gt.taste_text(t), self.hub[t]))
+        (self.absicht.add if t in gt.TOT else self.absicht.discard)(a)
         self._merken(neu)
         if teile:                                          # nur zur Info, gespeichert ist noch nichts
             self.f.hub.info("  ·  ".join(teile), 6000)

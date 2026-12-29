@@ -123,10 +123,10 @@ text that stays readable on any background.
 
 <p align="center"><img src="docs/en-hotkeys.png" width="760" alt="GTA hotkeys with a keyboard picture"></p>
 
-- **Change keys without opening the game:** click the key in an action's row, then press the new one or click it in the
-  picture. Used keys glow. Clicking the picture shows everything a key does.
-- **Nothing is replaced silently:** the hub asks first and shows what changes for other actions.
-- **F13 to F24** don't exist on normal keyboards. Park actions there that should never get in the way.
+- **Change keys without opening the game:** click an action and its new key, in any order. Used keys glow, free ones have a white outline.
+  Clicking the picture also shows everything a key does.
+- **Nothing is replaced silently:** the hub shows what changes for other actions and only applies it once you press “Save”.
+- **F13 to F24** sit above the keyboard; normal keyboards don't have them. Park actions there that should never get in the way.
 - **Mouse, camera, sound and graphics:** sorted lists like in GTA's menu, with sliders, switches and search. Graphics includes
   every value of `settings.xml`.
 - **Your old value stays visible:** for settings such as mouse sensitivity the hub asks before the first change, marks the old

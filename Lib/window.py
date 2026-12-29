@@ -25,7 +25,7 @@ from .version import VERSION
 from .chatoverlay import CommendMeldung, InfoMeldung, KartenGriff, KartenHalter, ChatEingabe, ChatOverlay, KartenLeiste, Minimap, schluessel as chat_schluessel
 from .gtaoptions import GruppenWahl
 from .gtapage import GtaSeite
-from .gtakeyboard import BREIT, HOCH, TASTEN_BREIT
+from .gtakeyboard import BREIT, TASTEN_BREIT, grund, hoch
 from .hotkeytable import Belegung, TastenListe
 from .transition import Uebergang, aufnehmen
 from . import mechanic
@@ -1218,7 +1218,7 @@ class SchrittEditor(Seite):
         self.db_fest = self.db_makros and GROESSE != "klein"       # Tastatur-Bild immer da (Wunsch 29.12.), klein nur beim Wählen
         # Hotkeys-Seite rechts von oben nach unten: Name und Taste, Tastatur-Bild, Schritte
         ky, kp = ty + bh + je(8, 12), je(8, 14)
-        kh = int(min((rx - lx - 2 * kp) / BREIT, HOEHE * 0.042) * HOCH) + 2 * kp if self.db_fest else 0       # so hoch wird das Bild
+        kh = int(min((rx - lx - 2 * kp) / BREIT, HOEHE * 0.042) * hoch(True)) + 2 * kp if self.db_fest else 0       # so hoch wird das Bild
         self.db_oben = ly if not self.db_makros else ky + (kh + je(8, 12) if kh else 0)       # hier beginnen die Schritte
         self.db_uy = ende - P - bh                 # unterste Zeile: Schritt bearbeiten, senden
         self.db_ey = self.db_uy - je(36, 40)       # Werte des gewählten Schritts (nur wenn einer gewählt ist)
@@ -1322,12 +1322,8 @@ class SchrittEditor(Seite):
         self.db_bild = None
         if self.db_makros:
             bx = lx if kh else ix
-            kh = kh or min(ende - P - ky, int((rx - bx - 2 * kp) / TASTEN_BREIT * HOCH) + 2 * kp + 2)
-            self.db_grund = QWidget(self)                      # dunkle Fläche: die Tastatur hebt sich klar vom Feld ab
-            self.db_grund.setObjectName("grund")
-            self.db_grund.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
-            self.db_grund.setStyleSheet("#grund { background: rgba(0, 0, 0, 120); border: 1px solid rgba(255, 255, 255, 38); border-radius: 10px; }")
-            self.db_grund.setGeometry(int(bx - self.OX), int(ky), int(rx - bx), int(kh))
+            kh = kh or min(ende - P - ky, int((rx - bx - 2 * kp) / TASTEN_BREIT * hoch(False)) + 2 * kp + 2)
+            self.db_grund = grund(self, bx - self.OX, ky, rx - bx, kh)
             self.db_bild = Belegung(self, bx - self.OX + kp, ky + kp, rx - bx - 2 * kp, kh - 2 * kp, GROESSE != "klein", self.fenster.hk_geht)
             self.db_bild.gezeigt.connect(self.db_bild_maus)
             self.db_wahl_l.gezeigt.connect(lambda k: self.db_bild.hervorheben(self.db_hk(k)))
@@ -4630,6 +4626,7 @@ class HubFenster(QWidget):
 
         def kennung(it):
             return tuple(repr(it.data(i, Qt.ItemDataRole.UserRole)) for i in (0, 1))
+        self.au_ansicht_setzen(alt.au_reiter.wahl, merken=False)
         self.au_klasse, self.au_sort, self.au_sort_um = alt.au_klasse, alt.au_sort, alt.au_sort_um
         self.au_suche.setText(alt.au_suche.text())
         self.au_klasse = alt.au_klasse                       # eine neue Suche beginnt sonst in allen Klassen
