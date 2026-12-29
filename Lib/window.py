@@ -1024,7 +1024,8 @@ class HubHinweis(QWidget):
 
 
 class TippFilter(QObject):
-    """Wunsch 20.12.: keine Texte am Mauszeiger – Hover-Texte (setToolTip) erscheinen unten im Hub-Fenster."""
+    """Wunsch 20.12.: keine Texte am Mauszeiger – Hover-Texte (setToolTip) erscheinen unten im Hub-Fenster.
+    1.6.11: Ein Klick neben ein Textfeld verlässt es, auch wenn dort nichts zum Anklicken ist."""
 
     def __init__(self, hub: "Hub"):
         super().__init__()
@@ -1043,6 +1044,10 @@ class TippFilter(QObject):
             except RuntimeError:
                 pass
             return True                                  # nie das Windows-Tooltip an der Maus
+        if typ == QEvent.Type.MouseButtonPress and isinstance(obj, QWidget):
+            feld = QApplication.focusWidget()
+            if isinstance(feld, QLineEdit) and obj is not feld and feld.window() is getattr(self.hub, "fenster", None) is obj.window():
+                feld.clearFocus()
         if typ == QEvent.Type.Leave:
             f = getattr(self.hub, "fenster", None)
             if f is not None and isinstance(obj, QWidget) and obj.toolTip() and obj.window() is f:
@@ -4487,6 +4492,15 @@ class HubFenster(QWidget):
     # --------------------------------------------------------------------------
     # SEITENWECHSEL + EINSTELLUNGEN
     # --------------------------------------------------------------------------
+    def mousePressEvent(self, e) -> None:
+        """Hier kommt nur an, was sonst niemand braucht: ein Klick ins Leere hebt jede angefangene Tastenwahl auf."""
+        self._tastenwahl_weg()
+        super().mousePressEvent(e)
+
+    def _tastenwahl_weg(self) -> None:
+        self.gt.loslassen()
+        self.mk.db_bild.waehlen("")
+
     def seite_zeigen(self, name: str) -> None:
         if not self._frei(name):
             name = "konten"
@@ -4504,8 +4518,8 @@ class HubFenster(QWidget):
             self.arena_liste_fuellen()
         if name in ("makros", "zeiten"):
             (self.mk if name == "makros" else self.zt).db_fuellen()
-        if war == "makros" and name != "makros":           # wartet dort noch etwas auf eine Taste: Schluss damit
-            self.mk.db_bild.waehlen("")
+        if war != name and war in ("makros", "einstellungen"):     # wartet dort noch etwas auf eine Taste: Schluss damit
+            self._tastenwahl_weg()
         if name == "autos":
             self.au_baum_fuellen()
         if name == "einstellungen":

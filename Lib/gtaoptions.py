@@ -94,6 +94,8 @@ class GruppenWahl(QWidget):
         i = self._unter(e.position())
         if i >= 0 and e.button() == Qt.MouseButton.LeftButton:
             self.gewaehlt.emit(self.gruppen[i][0])
+        else:
+            e.ignore()
 
 
 class _Inhalt(QWidget):
@@ -365,6 +367,7 @@ class _Inhalt(QWidget):
     def mousePressEvent(self, e) -> None:
         i, was = self._unter(e.position())
         if i < 0:
+            e.ignore()
             return
         z, r = self.felder[i]
         if e.button() == Qt.MouseButton.RightButton and was.startswith("platz"):

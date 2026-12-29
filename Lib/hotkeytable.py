@@ -116,6 +116,7 @@ class Belegung(Tastatur):
     def mousePressEvent(self, e) -> None:
         t = self._unter(e.position())
         if not t or e.button() != Qt.MouseButton.LeftButton:
+            e.ignore()
             return
         if not self.nimmt_auf:
             self.geklickt.emit(t)

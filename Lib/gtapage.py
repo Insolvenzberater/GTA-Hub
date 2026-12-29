@@ -526,7 +526,16 @@ class GtaSeite(QObject):
             if t:
                 self.liste.hinrollen(a)
 
+    def loslassen(self) -> None:
+        """Doch nicht: nichts ist mehr gewählt, nichts wartet mehr."""
+        self.tastatur.aufnehmen(False)
+        if self.nur_taste:
+            self.nur_taste = ""
+            self._aufnahme(False)
+
     def _aufnahme(self, an: bool) -> None:
+        if not an:                                         # Taste da, Esc, anderer Reiter oder Klick daneben: Zeile wieder normal
+            self.aktion = ""
         if self.art == "tasten" and self.bel:
             self.fuellen()
 

@@ -197,10 +197,12 @@ class Tastatur(QWidget):
         t = self._unter(e.position())
         if t and e.button() == Qt.MouseButton.LeftButton:
             if self.nimmt_auf:
-                self.aufnehmen(False)
                 self.gewaehlt.emit(t)
+                self.aufnehmen(False)
             else:
                 self.geklickt.emit(t)
+        else:
+            e.ignore()                                     # daneben: Lib\window.py lässt die Auswahl los
 
     # --- echte Taste drücken
     def aufnehmen(self, an: bool) -> None:
@@ -225,9 +227,9 @@ class Tastatur(QWidget):
         t = gt.SCAN.get(sc & 0x1FF) or gt.SCAN.get(sc & 0xFF)
         if not t:
             return
-        self.aufnehmen(False)
         if t != "KEY_ESCAPE":
             self.gewaehlt.emit(t)
+        self.aufnehmen(False)
 
     def focusOutEvent(self, e) -> None:
         self.aufnehmen(False)

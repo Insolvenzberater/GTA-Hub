@@ -753,6 +753,8 @@ class Karte(QWidget):
     def mousePressEvent(self, e) -> None:
         if self.klickbar and e.button() == Qt.MouseButton.LeftButton:
             self.geklickt.emit()
+        else:
+            e.ignore()
 
     def malen_kopf(self, p: QPainter) -> float:
         x = 16.0
@@ -1150,6 +1152,8 @@ class ReiterFeld(QWidget):
         k = self._unter(e.position())
         if k and e.button() == Qt.MouseButton.LeftButton:
             self.gewaehlt.emit(k)
+        else:
+            e.ignore()
 
 
 class Kachel(Karte):
