@@ -80,3 +80,9 @@ docs/gta-start.png
 docs/settings.png
 docs/de-debug.png
 docs/en-debug.png
+Lib/carmasks/arbiter-gt.png
+Lib/carmasks/astron-custom.png
+Lib/carmasks/caracara-armored.png
+Lib/carmasks/cyclone-ii.png
+Lib/carmasks/s95.png
+Lib/carmasks/weaponized-ignus.png

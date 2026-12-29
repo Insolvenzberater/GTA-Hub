@@ -7,6 +7,7 @@ import threading
 import time
 import urllib.request
 
+import numpy as np
 from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtGui import QImage
 
@@ -15,10 +16,11 @@ from .log import protokoll
 
 URL = "https://docs.fivem.net/vehicles/{}.webp"
 FOTO_URL = "https://www.gtabase.com/{}"
+FREI_URL = "https://raw.githubusercontent.com/{}"      # freigestellte Spielbilder aus Sammlungen auf GitHub, fester Stand
 GROESSTE, NOCHMAL = 4_000_000, 60.0          # Bytes · nach einem Fehlschlag so lange nicht wieder versuchen (s)
 MASKEN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "carmasks")
 BREIT, HOCH = 900, 520                       # größer zeigt es der Hub nie
-_ERLAUBT = re.compile(r"[a-z0-9_]+|(?:[A-Za-z0-9_-]+/)+[A-Za-z0-9_-]+\.jpg")
+_ERLAUBT = re.compile(r"[a-z0-9_]+|(?:[A-Za-z0-9_-]+/)+[A-Za-z0-9_-]+\.(?:jpg|png)")
 
 
 class _Melder(QObject):
@@ -39,15 +41,19 @@ def kennung(e) -> str:
 
 def ist_foto(k: str) -> bool:
     """Foto von gtabase.com statt eines schon freigestellten Autos"""
-    return "/" in k
+    return k.endswith(".jpg")
+
+
+def adresse(k: str) -> str:
+    return (FOTO_URL if ist_foto(k) else FREI_URL if "/" in k else URL).format(k)
 
 
 def _pfad(k: str) -> str:
-    return paths.daten(os.path.join("Cars", "car-" + (k.rsplit("/", 1)[1] if ist_foto(k) else k + ".webp")))
+    return paths.daten(os.path.join("Cars", "car-" + (k.rsplit("/", 1)[1] if "/" in k else k + ".webp")))
 
 
 def _lesen(roh: bytes) -> QImage:
-    art = "webp" if roh[:4] == b"RIFF" and roh[8:12] == b"WEBP" else "jpg" if roh[:3] == b"\xff\xd8\xff" else ""
+    art = "png" if roh[:4] == b"\x89PNG" else "webp" if roh[:4] == b"RIFF" and roh[8:12] == b"WEBP" else "jpg" if roh[:3] == b"\xff\xd8\xff" else ""
     b = QImage.fromData(roh, art) if art else QImage()
     if b.isNull() or b.width() <= BREIT and b.height() <= HOCH:
         return b
@@ -78,6 +84,16 @@ def _freistellen(b: QImage, k: str) -> QImage:
     return b.copy(int(x * f), int(y * g), int(w * f), int(h * g)).convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
 
 
+def _ohne_rand(b: QImage) -> QImage:
+    """Leeren Rand wegschneiden, damit das Auto so groß im Feld steht wie die anderen"""
+    b = b.convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
+    if b.isNull():
+        return b
+    deckt = np.frombuffer(b.constBits(), np.uint8).reshape(b.height(), b.bytesPerLine())[:, 3:b.width() * 4:4] > 8
+    y, x = np.flatnonzero(deckt.any(1)), np.flatnonzero(deckt.any(0))
+    return b.copy(int(x[0]), int(y[0]), int(x[-1] - x[0]) + 1, int(y[-1] - y[0]) + 1) if len(x) else QImage()
+
+
 def _holen(modell: str) -> None:
     bild = QImage()
     try:
@@ -86,8 +102,7 @@ def _holen(modell: str) -> None:
             with open(ziel, "rb") as f:
                 bild = _lesen(f.read())
         if bild.isNull():
-            with urllib.request.urlopen(urllib.request.Request((FOTO_URL if ist_foto(modell) else URL).format(modell),
-                                                               headers={"User-Agent": "GTA-Hub"}), timeout=10) as r:
+            with urllib.request.urlopen(urllib.request.Request(adresse(modell), headers={"User-Agent": "GTA-Hub"}), timeout=10) as r:
                 roh = r.read(GROESSTE)
             bild = _lesen(roh)
             if not bild.isNull():
@@ -95,8 +110,7 @@ def _holen(modell: str) -> None:
                 with open(ziel + ".tmp", "wb") as f:
                     f.write(roh)
                 files.tauschen(ziel + ".tmp", ziel)
-        if ist_foto(modell):
-            bild = _freistellen(bild, modell)
+        bild = _freistellen(bild, modell) if ist_foto(modell) else _ohne_rand(bild) if "/" in modell else bild
     except Exception as f:
         protokoll(f"Autos: Bild {modell} nicht geladen ({type(f).__name__})")
     with _lock:

@@ -30,16 +30,20 @@ QUELLEN = {"key.csv": TABELLE.format(BROUGHY, 1689972026), "lap.csv": TABELLE.fo
            "spiel.json": "https://raw.githubusercontent.com/DurtyFree/gta-v-data-dumps/master/vehicles.json",
            "handling.json": "https://raw.githubusercontent.com/DurtyFree/gta-v-data-dumps/master/vehicleHandlings.json"}
 BILD = "https://docs.fivem.net/vehicles/{}.webp"     # Lib/carimages.py holt sie erst, wenn man ein Auto anklickt
-# Fehlt es dort: Umbauten mit derselben Karosserie zeigen das normale Modell, die übrigen ein Foto von gtabase.com ("f")
+# Fehlt es dort: Umbauten mit derselben Karosserie zeigen das normale Modell, die übrigen ("f") ein freigestelltes
+# Spielbild von GitHub oder ein Foto von gtabase.com, dazu gehört dann eine Schablone in Lib/carmasks
 WIE = {"uranus1": "uranus", "driftcoquette": "coquette", "driftdominator8": "dominator8", "driftelegy": "elegy", "taxi_custom": "taxi"}
 FOTO_SEITE = "https://www.gtabase.com/{}"
-_DB, _MAIN = "igallery/gta5-database/{}-1080.jpg", "images/gta-5/vehicles/{}.jpg"
+FREI_SEITE = "https://raw.githubusercontent.com/{}"
+_DB = "igallery/gta5-database/{}-1080.jpg"
+_TONI = "ToninoFivem/gta5carimages/cd0dda933ffb7fed70d7ed83b8efd5276ef23a48/{}.png"        # freigestellt, auf GitHub
+_RAY = "Rayloon95/fivem-vehicle-images/a473951a93eb1354f1b67c76c9c31a188aff5bcf/{}.png"
 FOTO = {"polignus": _DB.format("ignus-pursuit"), "merula": _DB.format("merula"), "cartuccia": _DB.format("cartuccia-gt"),
         "horus": _DB.format("horus"), "lrcgt": _DB.format("lrc-gt"), "velenogt": _DB.format("veleno-gt"),
         "estride": _DB.format("e-stride"), "warden": _DB.format("warden"), "laufer": _DB.format("laufer"),
-        "arbitergt": _MAIN.format("muscle/main/arbiter-gt"), "s95": _MAIN.format("sports/main/s95"),
-        "cyclone2": _MAIN.format("super/main/cyclone-ii"), "ignus2": _MAIN.format("super/main/weaponized-ignus"),
-        "astron2": _MAIN.format("suvs/main/astron-custom"), "caracara3": _MAIN.format("temp/caracara-armored")}
+        "arbitergt": _TONI.format("arbitergt"), "s95": _TONI.format("s95"),
+        "cyclone2": _TONI.format("cyclone2"), "ignus2": _TONI.format("ignus2"),
+        "astron2": _TONI.format("astron2"), "caracara3": _RAY.format("caracara3")}
 WEG = {"Planes", "Helicopters", "Boats"}          # stehen in keiner Garage
 MEILE = 1.609344
 # Zustände, die nicht das normale Fahren sind (metoxys)
@@ -234,7 +238,7 @@ def bauen(ordner: str = "") -> dict:
     for e in erg:
         if e.get("m") not in bilder:
             foto = FOTO.get(e.pop("m", None))
-            if foto and mit_bild({foto}, FOTO_SEITE):
+            if foto and mit_bild({foto}, FREI_SEITE if foto.endswith(".png") else FOTO_SEITE):
                 e["f"] = foto
     return {"stand": time.strftime("%Y-%m-%d"), "autos": erg}
 

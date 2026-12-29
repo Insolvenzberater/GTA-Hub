@@ -15,7 +15,7 @@ import time
 
 from Lib import files, ini, paths
 
-AUSLASSEN = ("car-*.webp", "car-*.jpg", "hub-log*.txt", "hub-protokoll*.txt", "ocr*.png", "overlay-preview.png", "overlay-vorschau.png", "*.tmp", "*.sync-tmp")
+AUSLASSEN = ("car-*.webp", "car-*.jpg", "car-*.png", "hub-log*.txt", "hub-protokoll*.txt", "ocr*.png", "overlay-preview.png", "overlay-vorschau.png", "*.tmp", "*.sync-tmp")
 TAKT = 60.0                  # alle 60 s nachsehen, ob sich etwas geändert hat (nur Größe/Zeit, kostet nichts)
 WURZELN = ("Meine Ablage", "My Drive", "Mi unidad", "Mon Drive", "Il mio Drive", "OneDrive", "Dropbox")
 
