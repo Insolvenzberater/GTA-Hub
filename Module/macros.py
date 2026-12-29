@@ -120,7 +120,7 @@ def _stopp_ausfuehren() -> None:
 
 
 def eigenes(id_: str) -> None:
-    """Selbst gebautes Makro (Seite Makros). Es kann lang sein: solange sperrt der Hub Maus und Tastatur wie bei den
+    """Selbst gebautes Makro (Seite Hotkeys). Es kann lang sein: solange sperrt der Hub Maus und Tastatur wie bei den
     Skripten (Esc 1 s = Abbruch), und verlässt man GTA, hört es sofort auf."""
     global laeuft, abbruch
     from Lib import hotkeys
@@ -190,7 +190,7 @@ def _gta() -> int:
     return winapi.gta_fenster()
 
 
-# Die Folgen und Zeiten stehen in Lib\timings.py (Seite Makros, immer der 120-FPS-Satz):
+# Die Folgen und Zeiten stehen in Lib\timings.py (Seite Hotkeys, immer der 120-FPS-Satz):
 #   F1 Snack-Menü:      3x Rücktaste, M, 7x hoch, Enter, 2x runter, Enter
 #   F2 Panzerung:       3x Rücktaste, M, 7x hoch, Enter, runter, Enter, 3x hoch
 #   F3 Auto einlagern:  3x Rücktaste, M, 9x hoch, Enter, 3x hoch, Enter, 3x Rücktaste

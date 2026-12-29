@@ -104,16 +104,14 @@ text that stays readable on any background.
 - **Request:** pick a car and double-click – the hub calls the mechanic on the phone, goes to the right garage
   and orders exactly that car. It checks first that garage and car really match.
 
-### 🛠️ Every key sequence, every timing
+### 🛠️ Your own macros
 
-<p align="center"><img src="docs/en-macros.png" width="760" alt="Macros page with a self-made macro"></p>
+<p align="center"><img src="docs/en-macros.png" width="760" alt="Hotkeys page with a self-made macro"></p>
 
-- **Your own macros:** “＋ New macro”, give it a name, press a key, build the steps. It only runs while GTA is in front. If the
-  key is already used for something else, the hub tells you, but you decide.
-- One tab each for macros, cars, scripts and the GTA window, in the same order as the sidebar. Every macro stands on its own.
-- Every sequence the hub sends, as a list: key, count, hold and pause per step, in real milliseconds.
-- Change, add and move steps – it applies from the next run. Two sets for 60 and 120 FPS.
-- **Test:** tick steps, set *how often*, send. A progress bar marks with ticks and a glow when each step
+- **All on the Hotkeys page:** “＋ New macro”, give it a name, choose a key, build the steps. It only runs while GTA is in front.
+- **Choosing a key:** a keyboard picture shows in green which keys are still free. Grey ones are used by GTA itself.
+- Every step has a key, count, hold and pause, in real milliseconds. Changing, adding and moving steps applies right away.
+- **Test:** “Test macro” sends it to GTA, ticked steps can also be sent on their own. A progress bar marks with ticks and a glow when each step
   should land.
 
 ### ⌨️ GTA hotkeys and graphics
@@ -140,8 +138,8 @@ text that stays readable on any background.
 
 | | |
 |---|---|
-| **Macros** | F1 snacks, F2 armor, F3 store car, F5/F6 Sparrow, M3 (middle mouse button) or the Home button (Xbox button) on the controller = GTA instant stop. Only active while GTA runs. Build your own under Macros. |
-| **Your own keys** | Click a row on the Hotkeys page, then pick the new key on the keyboard picture or press it. It applies right away. The colours show what is already taken: macros orange, overlay turquoise, hub violet, GTA grey. ↺ brings the old key back. |
+| **Macros** | F1 snacks, F2 armor, F3 store car, F5/F6 Sparrow, M3 (middle mouse button) or the Home button (Xbox button) on the controller = GTA instant stop. Only active while GTA runs. Build your own on the Hotkeys page. |
+| **Your own keys** | On the Hotkeys page, click “Key” on a macro or pick a row under “Hub keys”, then click the new key on the keyboard picture or press it. It applies right away. Free keys are green, GTA is grey, macros orange, overlay blue, hub violet. ↺ brings the old key back. |
 | **Fullscreen / Window** | One click switches GTA between borderless fullscreen and a 1024 × 768 window (through GTA's own menu). |
 | **Mute / minimize GTA** | Buttons in the sidebar – mute affects only GTA, in the Windows volume mixer. |
 | **Mute chat** | The speech bubble button next to it – chat sounds only, messages still arrive. |
@@ -153,7 +151,7 @@ text that stays readable on any background.
 <summary><b>Scripts page: AFK, Cashflow, Arena Grind, Bot and Anti-Save</b> (against Rockstar's terms of service, can get you banned)</summary>
 
 In a new hub this page is hidden. You can enable it under **Settings → Hub → Scripts**, which also tells you what you're
-risking. F8, the “Add-ons” tab and the script timings under “Macros” come with it.
+risking. F8, the “Add-ons” tab and the wait times of the scripts in the settings come with it.
 
 <p align="center"><img src="docs/en-window.png" width="760" alt="Scripts page with the AFK tab"></p>
 
@@ -311,7 +309,7 @@ These are the defaults. You can change every key on the Hotkeys page, except the
 | Key | Action |
 |---|---|
 | F1 F2 F3 F5 F6 | Macros (only while GTA runs and macros are on) |
-| Your key | Your own macros from the “Macros” page (only while GTA is in front and macros are on), hold Esc for 1 s = cancel |
+| Your key | Your own macros from the “Hotkeys” page (only while GTA is in front and macros are on), hold Esc for 1 s = cancel |
 | M3 (middle mouse button) | GTA instant stop (F5, Esc) – only while GTA is in front, otherwise a normal click |
 | Controller Home button | GTA instant stop – the Xbox button in the middle (Xbox controller, XInput), only while GTA is in front. If Steam or Game Bar opens an overlay too, turn the button off there |
 | T | Crew chat: type (only while GTA is in front and the channel mirror is on; Shift+T stays normal) |
@@ -349,7 +347,7 @@ These are the defaults. You can change every key on the Hotkeys page, except the
 <details>
 <summary><b>Input lock</b></summary>
 
-While a script sends keys to GTA (Arena Grind, a Cashflow run, the anti-AFK move, Cars, a test on the Macros page), real
+While a script sends keys to GTA (Arena Grind, a Cashflow run, the anti-AFK move, Cars, a macro test), real
 keys and mouse movement are blocked, so you can't disturb it by accident – only what the hub sends gets
 through. In the waits in between, mouse and keyboard are free. **Hold Esc for 1 second** to unlock and abort: Cashflow
 stops normally (it is not paused), Arena Grind stops. Ctrl+Alt+Del always works.

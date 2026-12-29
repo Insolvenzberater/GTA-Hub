@@ -1,7 +1,7 @@
 """GTA-Fenster für Cashflow (Wunsch 12.12.): beim Start GTA in den Fenstermodus 1024×768 / 60 FPS und
 oben links auf den 2. Monitor – dann ist der Hauptmonitor frei. Beim Stopp zurück.
 
-Umgestellt wird über GTAs Pausenmenü mit deinen Tastenfolgen (Lib\\timings.py, Seite Makros). Die
+Umgestellt wird über GTAs Pausenmenü mit deinen Tastenfolgen (Lib\\timings.py, Seite Wartezeiten). Die
 Folgen springen relativ (weiter/zurück), deshalb drückt der Hub sie nur aus dem Zustand, von dem aus
 du sie aufgeschrieben hast: randloses Vollbild in der größten Auflösung mit 120 FPS. Sonst:
   - GTA ist schon ein Fenster (z. B. von Hand umgestellt) -> nur auf den 2. Monitor schieben
@@ -34,7 +34,7 @@ from Lib.log import protokoll
 KEY = timings.TASTEN
 HALTEN = 65                      # ms je Tastendruck (Leertaste/Enter beim Übernehmen; vorher 50 AHK)
 
-# Die Tastenfolgen und ihre Zeiten stehen in Lib\timings.py (Seite „Makros“, je 60/120 FPS einstellbar):
+# Die Tastenfolgen und ihre Zeiten stehen in Lib\timings.py (Seite Wartezeiten, je 60/120 FPS einstellbar):
 #   fenster.anfang  – Rücktaste (Menüs zu), warten bis Esc wieder geht, Esc, 3x Q (Reiter Einstellungen),
 #                     warten (Reiter lädt ~1 s), Enter (von der Reiterleiste in die Liste – W/S kommen dort
 #                     nicht an), 6x S bis Grafik, Enter, 3x S bis Bildschirmtyp

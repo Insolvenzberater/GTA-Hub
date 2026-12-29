@@ -107,16 +107,14 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 - **Anfordern:** Auto wählen, Doppelklick – der Hub ruft über das Handy den Mechaniker an, geht zur richtigen
   Garage und bestellt genau dieses Auto. Vorher prüft er, dass wirklich Garage und Auto stimmen.
 
-### 🛠️ Jede Tastenfolge, jedes Timing
+### 🛠️ Eigene Makros
 
-<p align="center"><img src="docs/de-macros.png" width="760" alt="Seite Makros mit einem selbst gebauten Makro"></p>
+<p align="center"><img src="docs/de-macros.png" width="760" alt="Hotkeys-Seite mit einem selbst gebauten Makro"></p>
 
-- **Eigene Makros:** „＋ Neues Makro“, Namen geben, Taste drücken, Schritte bauen. Es läuft nur, wenn GTA vorne ist. Liegt
-  auf der Taste schon etwas anderes, sagt der Hub das, entscheiden tust du.
-- Je ein Reiter für Makros, Autos, Skripte und das GTA-Fenster, geordnet wie die Seitenleiste. Jedes Makro steht für sich.
-- Alle Abläufe des Hubs als Liste: Taste, Anzahl, Halten und Pause je Schritt, in echten Millisekunden.
-- Schritte ändern, hinzufügen, verschieben – gilt ab dem nächsten Ablauf. Zwei Sätze für 60 und 120 FPS.
-- **Testen:** Schritte ankreuzen, „Wie oft“ eintragen, senden. Ein Fortschrittsbalken zeigt mit Strichen und
+- **Alles auf der Seite Hotkeys:** „＋ Neues Makro“, Namen geben, Taste wählen, Schritte bauen. Es läuft nur, wenn GTA vorne ist.
+- **Taste wählen:** Ein Tastatur-Bild zeigt grün, welche Tasten noch frei sind. Grau benutzt GTA selbst.
+- Jeder Schritt hat Taste, Anzahl, Halten und Pause, in echten Millisekunden. Ändern, hinzufügen, verschieben gilt sofort.
+- **Testen:** „Makro testen“ schickt es an GTA, angekreuzte Schritte gehen auch einzeln. Ein Fortschrittsbalken zeigt mit Strichen und
   Aufleuchten, wann welcher Schritt kommen sollte.
 
 ### ⌨️ GTA-Hotkeys und Grafik
@@ -143,8 +141,8 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 
 | | |
 |---|---|
-| **Makros** | F1 Snacks, F2 Panzerung, F3 Auto einlagern, F5/F6 Sparrow, M3 (mittlere Maustaste) oder am Controller die Home-Taste (Xbox-Taste) = GTA Instant Stop. Nur aktiv, wenn GTA läuft. Eigene baust du unter Makros. |
-| **Eigene Tasten** | Auf der Seite Hotkeys eine Zeile anklicken, dann im Tastatur-Bild die neue Taste wählen oder sie drücken. Gilt sofort. Die Farben zeigen, was schon belegt ist: Makros orange, Overlay türkis, Hub violett, GTA grau. ↺ holt die alte zurück. |
+| **Makros** | F1 Snacks, F2 Panzerung, F3 Auto einlagern, F5/F6 Sparrow, M3 (mittlere Maustaste) oder am Controller die Home-Taste (Xbox-Taste) = GTA Instant Stop. Nur aktiv, wenn GTA läuft. Eigene baust du auf der Seite Hotkeys. |
+| **Eigene Tasten** | Auf der Seite Hotkeys: beim Makro auf „Taste“ klicken oder unter „Hub-Tasten“ eine Zeile wählen, dann im Tastatur-Bild die neue Taste anklicken oder sie drücken. Gilt sofort. Freie Tasten sind grün, GTA grau, Makros orange, Overlay blau, Hub violett. ↺ holt die alte zurück. |
 | **Vollbild / Fenster** | Ein Klick schaltet GTA zwischen randlosem Vollbild und Fenster 1024 × 768 um (über GTAs eigenes Menü). |
 | **GTA stumm / minimieren** | Knöpfe in der Seitenleiste – stumm nur für GTA, im Windows-Lautstärkemixer. |
 | **Chat stumm** | Knopf mit der Sprechblase daneben – nur die Chat-Töne, Nachrichten kommen weiter. |
@@ -156,7 +154,7 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 <summary><b>Seite Skripte: AFK, Cashflow, Arena-Grind, Bot und Anti-Save</b> (gegen Rockstars Nutzungsbedingungen, Bann möglich)</summary>
 
 In einem neuen Hub ist diese Seite ausgeblendet. Aktivieren kannst du sie unter **Einstellungen → Hub → Skripte**, dort steht
-auch, was du damit riskierst. Dazu kommen dann F8, der Reiter „Erweiterungen“ und die Timings der Skripte unter „Makros“.
+auch, was du damit riskierst. Dazu kommen dann F8, der Reiter „Erweiterungen“ und die Wartezeiten der Skripte in den Einstellungen.
 
 <p align="center"><img src="docs/de-window.png" width="760" alt="Seite Skripte mit dem Reiter AFK"></p>
 
@@ -323,7 +321,7 @@ So liegen sie von Haus aus. Ändern kannst du alle auf der Seite Hotkeys, außer
 | Taste | Wirkung |
 |---|---|
 | F1 F2 F3 F5 F6 | Makros (nur wenn GTA läuft und die Makros an sind) |
-| Deine Taste | Eigene Makros von der Seite „Makros“ (nur wenn GTA vorne ist und die Makros an sind), Esc 1 s halten = abbrechen |
+| Deine Taste | Eigene Makros von der Seite „Hotkeys“ (nur wenn GTA vorne ist und die Makros an sind), Esc 1 s halten = abbrechen |
 | M3 (mittlere Maustaste) | GTA Instant Stop (F5, Esc) – nur wenn GTA vorne ist, sonst normaler Klick |
 | Controller Home-Taste | GTA Instant Stop – die Xbox-Taste in der Mitte (Xbox-Controller, XInput), nur wenn GTA vorne ist. Öffnet Steam oder Game Bar dabei ein Overlay, dort die Taste abschalten |
 | T | Crew-Chat: schreiben (nur mit GTA vorne und Kanal-Spiegel an; Umschalt+T bleibt normal) |
@@ -361,7 +359,7 @@ So liegen sie von Haus aus. Ändern kannst du alle auf der Seite Hotkeys, außer
 <summary><b>Eingabe-Sperre</b></summary>
 
 Solange ein Skript Tasten an GTA schickt (Arena-Grind, ein Cashflow-Durchgang, die Anti-AFK-Bewegung, Autos,
-ein Test auf der Seite Makros), kommt keine echte Taste und keine Mausbewegung an – du kannst es nicht aus Versehen stören. Nur
+ein Makro-Test), kommt keine echte Taste und keine Mausbewegung an – du kannst es nicht aus Versehen stören. Nur
 was der Hub selbst schickt, geht durch. In den Wartezeiten dazwischen sind Maus und Tastatur frei.
 **Esc 1 Sekunde halten** gibt alles frei und bricht ab: Cashflow wird ganz normal gestoppt (nicht pausiert),
 Arena-Grind wird beendet. Strg+Alt+Entf geht immer.

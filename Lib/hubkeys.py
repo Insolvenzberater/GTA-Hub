@@ -1,7 +1,7 @@
 """Alle Tasten des Hubs an einer Stelle (Wunsch 29.12.: „in Hotkeys die Tasten einstellen, verknüpft mit Makros und GTA-Tasten“).
 
 Hier steht, was der Hub kann und auf welcher Taste es von Haus aus liegt. Geänderte Tasten stehen in hub.ini, Abschnitt
-„Tasten“ (kommt mit in die Sicherung). Hotkeys-Tab, Makro-Seite, GTA-Tastatur und die Texte fragen alle hier nach,
+„Tasten“ (kommt mit in die Sicherung). Hotkeys-Tab, GTA-Tastatur und die Texte fragen alle hier nach,
 abgefangen werden die Tasten in Lib/hotkeys.py. Eigene Makros (Lib/custommacros.py) laufen über dieselben Funktionen.
 Liegt auf einer Taste schon etwas, ist das nur eine Info: Verboten ist nur, was Windows oder das Tippen kaputt machen würde."""
 import os
@@ -145,19 +145,6 @@ def von_gta() -> set:
             if gtakeys.auf_taste(b, t)} if b else set()
 
 
-def doppelt(vk: int, mods, id_: str = "") -> tuple:
-    """([andere Funktionen des Hubs], [Aktionen in GTA]) auf dieser Taste"""
-    if not vk:
-        return [], []
-    mods = tuple(mods)
-    hub = [name(k) for k in alle() if k != id_ and taste(k) == (vk, mods)]
-    g = custommacros.gta_taste(vk) if not mods else ""
-    if not g:
-        return hub, []
-    from Module import gtakeys
-    return hub, [gtakeys.text(a) for a in gtakeys.auf_taste(gta_belegung(), g)]
-
-
 def pruefen(vk: int, mods, id_: str) -> str:
     """"" = geht, sonst warum diese Taste nicht geht"""
     mods = tuple(m for m in custommacros.MODS if m in mods)
@@ -167,19 +154,6 @@ def pruefen(vk: int, mods, id_: str) -> str:
     if id_ in TASTEN and not TASTEN[id_][4] and tippt(vk, mods):
         return ue("„{1}“ geht auch außerhalb von GTA. Nimm eine F-Taste oder {2} mit Strg oder Alt, sonst fehlt sie dir beim Tippen", name(id_), t)
     return ""
-
-
-def info(id_: str, vk=None, mods=()) -> str:
-    """Ein Satz zu Überschneidungen, "" = keine"""
-    if vk is None:
-        vk, mods = taste(id_)
-    hub, spiel = doppelt(vk, mods, id_)
-    teile = []
-    if hub:
-        teile.append(ue("Liegt auch auf „{1}“, es startet dann nur eins davon", "“, „".join(hub)))
-    if spiel:
-        teile.append(ue("In GTA sonst: {1}", ", ".join(spiel[:3]) + (" …" if len(spiel) > 3 else "")))
-    return "  ·  ".join(teile)
 
 
 def in_gta() -> dict:

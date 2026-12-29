@@ -58,14 +58,14 @@ AFK_BEWEGUNG = 1000
 AFK_SCHRITT = 500
 AFK_SCHRITT_HINTEN = 1000
 NEUSTARTS_MAX = 3                # GTA weg -> so oft hintereinander neu starten, dann aufgeben
-# Alle Pausen der Runs/Safes/Anti-AFK stehen in Lib\timings.py (Seite Makros, je 60/120 FPS). Standard:
+# Alle Pausen der Runs/Safes/Anti-AFK stehen in Lib\timings.py (Seite Wartezeiten, je 60/120 FPS). Standard:
 #   Menü-Tasten 1,5 s (nach hoch/runter muss der Eintrag ~1,5 s markiert sein, bevor A ankommt – 06.12.),
 #   Hangar 3 s, Lager 6 s, Agent 2 s (05.12. von dir gemessen), Safe 7 s (12.12.: 6 s waren zu kurz),
 #   GTA geholt -> 0,5 s bis zur ersten Taste (+1,5 s, wenn minimiert), Anti-AFK nur 0,1 s
 PAD_HALTEN = 100                 # Controller-Tasten mind. so lange halten
 NACH_LADEN = 3000                # nach dem GTA-Start: erster Run 3 s nach "online" (25.12. gemessen: Handy geht nach 1 s auf)
 
-KEY = timings.TASTEN               # gleiche Codes wie bisher, dazu alle Tasten der Seite Makros
+KEY = timings.TASTEN               # gleiche Codes wie bisher, dazu alle Tasten der Seite Wartezeiten
 # Anti-AFK (Tastatur): Folge "cashflow.afk" in Lib\timings.py – erst 3x Rücktaste (ein offenes Esc-/
 # Interaktionsmenü geht zu, sonst landen W/S darin, Wunsch 12.12.), dann W und S je 0,5 s
 INI = paths.daten("hub.ini")
@@ -898,7 +898,7 @@ def set_modus(m: str) -> bool:
 # ==============================================================================
 
 def _schritte(id_: str = "cashflow.run") -> list:
-    """Die Folge als einzelne Tastendrücke (Taste, Halten, Pause) – Zeiten aus Lib\\timings.py (Seite Makros,
+    """Die Folge als einzelne Tastendrücke (Taste, Halten, Pause) – Zeiten aus Lib\\timings.py (Seite Wartezeiten,
     Satz passend zu GTAs FPS). Jedes Enter, das wirklich etwas BESTELLT, hat seine eigene Pause
     (Hangar/Lager/Agent); das kurze "w" tippt Vorwärtslaufen an (gegen AFK). Taste "" = nur warten."""
     return [(name, halten, pause) for name, n, halten, pause in timings.folge(id_) for _ in range(n)]
@@ -1697,7 +1697,7 @@ def taste(name: str, halten: float, warten: float) -> None:
                 w_vor = not w_vor
                 pad.stick(0, 32767 if w_vor else -32768, AFK_BEWEGUNG)
             else:
-                if name in PADTASTE:     # Tasten ohne Controller-Gegenstück (aus der Seite Makros) überspringen
+                if name in PADTASTE:     # Tasten ohne Controller-Gegenstück (aus der Seite Wartezeiten) überspringen
                     pad.tap(PADTASTE[name], max(halten, PAD_HALTEN))
         except Exception as e:
             pad_fehler = str(e)

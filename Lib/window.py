@@ -25,9 +25,9 @@ from .version import VERSION
 from .chatoverlay import CommendMeldung, InfoMeldung, KartenGriff, KartenHalter, ChatEingabe, ChatOverlay, KartenLeiste, Minimap, schluessel as chat_schluessel
 from .gtaoptions import GruppenWahl
 from .gtapage import GtaSeite
-from .hotkeytable import TastenTafel
+from .hotkeytable import Belegung, TastenTafel
 from .hubkeys import mit_tasten
-from .steplist import SchrittListe, TasteFaenger
+from .steplist import SchrittListe
 from .log import protokoll
 from .language import ue
 from .danger import SkripteDialog, GefahrKnopf
@@ -125,7 +125,7 @@ def groesse_laden() -> None:
 masse_setzen("mittel")
 AKZENT = {"crew": F.TUERKIS, "cashflow": F.GRUEN, "arena": F.VIOLETT, "makros": F.BLAU, "autos": F.ORANGE_HELL,
           "antisave": F.ROT, "konten": F.GELB, "bot": F.TUERKIS,
-          "debug": F.GRAU, "einstellungen": F.ORANGE}
+          "einstellungen": F.ORANGE}
 
 
 UPDATE_ERSTE = 2            # s nach dem Start: erste Suche (bis 1.1.69: 30 – so lange stand „prüft …“ da)
@@ -163,7 +163,7 @@ class Bote(QObject):
     einladung_fragen = Signal()      # 1.1.36: Beitreten per Knopf fand keine Einladung -> im Chat fragen?
 
 
-# Zahlenfelder der Seite Makros: frei = hell mit Rahmen (lädt zum Eintippen ein), gesperrt = flach und gestrichelt
+# Zahlenfelder der Seite Wartezeiten: frei = hell mit Rahmen (lädt zum Eintippen ein), gesperrt = flach und gestrichelt
 DB_FELD_STIL = (f"QLineEdit {{ background: #1E2128; color: #{F.WEISS}; border: 1px solid #33363F; border-radius: 9px;"
                 f" font-weight: 600; padding: 0 4px; }}"
                 f"QLineEdit:hover {{ border: 1px solid #3F6F86; }}"
@@ -193,7 +193,7 @@ def holen_zeiten(id_: str, satz: str) -> tuple:
 
 
 class SchrittBalken(QWidget):
-    """Ladebalken der Seite Makros: grüne Füllung, schwarze Striche an den Übergängen von einem Schritt zum
+    """Ladebalken der Seite Wartezeiten: grüne Füllung, schwarze Striche an den Übergängen von einem Schritt zum
     nächsten. Die Füllung blitzt auf, wenn sie einen Strich erreicht – am hellsten genau auf dem Strich."""
     VOR_MS, NACH_MS = 450, 250       # so lange vor dem Strich langsam heller, danach wieder ab
 
@@ -1178,6 +1178,788 @@ class WertBalken(QStyledItemDelegate):
         super().paint(p, o, index)
 
 
+class SchrittEditor(Seite):
+    """Links die Abläufe, rechts ihre Schritte mit Tasten und Zeiten (Wunsch 12.12.). Es gibt ihn zweimal: im Hotkeys-Tab für die
+    Makros und unter Einstellungen für die Wartezeiten von Autos, Skripten und GTA-Fenster (29.12.). Er liegt im Feld unter den Reitern."""
+
+    def __init__(self, fenster, eltern, bereiche: tuple, oben: int, unten: int):
+        super().__init__(eltern)
+        self.setGeometry(0, int(oben), BREITE - self.OX, int(unten - oben))
+        self.fenster, self.hub = fenster, fenster.hub
+        self.db_makros = bereiche == ("makros",)
+        self.db_satz = timings.fps_jetzt()
+        self.db_bereich = bereiche[0]
+        self.db_zeilen = []                       # je Zeile der Liste: (Art, id, Schritt-Index, Satz)
+        P, ende = je(12, 18), int(unten - oben)
+        ix, rx = CX + P, CX + CW - P              # Innenkanten des Feldes
+        ch, gr, ty = je(26, 30), je(8.5, 9.5), je(8, 14)
+        self.db_frage = self.text(ix, ty, 10, ch, ue("GTA läuft mit"), groesse=gr, gewicht=700, fg=F.TEXT, mitte=True)
+        self.db_frage.resize(int(QFontMetricsF(schrift(gr, 700)).horizontalAdvance(self.db_frage.text())) + 12, ch)
+        self.db_satz_k = Wahl(self, self.db_frage.x() + self.db_frage.width(), ty, ch, [(z, f"{z} FPS") for z in timings.SAETZE], gr, je(9, 14))
+        self.db_satz_k.gewaehlt.connect(self.db_satz_wechsel)
+        self.db_system_an = ini.lesen(paths.daten("hub.ini"), "Debug", "Systemzeiten", "1") != "0"
+        self.db_system_k = Chip(self, 0, ty, ch, ue("Systemzeiten"), self.db_system_an, gr=gr)
+        self.db_system_k.move(int(rx - self.OX - self.db_system_k.width()), ty)
+        self.db_system_k.setToolTip(ue("Feste Systemzeiten (türkis) in der Liste zeigen oder verstecken"))
+        self.db_system_k.umgeschaltet.connect(lambda _an: self.db_system_klick())
+        self.db_an_k = Chip(self, 0, ty, ch, ue("Makros an"), macros.aktiv, gr=gr)
+        self.db_an_k.move(int(rx - self.OX - self.db_an_k.width()), ty)
+        self.db_an_k.umgeschaltet.connect(lambda an: self.hub.makros_setzen(an))
+        self.db_info = self.text(ix, ty - 4, 10, ch + 8, "", groesse=je(8, 9), fg=F.GEDIMMT, mitte=True, umbruch=True)
+        ly = ty + ch + je(8, 12)
+        # Links die Bereiche, rechts ihre Schritte offen untereinander (1.4.11, wie bei den Einstellungen)
+        kw, luft, bh = je(164, 224), je(14, 22), je(26, 30)
+        self.db_uy = ende - P - bh                 # unterste Zeile: Schritt bearbeiten, senden
+        self.db_ey = self.db_uy - je(36, 40)       # Werte des gewählten Schritts (nur wenn einer gewählt ist)
+        self.db_ly, sh = ly, je(18, 20)            # Statuszeile direkt unter der Liste
+        lx = ix + kw + luft
+        self.db_gruppe = {}                        # Reiter -> gewählter Bereich
+        self.db_wahl_l = GruppenWahl(self, ix - self.OX, ly, kw, self.db_ey - 30 - ly, je(26, 34), je(9, 10.5))
+        self.db_wahl_l.gewaehlt.connect(self.db_gruppe_setzen)
+        self.db_strich = strich = QWidget(self)       # klare Kante zwischen Auswahl und Tabelle
+        strich.setGeometry(int(ix + kw + luft // 2 - self.OX), int(ly), 1, int(ende - P - ly))
+        strich.setStyleSheet("background: rgba(255, 255, 255, 34);")
+        # Makros: eigene anlegen (oben links), Name und Taste über der Tabelle (1.5.0)
+        self.db_neu_k = Klein(self, ix - self.OX, ty, ch, ue("＋ Neues Makro"), gr=je(8.5, 9.5))
+        self.db_neu_k.setToolTip(ue("Eigene Tastenfolge bauen und auf eine Taste legen"))
+        self.db_neu_k.geklickt.connect(self.db_makro_neu)
+        self.db_e_name = Feld(self, lx - self.OX, ly, je(124, 240), bh, groesse=je(9, 10.5))
+        self.db_e_name.setStyleSheet(DB_FELD_STIL)
+        self.db_e_name.setMaxLength(40)
+        self.db_e_name.setToolTip(ue("Name des Makros"))
+        self.db_e_name.textEdited.connect(self.db_makro_name)
+        self.db_e_name.editingFinished.connect(self.db_makro_name_fertig)
+        self.db_e_name.returnPressed.connect(self.db_name_enter)
+        self.db_e_taste = Klein(self, self.db_e_name.x() + self.db_e_name.width() + 8, ly, bh, "–", gr=je(8.5, 9.5))
+        self.db_e_taste.setToolTip(ue("Mit dieser Taste startet das Makro in GTA"))
+        self.db_e_taste.geklickt.connect(self.db_taste_klick)
+        self.db_e_alt = Klein(self, 0, ly, bh, "↺", gr=je(8.5, 9.5))       # Taste entfernen bzw. die alte zurückholen
+        self.db_e_alt.geklickt.connect(self.db_taste_alt)
+        self.db_e_weg = Klein(self, 0, ly, bh, ue("Makro löschen"), gr=je(8.5, 9.5))
+        self.db_e_weg.geklickt.connect(self.db_makro_weg)
+        self.db_e_zeit = self.text(0, ly, 200, bh, "", groesse=9.5, gewicht=700, fg=A.H1, mitte=True)
+        self.db_e_zeit.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self.db_liste = SchrittListe(self, lx - self.OX, ly, rx - lx + je(4, 8), self.db_uy - sh - 14 - ly, je(26, 30), je(80, 112), je(9, 10))
+        self.db_liste.gewaehlt.connect(self.db_auswahl)
+        self.db_liste.gehakt.connect(self.db_haken_klick)
+        self.db_haken = set()                      # angekreuzt: (id, Satz, Schritt-Index | None) – bleibt beim Umschalten
+        self.db_feld_ziel = None                   # Zeile, zu der die Werte in den Feldern gehören
+        self.db_msg = ("", "", 0.0)                # Meldung in der Statuszeile: (Text, Art, bis)
+        self.db_fort_w, self.db_sh = je(110, 260), sh
+        self.db_fort = SchrittBalken(self, lx - self.OX, 0, self.db_fort_w, 12)
+        self.db_fort.hide()
+        self.db_status = self.text(lx, 0, rx - lx, sh, "", groesse=je(8.5, 9.5), gewicht=600, fg=F.GEDIMMT, mitte=True, kuerzen=True)
+        # Werte des gewählten Schritts: Taste | Anzahl | Halten | Pause, jeweils −10 −1 [Feld] +1 +10
+        gk, tw, fw = je(8.5, 9.5), je(20, 30), je(38, 56)
+        self.db_ux = wx = lx if self.db_makros and GROESSE != "klein" else ix       # im Hotkeys-Tab direkt unter den Schritten
+        self.db_taste_k = Klein(self, wx - self.OX, self.db_ey, bh, "–", gr=gk)
+        self.db_taste_k.setToolTip(ue("Andere Taste wählen"))
+        self.db_taste_k.geklickt.connect(self.db_tasten_menue)
+        self.db_felder, self.db_taster, self.db_feld_w, x = [], [], [], wx + je(84, 150)
+        for fi, text in enumerate((ue("Anzahl"), je(ue("Halten"), ue("Halten (ms)")), je(ue("Pause"), ue("Pause (ms)")))):
+            b = int(QFontMetricsF(schrift(gk, 600)).horizontalAdvance(text)) + 8
+            teile = [self.text(x, self.db_ey, b, bh, text, groesse=gk, gewicht=600, fg=F.GEDIMMT, mitte=True)]
+            tx = x + b
+            for d in je((-1, None, 1), (-10, -1, None, 1, 10)):
+                if d is None:
+                    f = Feld(self, tx - self.OX, self.db_ey, fw, bh, groesse=gk, nur_zahlen=True)
+                    f.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                    f.setTextMargins(0, 0, 0, 0)
+                    f.setStyleSheet(DB_FELD_STIL.replace("padding: 0 4px", "padding: 0"))
+                    f.returnPressed.connect(self.db_uebernehmen)
+                    f.editingFinished.connect(lambda: self.db_uebernehmen(leise=True))
+                    self.db_felder.append(f)
+                    teile.append(f)
+                    tx += fw + 3
+                    continue
+                k = self.knopf(tx, self.db_ey, tw, f"{d:+d}".replace("-", "−"), F.ROT_BG if d < 0 else F.GRUEN_BG,
+                            F.ROT if d < 0 else F.GRUEN, bh, groesse=je(8, 8.5))
+                k.geklickt.connect(lambda i=fi, dd=d: self.db_tippen(i, dd))
+                self.db_taster.append((fi, d, k))
+                teile.append(k)
+                tx += tw + 3
+            self.db_feld_w.append(teile)
+            x = tx + je(8, 22)
+        # Unterste Zeile: links den Schritt bearbeiten, rechts Angekreuztes senden
+        self.db_struktur_k = {}
+        for op, text in (("neu", ue("＋ Schritt")), ("weg", ue("Löschen")), ("hoch", "▲"), ("runter", "▼"),
+                         ("standard", je("Standard", ue("Auf Standard")))):
+            k = Klein(self, 0, self.db_uy, bh, text, gr=gk)
+            k.geklickt.connect(lambda o=op: self.db_struktur(o))
+            self.db_struktur_k[op] = k
+        self.db_struktur_k["neu"].setToolTip(ue("Fügt darunter einen Schritt ein"))
+        self.db_struktur_k["standard"].setToolTip(ue("Setzt diese Folge auf den Standard des Hubs zurück"))
+        self.db_rx = rx
+        self.db_play = Klein(self, 0, self.db_uy, bh, ue("Senden ({1})", 0), gr=gk)
+        self.db_play.geklickt.connect(self.db_play_klick)
+        self.db_loop = Feld(self, 0, self.db_uy, je(34, 44), bh, groesse=gk, nur_zahlen=True)
+        self.db_loop.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.db_loop.setStyleSheet(DB_FELD_STIL)
+        self.db_loop.setText("1")
+        self.db_loop.setToolTip(ue("So oft hintereinander senden (1–100)"))
+        self.db_loop.returnPressed.connect(self.db_play_klick)
+        self.db_loop.textChanged.connect(lambda _t: self.aktualisieren())
+        self.db_loop_t = self.text(0, self.db_uy, int(QFontMetricsF(schrift(gk, 600)).horizontalAdvance(ue("Wie oft"))) + 8, bh, ue("Wie oft"),
+                                groesse=gk, gewicht=600, fg=F.GEDIMMT, mitte=True)
+        self.db_test_uhr = QTimer(self)                      # Fortschritt flüssig, auch in langen Pausen
+        self.db_test_uhr.setInterval(30)
+        self.db_test_uhr.timeout.connect(self.aktualisieren)
+
+        # Taste fürs Makro: Das Tastatur-Bild legt sich so lange über die Schritte (29.12.)
+        self.db_bild = None
+        if self.db_makros:
+            bx = ix if GROESSE == "klein" else lx
+            by = ly + bh + je(12, 22)
+            self.db_bild = Belegung(self, bx - self.OX, by, rx - bx, ende - P - by, GROESSE != "klein", self.fenster.hk_geht)
+            self.db_bild.umgelegt.connect(self.db_makro_taste)
+            self.db_bild.wartet.connect(self.db_makro_wartet)
+            self.db_bild.hide()
+
+    def aktualisieren(self) -> None:
+        self.fenster.aktualisieren()
+
+    def db_oeffnen(self, bereich: str) -> None:
+        if bereich != self.db_bereich:
+            self.db_bereich = bereich
+            self.db_fuellen()
+
+    # Abschnitte je Reiter: (Titel, Satz, Untertitel, [(id, Name)]). Wo GTAs FPS feststehen, ist der Satz fest.
+    def db_gruppen(self) -> list:
+        """Untergruppen der Liste: (Überschrift, Satz, Zusatz, [(id, Name)])."""
+        if self.db_bereich == "allgemein":
+            def schritte(richtung, umstellen):
+                return [("fenster.sys_aktivieren", "vor"), ("fenster.sys_fokus", "vor"), ("fenster.sys_ankommen", "vor")] + (
+                        [("fenster.sys_schieben", "vor")] if richtung == "raus" else []) + [
+                        ("fenster.anfang", "1. Menü öffnen bis Bildschirmtyp"),
+                        ("fenster." + richtung, "2. " + umstellen),
+                        ("fenster.warnung", "3. Leertaste → warten bis Hinweis „Verbindungsabbrüche“ (dann Enter)"),
+                        ("fenster.sys_takt", "nach"), ("fenster.sys_limit", "nach"),
+                        ("fenster.nach_umstellen", "4. GTA hat umgestellt → warten bis „Einstellungen beibehalten?“"),
+                        ("fenster.sys_zurueck", "nach"),
+                        ("fenster.behalten", "5. Beibehalten und raus aus dem Menü"),
+                        ("fenster.verwerfen", "Nur falls GTA nicht umstellt: raus aus dem Menü")]
+            return [("Ins Fenster 1024×768", timings.FENSTER_SATZ["rein"], "startet im randlosen Vollbild mit 120 FPS",
+                     schritte("rein", "Fenstermodus, kleinste Auflösung, FPS 120 → 60")),
+                    ("Zurück ins Vollbild", timings.FENSTER_SATZ["raus"], "startet im Fenster mit 60 FPS",
+                     schritte("raus", "Randloses Vollbild, FPS 60 → 120"))]
+        if self.db_bereich == "cashflow":
+            z = self.db_satz
+            return [("Vorbereitung", z, "GTA nach vorne holen, offene Menüs schließen",
+                     [("cashflow.sys_aktivieren", "vor"), ("cashflow.sys_fokus", "vor"),
+                      ("cashflow.fokus", "Warten nach dem Holen von GTA"),
+                      ("cashflow.fokus_minimiert", "… zusätzlich, wenn GTA minimiert war"),
+                      ("cashflow.anfang", "Offene Menüs schließen")]),
+                    ("Personal bestellen", z, "jeder Run: Hangar, Lagerhaus 1–5, Kautionsbüro",
+                     [("cashflow.run", "Handy → Vinewood-Club-App → Personal"), ("cashflow.sys_navi", "nach"),
+                      ("cashflow.sys_belegt", "nach"), ("cashflow.sys_pruef", "nach"), ("cashflow.sys_nochmal", "nach"),
+                      ("cashflow.sys_fertig", "nach")]),
+                    ("Safes leeren", z, "jeder 5. Run: 7 Safes",
+                     [("cashflow.safes", "Handy → Vinewood-Club-App → Safes"),
+                      ("cashflow.sys_lesen", "nach"), ("cashflow.sys_leer", "nach"), ("cashflow.sys_pruef", "nach"),
+                      ("cashflow.sys_nochmal", "nach"), ("cashflow.sys_fertig", "nach")]),
+                    ("Anti-AFK", z, "zwischen den Runs alle 45–75 s",
+                     [("cashflow.sys_aktivieren", "vor"), ("cashflow.sys_fokus", "vor"),
+                      ("cashflow.afk_rein", "Warten nach dem Holen von GTA"),
+                      ("cashflow.afk", "Menüs zu, vor und zurück laufen")])]
+        if self.db_bereich == "autos":
+            z = self.db_satz
+            return [("Anruf beim Mechaniker", z, "Zeiten vor dem Scannen und jedem Anfordern",
+                     [("autos.sys_aktivieren", "vor"), ("autos.sys_fokus", "vor"),
+                      ("autos.fokus", "Warten nach dem Holen von GTA"),
+                      ("autos.anfang", "Offene Menüs schließen"), ("autos.handy", "Handy auf, zu den Kontakten"),
+                      ("autos.kontakt", "Hoch bis zum Mechaniker (Anzahl auch auf der Seite Autos)"),
+                      ("autos.anrufen", "Anrufen"), ("autos.sys_anruf", "nach"), ("autos.sys_takt", "nach")]),
+                    ("Menü bedienen", z, "Zeiten im Mechaniker-Menü – Runter prüft der Hub per Texterkennung",
+                     [("autos.interaktion", "Fahrzeugstandorte öffnen (Scan)"), ("autos.s_runter", "Eine Zeile runter (Scan)"),
+                      ("autos.s_hoch", "Eine Zeile hoch (Scan, Listen über 10)"),
+                      ("autos.runter", "Eine Zeile runter (Mechaniker)"), ("autos.sys_tipp", "nach"), ("autos.sys_navi", "nach"),
+                      ("autos.hoch", "Eine Zeile hoch (kürzerer Weg beim Anfordern)"),
+                      ("autos.vor_enter", "Nach Runter bis Enter"),
+                      ("autos.waehlen", "Garage / Auto wählen"), ("autos.sys_menue", "nach"), ("autos.sys_ruhe", "nach"),
+                      ("autos.zurueck", "Zurück zur Garagenliste"), ("autos.schliessen", "Menü schließen")])]
+        # Makros: jedes für sich, Titel = seine id (Namen dürfen doppelt sein) – Anzeige über db_titel
+        return [(id_, timings.MAKRO_SATZ, ue(zusatz) if zusatz else "",
+                 [(id_, "Alle Schritte")])
+                for id_, _n, zusatz in timings.MAKROS] + [
+                (m["id"], timings.MAKRO_SATZ, "", [(m["id"], "Alle Schritte")]) for m in custommacros.alle()]
+
+    @staticmethod
+    def db_titel(titel: str) -> str:
+        """So heißt der Bereich in der Anzeige"""
+        if titel.startswith("makro."):
+            m = custommacros.holen(titel)
+            return m["name"] if m else next((ue(n) for i, n, _z in timings.MAKROS if i == titel), titel)
+        return ue(titel)
+
+    # --- Eigene Makros (1.5.0, Wunsch 27.12.) ----------------------------------------------------------------
+    def db_eigenes(self):
+        """Das gewählte selbst gebaute Makro oder None"""
+        return custommacros.holen(self.db_gruppe.get("makros", "")) if self.db_bereich == "makros" else None
+
+    def db_makro_neu(self) -> None:
+        self.db_bild.waehlen("")
+        id_ = custommacros.neu()
+        if not id_:
+            self.db_meldung(ue("Höchstens {1} eigene Makros", custommacros.HOECHSTENS), "warn")
+            return
+        protokoll(f"Debug: eigenes Makro {id_} angelegt")
+        self.db_gruppe["makros"] = id_
+        self.db_fuellen(halten=(id_, 0, timings.MAKRO_SATZ))
+        self.db_auswahl()
+        self.db_e_name.setFocus()
+        self.db_e_name.selectAll()
+
+    def db_name_enter(self) -> None:
+        """Name fertig: hat das Makro noch keine Taste, geht es gleich damit weiter"""
+        self.db_e_name.clearFocus()
+        if self.db_hk() and not hubkeys.text(self.db_hk()):
+            self.db_taste_klick()
+
+    def db_makro_name(self, text: str) -> None:
+        m = self.db_eigenes()
+        if m and text.strip():
+            custommacros.aendern(m["id"], name=text.strip())
+            self.db_haken_anzeigen()                           # Name links gleich mit
+
+    def db_makro_name_fertig(self) -> None:
+        m = self.db_eigenes()
+        if m and self.db_e_name.text() != m["name"]:           # leer gelassen: der alte bleibt
+            self.db_e_name.setText(m["name"])
+
+    def db_makro_wartet(self, an: bool) -> None:
+        self.fenster._tasten_pause(an)                                  # sonst liefe beim Drücken gleich ein anderes Makro los
+        self.aktualisieren()
+
+    def db_taste_klick(self) -> None:
+        """Tastatur-Bild auf, nochmal klicken = wieder zu"""
+        if self.db_feld_ziel:
+            self.db_uebernehmen(leise=True)
+        auf = not self.db_bild.nimmt
+        self.db_bild.belegen(self.fenster._hk_gruppen(), macros.aktiv, hubkeys.von_gta())
+        if auf:
+            self.db_bild.show()                                # erst zeigen: ein verstecktes Bild bekäme die Tasten nicht
+        self.db_bild.waehlen(self.db_hk() if auf else "")
+
+    def db_hk(self) -> str:
+        """Kennung des gewählten Makros in Lib/hubkeys.py, "" = kein Makro"""
+        t = self.db_gruppe.get("makros", "") if self.db_bereich == "makros" else ""
+        return t if not t or custommacros.ist_eigenes(t) else t.removeprefix("makro.")
+
+    def db_taste_alt(self) -> None:
+        id_, weg = self.db_hk(), bool(self.db_bild.nimmt)
+        self.db_bild.waehlen("")
+        self.db_makro_taste(id_, *((0, ()) if weg else hubkeys.TASTEN[id_][2:4]))
+
+    def db_makro_taste(self, id_: str, vk: int, mods: list) -> None:
+        hubkeys.setzen(id_, vk, mods)
+        self.db_haken_anzeigen()
+        self.aktualisieren()
+
+    def db_makro_weg(self) -> None:
+        m = self.db_eigenes()
+        if not m or not frage(self.fenster, ue("Makro löschen"), ue("„{1}“ mit allen Schritten löschen?", m["name"]), nein_vorwahl=True):
+            return
+        custommacros.loeschen(m["id"])
+        macros.eigene_anmelden()
+        protokoll(f"Debug: eigenes Makro {m['id']} gelöscht")
+        self.db_haken = {k for k in self.db_haken if k[0] != m["id"]}
+        self.db_feld_ziel = None
+        self.db_gruppe.pop("makros", None)
+        self.db_fuellen()
+        self.db_meldung(ue("„{1}“ ist gelöscht", m["name"]), "ok")
+
+    def db_ziel(self):
+        """Worauf „＋ Schritt“ und „Auf Standard“ wirken: die gewählte Zeile, bei Makros sonst das ganze Makro"""
+        g = self.db_gewaehlt()
+        if g is None and self.db_bereich == "makros":
+            return "kopf", self.db_gruppe["makros"], None, timings.MAKRO_SATZ
+        return g
+
+    def db_satz_fest(self) -> str:
+        """"" = Satz frei wählbar (Cashflow), sonst warum er feststeht."""
+        if self.db_bereich == "allgemein":
+            return ue("Fester Satz: ins Fenster 120 FPS, zurück 60 FPS")
+        return ""
+
+    def db_satz_wechsel(self, satz: str) -> None:
+        if self.db_satz_fest():
+            self.db_meldung(self.db_satz_fest(), "info", 2500)
+            return
+        self.db_satz = satz
+        self.db_fuellen()
+
+    def db_gruppe_setzen(self, titel: str) -> None:
+        if self.db_feld_ziel:                                  # noch nicht übernommene Eingabe nicht verlieren
+            self.db_uebernehmen(leise=True)
+        self.db_msg = ("", "", 0.0)                            # gehörte zum vorigen Bereich
+        if self.db_bild:
+            self.db_bild.waehlen("")
+        self.db_gruppe[self.db_bereich] = titel
+        self.db_fuellen()
+
+    def db_fuellen(self, halten: tuple = None) -> None:
+        """Bereiche links und die Schritte des gewählten rechts. halten = (id, Index, Satz) -> diese Zeile bleibt gewählt."""
+        gruppen = self.db_gruppen()
+        if self.db_gruppe.get(self.db_bereich) not in [g[0] for g in gruppen]:
+            self.db_gruppe[self.db_bereich] = gruppen[0][0]
+        titel, satz, unter, eintraege = next(g for g in gruppen if g[0] == self.db_gruppe[self.db_bereich])
+        summe = sum((lambda w: w if isinstance(w, int) else timings.dauer(w))(timings.holen(i, satz))
+                    for i, _n in eintraege if i not in DB_OHNE_SUMME)
+        einzeln, zeit_t = self.db_bereich == "makros", f"≈ {summe / 1000:.1f} s"
+        if einzeln:
+            n = len(timings.holen(titel, satz))
+            zeit_t = (ue("{1} Schritt", 1) if n == 1 else ue("{1} Schritte", n)) + f"  ·  {zeit_t}"
+        mein = self.db_eigenes()
+        zeilen = [{"art": "titel", "name": self.db_titel(titel), "zusatz": unter if einzeln else ue(unter), "zeit": zeit_t,
+                   "weg": bool(mein), "kurz": einzeln, "spalten": not einzeln}]
+        if mein:
+            self.db_e_zeit.setzen(zeit_t)
+            if not self.db_e_name.hasFocus() or halten is None or self.db_e_name.text().strip() != mein["name"]:
+                self.db_e_name.setText(mein["name"])
+        self.db_zeilen = [("titel", titel, None, satz)]     # je Zeile: (Art, id, Schritt-Index, Satz)
+
+        def zeile(art, id_, idx=None, **z):
+            self.db_zeilen.append((art, id_, idx, satz))
+            zeilen.append({"art": art, "neu": idx is None and timings.geaendert(id_, satz), **z})
+
+        for id_, name in eintraege:
+            w = timings.holen(id_, satz)
+            if timings.ist_system(id_):
+                if self.db_system_an:
+                    zeile("system", id_, name=self.db_name(id_), pause=w, tipp=ue(timings.SYSTEM_INFO.get(id_, "")))
+            elif isinstance(w, int):
+                zeile("wert", id_, name=ue(name), pause=w)
+            else:
+                zeile("kopf", id_, name=ue(name), spalten=einzeln, rechts=(ue("{1} Schritt", 1) if len(w) == 1 else ue("{1} Schritte", len(w)))
+                      + f"  ·  ≈ {timings.dauer(w) / 1000:.1f} s")
+                for i, (taste, n, h, pz) in enumerate(w):
+                    zeile("schritt", id_, i, nr=i + 1, taste=tname(taste) if taste else "", mal=n, halten=h, pause=pz)
+        wahl = next((i for i, z in enumerate(self.db_zeilen) if halten and z[0] != "titel" and z[1:] == tuple(halten)), -1)
+        self.db_liste.setzen(zeilen, wahl, oben=not halten)
+        self.db_haken_anzeigen()
+        if not halten:
+            self.db_feld_ziel = None
+        self.aktualisieren()
+        self.db_liste.hinrollen(wahl)
+
+    def db_system_klick(self) -> None:
+        self.db_system_an = not self.db_system_an
+        paths.daten_anlegen()
+        ini.schreiben(paths.daten("hub.ini"), "Debug", "Systemzeiten", "1" if self.db_system_an else "0")
+        g = self.db_gewaehlt()
+        self.db_fuellen(halten=g[1:] if g and g[0] != "system" else None)
+
+    def db_gewaehlt(self):
+        """-> (Art, id, Index, Satz) der gewählten Zeile oder None"""
+        i = self.db_liste.wahl
+        return self.db_zeilen[i] if 0 < i < len(self.db_zeilen) else None
+
+    def db_name(self, id_: str) -> str:
+        if timings.ist_system(id_):                    # Systemzeit: ein Wort (Aktivieren, Fokus, Prüftakt …)
+            return ue(timings._EINTRAG[id_][1])
+        if id_.startswith("makro."):
+            return self.db_titel(id_)
+        for _t, _s, _u, eintraege in self.db_gruppen():
+            for i, n in eintraege:
+                if i == id_:
+                    return ue(n)
+        return id_
+
+    def db_meldung(self, text: str, art: str = "info", ms: int = 4000) -> None:
+        """Farbige Meldung in der Statuszeile unten (statt Hinweis am Mauszeiger)."""
+        self.db_msg = (text, art, clock.jetzt() + ms)
+        QTimer.singleShot(ms + 50, self.aktualisieren)
+        self.aktualisieren()
+
+    def db_auswahl(self) -> None:
+        g = self.db_gewaehlt()
+        if self.db_feld_ziel and self.db_feld_ziel != g:   # noch nicht übernommene Eingabe nicht verlieren
+            self.db_uebernehmen(leise=True, danach=g[1:] if g else None)
+            g = self.db_gewaehlt()
+        for f in self.db_felder:
+            f.clear()
+        self.db_feld_ziel = g if g and g[0] != "kopf" else None
+        if g and g[0] != "kopf":
+            art, id_, idx, satz = g
+            w = timings.holen(id_, satz)
+            if art in ("wert", "system"):
+                self.db_felder[2].setText(str(w))
+            else:
+                taste, n, h, pz = w[idx]
+                if taste:
+                    self.db_felder[0].setText(str(n))
+                    self.db_felder[1].setText(str(h))
+                self.db_felder[2].setText(str(pz))
+        self.aktualisieren()
+
+    def db_tippen(self, feld: int, d: int) -> None:
+        """Taster −10/−1/+1/+10: Wert im Feld ändern und sofort übernehmen."""
+        f = self.db_felder[feld]
+        try:
+            v = int(f.text() or 0)
+        except ValueError:
+            v = 0
+        v = max(1 if feld == 0 else 0, min(50 if feld == 0 else 120000, v + d))
+        f.setText(str(v))
+        self.db_uebernehmen(leise=True)
+
+    def db_uebernehmen(self, leise: bool = False, danach: tuple = None) -> None:
+        """Werte aus den Feldern in die Zeile db_feld_ziel schreiben (nur wenn geändert)."""
+        g = self.db_feld_ziel
+        if not g:
+            if not leise:
+                self.db_meldung(ue("Erst einen Schritt anklicken"), "warn")
+            return
+        art, id_, idx, satz = g
+        try:
+            werte = [int(f.text()) if f.text().strip() else None for f in self.db_felder]
+        except ValueError:
+            self.db_meldung(ue("Nur ganze Zahlen (Millisekunden)"), "fehler")
+            return
+        if werte[2] is None or any(v is not None and v > 120000 for v in werte):
+            self.db_meldung(ue("Pause fehlt oder ist zu groß (höchstens 120000 ms)"), "fehler")
+            return
+        w = timings.holen(id_, satz)
+        if art in ("wert", "system"):
+            if werte[2] == w:
+                return
+            timings.setzen(id_, satz, werte[2])
+            neu_text = f"{werte[2]} ms"
+        else:
+            taste, n, h, pz = w[idx]
+            anzahl = werte[0] if (taste and werte[0]) else n
+            halten = werte[1] if (taste and werte[1] is not None) else h
+            if anzahl > 50:
+                self.db_meldung(ue("Höchstens 50 Mal"), "fehler")
+                return
+            if [anzahl, halten, werte[2]] == [n, h, pz]:
+                return
+            timings.schritt_setzen(id_, satz, idx, anzahl, halten, werte[2])
+            neu_text = ue("Schritt {1}", idx + 1)
+        protokoll(f"Debug: Timing {id_} ({satz} FPS) geändert")
+        if not leise:
+            self.db_meldung(ue("Gespeichert: {1} – gilt ab dem nächsten Ablauf", neu_text), "ok", 2500)
+        self.db_fuellen(halten=danach or (id_, idx, satz))
+
+    def db_tasten_menue(self) -> None:
+        """Taste des gewählten Schritts wählen (oder „warten“)."""
+        g = self.db_gewaehlt()
+        if not g or g[0] != "schritt":
+            self.db_meldung(ue("Erst einen Schritt anklicken"), "warn")
+            return
+        if dropdown_zu_gerade("taste"):
+            return
+        jetzt = timings.holen(g[1], g[3])[g[2]][0]
+        m = QMenu(self)
+        m.addAction(("●   " if not jetzt else "     ") + ue("warten")).triggered.connect(
+            lambda: self.db_taste_setzen(""))
+        m.addSeparator()
+        for gruppe, namen in timings.TASTEN_GRUPPEN:
+            u = m.addMenu(("●  " if jetzt in namen else "    ") + ue(gruppe))
+            for n in namen:
+                u.addAction(("●   " if n == jetzt else "     ") + tname(n)).triggered.connect(
+                    lambda _=False, t=n: self.db_taste_setzen(t))
+        dropdown_zeigen("taste", m, self.db_taste_k)
+
+    def db_taste_setzen(self, name: str) -> None:
+        g = self.db_gewaehlt()
+        if not g or g[0] != "schritt":
+            return
+        _art, id_, idx, satz = g
+        f = timings.holen(id_, satz)
+        alt = f[idx]
+        if name:
+            f[idx] = [name, alt[1] if alt[0] else 1, alt[2] if alt[0] else 65, alt[3]]
+        else:
+            f[idx] = ["", 1, 0, alt[3]]
+        timings.setzen(id_, satz, f)
+        protokoll(f"Debug: {id_} ({satz} FPS) Schritt {idx + 1}: Taste {alt[0] or 'warten'} -> {name or 'warten'}")
+        self.db_feld_ziel = None
+        self.db_fuellen(halten=(id_, idx, satz))
+        self.db_auswahl()
+        self.db_meldung(ue("Schritt {1} ist jetzt: {2}", idx + 1, tname(name) if name else ue("warten")), "ok", 2500)
+
+    def db_struktur(self, op: str) -> None:
+        """＋ Schritt (unter dem gewählten / ans Ende der Folge), Löschen, ▲, ▼, zurück auf Standard."""
+        g = self.db_ziel() if op in ("neu", "standard") else self.db_gewaehlt()
+        if op == "standard":
+            if g:
+                self.db_folge_zuruecksetzen(g[1], g[3])
+            return
+        if not g or g[0] not in ("schritt", "kopf") or (g[0] == "kopf" and op != "neu"):
+            self.db_meldung(ue("Erst einen Schritt anklicken") if op != "neu"
+                            else ue("Erst eine Folge oder einen Schritt anklicken"), "warn")
+            return
+        art, id_, idx, satz = g
+        f = timings.holen(id_, satz)
+        alt_haken = {k[2] for k in self.db_haken if k[0] == id_ and k[1] == satz and k[2] is not None}
+        self.db_haken -= {(id_, satz, i) for i in alt_haken}
+        if op == "neu":
+            pos = idx + 1 if art == "schritt" else len(f)
+            vorlage = f[idx] if art == "schritt" else (f[-1] if f else ["Enter", 1, 65, 420])
+            f.insert(pos, list(vorlage))
+            neu_haken = {i + 1 if i >= pos else i for i in alt_haken}
+            sel, text = pos, ue("Schritt {1} eingefügt, die Taste wählst du unten links", pos + 1)
+        elif op == "weg":
+            del f[idx]
+            neu_haken = {i - 1 if i > idx else i for i in alt_haken if i != idx}
+            sel = min(idx, len(f) - 1) if f else None
+            text = ue("Schritt {1} gelöscht", idx + 1)
+        else:
+            j = idx - 1 if op == "hoch" else idx + 1
+            if not 0 <= j < len(f):
+                self.db_meldung(ue("Geht nicht weiter"), "warn", 1500)
+                self.db_haken |= {(id_, satz, i) for i in alt_haken}
+                return
+            f[idx], f[j] = f[j], f[idx]
+            neu_haken = {j if i == idx else idx if i == j else i for i in alt_haken}
+            sel, text = j, ue("Schritt verschoben: {1} → {2}", idx + 1, j + 1)
+        self.db_haken |= {(id_, satz, i) for i in neu_haken}
+        timings.setzen(id_, satz, f)
+        protokoll(f"Debug: {id_} ({satz} FPS) {op} Schritt {idx + 1 if idx is not None else len(f)}")
+        self.db_feld_ziel = None
+        self.db_fuellen(halten=(id_, sel, satz))
+        self.db_auswahl()
+        self.db_meldung(text, "ok", 3000)
+
+    def db_folge_zuruecksetzen(self, id_: str, satz: str) -> None:
+        timings.zuruecksetzen(id_, satz)
+        self.db_haken -= {k for k in self.db_haken if k[0] == id_ and k[1] == satz}
+        protokoll(f"Debug: Timing {id_} ({satz} FPS) zurückgesetzt")
+        self.db_feld_ziel = None
+        self.db_fuellen(halten=(id_, None, satz))
+        self.db_meldung(ue("„{1}“ ist wieder auf Standard", self.db_name(id_)), "ok", 3000)
+
+    def db_schritte_von(self, id_: str, satz: str) -> list:
+        w = timings.holen(id_, satz)
+        return list(range(len(w))) if isinstance(w, list) else []
+
+    def db_haken_anzeigen(self) -> None:
+        """Kästchen aus db_haken: Schritt und Wartezeit einzeln, Folge = alle / einige / keine ihrer Schritte.
+        Links steht je Bereich dabei, wie viel dort angekreuzt ist – sonst übersähe man es."""
+        stand = {}
+        for i, (art, id_, idx, satz) in enumerate(self.db_zeilen):
+            if art in ("schritt", "wert"):
+                stand[i] = 2 if (id_, satz, idx) in self.db_haken else 0
+            elif art == "kopf":
+                alle = self.db_schritte_von(id_, satz)
+                n = sum((id_, satz, j) in self.db_haken for j in alle)
+                stand[i] = 2 if alle and n == len(alle) else 1 if n else 0
+        self.db_liste.ankreuzen(stand)
+        namen = []
+        tasten_kurz = {("makro." if k in hubkeys.TASTEN else "") + k: hubkeys.text(k).replace(" + ", "+") for k in hubkeys.liste("makros")}
+        for titel, satz, _u, eintraege in self.db_gruppen():
+            ids = {i for i, _n in eintraege}
+            n = sum(k[0] in ids and k[1] == satz for k in self.db_haken)
+            namen.append((titel, self.db_titel(titel) + (f"  ({n})" if n else "")) + (
+                (tasten_kurz.get(titel, ""),) if self.db_bereich == "makros" else ()))
+        self.db_wahl_l.setzen(namen, self.db_gruppe.get(self.db_bereich, ""))
+
+    def db_haken_klick(self, zeile: int) -> None:
+        art, id_, idx, satz = self.db_zeilen[zeile]
+        k = {(id_, satz, j) for j in self.db_schritte_von(id_, satz)} if art == "kopf" else {(id_, satz, idx)}
+        if k <= self.db_haken:
+            self.db_haken -= k
+        else:
+            self.db_haken |= k
+        self.db_haken_anzeigen()
+        self.aktualisieren()
+
+    def db_angekreuzt(self) -> list:
+        """Angekreuztes dieses Reiters in der Reihenfolge der Bereiche: [(id, Satz, [Schritt-Indizes] | None)]
+        – None = Wartezeit (ein Wert)."""
+        aus = []
+        for _t, satz, _u, eintraege in self.db_gruppen():
+            for id_, _n in eintraege:
+                if (id_, satz, None) in self.db_haken:
+                    aus.append((id_, satz, None))
+                elif idx := [j for j in self.db_schritte_von(id_, satz) if (id_, satz, j) in self.db_haken]:
+                    aus.append((id_, satz, idx))
+        return aus
+
+    def db_zu_senden(self) -> list:
+        """Angekreuztes, im Hotkeys-Tab sonst das ganze gewählte Makro"""
+        if (n := self.db_angekreuzt()) or not self.db_makros or not (id_ := self.db_gruppe.get("makros")):
+            return n
+        alle = self.db_schritte_von(id_, timings.MAKRO_SATZ)
+        return [(id_, timings.MAKRO_SATZ, alle)] if alle else []
+
+    def db_play_klick(self) -> None:
+        folgen = self.db_zu_senden()
+        if not folgen:
+            self.db_meldung(ue("Erst Folgen oder Schritte ankreuzen"), "warn")
+            return
+        try:
+            mal = max(1, min(100, int(self.db_loop.text() or 1)))
+        except ValueError:
+            mal = 1
+        self.db_loop.setText(str(mal))
+        fehler = self.hub.folgen_testen(folgen, mal)
+        if fehler:
+            self.db_meldung(fehler, "fehler")
+
+    def akt(self) -> None:
+        fest = self.db_satz_fest()
+        for w in (self.db_frage, self.db_satz_k):          # Auswahl nur, wo es zwei Sätze gibt (Autos, Cashflow)
+            w.setVisible(not fest and not self.db_makros)
+        for w in (self.db_info, self.db_system_k):
+            w.setVisible(not self.db_makros)
+        for w in (self.db_neu_k, self.db_an_k):
+            w.setVisible(self.db_makros)
+        for w in (self.db_wahl_l, self.db_strich, self.db_liste, self.db_status, self.db_play, self.db_loop, self.db_loop_t):
+            w.show()
+        self.db_an_k.setzen(macros.aktiv)
+        self.db_neu_k.setzen(len(custommacros.alle()) < custommacros.HOECHSTENS)
+        self.db_satz_k.setzen(self.db_satz)
+        self.db_system_k.setzen(self.db_system_an)
+        if fest:
+            t = fest
+        elif gta.gta_da():                       # zum gewählten Satz sagen, ob er gerade gilt
+            jetzt = timings.fps_jetzt()
+            t = (ue("Diese Zeiten gelten gerade") if self.db_satz == jetzt else
+                 ue("Gerade läuft GTA mit {1} FPS, diese Zeiten gelten also nicht", jetzt))
+        else:                                    # zu: startet der Hub GTA, läuft es mit 60 (selbst: deine FPS)
+            t = ue("Startet der Hub GTA, läuft es mit 60 FPS")
+        x = self.db_frage.x() if fest else self.db_satz_k.x() + self.db_satz_k.width() + 12
+        self.db_info.setGeometry(x, self.db_info.y(), max(1, self.db_system_k.x() - 10 - x), self.db_info.height())
+        self.db_info.setzen(t)
+        self.db_info.setToolTip(t)
+        g = self.db_gewaehlt()
+        schritt = bool(g) and g[0] == "schritt"
+        f_akt = timings.holen(g[1], g[3]) if schritt else []
+        taste = schritt and bool(f_akt[g[2]][0])
+        mein, zl = self.db_eigenes(), self.db_ziel()
+        hk = self.db_hk()
+        for w in (self.db_e_name, self.db_e_weg):
+            w.setVisible(bool(mein))
+        self.db_e_taste.setVisible(bool(hk))
+        self.db_liste.move(self.db_liste.x(), int(self.db_ly + (self.db_e_name.height() + 10 if hk else 0)))
+        if hk:
+            t = hubkeys.text(hk)
+            self.db_e_taste.move(self.db_e_name.x() + (self.db_e_name.width() + 8 if mein else 0), self.db_e_taste.y())
+            self.db_e_taste.beschriften(ue("Taste: {1}", t) if t else ue("Taste wählen"), hell=not t or bool(self.db_bild.nimmt))
+        wartet = bool(hk) and bool(self.db_bild.nimmt)
+        self.db_e_alt.setVisible(bool(hk) and (bool(hubkeys.text(hk)) if wartet else hubkeys.geaendert(hk)))
+        self.db_e_alt.beschriften(ue("Taste entfernen") if wartet else "↺")
+        self.db_e_alt.setToolTip("" if wartet else ue("Alte Taste zurückholen"))
+        self.db_e_alt.move(self.db_e_taste.x() + self.db_e_taste.width() + 8, self.db_e_alt.y())
+        if mein:
+            self.db_e_weg.move(int(self.db_rx - self.OX - self.db_e_weg.width()), self.db_e_weg.y())
+            x = self.db_e_taste.x() + self.db_e_taste.width() + 12 + (self.db_e_alt.width() + 8 if wartet else 0)
+            self.db_e_zeit.setGeometry(x, self.db_e_zeit.y(), max(1, self.db_e_weg.x() - 12 - x), self.db_e_zeit.height())
+        self.db_e_zeit.setVisible(bool(mein) and self.db_e_zeit.width() >= 130)
+        # Werte und Knöpfe erscheinen erst, wenn es etwas zu ändern gibt
+        werte = bool(g) and g[0] != "kopf"
+        self.db_taste_k.setVisible(schritt)
+        if schritt:
+            self.db_taste_k.beschriften((tname(f_akt[g[2]][0]) if taste else ue("warten")) + "  ▾")
+        for i, teile in enumerate(self.db_feld_w):          # nur echte Tasten haben Anzahl und Halten
+            for w in teile:
+                w.setVisible(taste if i < 2 else werte)
+        x = self.db_ux - self.OX
+        for op, k in self.db_struktur_k.items():
+            k.setVisible(schritt if op in ("weg", "hoch", "runter") else bool(zl) and zl[0] in ("schritt", "kopf") if op == "neu"
+                         else bool(zl) and timings.geaendert(zl[1], zl[3]))
+            k.setzen(not (op == "hoch" and schritt and g[2] == 0 or op == "runter" and schritt and g[2] == len(f_akt) - 1))
+            if k.isVisibleTo(self):
+                k.move(int(x), k.y())
+                x += k.width() + je(5, 8)
+        l = self.db_liste
+        hoch = int((self.db_ey if werte else self.db_uy) - self.db_sh - 14 - self.db_liste.y())
+        if hoch != l.height():
+            l.resize(l.width(), hoch)
+            l.hinrollen(l.wahl)
+        self.db_strich.resize(1, l.y() + hoch - self.db_ly)
+        sy = l.y() + hoch + 5
+        self.db_fort.move(self.db_fort.x(), sy + (self.db_sh - 12) // 2)
+        n = sum(len(x[2]) if x[2] is not None else 1 for x in self.db_zu_senden())
+        ganz = self.db_makros and not self.db_angekreuzt()
+        laeuft = self.hub.db_test_laeuft
+        runde = self.hub.db_test_runde
+        self.db_play.beschriften((ue("Läuft … {1}", runde) if runde else ue("Läuft …")) if laeuft else
+                                 ue("Makro testen") if ganz else je(ue("Senden ({1})", n), ue("Angekreuzte senden ({1})", n)), hell=bool(n) and not laeuft)
+        self.db_play.setzen(bool(n) and not laeuft)
+        self.db_play.move(int(self.db_rx - self.OX - self.db_play.width()), self.db_play.y())
+        self.db_loop.move(self.db_play.x() - 8 - self.db_loop.width(), self.db_loop.y())
+        self.db_loop_t.move(self.db_loop.x() - self.db_loop_t.width(), self.db_loop_t.y())
+        jetzt = self.hub.db_test_jetzt if laeuft else None
+        l.laeuft(next((i for i, z in enumerate(self.db_zeilen) if jetzt and jetzt[1:3] == z[1:3] and z[0] in ("schritt", "wert")), -1))
+        # Statuszeile: läuft gerade etwas > letzte Meldung > was ansteht
+        if self.hub.db_test_ende:
+            t, art = self.hub.db_test_ende
+            self.hub.db_test_ende = None
+            self.db_msg = (t, art, clock.jetzt() + 5000)
+            QTimer.singleShot(5050, self.aktualisieren)
+        farben = {"ok": F.GRUEN, "info": F.BLAU, "warn": F.GELB, "fehler": F.ROT, "laeuft": F.GRUEN,
+                  "system": F.TUERKIS, "": F.GEDIMMT}
+        if laeuft and self.hub.db_test_jetzt and self.hub.db_test_jetzt[1] == "system":
+            t = "▶ " + ue("System: GTA nach vorne holen") + "   " + ue("(Esc 1 s = abbrechen)")
+            art = "system"
+        elif laeuft and self.hub.db_test_jetzt:
+            runde, id_, i, taste_n = self.hub.db_test_jetzt
+            t = (f"▶ {runde}  ·  " if runde else "▶ ") + ue("{1} · Schritt {2}: {3}", self.db_name(id_), i + 1,
+                                                           tname(taste_n) if taste_n else ue("warten"))
+            t += "   " + ue("(Esc 1 s = abbrechen)")
+            art = "laeuft"
+        elif self.db_msg[0] and clock.jetzt() < self.db_msg[2]:
+            t, art = self.db_msg[0], self.db_msg[1]
+        else:
+            t, art = self.db_hinweis(g, f_akt, 0 if ganz else n), ""
+        self.db_status.setzen(t)
+        self.db_status.farbe(farben.get(art, F.GEDIMMT))
+        versatz = self.db_fort_w + 14 if laeuft else 4      # beim Senden: Ladebalken links, Text rechts daneben
+        self.db_status.setGeometry(l.x() + versatz, sy, int(self.db_rx - self.OX - l.x() - versatz), self.db_sh)
+        self.db_fort.setVisible(laeuft)
+        if laeuft:
+            gesamt = max(1.0, self.hub.db_test_gesamt)
+            self.db_fort.setzen((clock.jetzt() - self.hub.db_test_start) / gesamt, self.hub.db_test_marken, gesamt,
+                                self.hub.db_test_system)
+            if not self.db_test_uhr.isActive():
+                self.db_test_uhr.start()
+        else:
+            self.db_test_uhr.stop()
+        if self.db_bild:
+            self._akt_bild()
+
+    def _akt_bild(self) -> None:
+        """Wartet das Makro auf seine Taste, steht statt der Schritte das Tastatur-Bild da."""
+        an = bool(self.db_bild.nimmt)
+        self.db_bild.setVisible(an)
+        if an:
+            self.db_bild.belegen(self.fenster._hk_gruppen(), macros.aktiv, hubkeys.von_gta())
+            weg = [self.db_liste, self.db_status, self.db_fort, self.db_taste_k, *(w for teile in self.db_feld_w for w in teile),
+                   *self.db_struktur_k.values(), self.db_play, self.db_loop, self.db_loop_t]
+            for w in weg + ([self.db_wahl_l, self.db_strich] if GROESSE == "klein" else []):
+                w.hide()
+
+    def db_hinweis(self, g, f_akt, n: int) -> str:
+        """Was ansteht – grau in der Statuszeile, wenn gerade keine Meldung da ist."""
+        if g and g[0] == "schritt":
+            taste, anz, h, pz = f_akt[g[2]]
+            if taste:
+                return ue("Schritt {1}: {2} · {3}× · halten {4} ms · Pause {5} ms", g[2] + 1, tname(taste), anz, h, pz)
+            return ue("Schritt {1}: warten {2} ms", g[2] + 1, pz)
+        if g and g[0] == "wert":
+            return ue("{1}: warten {2} ms", self.db_name(g[1]), timings.holen(g[1], g[3]))
+        if g and g[0] == "system":
+            return ue("System {1}: {2} ms – {3}", ue(self.db_name(g[1])), timings.holen(g[1], g[3]),
+                      ue(timings.SYSTEM_INFO.get(g[1], "")))
+        if g and g[0] == "kopf":
+            return ue("{1}: ＋ Schritt hängt hinten einen an", self.db_name(g[1]))
+        if n:
+            try:
+                mal = max(1, min(100, int(self.db_loop.text() or 1)))
+            except ValueError:
+                mal = 1
+            ms = 0
+            for id_, satz, auswahl in self.db_angekreuzt():
+                w = timings.holen(id_, satz)
+                ms += w if isinstance(w, int) else sum(st[1] * (st[2] + st[3]) for j, st in enumerate(w) if j in auswahl)
+            return ue("Bereit: {1} angekreuzt · {2}× · ≈ {3} s", n, mal, f"{mal * ms / 1000:.1f}")
+        return (ue("Klick auf einen Schritt ändert ihn") if self.db_makros else
+                ue("Klick auf einen Schritt ändert ihn, das Kästchen davor merkt ihn zum Senden vor"))
+
+
 class HubFenster(QWidget):
     def __init__(self, hub: "Hub", seite: str = ""):
         super().__init__(None, Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint
@@ -1213,21 +1995,20 @@ class HubFenster(QWidget):
         self._seite_bot()
         self._seite_konten()
         self._seite_einstellungen()
-        self._seite_debug()
+        self._seite_zeiten()
         self._titel_bauen()
         # Wunsch 14.12.: beim allerersten Start die Konten-Übersicht, danach die zuletzt offene Seite
         if not seite:
             seite = ini.lesen(paths.daten("hub.ini"), "Fenster", "Seite", "konten")
-        if seite in ("gtatasten", "erweiterungen"):          # bis 1.4.9 eigene Seiten
-            seite = "einstellungen"
+        seite = {"gtatasten": "einstellungen", "erweiterungen": "einstellungen", "debug": "makros"}.get(seite, seite)   # frühere Seiten
         self.seite_zeigen(seite if seite in self.seiten and self._frei(seite) else "konten")
 
     # --------------------------------------------------------------------------
     # SEITENLEISTE
     # --------------------------------------------------------------------------
-    NAV = (("crew", "Overlay", "💬"), ("makros", "Hotkeys", "⌨️"), ("debug", "Makros", "🛠️"), ("autos", "Autos", "🚗"),
+    NAV = (("crew", "Overlay", "💬"), ("makros", "Hotkeys", "⌨️"), ("autos", "Autos", "🚗"),
            ("skripte", "Skripte", "⚡"), None, ("einstellungen", "Einstellungen", "⚙️"))
-    NAV_ZU = {"cashflow": "skripte", "arena": "skripte", "antisave": "skripte", "bot": "skripte"}   # Unterseiten -> Eintrag
+    NAV_ZU = {"cashflow": "skripte", "arena": "skripte", "antisave": "skripte", "bot": "skripte", "zeiten": "einstellungen"}   # Unterseiten -> Eintrag
 
     def _frei(self, seite: str) -> bool:
         """Gehört die Seite zu den Skripten, muss sie freigeschaltet sein (Lib\\unlock.py)."""
@@ -3237,27 +4018,36 @@ class HubFenster(QWidget):
     # --------------------------------------------------------------------------
     # SEITE: Makros
     # --------------------------------------------------------------------------
-    HK_GRUPPEN = (("makros", "MAKROS IN GTA", F.ORANGE), ("overlay", "OVERLAY & CREW", F.TUERKIS), ("hub", "HUB & SKRIPTE", F.VIOLETT))
+    HK_GRUPPEN = (("makros", "MAKROS", F.ORANGE), ("overlay", "OVERLAY & CREW", "60A5FA"), ("hub", "HUB & SKRIPTE", F.VIOLETT))
 
     def _seite_makros(self) -> None:
-        """1.1.1: alle Tasten in einer Tafel. 29.12.: Zeile anklicken, im Tastatur-Bild die neue Taste wählen (Lib/hotkeytable.py)."""
+        """29.12. (Wunsch: „noch nicht wirklich einfach nutzbar“): Makros und die Tasten des Hubs auf einer Seite, je ein Reiter."""
         s = self.seiten["makros"] = Seite(self)
-        s.titel(ue("Hotkeys"), ue("Zeile anklicken, dann unten die Taste wählen oder drücken"), AKZENT["makros"])
-        y = je(78, 118, 128)
-        self.hk_tafel = TastenTafel(s, CX - s.OX, y, GW, HOEHE - y - je(12, 40), GROESSE == "klein", self.hk_geht)
-        self.hk_tafel.umgeschaltet.connect(self.hub.makros_setzen)
+        s.titel(ue("Hotkeys"), ue("Makros bauen und alle Tasten einstellen"), AKZENT["makros"])
+        y0, th, ende = je(74, 122, 132), je(30, 38), HOEHE - je(16, 30)
+        self.hk_reiter = ReiterFeld(s, CX - s.OX, y0, CW, ende - y0, [("makros", ue("Makros")), ("hub", ue("Hub-Tasten"))], th, je(9, 10.5))
+        self.hk_reiter.gewaehlt.connect(self.hk_oeffnen)
+        self.mk = SchrittEditor(self, s, ("makros",), y0 + th, ende)
+        self.hk_tafel = TastenTafel(s, CX - s.OX + 2, y0 + th + 2, CW - 4, ende - y0 - th - 4, GROESSE == "klein", self.hk_geht)
         self.hk_tafel.gewaehlt.connect(self.hk_taste)
         self.hk_tafel.zurueck.connect(lambda k: self.hk_taste(k, *hubkeys.TASTEN[k][2:4]))
-        self.hk_tafel.schritte.connect(self.makro_oeffnen)
-        self.hk_tafel.neues.connect(self.hk_neues_makro)
+        self.hk_tafel.makro.connect(self.makro_oeffnen)
         self.hk_tafel.wartet.connect(self._tasten_pause)
-        self._akt_makros()
+        self.hk_oeffnen("makros")
+
+    def hk_oeffnen(self, k: str) -> None:
+        self.mk.db_bild.waehlen("")
+        self.hk_tafel.aufnehmen("")
+        self.hk_reiter.setzen(k)
+        self.mk.setVisible(k == "makros")
+        self.hk_tafel.setVisible(k == "hub")
+        if getattr(self, "seite", None) == "makros":
+            self.aktualisieren()
 
     def _hk_gruppen(self) -> list:
         def zeile(k):
             vk, mods = hubkeys.taste(k)
-            return {"id": k, "vk": vk, "mods": tuple(mods), "taste": hubkeys.text(k), "text": hubkeys.name(k),
-                    "zurueck": hubkeys.geaendert(k), "makro": k in hubkeys.MAKROS or k not in hubkeys.TASTEN}
+            return {"id": k, "vk": vk, "mods": tuple(mods), "taste": hubkeys.text(k), "text": hubkeys.name(k), "zurueck": hubkeys.geaendert(k)}
         return [(g, ue(titel) if g != "hub" or unlock.an() else "HUB", farbe, [zeile(k) for k in hubkeys.liste(g)])
                 for g, titel, farbe in self.HK_GRUPPEN]
 
@@ -3271,33 +4061,34 @@ class HubFenster(QWidget):
         from . import hotkeys
         hotkeys.kuerzel.pausieren(an)
 
-    def taste_umlegen(self, id_: str, vk: int, mods) -> tuple:
-        """Für Hotkeys-Tab und Makro-Seite -> (Meldung, Art)"""
-        t = hubkeys.pruefen(vk, mods, id_) if vk else ""
-        if t:
-            return t, "fehler"
-        hubkeys.setzen(id_, vk, mods)
-        if not vk:
-            return ue("„{1}“ hat keine Taste mehr", hubkeys.name(id_)), "ok"
-        t, i = ue("{1}: {2}", hubkeys.name(id_), hubkeys.text(id_)), hubkeys.info(id_)
-        return (f"{t}  ·  {i}", "warn") if i else (t, "ok")
-
     def hk_taste(self, id_: str, vk: int, mods) -> None:
-        self.taste_umlegen(id_, vk, mods)
+        hubkeys.setzen(id_, vk, mods)
         self.aktualisieren()
 
-    def hk_neues_makro(self) -> None:
-        """„＋ Neues Makro“ im Hotkeys-Tab: weiter auf der Makro-Seite, die Taste geht hier wie dort"""
-        self.db_oeffnen("makros")
-        self.seite_zeigen("debug")
-        self.db_makro_neu()
-
     def makro_oeffnen(self, id_: str) -> None:
-        """Vom Hotkeys-Tab zu den Schritten des Makros"""
-        self.db_gruppe["makros"] = id_ if id_ not in hubkeys.TASTEN else "makro." + id_
-        self.db_bereich = ""
-        self.db_oeffnen("makros")
-        self.seite_zeigen("debug")
+        """Makro im Tastatur-Bild angeklickt: seine Schritte zeigen"""
+        self.hk_oeffnen("makros")
+        self.mk.db_gruppe_setzen(id_ if id_ not in hubkeys.TASTEN else "makro." + id_)
+
+    # --------------------------------------------------------------------------
+    # SEITE: Wartezeiten (Einstellungen -> Hub)
+    # --------------------------------------------------------------------------
+    ZT_REITER = (("autos", "Autos"), ("cashflow", "Skripte"), ("allgemein", "GTA-Fenster"))
+
+    def _seite_zeiten(self) -> None:
+        s = self.seiten["zeiten"] = Seite(self)
+        s.titel(ue("Wartezeiten"), ue("Nur ändern, wenn auf deinem PC etwas zu schnell geht. Änderungen gelten sofort."), AKZENT["einstellungen"],
+                (ue("Einstellungen"), "einstellungen"))
+        reiter = [(k, ue(n)) for k, n in self.ZT_REITER if k != "cashflow" or unlock.an()]
+        y0, th, ende = je(74, 122, 132), je(30, 38), HOEHE - je(16, 30)
+        self.zt_reiter = ReiterFeld(s, CX - s.OX, y0, CW, ende - y0, reiter, th, je(9, 10.5))
+        self.zt = SchrittEditor(self, s, tuple(k for k, _ in reiter), y0 + th, ende)
+        self.zt.show()
+        self.zt_reiter.gewaehlt.connect(self.zt_oeffnen)
+
+    def zt_oeffnen(self, k: str) -> None:
+        self.zt_reiter.setzen(k)
+        self.zt.db_oeffnen(k)
 
     # --------------------------------------------------------------------------
     # SEITE: Anti-Save
@@ -3431,7 +4222,7 @@ class HubFenster(QWidget):
         self.es_teile, self.es_hoch = [], {}                 # (Reiter, Teil) · Reiter -> Höhe des Feldes
         th, P = je(30, 38), je(16, 24)
         ix, iw, oben = CX + P, GW - 2 * P, y0 + th + je(14, 24)
-        ch, gr, zh = je(28, 32), je(8.5, 9.5), je(49, 58)
+        ch, gr, zh = je(28, 32), je(8.5, 9.5), je(46, 58)
         k1 = zeilenhoehe(schrift(je(13, 16), 800))
 
         def dazu(k, w):
@@ -3462,7 +4253,7 @@ class HubFenster(QWidget):
             return dazu(k, s.text(ix + 14, u, b, zy + zh - 2 - u, unter, groesse=je(8, 9), fg=F.GEDIMMT, umbruch=True))
 
         # --- Hub: Allgemein, Controller, Skripte ------------------------------------------------------------------------
-        luft, y = je(8, 14), gruppe("hub", oben, ue("Allgemein"), 4)
+        luft, y = je(8, 14), gruppe("hub", oben, ue("Allgemein"), 5)
         self.es_upd = Klein(s, 0, 0, ch, ue("Nach Updates suchen"), gr=gr)
         self.es_upd.geklickt.connect(self.hub.update_klick)
         self.es_upd_text = zeile("hub", y, ue("Version"), self.es_upd)
@@ -3475,7 +4266,10 @@ class HubFenster(QWidget):
         self.es_sprache = Wahl(s, 0, 0, ch, [("de", "Deutsch"), ("en", "English")], gr, je(11, 15))
         self.es_sprache.gewaehlt.connect(self.hub.sprache_wechseln)
         zeile("hub", y + 3 * zh, ue("Sprache"), self.es_sprache, ue("Nur der Hub. GTA behält seine eigene Sprache."))
-        y = gruppe("hub", y + 4 * zh + luft, ue("Controller"), 2)
+        self.es_zeiten = Klein(s, 0, 0, ch, ue("Öffnen"), gr=gr)
+        self.es_zeiten.geklickt.connect(lambda: self.seite_zeigen("zeiten"))
+        zeile("hub", y + 4 * zh, ue("Wartezeiten"), self.es_zeiten, ue("Falls Autos, Skripte oder der Fensterwechsel auf deinem PC zu schnell sind."))
+        y = gruppe("hub", y + 5 * zh + luft, ue("Controller"), 2)
         self.es_echt = Chip(s, 0, 0, ch, ue("Bleibt immer bei GTA"), steamhold.echt, gr=gr)
         self.es_echt.umgeschaltet.connect(self.hub.controller_bleibt_klick)
         zeile("hub", y, ue("Dein Controller"), self.es_echt,
@@ -3632,735 +4426,6 @@ class HubFenster(QWidget):
         return (ue("Noch 1 Schritt") if n == 1 else ue("Noch {1} Schritte", n)), F.TUERKIS
 
     # --------------------------------------------------------------------------
-    # SEITE: Makros (bis 1.5.24 „Debug“, im Code weiter db_) – Tastenfolgen + Timings (Wunsch 12.12.)
-    # --------------------------------------------------------------------------
-    # 1.4.10 (Wunsch 27.12.: „Debug auch mit den Reitern, geordnet wie links“): Reiter -> was die Liste zeigt (db_bereich)
-    DB_REITER = (("makros", "Tastenmakros"), ("autos", "Autos"), ("cashflow", "Skripte"), ("allgemein", "GTA-Fenster"))
-
-    def db_oeffnen(self, bereich: str) -> None:
-        self.db_reiter.setzen(bereich)
-        if bereich != self.db_bereich:
-            self.db_bereich = bereich
-            ini.schreiben(paths.daten("hub.ini"), "Debug", "Reiter", bereich)
-            self.db_fuellen()
-        self.aktualisieren()
-
-    def _seite_debug(self) -> None:
-        s = self.seiten["debug"] = Seite(self)
-        s.titel(ue("Makros"), ue("Welche Tasten der Hub drückt und wie lange er wartet. Änderungen gelten sofort."), AKZENT["debug"])
-        self.db_satz = timings.fps_jetzt()
-        reiter = [r for r in self.DB_REITER if r[0] != "cashflow" or unlock.an()]
-        b = ini.lesen(paths.daten("hub.ini"), "Debug", "Reiter", "makros")
-        self.db_bereich = b if b in dict(reiter) else "makros"
-        self.db_zeilen = []                       # je Zeile der Liste: (Art, id, Schritt-Index, Satz)
-        y0, th, P, ende = je(74, 122, 132), je(30, 38), je(12, 18), HOEHE - je(16, 30)
-        self.db_reiter = ReiterFeld(s, CX - s.OX, y0, CW, ende - y0, [(k, ue(n)) for k, n in reiter], th, je(9, 10.5))
-        self.db_reiter.setzen(self.db_bereich)
-        self.db_reiter.gewaehlt.connect(self.db_oeffnen)
-        ix, rx = CX + P, CX + CW - P              # Innenkanten des Feldes
-        ch, gr, ty = je(26, 30), je(8.5, 9.5), y0 + th + je(8, 14)
-        self.db_frage = s.text(ix, ty, 10, ch, ue("GTA läuft mit"), groesse=gr, gewicht=700, fg=F.TEXT, mitte=True)
-        self.db_frage.resize(int(QFontMetricsF(schrift(gr, 700)).horizontalAdvance(self.db_frage.text())) + 12, ch)
-        self.db_satz_k = Wahl(s, self.db_frage.x() + self.db_frage.width(), ty, ch, [(z, f"{z} FPS") for z in timings.SAETZE], gr, je(9, 14))
-        self.db_satz_k.gewaehlt.connect(self.db_satz_wechsel)
-        self.db_system_an = ini.lesen(paths.daten("hub.ini"), "Debug", "Systemzeiten", "1") != "0"
-        self.db_system_k = Chip(s, 0, ty, ch, ue("Systemzeiten"), self.db_system_an, gr=gr)
-        self.db_system_k.move(int(rx - s.OX - self.db_system_k.width()), ty)
-        self.db_system_k.setToolTip(ue("Feste Systemzeiten (türkis) in der Liste zeigen oder verstecken"))
-        self.db_system_k.umgeschaltet.connect(lambda _an: self.db_system_klick())
-        self.db_info = s.text(ix, ty - 4, 10, ch + 8, "", groesse=je(8, 9), fg=F.GEDIMMT, mitte=True, umbruch=True)
-        ly = ty + ch + je(8, 12)
-        # Links die Bereiche, rechts ihre Schritte offen untereinander (1.4.11, wie bei den Einstellungen)
-        kw, luft, bh = je(164, 224), je(14, 22), je(26, 30)
-        self.db_uy = ende - P - bh                 # unterste Zeile: Schritt bearbeiten, senden
-        self.db_ey = self.db_uy - je(36, 40)       # Werte des gewählten Schritts (nur wenn einer gewählt ist)
-        self.db_ly, sh = ly, je(18, 20)            # Statuszeile direkt unter der Liste
-        lx = ix + kw + luft
-        self.db_gruppe = {}                        # Reiter -> gewählter Bereich
-        self.db_wahl_l = GruppenWahl(s, ix - s.OX, ly, kw, self.db_ey - 30 - ly, je(26, 34), je(9, 10.5))
-        self.db_wahl_l.gewaehlt.connect(self.db_gruppe_setzen)
-        self.db_strich = strich = QWidget(s)       # klare Kante zwischen Auswahl und Tabelle
-        strich.setGeometry(int(ix + kw + luft // 2 - s.OX), int(ly), 1, int(ende - P - ly))
-        strich.setStyleSheet("background: rgba(255, 255, 255, 34);")
-        # Reiter „Makros“: eigene anlegen (links), Name und Taste oben über der Tabelle (1.5.0)
-        self.db_neu_k = Klein(s, ix - s.OX, ly, bh, ue("＋ Neues Makro"), gr=je(8.5, 9.5))
-        self.db_neu_k.setToolTip(ue("Eigene Tastenfolge bauen und auf eine Taste legen"))
-        self.db_neu_k.geklickt.connect(self.db_makro_neu)
-        self.db_e_name = Feld(s, lx - s.OX, ly, je(124, 240), bh, groesse=je(9, 10.5))
-        self.db_e_name.setStyleSheet(DB_FELD_STIL)
-        self.db_e_name.setMaxLength(40)
-        self.db_e_name.setToolTip(ue("Name des Makros"))
-        self.db_e_name.textEdited.connect(self.db_makro_name)
-        self.db_e_name.editingFinished.connect(self.db_makro_name_fertig)
-        self.db_e_taste = TasteFaenger(s, self.db_e_name.x() + self.db_e_name.width() + 8, ly, bh, je(8.5, 9.5))
-        self.db_e_taste.setToolTip(ue("Mit dieser Taste startet das Makro in GTA. Dieselbe wie im Hotkeys-Tab"))
-        self.db_e_taste.gefangen.connect(self.db_makro_taste)
-        self.db_e_taste.wartet.connect(self.db_makro_wartet)
-        self.db_e_weg = Klein(s, 0, ly, bh, ue("Makro löschen"), gr=je(8.5, 9.5))
-        self.db_e_weg.geklickt.connect(self.db_makro_weg)
-        self.db_e_zeit = s.text(0, ly, 200, bh, "", groesse=9.5, gewicht=700, fg=A.H1, mitte=True)
-        self.db_e_zeit.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        self.db_liste = SchrittListe(s, lx - s.OX, ly, rx - lx + je(4, 8), self.db_uy - sh - 14 - ly, je(26, 30), je(80, 112), je(9, 10))
-        self.db_liste.gewaehlt.connect(self.db_auswahl)
-        self.db_liste.gehakt.connect(self.db_haken_klick)
-        self.db_haken = set()                      # angekreuzt: (id, Satz, Schritt-Index | None) – bleibt beim Umschalten
-        self.db_feld_ziel = None                   # Zeile, zu der die Werte in den Feldern gehören
-        self.db_msg = ("", "", 0.0)                # Meldung in der Statuszeile: (Text, Art, bis)
-        self.db_fort_w, self.db_sh = je(110, 260), sh
-        self.db_fort = SchrittBalken(s, lx - s.OX, 0, self.db_fort_w, 12)
-        self.db_fort.hide()
-        self.db_status = s.text(lx, 0, rx - lx, sh, "", groesse=je(8.5, 9.5), gewicht=600, fg=F.GEDIMMT, mitte=True, kuerzen=True)
-        # Werte des gewählten Schritts: Taste | Anzahl | Halten | Pause, jeweils −10 −1 [Feld] +1 +10
-        gk, tw, fw = je(8.5, 9.5), je(20, 30), je(38, 56)
-        self.db_taste_k = Klein(s, ix - s.OX, self.db_ey, bh, "–", gr=gk)
-        self.db_taste_k.setToolTip(ue("Andere Taste wählen"))
-        self.db_taste_k.geklickt.connect(self.db_tasten_menue)
-        self.db_felder, self.db_taster, self.db_feld_w, x = [], [], [], ix + je(84, 150)
-        for fi, text in enumerate((ue("Anzahl"), je(ue("Halten"), ue("Halten (ms)")), je(ue("Pause"), ue("Pause (ms)")))):
-            b = int(QFontMetricsF(schrift(gk, 600)).horizontalAdvance(text)) + 8
-            teile = [s.text(x, self.db_ey, b, bh, text, groesse=gk, gewicht=600, fg=F.GEDIMMT, mitte=True)]
-            tx = x + b
-            for d in je((-1, None, 1), (-10, -1, None, 1, 10)):
-                if d is None:
-                    f = Feld(s, tx - s.OX, self.db_ey, fw, bh, groesse=gk, nur_zahlen=True)
-                    f.setAlignment(Qt.AlignmentFlag.AlignCenter)
-                    f.setTextMargins(0, 0, 0, 0)
-                    f.setStyleSheet(DB_FELD_STIL.replace("padding: 0 4px", "padding: 0"))
-                    f.returnPressed.connect(self.db_uebernehmen)
-                    f.editingFinished.connect(lambda: self.db_uebernehmen(leise=True))
-                    self.db_felder.append(f)
-                    teile.append(f)
-                    tx += fw + 3
-                    continue
-                k = s.knopf(tx, self.db_ey, tw, f"{d:+d}".replace("-", "−"), F.ROT_BG if d < 0 else F.GRUEN_BG,
-                            F.ROT if d < 0 else F.GRUEN, bh, groesse=je(8, 8.5))
-                k.geklickt.connect(lambda i=fi, dd=d: self.db_tippen(i, dd))
-                self.db_taster.append((fi, d, k))
-                teile.append(k)
-                tx += tw + 3
-            self.db_feld_w.append(teile)
-            x = tx + je(8, 22)
-        # Unterste Zeile: links den Schritt bearbeiten, rechts Angekreuztes senden
-        self.db_struktur_k = {}
-        for op, text in (("neu", ue("＋ Schritt")), ("weg", ue("Löschen")), ("hoch", "▲"), ("runter", "▼"),
-                         ("standard", je("Standard", ue("Auf Standard")))):
-            k = Klein(s, 0, self.db_uy, bh, text, gr=gk)
-            k.geklickt.connect(lambda o=op: self.db_struktur(o))
-            self.db_struktur_k[op] = k
-        self.db_struktur_k["neu"].setToolTip(ue("Fügt darunter einen Schritt ein"))
-        self.db_struktur_k["standard"].setToolTip(ue("Setzt diese Folge auf den Standard des Hubs zurück"))
-        self.db_ix, self.db_rx = ix, rx
-        self.db_play = Klein(s, 0, self.db_uy, bh, ue("Senden ({1})", 0), gr=gk)
-        self.db_play.geklickt.connect(self.db_play_klick)
-        self.db_loop = Feld(s, 0, self.db_uy, je(34, 44), bh, groesse=gk, nur_zahlen=True)
-        self.db_loop.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.db_loop.setStyleSheet(DB_FELD_STIL)
-        self.db_loop.setText("1")
-        self.db_loop.setToolTip(ue("So oft hintereinander senden (1–100)"))
-        self.db_loop.returnPressed.connect(self.db_play_klick)
-        self.db_loop.textChanged.connect(lambda _t: self.aktualisieren())
-        self.db_loop_t = s.text(0, self.db_uy, int(QFontMetricsF(schrift(gk, 600)).horizontalAdvance(ue("Wie oft"))) + 8, bh, ue("Wie oft"),
-                                groesse=gk, gewicht=600, fg=F.GEDIMMT, mitte=True)
-        self.db_test_uhr = QTimer(self)                      # Fortschritt flüssig, auch in langen Pausen
-        self.db_test_uhr.setInterval(30)
-        self.db_test_uhr.timeout.connect(self.aktualisieren)
-
-    # Abschnitte je Reiter: (Titel, Satz, Untertitel, [(id, Name)]). Wo GTAs FPS feststehen, ist der Satz fest.
-    def db_gruppen(self) -> list:
-        """Untergruppen der Liste: (Überschrift, Satz, Zusatz, [(id, Name)])."""
-        if self.db_bereich == "allgemein":
-            def schritte(richtung, umstellen):
-                return [("fenster.sys_aktivieren", "vor"), ("fenster.sys_fokus", "vor"), ("fenster.sys_ankommen", "vor")] + (
-                        [("fenster.sys_schieben", "vor")] if richtung == "raus" else []) + [
-                        ("fenster.anfang", "1. Menü öffnen bis Bildschirmtyp"),
-                        ("fenster." + richtung, "2. " + umstellen),
-                        ("fenster.warnung", "3. Leertaste → warten bis Hinweis „Verbindungsabbrüche“ (dann Enter)"),
-                        ("fenster.sys_takt", "nach"), ("fenster.sys_limit", "nach"),
-                        ("fenster.nach_umstellen", "4. GTA hat umgestellt → warten bis „Einstellungen beibehalten?“"),
-                        ("fenster.sys_zurueck", "nach"),
-                        ("fenster.behalten", "5. Beibehalten und raus aus dem Menü"),
-                        ("fenster.verwerfen", "Nur falls GTA nicht umstellt: raus aus dem Menü")]
-            return [("Ins Fenster 1024×768", timings.FENSTER_SATZ["rein"], "startet im randlosen Vollbild mit 120 FPS",
-                     schritte("rein", "Fenstermodus, kleinste Auflösung, FPS 120 → 60")),
-                    ("Zurück ins Vollbild", timings.FENSTER_SATZ["raus"], "startet im Fenster mit 60 FPS",
-                     schritte("raus", "Randloses Vollbild, FPS 60 → 120"))]
-        if self.db_bereich == "cashflow":
-            z = self.db_satz
-            return [("Vorbereitung", z, "GTA nach vorne holen, offene Menüs schließen",
-                     [("cashflow.sys_aktivieren", "vor"), ("cashflow.sys_fokus", "vor"),
-                      ("cashflow.fokus", "Warten nach dem Holen von GTA"),
-                      ("cashflow.fokus_minimiert", "… zusätzlich, wenn GTA minimiert war"),
-                      ("cashflow.anfang", "Offene Menüs schließen")]),
-                    ("Personal bestellen", z, "jeder Run: Hangar, Lagerhaus 1–5, Kautionsbüro",
-                     [("cashflow.run", "Handy → Vinewood-Club-App → Personal"), ("cashflow.sys_navi", "nach"),
-                      ("cashflow.sys_belegt", "nach"), ("cashflow.sys_pruef", "nach"), ("cashflow.sys_nochmal", "nach"),
-                      ("cashflow.sys_fertig", "nach")]),
-                    ("Safes leeren", z, "jeder 5. Run: 7 Safes",
-                     [("cashflow.safes", "Handy → Vinewood-Club-App → Safes"),
-                      ("cashflow.sys_lesen", "nach"), ("cashflow.sys_leer", "nach"), ("cashflow.sys_pruef", "nach"),
-                      ("cashflow.sys_nochmal", "nach"), ("cashflow.sys_fertig", "nach")]),
-                    ("Anti-AFK", z, "zwischen den Runs alle 45–75 s",
-                     [("cashflow.sys_aktivieren", "vor"), ("cashflow.sys_fokus", "vor"),
-                      ("cashflow.afk_rein", "Warten nach dem Holen von GTA"),
-                      ("cashflow.afk", "Menüs zu, vor und zurück laufen")])]
-        if self.db_bereich == "autos":
-            z = self.db_satz
-            return [("Anruf beim Mechaniker", z, "Zeiten vor dem Scannen und jedem Anfordern",
-                     [("autos.sys_aktivieren", "vor"), ("autos.sys_fokus", "vor"),
-                      ("autos.fokus", "Warten nach dem Holen von GTA"),
-                      ("autos.anfang", "Offene Menüs schließen"), ("autos.handy", "Handy auf, zu den Kontakten"),
-                      ("autos.kontakt", "Hoch bis zum Mechaniker (Anzahl auch auf der Seite Autos)"),
-                      ("autos.anrufen", "Anrufen"), ("autos.sys_anruf", "nach"), ("autos.sys_takt", "nach")]),
-                    ("Menü bedienen", z, "Zeiten im Mechaniker-Menü – Runter prüft der Hub per Texterkennung",
-                     [("autos.interaktion", "Fahrzeugstandorte öffnen (Scan)"), ("autos.s_runter", "Eine Zeile runter (Scan)"),
-                      ("autos.s_hoch", "Eine Zeile hoch (Scan, Listen über 10)"),
-                      ("autos.runter", "Eine Zeile runter (Mechaniker)"), ("autos.sys_tipp", "nach"), ("autos.sys_navi", "nach"),
-                      ("autos.hoch", "Eine Zeile hoch (kürzerer Weg beim Anfordern)"),
-                      ("autos.vor_enter", "Nach Runter bis Enter"),
-                      ("autos.waehlen", "Garage / Auto wählen"), ("autos.sys_menue", "nach"), ("autos.sys_ruhe", "nach"),
-                      ("autos.zurueck", "Zurück zur Garagenliste"), ("autos.schliessen", "Menü schließen")])]
-        # Makros: jedes für sich, Titel = seine id (Namen dürfen doppelt sein) – Anzeige über db_titel
-        return [(id_, timings.MAKRO_SATZ, ue(zusatz) if zusatz else "",
-                 ([("makro.sys_aktivieren", "vor")] if id_ != "makro.m3" else []) + [(id_, "Alle Schritte")])
-                for id_, _n, zusatz in timings.MAKROS] + [
-                (m["id"], timings.MAKRO_SATZ, "", [(m["id"], "Alle Schritte")]) for m in custommacros.alle()]
-
-    @staticmethod
-    def db_titel(titel: str) -> str:
-        """So heißt der Bereich in der Anzeige"""
-        if titel.startswith("makro."):
-            m = custommacros.holen(titel)
-            return m["name"] if m else next((ue(n) for i, n, _z in timings.MAKROS if i == titel), titel)
-        return ue(titel)
-
-    # --- Eigene Makros (1.5.0, Wunsch 27.12.) ----------------------------------------------------------------
-    def db_eigenes(self):
-        """Das gewählte selbst gebaute Makro oder None"""
-        return custommacros.holen(self.db_gruppe.get("makros", "")) if self.db_bereich == "makros" else None
-
-    def db_makro_neu(self) -> None:
-        id_ = custommacros.neu()
-        if not id_:
-            self.db_meldung(ue("Höchstens {1} eigene Makros", custommacros.HOECHSTENS), "warn")
-            return
-        protokoll(f"Debug: eigenes Makro {id_} angelegt")
-        self.db_gruppe["makros"] = id_
-        self.db_fuellen(halten=(id_, 0, timings.MAKRO_SATZ))
-        self.db_auswahl()
-        self.db_e_name.setFocus()
-        self.db_e_name.selectAll()
-        self.db_meldung(ue("Gib dem Makro oben einen Namen und eine Taste, dann fügst du unten seine Schritte hinzu"), "ok", 9000)
-
-    def db_makro_name(self, text: str) -> None:
-        m = self.db_eigenes()
-        if m and text.strip():
-            custommacros.aendern(m["id"], name=text.strip())
-            self.db_haken_anzeigen()                           # Name links gleich mit
-
-    def db_makro_name_fertig(self) -> None:
-        m = self.db_eigenes()
-        if m and self.db_e_name.text() != m["name"]:           # leer gelassen: der alte bleibt
-            self.db_e_name.setText(m["name"])
-
-    def db_makro_wartet(self, an: bool) -> None:
-        self._tasten_pause(an)                                  # sonst liefe beim Drücken gleich ein anderes Makro los
-        if an:
-            self.db_meldung(ue("Drück jetzt die Taste, auch mit Strg, Alt oder Shift. Esc bricht ab"), "info", 60000)
-        else:
-            self.db_msg = ("", "", 0.0)
-        self.aktualisieren()
-
-    def db_hk(self) -> str:
-        """Kennung des gewählten Makros in Lib/hubkeys.py, "" = kein Makro"""
-        t = self.db_gruppe.get("makros", "") if self.db_bereich == "makros" else ""
-        return t if not t or custommacros.ist_eigenes(t) else t.removeprefix("makro.")
-
-    def db_makro_taste(self, vk: int, mods: list) -> None:
-        """Dieselbe Taste wie im Hotkeys-Tab"""
-        id_ = self.db_hk()
-        if id_:
-            self.db_meldung(*self.taste_umlegen(id_, vk, mods), 7000)
-            self.db_haken_anzeigen()
-
-    def db_makro_weg(self) -> None:
-        m = self.db_eigenes()
-        if not m or not frage(self, ue("Makro löschen"), ue("„{1}“ mit allen Schritten löschen?", m["name"]), nein_vorwahl=True):
-            return
-        custommacros.loeschen(m["id"])
-        macros.eigene_anmelden()
-        protokoll(f"Debug: eigenes Makro {m['id']} gelöscht")
-        self.db_haken = {k for k in self.db_haken if k[0] != m["id"]}
-        self.db_feld_ziel = None
-        self.db_gruppe.pop("makros", None)
-        self.db_fuellen()
-        self.db_meldung(ue("„{1}“ ist gelöscht", m["name"]), "ok")
-
-    def db_ziel(self):
-        """Worauf „＋ Schritt“ und „Auf Standard“ wirken: die gewählte Zeile, bei Makros sonst das ganze Makro"""
-        g = self.db_gewaehlt()
-        if g is None and self.db_bereich == "makros":
-            return "kopf", self.db_gruppe["makros"], None, timings.MAKRO_SATZ
-        return g
-
-    def db_satz_fest(self) -> str:
-        """"" = Satz frei wählbar (Cashflow), sonst warum er feststeht."""
-        if self.db_bereich == "allgemein":
-            return ue("Fester Satz: ins Fenster 120 FPS, zurück 60 FPS")
-        if self.db_bereich == "makros":
-            return (ue("Makros nutzen immer die Zeiten für 120 FPS") if macros.aktiv else
-                    ue("Makros sind gerade aus, einschalten kannst du sie links unter „Hotkeys“"))
-        return ""
-
-    def db_satz_wechsel(self, satz: str) -> None:
-        if self.db_satz_fest():
-            self.db_meldung(self.db_satz_fest(), "info", 2500)
-            return
-        self.db_satz = satz
-        self.db_fuellen()
-
-    def db_gruppe_setzen(self, titel: str) -> None:
-        if self.db_feld_ziel:                                  # noch nicht übernommene Eingabe nicht verlieren
-            self.db_uebernehmen(leise=True)
-        self.db_msg = ("", "", 0.0)                            # gehörte zum vorigen Bereich
-        self.db_gruppe[self.db_bereich] = titel
-        self.db_fuellen()
-
-    def db_fuellen(self, halten: tuple = None) -> None:
-        """Bereiche links und die Schritte des gewählten rechts. halten = (id, Index, Satz) -> diese Zeile bleibt gewählt."""
-        gruppen = self.db_gruppen()
-        if self.db_gruppe.get(self.db_bereich) not in [g[0] for g in gruppen]:
-            self.db_gruppe[self.db_bereich] = gruppen[0][0]
-        titel, satz, unter, eintraege = next(g for g in gruppen if g[0] == self.db_gruppe[self.db_bereich])
-        summe = sum((lambda w: w if isinstance(w, int) else timings.dauer(w))(timings.holen(i, satz))
-                    for i, _n in eintraege if i not in DB_OHNE_SUMME)
-        einzeln, zeit_t = self.db_bereich == "makros", f"≈ {summe / 1000:.1f} s"
-        if einzeln:
-            n = len(timings.holen(titel, satz))
-            zeit_t = (ue("{1} Schritt", 1) if n == 1 else ue("{1} Schritte", n)) + f"  ·  {zeit_t}"
-        mein = self.db_eigenes()
-        zeilen = [{"art": "titel", "name": self.db_titel(titel), "zusatz": unter if einzeln else ue(unter), "zeit": zeit_t,
-                   "weg": bool(mein), "kurz": einzeln, "spalten": not einzeln}]
-        if mein:
-            self.db_e_zeit.setzen(zeit_t)
-            if not self.db_e_name.hasFocus() or halten is None or self.db_e_name.text().strip() != mein["name"]:
-                self.db_e_name.setText(mein["name"])
-        self.db_zeilen = [("titel", titel, None, satz)]     # je Zeile: (Art, id, Schritt-Index, Satz)
-
-        def zeile(art, id_, idx=None, **z):
-            self.db_zeilen.append((art, id_, idx, satz))
-            zeilen.append({"art": art, "neu": idx is None and timings.geaendert(id_, satz), **z})
-
-        for id_, name in eintraege:
-            w = timings.holen(id_, satz)
-            if timings.ist_system(id_):
-                if self.db_system_an:
-                    zeile("system", id_, name=self.db_name(id_), pause=w, tipp=ue(timings.SYSTEM_INFO.get(id_, "")))
-            elif isinstance(w, int):
-                zeile("wert", id_, name=ue(name), pause=w)
-            else:
-                zeile("kopf", id_, name=ue(name), spalten=einzeln, rechts=(ue("{1} Schritt", 1) if len(w) == 1 else ue("{1} Schritte", len(w)))
-                      + f"  ·  ≈ {timings.dauer(w) / 1000:.1f} s")
-                for i, (taste, n, h, pz) in enumerate(w):
-                    zeile("schritt", id_, i, nr=i + 1, taste=tname(taste) if taste else "", mal=n, halten=h, pause=pz)
-        wahl = next((i for i, z in enumerate(self.db_zeilen) if halten and z[0] != "titel" and z[1:] == tuple(halten)), -1)
-        self.db_liste.setzen(zeilen, wahl, oben=not halten)
-        self.db_haken_anzeigen()
-        if not halten:
-            self.db_feld_ziel = None
-        self.aktualisieren()
-        self.db_liste.hinrollen(wahl)
-
-    def db_system_klick(self) -> None:
-        self.db_system_an = not self.db_system_an
-        paths.daten_anlegen()
-        ini.schreiben(paths.daten("hub.ini"), "Debug", "Systemzeiten", "1" if self.db_system_an else "0")
-        g = self.db_gewaehlt()
-        self.db_fuellen(halten=g[1:] if g and g[0] != "system" else None)
-
-    def db_gewaehlt(self):
-        """-> (Art, id, Index, Satz) der gewählten Zeile oder None"""
-        i = self.db_liste.wahl
-        return self.db_zeilen[i] if 0 < i < len(self.db_zeilen) else None
-
-    def db_name(self, id_: str) -> str:
-        if timings.ist_system(id_):                    # Systemzeit: ein Wort (Aktivieren, Fokus, Prüftakt …)
-            return ue(timings._EINTRAG[id_][1])
-        if id_.startswith("makro."):
-            return self.db_titel(id_)
-        for _t, _s, _u, eintraege in self.db_gruppen():
-            for i, n in eintraege:
-                if i == id_:
-                    return ue(n)
-        return id_
-
-    def db_meldung(self, text: str, art: str = "info", ms: int = 4000) -> None:
-        """Farbige Meldung in der Statuszeile unten (statt Hinweis am Mauszeiger)."""
-        if self.db_e_taste.an and art != "info":
-            self.db_e_taste.warten(False)
-        self.db_msg = (text, art, clock.jetzt() + ms)
-        QTimer.singleShot(ms + 50, self.aktualisieren)
-        self.aktualisieren()
-
-    def db_auswahl(self) -> None:
-        g = self.db_gewaehlt()
-        if self.db_feld_ziel and self.db_feld_ziel != g:   # noch nicht übernommene Eingabe nicht verlieren
-            self.db_uebernehmen(leise=True, danach=g[1:] if g else None)
-            g = self.db_gewaehlt()
-        for f in self.db_felder:
-            f.clear()
-        self.db_feld_ziel = g if g and g[0] != "kopf" else None
-        if g and g[0] != "kopf":
-            art, id_, idx, satz = g
-            w = timings.holen(id_, satz)
-            if art in ("wert", "system"):
-                self.db_felder[2].setText(str(w))
-            else:
-                taste, n, h, pz = w[idx]
-                if taste:
-                    self.db_felder[0].setText(str(n))
-                    self.db_felder[1].setText(str(h))
-                self.db_felder[2].setText(str(pz))
-        self.aktualisieren()
-
-    def db_tippen(self, feld: int, d: int) -> None:
-        """Taster −10/−1/+1/+10: Wert im Feld ändern und sofort übernehmen."""
-        f = self.db_felder[feld]
-        try:
-            v = int(f.text() or 0)
-        except ValueError:
-            v = 0
-        v = max(1 if feld == 0 else 0, min(50 if feld == 0 else 120000, v + d))
-        f.setText(str(v))
-        self.db_uebernehmen(leise=True)
-
-    def db_uebernehmen(self, leise: bool = False, danach: tuple = None) -> None:
-        """Werte aus den Feldern in die Zeile db_feld_ziel schreiben (nur wenn geändert)."""
-        g = self.db_feld_ziel
-        if not g:
-            if not leise:
-                self.db_meldung(ue("Erst einen Schritt anklicken"), "warn")
-            return
-        art, id_, idx, satz = g
-        try:
-            werte = [int(f.text()) if f.text().strip() else None for f in self.db_felder]
-        except ValueError:
-            self.db_meldung(ue("Nur ganze Zahlen (Millisekunden)"), "fehler")
-            return
-        if werte[2] is None or any(v is not None and v > 120000 for v in werte):
-            self.db_meldung(ue("Pause fehlt oder ist zu groß (höchstens 120000 ms)"), "fehler")
-            return
-        w = timings.holen(id_, satz)
-        if art in ("wert", "system"):
-            if werte[2] == w:
-                return
-            timings.setzen(id_, satz, werte[2])
-            neu_text = f"{werte[2]} ms"
-        else:
-            taste, n, h, pz = w[idx]
-            anzahl = werte[0] if (taste and werte[0]) else n
-            halten = werte[1] if (taste and werte[1] is not None) else h
-            if anzahl > 50:
-                self.db_meldung(ue("Höchstens 50 Mal"), "fehler")
-                return
-            if [anzahl, halten, werte[2]] == [n, h, pz]:
-                return
-            timings.schritt_setzen(id_, satz, idx, anzahl, halten, werte[2])
-            neu_text = ue("Schritt {1}", idx + 1)
-        protokoll(f"Debug: Timing {id_} ({satz} FPS) geändert")
-        if not leise:
-            self.db_meldung(ue("Gespeichert: {1} – gilt ab dem nächsten Ablauf", neu_text), "ok", 2500)
-        self.db_fuellen(halten=danach or (id_, idx, satz))
-
-    def db_tasten_menue(self) -> None:
-        """Taste des gewählten Schritts wählen (oder „warten“)."""
-        g = self.db_gewaehlt()
-        if not g or g[0] != "schritt":
-            self.db_meldung(ue("Erst einen Schritt anklicken"), "warn")
-            return
-        if dropdown_zu_gerade("taste"):
-            return
-        jetzt = timings.holen(g[1], g[3])[g[2]][0]
-        m = QMenu(self)
-        m.addAction(("●   " if not jetzt else "     ") + ue("warten")).triggered.connect(
-            lambda: self.db_taste_setzen(""))
-        m.addSeparator()
-        for gruppe, namen in timings.TASTEN_GRUPPEN:
-            u = m.addMenu(("●  " if jetzt in namen else "    ") + ue(gruppe))
-            for n in namen:
-                u.addAction(("●   " if n == jetzt else "     ") + tname(n)).triggered.connect(
-                    lambda _=False, t=n: self.db_taste_setzen(t))
-        dropdown_zeigen("taste", m, self.db_taste_k)
-
-    def db_taste_setzen(self, name: str) -> None:
-        g = self.db_gewaehlt()
-        if not g or g[0] != "schritt":
-            return
-        _art, id_, idx, satz = g
-        f = timings.holen(id_, satz)
-        alt = f[idx]
-        if name:
-            f[idx] = [name, alt[1] if alt[0] else 1, alt[2] if alt[0] else 65, alt[3]]
-        else:
-            f[idx] = ["", 1, 0, alt[3]]
-        timings.setzen(id_, satz, f)
-        protokoll(f"Debug: {id_} ({satz} FPS) Schritt {idx + 1}: Taste {alt[0] or 'warten'} -> {name or 'warten'}")
-        self.db_feld_ziel = None
-        self.db_fuellen(halten=(id_, idx, satz))
-        self.db_auswahl()
-        self.db_meldung(ue("Schritt {1} ist jetzt: {2}", idx + 1, tname(name) if name else ue("warten")), "ok", 2500)
-
-    def db_struktur(self, op: str) -> None:
-        """＋ Schritt (unter dem gewählten / ans Ende der Folge), Löschen, ▲, ▼, zurück auf Standard."""
-        g = self.db_ziel() if op in ("neu", "standard") else self.db_gewaehlt()
-        if op == "standard":
-            if g:
-                self.db_folge_zuruecksetzen(g[1], g[3])
-            return
-        if not g or g[0] not in ("schritt", "kopf") or (g[0] == "kopf" and op != "neu"):
-            self.db_meldung(ue("Erst einen Schritt anklicken") if op != "neu"
-                            else ue("Erst eine Folge oder einen Schritt anklicken"), "warn")
-            return
-        art, id_, idx, satz = g
-        f = timings.holen(id_, satz)
-        alt_haken = {k[2] for k in self.db_haken if k[0] == id_ and k[1] == satz and k[2] is not None}
-        self.db_haken -= {(id_, satz, i) for i in alt_haken}
-        if op == "neu":
-            pos = idx + 1 if art == "schritt" else len(f)
-            vorlage = f[idx] if art == "schritt" else (f[-1] if f else ["Enter", 1, 65, 420])
-            f.insert(pos, list(vorlage))
-            neu_haken = {i + 1 if i >= pos else i for i in alt_haken}
-            sel, text = pos, ue("Schritt {1} eingefügt, die Taste wählst du unten links", pos + 1)
-        elif op == "weg":
-            del f[idx]
-            neu_haken = {i - 1 if i > idx else i for i in alt_haken if i != idx}
-            sel = min(idx, len(f) - 1) if f else None
-            text = ue("Schritt {1} gelöscht", idx + 1)
-        else:
-            j = idx - 1 if op == "hoch" else idx + 1
-            if not 0 <= j < len(f):
-                self.db_meldung(ue("Geht nicht weiter"), "warn", 1500)
-                self.db_haken |= {(id_, satz, i) for i in alt_haken}
-                return
-            f[idx], f[j] = f[j], f[idx]
-            neu_haken = {j if i == idx else idx if i == j else i for i in alt_haken}
-            sel, text = j, ue("Schritt verschoben: {1} → {2}", idx + 1, j + 1)
-        self.db_haken |= {(id_, satz, i) for i in neu_haken}
-        timings.setzen(id_, satz, f)
-        protokoll(f"Debug: {id_} ({satz} FPS) {op} Schritt {idx + 1 if idx is not None else len(f)}")
-        self.db_feld_ziel = None
-        self.db_fuellen(halten=(id_, sel, satz))
-        self.db_auswahl()
-        self.db_meldung(text, "ok", 3000)
-
-    def db_folge_zuruecksetzen(self, id_: str, satz: str) -> None:
-        timings.zuruecksetzen(id_, satz)
-        self.db_haken -= {k for k in self.db_haken if k[0] == id_ and k[1] == satz}
-        protokoll(f"Debug: Timing {id_} ({satz} FPS) zurückgesetzt")
-        self.db_feld_ziel = None
-        self.db_fuellen(halten=(id_, None, satz))
-        self.db_meldung(ue("„{1}“ ist wieder auf Standard", self.db_name(id_)), "ok", 3000)
-
-    def db_schritte_von(self, id_: str, satz: str) -> list:
-        w = timings.holen(id_, satz)
-        return list(range(len(w))) if isinstance(w, list) else []
-
-    def db_haken_anzeigen(self) -> None:
-        """Kästchen aus db_haken: Schritt und Wartezeit einzeln, Folge = alle / einige / keine ihrer Schritte.
-        Links steht je Bereich dabei, wie viel dort angekreuzt ist – sonst übersähe man es."""
-        stand = {}
-        for i, (art, id_, idx, satz) in enumerate(self.db_zeilen):
-            if art in ("schritt", "wert"):
-                stand[i] = 2 if (id_, satz, idx) in self.db_haken else 0
-            elif art == "kopf":
-                alle = self.db_schritte_von(id_, satz)
-                n = sum((id_, satz, j) in self.db_haken for j in alle)
-                stand[i] = 2 if alle and n == len(alle) else 1 if n else 0
-        self.db_liste.ankreuzen(stand)
-        namen = []
-        tasten_kurz = {("makro." if k in hubkeys.TASTEN else "") + k: hubkeys.text(k).replace(" + ", "+") for k in hubkeys.liste("makros")}
-        for titel, satz, _u, eintraege in self.db_gruppen():
-            ids = {i for i, _n in eintraege}
-            n = sum(k[0] in ids and k[1] == satz for k in self.db_haken)
-            namen.append((titel, self.db_titel(titel) + (f"  ({n})" if n else "")) + (
-                (tasten_kurz.get(titel, ""),) if self.db_bereich == "makros" else ()))
-        self.db_wahl_l.setzen(namen, self.db_gruppe.get(self.db_bereich, ""))
-
-    def db_haken_klick(self, zeile: int) -> None:
-        art, id_, idx, satz = self.db_zeilen[zeile]
-        k = {(id_, satz, j) for j in self.db_schritte_von(id_, satz)} if art == "kopf" else {(id_, satz, idx)}
-        if k <= self.db_haken:
-            self.db_haken -= k
-        else:
-            self.db_haken |= k
-        self.db_haken_anzeigen()
-        self.aktualisieren()
-
-    def db_angekreuzt(self) -> list:
-        """Angekreuztes dieses Reiters in der Reihenfolge der Bereiche: [(id, Satz, [Schritt-Indizes] | None)]
-        – None = Wartezeit (ein Wert)."""
-        aus = []
-        for _t, satz, _u, eintraege in self.db_gruppen():
-            for id_, _n in eintraege:
-                if (id_, satz, None) in self.db_haken:
-                    aus.append((id_, satz, None))
-                elif idx := [j for j in self.db_schritte_von(id_, satz) if (id_, satz, j) in self.db_haken]:
-                    aus.append((id_, satz, idx))
-        return aus
-
-    def db_play_klick(self) -> None:
-        folgen = self.db_angekreuzt()
-        if not folgen:
-            self.db_meldung(ue("Erst Folgen oder Schritte ankreuzen"), "warn")
-            return
-        try:
-            mal = max(1, min(100, int(self.db_loop.text() or 1)))
-        except ValueError:
-            mal = 1
-        self.db_loop.setText(str(mal))
-        fehler = self.hub.folgen_testen(folgen, mal)
-        if fehler:
-            self.db_meldung(fehler, "fehler")
-
-    def _akt_debug(self) -> None:
-        fest = self.db_satz_fest()
-        for w in (self.db_frage, self.db_satz_k):          # Auswahl nur, wo es zwei Sätze gibt (Autos, Cashflow)
-            w.setVisible(not fest)
-        self.db_satz_k.setzen(self.db_satz)
-        self.db_system_k.setzen(self.db_system_an)
-        if fest:
-            t = fest
-        elif gta.gta_da():                       # zum gewählten Satz sagen, ob er gerade gilt
-            jetzt = timings.fps_jetzt()
-            t = (ue("Diese Zeiten gelten gerade") if self.db_satz == jetzt else
-                 ue("Gerade läuft GTA mit {1} FPS, diese Zeiten gelten also nicht", jetzt))
-        else:                                    # zu: startet der Hub GTA, läuft es mit 60 (selbst: deine FPS)
-            t = ue("Startet der Hub GTA, läuft es mit 60 FPS")
-        x = self.db_frage.x() if fest else self.db_satz_k.x() + self.db_satz_k.width() + 12
-        self.db_info.setGeometry(x, self.db_info.y(), max(1, self.db_system_k.x() - 10 - x), self.db_info.height())
-        self.db_info.setzen(t)
-        self.db_info.setToolTip(t)
-        g = self.db_gewaehlt()
-        schritt = bool(g) and g[0] == "schritt"
-        f_akt = timings.holen(g[1], g[3]) if schritt else []
-        taste = schritt and bool(f_akt[g[2]][0])
-        mein, zl, je_ = self.db_eigenes(), self.db_ziel(), self.db_wahl_l
-        hk = self.db_hk()
-        for w in (self.db_e_name, self.db_e_weg):
-            w.setVisible(bool(mein))
-        self.db_e_taste.setVisible(bool(hk))
-        self.db_neu_k.setVisible(self.db_bereich == "makros")
-        platz = self.db_ey - 30 - self.db_ly - (self.db_neu_k.height() + 10 if self.db_bereich == "makros" else 0)
-        if je_.height() != platz:
-            je_.resize(je_.width(), int(platz))
-        self.db_neu_k.move(self.db_neu_k.x(), int(je_.y() + min(platz, len(je_.gruppen) * je_.zeile) + 8))
-        self.db_liste.move(self.db_liste.x(), int(self.db_ly + (self.db_e_name.height() + 10 if hk else 0)))
-        if hk:
-            t = hubkeys.text(hk)
-            self.db_e_taste.move(self.db_e_name.x() + (self.db_e_name.width() + 8 if mein else 0), self.db_e_taste.y())
-            self.db_e_taste.beschriften(ue("Taste drücken …") if self.db_e_taste.an else ue("Taste: {1}", t) if t else ue("Taste wählen"),
-                                        hell=self.db_e_taste.an or not t)
-        if mein:
-            self.db_e_weg.move(int(self.db_rx - Seite.OX - self.db_e_weg.width()), self.db_e_weg.y())
-            x = self.db_e_taste.x() + self.db_e_taste.width() + 12
-            self.db_e_zeit.setGeometry(x, self.db_e_zeit.y(), max(1, self.db_e_weg.x() - 12 - x), self.db_e_zeit.height())
-        self.db_e_zeit.setVisible(bool(mein) and self.db_e_zeit.width() >= 130)
-        # Werte und Knöpfe erscheinen erst, wenn es etwas zu ändern gibt
-        werte = bool(g) and g[0] != "kopf"
-        self.db_taste_k.setVisible(schritt)
-        if schritt:
-            self.db_taste_k.beschriften((tname(f_akt[g[2]][0]) if taste else ue("warten")) + "  ▾")
-        for i, teile in enumerate(self.db_feld_w):          # nur echte Tasten haben Anzahl und Halten
-            for w in teile:
-                w.setVisible(taste if i < 2 else werte)
-        x = self.db_ix - Seite.OX
-        for op, k in self.db_struktur_k.items():
-            k.setVisible(schritt if op in ("weg", "hoch", "runter") else bool(zl) and zl[0] in ("schritt", "kopf") if op == "neu"
-                         else bool(zl) and timings.geaendert(zl[1], zl[3]))
-            k.setzen(not (op == "hoch" and schritt and g[2] == 0 or op == "runter" and schritt and g[2] == len(f_akt) - 1))
-            if k.isVisibleTo(self.seiten["debug"]):
-                k.move(int(x), k.y())
-                x += k.width() + je(5, 8)
-        l = self.db_liste
-        hoch = int((self.db_ey if werte else self.db_uy) - self.db_sh - 14 - self.db_liste.y())
-        if hoch != l.height():
-            l.resize(l.width(), hoch)
-            l.hinrollen(l.wahl)
-        self.db_strich.resize(1, l.y() + hoch - self.db_ly)
-        sy = l.y() + hoch + 5
-        self.db_fort.move(self.db_fort.x(), sy + (self.db_sh - 12) // 2)
-        n = sum(len(x[2]) if x[2] is not None else 1 for x in self.db_angekreuzt())
-        laeuft = self.hub.db_test_laeuft
-        runde = self.hub.db_test_runde
-        self.db_play.beschriften((ue("Läuft … {1}", runde) if runde else ue("Läuft …")) if laeuft else
-                                 je(ue("Senden ({1})", n), ue("Angekreuzte senden ({1})", n)), hell=bool(n) and not laeuft)
-        self.db_play.setzen(bool(n) and not laeuft)
-        self.db_play.move(int(self.db_rx - Seite.OX - self.db_play.width()), self.db_play.y())
-        self.db_loop.move(self.db_play.x() - 8 - self.db_loop.width(), self.db_loop.y())
-        self.db_loop_t.move(self.db_loop.x() - self.db_loop_t.width(), self.db_loop_t.y())
-        jetzt = self.hub.db_test_jetzt if laeuft else None
-        l.laeuft(next((i for i, z in enumerate(self.db_zeilen) if jetzt and jetzt[1:3] == z[1:3] and z[0] in ("schritt", "wert")), -1))
-        # Statuszeile: läuft gerade etwas > letzte Meldung > was ansteht
-        if self.hub.db_test_ende:
-            t, art = self.hub.db_test_ende
-            self.hub.db_test_ende = None
-            self.db_msg = (t, art, clock.jetzt() + 5000)
-            QTimer.singleShot(5050, self.aktualisieren)
-        farben = {"ok": F.GRUEN, "info": F.BLAU, "warn": F.GELB, "fehler": F.ROT, "laeuft": F.GRUEN,
-                  "system": F.TUERKIS, "": F.GEDIMMT}
-        if laeuft and self.hub.db_test_jetzt and self.hub.db_test_jetzt[1] == "system":
-            t = "▶ " + ue("System: GTA nach vorne holen") + "   " + ue("(Esc 1 s = abbrechen)")
-            art = "system"
-        elif laeuft and self.hub.db_test_jetzt:
-            runde, id_, i, taste_n = self.hub.db_test_jetzt
-            t = (f"▶ {runde}  ·  " if runde else "▶ ") + ue("{1} · Schritt {2}: {3}", self.db_name(id_), i + 1,
-                                                           tname(taste_n) if taste_n else ue("warten"))
-            t += "   " + ue("(Esc 1 s = abbrechen)")
-            art = "laeuft"
-        elif self.db_msg[0] and clock.jetzt() < self.db_msg[2]:
-            t, art = self.db_msg[0], self.db_msg[1]
-        else:
-            t, art = self.db_hinweis(g, f_akt, n), ""
-        self.db_status.setzen(t)
-        self.db_status.farbe(farben.get(art, F.GEDIMMT))
-        versatz = self.db_fort_w + 14 if laeuft else 4      # beim Senden: Ladebalken links, Text rechts daneben
-        self.db_status.setGeometry(l.x() + versatz, sy, int(self.db_rx - Seite.OX - l.x() - versatz), self.db_sh)
-        self.db_fort.setVisible(laeuft)
-        if laeuft:
-            gesamt = max(1.0, self.hub.db_test_gesamt)
-            self.db_fort.setzen((clock.jetzt() - self.hub.db_test_start) / gesamt, self.hub.db_test_marken, gesamt,
-                                self.hub.db_test_system)
-            if not self.db_test_uhr.isActive():
-                self.db_test_uhr.start()
-        else:
-            self.db_test_uhr.stop()
-
-    def db_hinweis(self, g, f_akt, n: int) -> str:
-        """Was ansteht – grau in der Statuszeile, wenn gerade keine Meldung da ist."""
-        if g and g[0] == "schritt":
-            taste, anz, h, pz = f_akt[g[2]]
-            if taste:
-                return ue("Schritt {1}: {2} · {3}× · halten {4} ms · Pause {5} ms", g[2] + 1, tname(taste), anz, h, pz)
-            return ue("Schritt {1}: warten {2} ms", g[2] + 1, pz)
-        if g and g[0] == "wert":
-            return ue("{1}: warten {2} ms", self.db_name(g[1]), timings.holen(g[1], g[3]))
-        if g and g[0] == "system":
-            return ue("System {1}: {2} ms – {3}", ue(self.db_name(g[1])), timings.holen(g[1], g[3]),
-                      ue(timings.SYSTEM_INFO.get(g[1], "")))
-        if g and g[0] == "kopf":
-            return ue("{1}: ＋ Schritt hängt hinten einen an", self.db_name(g[1]))
-        if n:
-            try:
-                mal = max(1, min(100, int(self.db_loop.text() or 1)))
-            except ValueError:
-                mal = 1
-            ms = 0
-            for id_, satz, auswahl in self.db_angekreuzt():
-                w = timings.holen(id_, satz)
-                ms += w if isinstance(w, int) else sum(st[1] * (st[2] + st[3]) for j, st in enumerate(w) if j in auswahl)
-            return ue("Bereit: {1} angekreuzt · {2}× · ≈ {3} s", n, mal, f"{mal * ms / 1000:.1f}")
-        return ue("Klick auf einen Schritt ändert ihn, das Kästchen davor merkt ihn zum Senden vor")
-
-    # --------------------------------------------------------------------------
     # SEITENWECHSEL + EINSTELLUNGEN
     # --------------------------------------------------------------------------
     def seite_zeigen(self, name: str) -> None:
@@ -4378,8 +4443,11 @@ class HubFenster(QWidget):
         self.stufen_sicht = None
         if name == "arena":
             self.arena_liste_fuellen()
-        if name == "debug":
-            self.db_fuellen()
+        if name in ("makros", "zeiten"):
+            (self.mk if name == "makros" else self.zt).db_fuellen()
+        if war == "makros" and name != "makros":           # wartet dort noch etwas auf eine Taste: Schluss damit
+            self.mk.db_bild.waehlen("")
+            self.hk_tafel.aufnehmen("")
         if name == "autos":
             self.au_baum_fuellen()
         if name == "einstellungen":
@@ -4504,7 +4572,7 @@ class HubFenster(QWidget):
     def aktualisieren(self) -> None:
         self.hub.platz_zurueck()
         punkte = {}
-        for key in ("crew", "autos", "einstellungen", "debug", "cashflow", "arena", "antisave", "bot"):
+        for key in ("crew", "autos", "einstellungen", "cashflow", "arena", "antisave", "bot"):
             st = self.hub.modul_status(key)
             if st[2]:
                 punkte.setdefault(self.NAV_ZU.get(key, key), st[1])
@@ -4514,7 +4582,7 @@ class HubFenster(QWidget):
         {"crew": self._akt_crew, "skripte": self._akt_skripte, "cashflow": self._akt_cashflow, "makros": self._akt_makros, "arena": self._akt_arena,
          "autos": self._akt_autos,
          "antisave": self._akt_antisave, "bot": self._akt_bot, "konten": self._akt_konten,
-         "einstellungen": self._akt_einstellungen, "debug": self._akt_debug}[self.seite]()
+         "einstellungen": self._akt_einstellungen, "zeiten": self.zt.akt}[self.seite]()
 
         laeuft = gta.gta_da()
         self.gta_status.setzen(("●  " + ue("läuft")) if laeuft else ue("aus"))
@@ -4728,7 +4796,10 @@ class HubFenster(QWidget):
             zt.setzen(zt_text)
 
     def _akt_makros(self) -> None:
-        self.hk_tafel.setzen(macros.aktiv, self._hk_gruppen(), hubkeys.von_gta(), len(custommacros.alle()) >= custommacros.HOECHSTENS)
+        if self.hk_reiter.wahl == "makros":
+            self.mk.akt()
+        else:
+            self.hk_tafel.setzen(macros.aktiv, self._hk_gruppen(), hubkeys.von_gta())
 
     def _akt_antisave(self) -> None:
         an = antisave.aktiv()
@@ -4983,11 +5054,11 @@ class Hub(QObject):
         self.letzter_gta_start = 0.0
         self._as_frage = False
         self.gta_modus_laeuft = False     # Knopf Vollbild/Fenster: Tastenfolge läuft
-        self.db_test_laeuft = False       # Seite Makros: angekreuzte Folgen werden an GTA geschickt
+        self.db_test_laeuft = False       # Seite Wartezeiten: angekreuzte Folgen werden an GTA geschickt
         self.db_test_abbruch = False
         self.db_test_runde = ""           # "2/5" während einer Wiederholung
         self.db_test_jetzt = None         # (Runde, id, Schritt, Taste) – was gerade an GTA geht
-        self.db_test_ende = None          # (Text, Art) – Ergebnis für die Statuszeile der Seite Makros
+        self.db_test_ende = None          # (Text, Art) – Ergebnis für die Statuszeile der Seite Wartezeiten
         self.db_test_start, self.db_test_gesamt = 0.0, 1.0    # für den Ladebalken (ms)
         self.db_test_marken = []          # Anteile, an denen ein neuer Schritt beginnen sollte
         self.db_test_system = []          # (von, bis) Anteile mit fester Systemzeit (GTA nach vorne holen)
@@ -6370,7 +6441,7 @@ class Hub(QObject):
         threading.Thread(target=lauf, name="GTA umschalten", daemon=True).start()
         self.info(ue("GTA wird umgestellt – Maus und Tastatur kurz gesperrt (Esc 1 s halten = abbrechen)"), 4000)
 
-    # --- Seite Makros: angekreuzte Folgen testen ----------------------------------
+    # --- Seite Wartezeiten: angekreuzte Folgen testen ----------------------------------
     def folgen_testen(self, folgen: list, mal: int = 1) -> str:
         """Angekreuztes [(id, Satz, Schritte | None)] der Reihe nach an GTA – genau mit den Zeiten aus der Liste.
         Wie die Knöpfe Vollbild/Fenster: GTA nach vorne, Maus/Tastatur gesperrt, Esc 1 s = Abbruch."""

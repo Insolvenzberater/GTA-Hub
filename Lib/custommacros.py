@@ -1,5 +1,5 @@
 """Eigene Makros (Wunsch 27.12.: „man kann auch neue Makros erstellen“): Name, Taste und Schritte liegen in
-data\\macros.json (kommt mit in die Sicherung). Gebaut werden sie auf der Seite „Makros“; ihre Schritte
+data\\macros.json (kommt mit in die Sicherung). Gebaut werden sie auf der Seite Hotkeys; ihre Schritte
 gehen dort durch dieselben Knöpfe wie die mitgebrachten (Lib/timings.py fragt für „makro.e…“ hier nach).
 Ausführen: Module/macros.py, die Taste fängt Lib/hotkeys.py ab – nur, solange GTA vorne ist."""
 import copy

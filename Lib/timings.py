@@ -1,4 +1,4 @@
-"""Timings der Tastenfolgen – einstellbar auf der Seite „Makros“ (Wunsch 12.12.).
+"""Timings der Tastenfolgen – einstellbar auf der Seite Wartezeiten (Wunsch 12.12.).
 
 Zwei Sätze: einer für GTA mit 60 FPS, einer für 120 FPS. Wo GTAs FPS feststehen, ist der Satz fest:
   Makros (F1–F6, M4) – immer 120: du spielst dabei selbst, GTA läuft mit deinen 120 FPS
@@ -27,7 +27,7 @@ SAETZE = ("60", "120")
 TASTEN = {"Esc": "vk1Bsc001", "q": "vk51sc010", "w": "vk57sc011", "a": "vk41sc01E", "s": "vk53sc01F",
           "d": "vk44sc020", "Enter": "vk0Dsc01C", "Space": "vk20sc039", "BackSpace": "vk08sc00E",
           "Up": "vk26sc148", "Down": "vk28sc150", "Right": "vk27sc14D", "M": "vk4Dsc032", "F5": "vk74sc03F"}
-# Weitere Tasten für die Seite Makros (Buchstaben/Zahlen ohne Scan-Code: Windows nimmt den deines Layouts)
+# Weitere Tasten für die Seite Wartezeiten (Buchstaben/Zahlen ohne Scan-Code: Windows nimmt den deines Layouts)
 for _c in "abcdefghijklmnopqrstuvwxyz":
     TASTEN.setdefault(_c, "vk%02X" % ord(_c.upper()))
 TASTEN["m"] = TASTEN["M"]
@@ -38,7 +38,7 @@ for _i, _sc in enumerate((0x3B, 0x3C, 0x3D, 0x3E, 0x3F, 0x40, 0x41, 0x42, 0x43, 
 TASTEN.update({"Tab": "vk09sc00F", "Left": "vk25sc14B", "Shift": "vkA0sc02A", "Ctrl": "vkA2sc01D",
                "Alt": "vkA4sc038", "Linksklick": "lbutton", "Rechtsklick": "rbutton", "Mittelklick": "mbutton",
                "Maustaste 4": "xbutton1", "Maustaste 5": "xbutton2"})
-# Auswahl im Tasten-Menü der Seite Makros
+# Auswahl im Tasten-Menü der Seite Wartezeiten
 TASTEN_GRUPPEN = (
     ("Menü", ("Enter", "BackSpace", "Esc", "Space", "Tab")),
     ("Pfeile", ("Up", "Down", "Left", "Right")),
@@ -109,7 +109,7 @@ BEREICHE = {
         ("fenster.nach_umstellen", "Nach dem Umstellen bis „Einstellungen beibehalten?“", "wert", 1500),
         ("fenster.behalten", "Beibehalten + raus aus dem Menü", "folge", [["Enter", 1, _H, 800], ["BackSpace", 3, _H, 450]]),
         ("fenster.verwerfen", "Nicht umgestellt: raus aus dem Menü", "folge", [["BackSpace", 3, _H, 450]]),
-        # Systemzeiten (türkis auf der Seite Makros): Fenster-Befehle und Warten, keine Tasten
+        # Systemzeiten (türkis auf der Seite Wartezeiten): Fenster-Befehle und Warten, keine Tasten
         ("fenster.sys_aktivieren", "Aktivieren", "wert", 110),
         ("fenster.sys_fokus", "Fokus", "wert", 110),
         ("fenster.sys_ankommen", "Ankommen", "wert", 150),
@@ -188,7 +188,7 @@ BEREICHE = {
 }
 _EINTRAG = {e[0]: e for liste in BEREICHE.values() for e in liste}
 
-# Was eine Systemzeit genau ist (Seite Makros: Tooltip und Statuszeile). Erkennbar an ".sys_" in der id.
+# Was eine Systemzeit genau ist (Seite Wartezeiten: Tooltip und Statuszeile). Erkennbar an ".sys_" in der id.
 SYSTEM_INFO = {
     "fenster.sys_aktivieren": "Nach dem Aktivieren von GTA – nur wenn GTA nicht schon vorne ist",
     "fenster.sys_fokus": "Nachdem GTA wirklich vorne ist – nur wenn es nicht schon vorne war",
@@ -222,7 +222,7 @@ def ist_system(id_: str) -> bool:
     return ".sys_" in id_
 MAKRO_SATZ = "120"                       # Makros: immer bei deinen 120 FPS
 
-# Die mitgebrachten auf der Seite Makros, jedes für sich (1.5.0): (Folge-id, Name, Zusatz), Tasten: Lib/hubkeys.py. Deine eigenen: Lib/custommacros.py
+# Die mitgebrachten auf der Seite Wartezeiten, jedes für sich (1.5.0): (Folge-id, Name, Zusatz), Tasten: Lib/hubkeys.py. Deine eigenen: Lib/custommacros.py
 MAKROS = (("makro.f1", "Snack-Menü", ""), ("makro.f2", "Panzerungs-Menü", ""), ("makro.f3", "Auto einlagern", ""),
           ("makro.f5", "Sparrow bestellen", ""), ("makro.f6", "Sparrow einlagern", ""),
           ("makro.m3", "GTA Instant Stop", "am Controller die Home-Taste"))

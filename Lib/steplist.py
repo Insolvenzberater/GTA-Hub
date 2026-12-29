@@ -1,4 +1,4 @@
-"""Schritte eines Ablaufs auf der Seite Makros (1.4.11, Wunsch 27.12.: „kein Fenster im Fenster, kein Aufklappen“):
+"""Schritte eines Ablaufs auf der Seite Wartezeiten (1.4.11, Wunsch 27.12.: „kein Fenster im Fenster, kein Aufklappen“):
 alles liegt offen untereinander, direkt auf dem Feld. Links wählt man den Bereich, hier stehen seine Folgen.
 1.5.0 („sieht schwammig aus“): eine klare Tabelle mit Spaltenköpfen, feinen Trennlinien und Zahlen untereinander statt
 einer blassen Pille je Zeile. Linien liegen genau auf ganzen Pixeln, sonst verwischen sie.
@@ -11,7 +11,6 @@ from . import custommacros
 from .gtaoptions import GOLD, LINKS, MITTE, RECHTS
 from .cards import kappe_malen
 from .language import ue
-from .startparts import Klein
 from .ui import A, F, schrift
 
 
@@ -251,43 +250,3 @@ def taste_aus(e):
     m = e.modifiers()
     return vk, [n for n, q in (("ctrl", Qt.KeyboardModifier.ControlModifier), ("alt", Qt.KeyboardModifier.AltModifier),
                                ("shift", Qt.KeyboardModifier.ShiftModifier)) if m & q]
-
-
-class TasteFaenger(Klein):
-    """Knopf „Taste wählen“ (Seite Makros): klicken, Taste drücken, fertig. Esc oder ein Klick woanders bricht ab."""
-    gefangen = Signal(int, list)                                    # (vk, Zusatztasten)
-    wartet = Signal(bool)
-    an = False
-
-    def __init__(self, eltern, x, y, h: int, gr: float):
-        super().__init__(eltern, x, y, h, "", gr=gr)
-        self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
-        self.geklickt.connect(lambda: self.warten(not self.an))
-
-    def warten(self, an: bool) -> None:
-        if an != self.an:
-            self.an = an
-            if an:
-                self.setFocus()
-            self.wartet.emit(an)
-
-    def event(self, e) -> bool:                                     # auch Tab und Kürzel gehören jetzt hierher
-        if self.an and e.type() == QEvent.Type.ShortcutOverride:
-            e.accept()
-            return True
-        if self.an and e.type() == QEvent.Type.KeyPress:
-            self.keyPressEvent(e)
-            return True
-        return super().event(e)
-
-    def keyPressEvent(self, e) -> None:
-        t = taste_aus(e) if self.an else None
-        if not t:
-            return
-        self.warten(False)
-        if t[0] != 0x1B:
-            self.gefangen.emit(*t)
-
-    def focusOutEvent(self, e) -> None:
-        self.warten(False)
-        super().focusOutEvent(e)
