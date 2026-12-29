@@ -1889,15 +1889,19 @@ def _platz_farbe(hls, H: int, k: int):
 def liste_lesen(bgra, erwartet: int = 0):
     """GTA-Bild mit offener Spielerliste -> (zeilen [(name, farbton, sättigung, helligkeit)], seite, seiten).
     Die Farbe kommt immer vom Strich zwischen Profilbild und Name am festen Zeilenplatz; jeder gelesene Name wird
-    dem Zeilenplatz zugeordnet, auf dessen Höhe er steht. (Bild 12.12.: ein Stück vom Profilbild wurde als „-“ vor
-    den Namen gelesen, die Farbe dann vom Gesicht genommen – falscher Spieler im Befehl.)
+    dem Zeilenplatz zugeordnet, auf dessen Höhe er steht. Die Profilbilder bekommt die Texterkennung nie zu sehen.
     erwartet: so viele Zeilen hat die Pixel-Prüfung gezählt – reicht der erste Durchgang, entfällt der zweite."""
     import cv2
     import numpy as np
     H, W = bgra.shape[:2]
     hls = cv2.cvtColor(np.ascontiguousarray(bgra[:int(0.65 * H), :int(0.45 * H), :3]), cv2.COLOR_BGR2HLS)
     plaetze = {k: f for k in range(ZEILEN_JE_SEITE) if (f := _platz_farbe(hls, H, k))}
-    aus = bgra[0:int(H * 0.62), 0:min(W, int(H * 0.47)), :3]
+    aus = bgra[0:int(H * 0.62), 0:min(W, int(H * 0.47)), :3].copy()
+    # 1.5.22: Unter der Kopfzeile alles bis zum Farbstreifen abdecken – aus einem Profilbild wurde sonst ein Buchstabe
+    # vor dem Namen („A_“), und so fand Discord niemanden
+    # (mit der Farbe der Zeile gleich daneben: eine harte Kante verschluckt den ersten Buchstaben)
+    y0, x0 = int(KOPF_Y[1] * H), int(NAME_X[0] * H)
+    aus[y0:, :x0] = aus[y0:, x0:x0 + 1]
     namen, kopf = {}, ""
     for ziel in (1500, 1900):                    # 1500 hoch liest am besten (Test 12.12.), 1900 füllt Lücken
         f = max(1.0, ziel / H)
@@ -1911,13 +1915,9 @@ def liste_lesen(bgra, erwartet: int = 0):
                 continue
             if x >= NAME_MAX_X * H or re.fullmatch(r"[\d\s()/]+", t) or "online" in t.lower():
                 continue
-            if (x + b / f) < NAME_X[0] * H or len(re.sub(r"\W", "", t)) < 2:
-                continue                          # ganz auf dem Profilbild (z. B. Crew-„C“) oder nur ein Zeichen
             t = t.strip()
-            if x < (NAME_X[0] - 0.002) * H:       # beginnt links vom Strich = Stück vom Profilbild davor
-                t = re.sub(r"^[^\w]*[\s_]+", "", t) if re.match(r"^[^\w]*[\s_]", t) else t.lstrip("-_.,:;' ")
-            if not t:
-                continue
+            if len(re.sub(r"\W", "", t)) < 2:
+                continue                          # nur ein Zeichen
             if k not in namen:                    # erster Durchgang (1500) hat Vorrang
                 namen[k] = (re.sub(r"\s+", "_", t), x, ziel)   # GTA-Namen haben keine Leerzeichen
         if erwartet and len(namen) >= min(erwartet, len(plaetze)):
