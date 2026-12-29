@@ -1,4 +1,4 @@
-"""Schritte eines Ablaufs auf der Seite Debug (1.4.11, Wunsch 27.12.: „kein Fenster im Fenster, kein Aufklappen“):
+"""Schritte eines Ablaufs auf der Seite Makros (1.4.11, Wunsch 27.12.: „kein Fenster im Fenster, kein Aufklappen“):
 alles liegt offen untereinander, direkt auf dem Feld. Links wählt man den Bereich, hier stehen seine Folgen.
 1.5.0 („sieht schwammig aus“): eine klare Tabelle mit Spaltenköpfen, feinen Trennlinien und Zahlen untereinander statt
 einer blassen Pille je Zeile. Linien liegen genau auf ganzen Pixeln, sonst verwischen sie.
@@ -243,8 +243,18 @@ class SchrittListe(QScrollArea):
         return (self.inhalt.kasten(i) if kasten else self.inhalt.felder[i]).center().toPoint()
 
 
+def taste_aus(e):
+    """(vk, [Zusatztasten]) eines Tastendrucks; None = noch nichts Ganzes (nur Strg, Alt … oder gehalten)"""
+    vk = e.nativeVirtualKey()
+    if not vk or vk in custommacros.NUR_MODS or e.isAutoRepeat():
+        return None
+    m = e.modifiers()
+    return vk, [n for n, q in (("ctrl", Qt.KeyboardModifier.ControlModifier), ("alt", Qt.KeyboardModifier.AltModifier),
+                               ("shift", Qt.KeyboardModifier.ShiftModifier)) if m & q]
+
+
 class TasteFaenger(Klein):
-    """Knopf „Taste wählen“ (eigene Makros): klicken, Taste drücken, fertig. Esc oder ein Klick woanders bricht ab."""
+    """Knopf „Taste wählen“ (Seite Makros): klicken, Taste drücken, fertig. Esc oder ein Klick woanders bricht ab."""
     gefangen = Signal(int, list)                                    # (vk, Zusatztasten)
     wartet = Signal(bool)
     an = False
@@ -271,15 +281,12 @@ class TasteFaenger(Klein):
         return super().event(e)
 
     def keyPressEvent(self, e) -> None:
-        vk = e.nativeVirtualKey()
-        if not self.an or not vk or vk in custommacros.NUR_MODS or e.isAutoRepeat():
+        t = taste_aus(e) if self.an else None
+        if not t:
             return
-        m = e.modifiers()
-        mods = [n for n, q in (("ctrl", Qt.KeyboardModifier.ControlModifier), ("alt", Qt.KeyboardModifier.AltModifier),
-                               ("shift", Qt.KeyboardModifier.ShiftModifier)) if m & q]
         self.warten(False)
-        if vk != 0x1B:
-            self.gefangen.emit(vk, mods)
+        if t[0] != 0x1B:
+            self.gefangen.emit(*t)
 
     def focusOutEvent(self, e) -> None:
         self.warten(False)

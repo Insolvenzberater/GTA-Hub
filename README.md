@@ -106,10 +106,10 @@ text that stays readable on any background.
 
 ### 🛠️ Every key sequence, every timing
 
-<p align="center"><img src="docs/en-debug.png" width="760" alt="Debug page with a self-made macro"></p>
+<p align="center"><img src="docs/en-macros.png" width="760" alt="Macros page with a self-made macro"></p>
 
 - **Your own macros:** “＋ New macro”, give it a name, press a key, build the steps. It only runs while GTA is in front. If the
-  key is already taken or GTA needs it, the hub tells you right away.
+  key is already used for something else, the hub tells you, but you decide.
 - One tab each for macros, cars, scripts and the GTA window, in the same order as the sidebar. Every macro stands on its own.
 - Every sequence the hub sends, as a list: key, count, hold and pause per step, in real milliseconds.
 - Change, add and move steps – it applies from the next run. Two sets for 60 and 120 FPS.
@@ -140,19 +140,20 @@ text that stays readable on any background.
 
 | | |
 |---|---|
-| **Macros** | F1 snacks, F2 armor, F3 store car, F5/F6 Sparrow, M3 (middle mouse button) or the Home button (Xbox button) on the controller = GTA instant stop. Only active while GTA runs. Build your own under Debug. |
+| **Macros** | F1 snacks, F2 armor, F3 store car, F5/F6 Sparrow, M3 (middle mouse button) or the Home button (Xbox button) on the controller = GTA instant stop. Only active while GTA runs. Build your own under Macros. |
+| **Your own keys** | Click a row on the Hotkeys page, press the new key, done. It applies right away. A dot shows that the key is also used for something else, in the hub or in GTA. ↺ brings the old key back. |
 | **Fullscreen / Window** | One click switches GTA between borderless fullscreen and a 1024 × 768 window (through GTA's own menu). |
 | **Mute / minimize GTA** | Buttons in the sidebar – mute affects only GTA, in the Windows volume mixer. |
 | **Mute chat** | The speech bubble button next to it – chat sounds only, messages still arrive. |
 | **Turn controllers off** | The tile on the left shows whether a real controller is connected. One click turns all of them off right away. After about 15 seconds a Bluetooth controller turns on with its own button as usual (sooner with a second click), and the tile notices by itself. A wired controller can't really be turned off: the hub blocks it until you click again or plug it in again. |
-| **Settings** | Everything on one page with tabs. Three for **GTA**: hotkeys, mouse/camera/sound and graphics. Then the add-ons (FanControl, SignalRGB), the hub itself (updates, window size, colour, language, hardware controller) and the cloud backup. The hub window has its own title bar (drag it, double-click = maximize); drag its edge to any size, or pick 860 × 620, 1600 × 900 or 1920 × 1080. |
+| **Settings** | Everything on one page with tabs. Three for **GTA**: hotkeys, mouse/camera/sound and graphics. Try things out first: nothing is written to GTA's files until you click “Save”. Then the add-ons (FanControl, SignalRGB), the hub itself (updates, window size, colour, language, hardware controller) and the cloud backup. The hub window has its own title bar (drag it, double-click = maximize); drag its edge to any size, or pick 860 × 620, 1600 × 900 or 1920 × 1080. |
 | **Updates** | The hub looks for a new version at start, every hour and when you switch to it (at most every 10 minutes) and downloads it quietly in the background. Then a golden “Update” button appears on the left where the version number usually is: one click, a progress bar, a short restart. “What's new?” below it always shows the changes. The hub never installs anything by itself: only when you click or press Shift+F12. If a script is running, that has to wait. If something goes wrong, your old version stays. Every update does a test start before it is installed; if that fails, your version stays as it is. If an update gets interrupted or the hub no longer starts, it pulls itself fresh from GitHub and keeps your data. |
 
 <details>
 <summary><b>Scripts page: AFK, Cashflow, Arena Grind, Bot and Anti-Save</b> (against Rockstar's terms of service, can get you banned)</summary>
 
 In a new hub this page is hidden. You can enable it under **Settings → Hub → Scripts**, which also tells you what you're
-risking. F8, the “Add-ons” tab and the script timings under “Debug” come with it.
+risking. F8, the “Add-ons” tab and the script timings under “Macros” come with it.
 
 <p align="center"><img src="docs/en-window.png" width="760" alt="Scripts page with the AFK tab"></p>
 
@@ -305,10 +306,12 @@ py -3.12 -m venv .venv
 
 ## Hotkeys
 
+These are the defaults. You can change every key on the Hotkeys page, except the Home button, F2 during Arena Grind and Esc.
+
 | Key | Action |
 |---|---|
 | F1 F2 F3 F5 F6 | Macros (only while GTA runs and macros are on) |
-| Your key | Your own macros from the “Debug” page (only while GTA is in front and macros are on), hold Esc for 1 s = cancel |
+| Your key | Your own macros from the “Macros” page (only while GTA is in front and macros are on), hold Esc for 1 s = cancel |
 | M3 (middle mouse button) | GTA instant stop (F5, Esc) – only while GTA is in front, otherwise a normal click |
 | Controller Home button | GTA instant stop – the Xbox button in the middle (Xbox controller, XInput), only while GTA is in front. If Steam or Game Bar opens an overlay too, turn the button off there |
 | T | Crew chat: type (only while GTA is in front and the channel mirror is on; Shift+T stays normal) |
@@ -346,7 +349,7 @@ py -3.12 -m venv .venv
 <details>
 <summary><b>Input lock</b></summary>
 
-While a script sends keys to GTA (Arena Grind, a Cashflow run, the anti-AFK move, Cars, a Debug test), real
+While a script sends keys to GTA (Arena Grind, a Cashflow run, the anti-AFK move, Cars, a test on the Macros page), real
 keys and mouse movement are blocked, so you can't disturb it by accident – only what the hub sends gets
 through. In the waits in between, mouse and keyboard are free. **Hold Esc for 1 second** to unlock and abort: Cashflow
 stops normally (it is not paused), Arena Grind stops. Ctrl+Alt+Del always works.

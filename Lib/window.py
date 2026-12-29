@@ -20,17 +20,19 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QFrame, QInpu
 
 from Module import (antisave, arenagrind, arenawar, cars, bot, cashflow, crew, extensions, vehicles, gtasettings, gtawindow, gtastart, gtakeys, gtasound, channel, webmap,
                     accounts, macros, nightmode, webchannel)
-from . import background, changelog, controller, custommacros, gta, ini, sounds, paths, backup, signals, language, steamhold, timings, unlock, update, winapi, clock
+from . import background, changelog, controller, custommacros, gta, hubkeys, ini, sounds, paths, backup, signals, language, steamhold, timings, unlock, update, winapi, clock
 from .version import VERSION
 from .chatoverlay import CommendMeldung, InfoMeldung, KartenGriff, KartenHalter, ChatEingabe, ChatOverlay, KartenLeiste, Minimap, schluessel as chat_schluessel
 from .gtaoptions import GruppenWahl
 from .gtapage import GtaSeite
+from .hotkeytable import TastenTafel
+from .hubkeys import mit_tasten
 from .steplist import SchrittListe, TasteFaenger
 from .log import protokoll
 from .language import ue
 from .danger import SkripteDialog, GefahrKnopf
 from .cards import (KONTO, CloudKachel, Griff, HubBanner, Karte, Kachel, Knopf, glyphe, symbol_schrift, KontoKarte, MenueKachel, ModulWahl, Navigation, Plakette, ProfilKarte, ReiterFeld, Schalter, SuchFeld, Taste,
-                     TastenKachel, TastenTafel, Titelleiste, beschriften, glyphe, symbol_schrift)
+                     Titelleiste, beschriften, glyphe, symbol_schrift)
 from .startparts import Ablauf, Chip, Gruppe, Klein, NachtChip, StartKnopf, Wahl, WahlKarte, Fortschritt
 from .ui import A, MODERN
 from .ui import (F, AKZENT_WAHL, chat_hintergrund, nacht_stil, Balken, Feld, Liste, MonitorAnsicht, StringFeld, Text, auswahl, dunkel, frage, hinweis, schrift,
@@ -161,7 +163,7 @@ class Bote(QObject):
     einladung_fragen = Signal()      # 1.1.36: Beitreten per Knopf fand keine Einladung -> im Chat fragen?
 
 
-# Zahlenfelder der Seite Debug: frei = hell mit Rahmen (lädt zum Eintippen ein), gesperrt = flach und gestrichelt
+# Zahlenfelder der Seite Makros: frei = hell mit Rahmen (lädt zum Eintippen ein), gesperrt = flach und gestrichelt
 DB_FELD_STIL = (f"QLineEdit {{ background: #1E2128; color: #{F.WEISS}; border: 1px solid #33363F; border-radius: 9px;"
                 f" font-weight: 600; padding: 0 4px; }}"
                 f"QLineEdit:hover {{ border: 1px solid #3F6F86; }}"
@@ -191,7 +193,7 @@ def holen_zeiten(id_: str, satz: str) -> tuple:
 
 
 class SchrittBalken(QWidget):
-    """Ladebalken der Seite Debug: grüne Füllung, schwarze Striche an den Übergängen von einem Schritt zum
+    """Ladebalken der Seite Makros: grüne Füllung, schwarze Striche an den Übergängen von einem Schritt zum
     nächsten. Die Füllung blitzt auf, wenn sie einen Strich erreicht – am hellsten genau auf dem Strich."""
     VOR_MS, NACH_MS = 450, 250       # so lange vor dem Strich langsam heller, danach wieder ab
 
@@ -1223,8 +1225,8 @@ class HubFenster(QWidget):
     # --------------------------------------------------------------------------
     # SEITENLEISTE
     # --------------------------------------------------------------------------
-    NAV = (("crew", "Overlay", "💬"), ("makros", "Hotkeys", "⌨️"), ("autos", "Autos", "🚗"), ("skripte", "Skripte", "⚡"),
-           None, ("debug", "Debug", "🛠️"), ("einstellungen", "Einstellungen", "⚙️"))
+    NAV = (("crew", "Overlay", "💬"), ("makros", "Hotkeys", "⌨️"), ("debug", "Makros", "🛠️"), ("autos", "Autos", "🚗"),
+           ("skripte", "Skripte", "⚡"), None, ("einstellungen", "Einstellungen", "⚙️"))
     NAV_ZU = {"cashflow": "skripte", "arena": "skripte", "antisave": "skripte", "bot": "skripte"}   # Unterseiten -> Eintrag
 
     def _frei(self, seite: str) -> bool:
@@ -1461,16 +1463,16 @@ class HubFenster(QWidget):
         hc = hz + 14 + hkk
         bw2 = (LW - 14) // 2
         kl_ = s.karte(CX, y, bw2, hz, ue("Crew-Lobby"), "🎮", F.BLAU)
-        kl_.setzen(rechts="F10")
+        kl_.setzen(rechts=hubkeys.text("beitreten"))
         self.cr_beitreten = s.knopf(CX + P, y + KO, bw2 - 2 * P, ue("🎮  Crew-Lobby beitreten"), F.BG2, F.AUS, hb,
                                     je(10, 11))
-        self.cr_beitreten.setToolTip(ue("Auch mit F10 in GTA – nochmal F10 bricht ab. Läuft unsichtbar über deine Discord-App"))
+        self.cr_beitreten.setToolTip(mit_tasten(ue("Auch mit F10 in GTA – nochmal F10 bricht ab. Läuft unsichtbar über deine Discord-App")))
         self.cr_beitreten.geklickt.connect(self.crew_beitreten_klick)
         self.cr_meldung = s.text(CX + P, y + KO + hb + 8, bw2 - 2 * P, None, "", groesse=9, gewicht=600,
                                  fg=F.GEDIMMT, kuerzen=True)
         cx2 = CX + bw2 + 14
         kc_ = s.karte(cx2, y, LW - bw2 - 14, hc, ue("Commend"), "👏", F.GRUEN)
-        kc_.setzen(rechts="F11")
+        kc_.setzen(rechts=hubkeys.text("commend"))
         nw = je(80, 130)
         cw2 = LW - bw2 - 14 - 2 * P - nw - 8
         self.cr_commend = s.knopf(cx2 + P, y + KO, cw2, ue("Commenden"), F.BG2, F.AUS, hb, je(10, 11))
@@ -1618,8 +1620,8 @@ class HubFenster(QWidget):
                                          "Hub es und du akzeptierst die Bedingungen von Google. Danach meldest du dich nur noch an."))
             self.cr_intro_knopf.setzen(ue("Chrome installieren"))
         else:
-            self.cr_intro_text.setzen(ue("Lies und schreib im Discord-Kanal deiner Crew direkt in GTA, tritt Lobbys mit F10 bei und "
-                                         "commende mit F11. Du meldest dich nur einmal bei Discord an und klickst deinen Kanal an."))
+            self.cr_intro_text.setzen(mit_tasten(ue("Lies und schreib im Discord-Kanal deiner Crew direkt in GTA, tritt Lobbys mit F10 bei und "
+                                         "commende mit F11. Du meldest dich nur einmal bei Discord an und klickst deinen Kanal an.")))
             self.cr_intro_knopf.setzen(ue("Jetzt einrichten"))
 
     def _intro_leuchten(self) -> None:
@@ -2893,13 +2895,13 @@ class HubFenster(QWidget):
         self.sk_ablauf["antisave"].setzen((
             (ue("Anti-Save an"), ue("Kurz vor der Auszahlung im Finale")),
             (ue("Auszahlung"), ue("Danach in den Story-Modus wechseln")),
-            (ue("Mit F9 aus"), ue("Wenn der Story-Modus geladen ist")),
+            (mit_tasten(ue("Mit F9 aus")), ue("Wenn der Story-Modus geladen ist")),
             (ue("Finale wiederholen"), ue("Zurück online ist das Finale wieder da"))), 1 if an else 0)
         self.sk_anti_stand.farbe(F.ROT if an else F.GEDIMMT)
         self.sk_anti_stand.setzen(ue("⛔ AN  ·  GTA kann nicht speichern  ·  seit {1}", clock.dauer((time.time() - antisave.seit) * 1000)) if an
                                   else ue("○ Aus  ·  GTA speichert normal"))
         self.sk_anti_text.setzen(ue(antisave.fehler) if antisave.fehler else
-                                 ue("Vergiss nicht, es nach dem Story-Modus mit F9 auszuschalten.") if an else
+                                 mit_tasten(ue("Vergiss nicht, es nach dem Story-Modus mit F9 auszuschalten.")) if an else
                                  ue("Bei manchen Heists braucht es vorher noch einen Schritt mehr. Lies beim ersten Mal die ganze Anleitung."))
         self._sk_starter("antisave", ue("Ausschalten") if an else ue("Anti-Save einschalten"), "stopp" if an else "start" if fenster else "aus",
                          "" if an or fenster else ue("Geht nur, wenn GTA läuft."))
@@ -3235,33 +3237,62 @@ class HubFenster(QWidget):
     # --------------------------------------------------------------------------
     # SEITE: Makros
     # --------------------------------------------------------------------------
-    HK_GRUPPEN = (("makros", "MAKROS IN GTA", None),
-                  ("overlay", "OVERLAY & CREW", (("T", "Chat schreiben + Karte"), ("F7", "Chat-Overlay ein/aus"),
-                                                 ("F10", "Crew-Lobby beitreten"), ("F11", "Crew commenden"))),
-                  ("hub", "HUB & SKRIPTE", (("F8", "Cashflow einmal einsammeln"), ("Shift + F11", "Hub zeigen / zurück zu GTA"),
-                                            ("Shift + F12", "Hub neu starten + Update"))))
-
-    HK_FARBEN = {"makros": F.ORANGE, "overlay": F.TUERKIS, "hub": F.VIOLETT}
+    HK_GRUPPEN = (("makros", "MAKROS IN GTA", F.ORANGE), ("overlay", "OVERLAY & CREW", F.TUERKIS), ("hub", "HUB & SKRIPTE", F.VIOLETT))
 
     def _seite_makros(self) -> None:
-        """1.1.1: alle Tasten in einer Tafel wie die Töne-Karte – Schalter quer oben, je Gruppe eine Spalte."""
+        """1.1.1: alle Tasten in einer Tafel. 29.12.: jede mit einem Klick änderbar (Lib/hubkeys.py), Überschneidungen als Info."""
         s = self.seiten["makros"] = Seite(self)
-        s.titel(ue("Hotkeys"), ue("Alle Tasten des Hubs auf einen Blick"), AKZENT["makros"])
+        s.titel(ue("Hotkeys"), ue("Alle Tasten des Hubs. Klick auf eine, um sie zu ändern"), AKZENT["makros"])
         y = je(78, 118, 128)
-        gruppen = []
-        for art, titel, liste in self.HK_GRUPPEN:
-            if art == "makros":
-                liste = macros.LISTE
-            elif art == "hub" and not unlock.an():
-                titel, liste = "HUB", tuple(e for e in liste if e[0] != "F8")
-            gruppen.append((art, ue(titel), self.HK_FARBEN[art], [(ue(a), ue(b)) for a, b in liste]))
         self.hk_tafel = TastenTafel(s, CX - s.OX, y, GW, 100, ue("Tasten in GTA"),
                                     ue("Greifen nur, wenn GTA vorne ist – sonst bleiben die Tasten frei"), "🎛️",
-                                    gruppen, (ue("Makros in GTA"), ue("Eigene erstellst du unter „Debug“. Aus: Die Tasten gehören wieder GTA")), "makros",
-                                    kompakt=GROESSE == "klein")
-        self.hk_hoechst, self.hk_stand = HOEHE - y - je(20, 40), None
+                                    self._hk_gruppen(), (ue("Makros in GTA"), ue("Eigene erstellst du unter „Makros“. Aus: Die Tasten gehören wieder GTA")),
+                                    "makros", kompakt=GROESSE == "klein")
+        self.hk_hoechst = HOEHE - y - je(12, 40)
         self.hk_tafel.einpassen(self.hk_hoechst)
         self.hk_tafel.umgeschaltet.connect(self.hub.makros_setzen)
+        self.hk_tafel.gewaehlt.connect(self.hk_taste)
+        self.hk_tafel.zurueck.connect(lambda k: self.hk_taste(k, *hubkeys.TASTEN[k][2:4]))
+        self.hk_tafel.schritte.connect(self.makro_oeffnen)
+        self.hk_tafel.wartet.connect(self._tasten_pause)
+
+    def _hk_gruppen(self) -> list:
+        def zeile(k):
+            hub, spiel = hubkeys.doppelt(*hubkeys.taste(k), k)
+            kurz = ue("Auch: {1}", ", ".join(hub)) if hub else ue("In GTA sonst: {1}", ", ".join(spiel)) if spiel else ""
+            return {"id": k, "taste": hubkeys.text(k), "text": hubkeys.name(k), "kurz": kurz, "info": hubkeys.info(k), "doppelt": bool(hub),
+                    "zurueck": custommacros.taste_text(*hubkeys.TASTEN[k][2:4]) if hubkeys.geaendert(k) else "",
+                    "makro": k in hubkeys.MAKROS or k not in hubkeys.TASTEN}
+        return [(g, ue(titel) if g != "hub" or unlock.an() else "HUB", farbe, [zeile(k) for k in hubkeys.liste(g)])
+                for g, titel, farbe in self.HK_GRUPPEN]
+
+    @staticmethod
+    def _tasten_pause(an: bool) -> None:
+        """Während man eine neue Taste drückt, darf keine ein Makro auslösen."""
+        from . import hotkeys
+        hotkeys.kuerzel.pausieren(an)
+
+    def taste_umlegen(self, id_: str, vk: int, mods) -> tuple:
+        """Für Hotkeys-Tab und Makro-Seite -> (Meldung, Art)"""
+        t = hubkeys.pruefen(vk, mods, id_) if vk else ""
+        if t:
+            return t, "fehler"
+        hubkeys.setzen(id_, vk, mods)
+        if not vk:
+            return ue("„{1}“ hat keine Taste mehr", hubkeys.name(id_)), "ok"
+        t, i = ue("{1}: {2}", hubkeys.name(id_), hubkeys.text(id_)), hubkeys.info(id_)
+        return (f"{t}  ·  {i}", "warn") if i else (t, "ok")
+
+    def hk_taste(self, id_: str, vk: int, mods) -> None:
+        self.hk_tafel.melden(*self.taste_umlegen(id_, vk, mods))
+        self.aktualisieren()
+
+    def makro_oeffnen(self, id_: str) -> None:
+        """Vom Hotkeys-Tab zu den Schritten des Makros"""
+        self.db_gruppe["makros"] = id_ if id_ not in hubkeys.TASTEN else "makro." + id_
+        self.db_bereich = ""
+        self.db_oeffnen("makros")
+        self.seite_zeigen("debug")
 
     # --------------------------------------------------------------------------
     # SEITE: Anti-Save
@@ -3596,10 +3627,10 @@ class HubFenster(QWidget):
         return (ue("Noch 1 Schritt") if n == 1 else ue("Noch {1} Schritte", n)), F.TUERKIS
 
     # --------------------------------------------------------------------------
-    # SEITE: Debug – Tastenfolgen + Timings (Wunsch 12.12.)
+    # SEITE: Makros (bis 1.5.24 „Debug“, im Code weiter db_) – Tastenfolgen + Timings (Wunsch 12.12.)
     # --------------------------------------------------------------------------
     # 1.4.10 (Wunsch 27.12.: „Debug auch mit den Reitern, geordnet wie links“): Reiter -> was die Liste zeigt (db_bereich)
-    DB_REITER = (("makros", "Makros"), ("autos", "Autos"), ("cashflow", "Skripte"), ("allgemein", "GTA-Fenster"))
+    DB_REITER = (("makros", "Tastenmakros"), ("autos", "Autos"), ("cashflow", "Skripte"), ("allgemein", "GTA-Fenster"))
 
     def db_oeffnen(self, bereich: str) -> None:
         self.db_reiter.setzen(bereich)
@@ -3611,7 +3642,7 @@ class HubFenster(QWidget):
 
     def _seite_debug(self) -> None:
         s = self.seiten["debug"] = Seite(self)
-        s.titel("Debug", ue("Welche Tasten der Hub drückt und wie lange er wartet. Änderungen gelten sofort."), AKZENT["debug"])
+        s.titel(ue("Makros"), ue("Welche Tasten der Hub drückt und wie lange er wartet. Änderungen gelten sofort."), AKZENT["debug"])
         self.db_satz = timings.fps_jetzt()
         reiter = [r for r in self.DB_REITER if r[0] != "cashflow" or unlock.an()]
         b = ini.lesen(paths.daten("hub.ini"), "Debug", "Reiter", "makros")
@@ -3657,7 +3688,7 @@ class HubFenster(QWidget):
         self.db_e_name.textEdited.connect(self.db_makro_name)
         self.db_e_name.editingFinished.connect(self.db_makro_name_fertig)
         self.db_e_taste = TasteFaenger(s, self.db_e_name.x() + self.db_e_name.width() + 8, ly, bh, je(8.5, 9.5))
-        self.db_e_taste.setToolTip(ue("Mit dieser Taste startet das Makro in GTA"))
+        self.db_e_taste.setToolTip(ue("Mit dieser Taste startet das Makro in GTA. Dieselbe wie im Hotkeys-Tab"))
         self.db_e_taste.gefangen.connect(self.db_makro_taste)
         self.db_e_taste.wartet.connect(self.db_makro_wartet)
         self.db_e_weg = Klein(s, 0, ly, bh, ue("Makro löschen"), gr=je(8.5, 9.5))
@@ -3784,9 +3815,9 @@ class HubFenster(QWidget):
                       ("autos.waehlen", "Garage / Auto wählen"), ("autos.sys_menue", "nach"), ("autos.sys_ruhe", "nach"),
                       ("autos.zurueck", "Zurück zur Garagenliste"), ("autos.schliessen", "Menü schließen")])]
         # Makros: jedes für sich, Titel = seine id (Namen dürfen doppelt sein) – Anzeige über db_titel
-        return [(id_, timings.MAKRO_SATZ, " · ".join(x for x in (ue("Taste {1}", taste), ue(zusatz) if zusatz else "") if x),
+        return [(id_, timings.MAKRO_SATZ, ue(zusatz) if zusatz else "",
                  ([("makro.sys_aktivieren", "vor")] if id_ != "makro.m3" else []) + [(id_, "Alle Schritte")])
-                for id_, taste, _n, zusatz in timings.MAKROS] + [
+                for id_, _n, zusatz in timings.MAKROS] + [
                 (m["id"], timings.MAKRO_SATZ, "", [(m["id"], "Alle Schritte")]) for m in custommacros.alle()]
 
     @staticmethod
@@ -3794,7 +3825,7 @@ class HubFenster(QWidget):
         """So heißt der Bereich in der Anzeige"""
         if titel.startswith("makro."):
             m = custommacros.holen(titel)
-            return m["name"] if m else next((ue(n) for i, _t, n, _z in timings.MAKROS if i == titel), titel)
+            return m["name"] if m else next((ue(n) for i, n, _z in timings.MAKROS if i == titel), titel)
         return ue(titel)
 
     # --- Eigene Makros (1.5.0, Wunsch 27.12.) ----------------------------------------------------------------
@@ -3827,25 +3858,24 @@ class HubFenster(QWidget):
             self.db_e_name.setText(m["name"])
 
     def db_makro_wartet(self, an: bool) -> None:
-        from . import hotkeys
-        hotkeys.kuerzel.pausieren(an)                           # sonst liefe beim Drücken gleich ein anderes Makro los
+        self._tasten_pause(an)                                  # sonst liefe beim Drücken gleich ein anderes Makro los
         if an:
             self.db_meldung(ue("Drück jetzt die Taste, auch mit Strg, Alt oder Shift. Esc bricht ab"), "info", 60000)
         else:
             self.db_msg = ("", "", 0.0)
         self.aktualisieren()
 
+    def db_hk(self) -> str:
+        """Kennung des gewählten Makros in Lib/hubkeys.py, "" = kein Makro"""
+        t = self.db_gruppe.get("makros", "") if self.db_bereich == "makros" else ""
+        return t if not t or custommacros.ist_eigenes(t) else t.removeprefix("makro.")
+
     def db_makro_taste(self, vk: int, mods: list) -> None:
-        m = self.db_eigenes()
-        if not m:
-            return
-        art, text = custommacros.pruefen(vk, mods, m["id"])
-        if art != "fehler":
-            custommacros.aendern(m["id"], vk=vk, mods=list(mods))
-            macros.eigene_anmelden()
-            protokoll(f"Debug: eigenes Makro {m['id']} auf Taste {vk:#x} {'+'.join(mods)}")
+        """Dieselbe Taste wie im Hotkeys-Tab"""
+        id_ = self.db_hk()
+        if id_:
+            self.db_meldung(*self.taste_umlegen(id_, vk, mods), 7000)
             self.db_haken_anzeigen()
-        self.db_meldung(text or ue("Gespeichert: {1} startet in GTA „{2}“", custommacros.taste_text(vk, mods), m["name"]), art or "ok", 7000)
 
     def db_makro_weg(self) -> None:
         m = self.db_eigenes()
@@ -4142,8 +4172,7 @@ class HubFenster(QWidget):
                 stand[i] = 2 if alle and n == len(alle) else 1 if n else 0
         self.db_liste.ankreuzen(stand)
         namen = []
-        tasten_kurz = {i: t for i, t, _n, _z in timings.MAKROS} | {
-            m["id"]: custommacros.taste_text(m["vk"], m["mods"]).replace(" + ", "+") for m in custommacros.alle()}
+        tasten_kurz = {("makro." if k in hubkeys.TASTEN else "") + k: hubkeys.text(k).replace(" + ", "+") for k in hubkeys.liste("makros")}
         for titel, satz, _u, eintraege in self.db_gruppen():
             ids = {i for i, _n in eintraege}
             n = sum(k[0] in ids and k[1] == satz for k in self.db_haken)
@@ -4210,18 +4239,22 @@ class HubFenster(QWidget):
         f_akt = timings.holen(g[1], g[3]) if schritt else []
         taste = schritt and bool(f_akt[g[2]][0])
         mein, zl, je_ = self.db_eigenes(), self.db_ziel(), self.db_wahl_l
-        for w in (self.db_e_name, self.db_e_taste, self.db_e_weg):
+        hk = self.db_hk()
+        for w in (self.db_e_name, self.db_e_weg):
             w.setVisible(bool(mein))
+        self.db_e_taste.setVisible(bool(hk))
         self.db_neu_k.setVisible(self.db_bereich == "makros")
         platz = self.db_ey - 30 - self.db_ly - (self.db_neu_k.height() + 10 if self.db_bereich == "makros" else 0)
         if je_.height() != platz:
             je_.resize(je_.width(), int(platz))
         self.db_neu_k.move(self.db_neu_k.x(), int(je_.y() + min(platz, len(je_.gruppen) * je_.zeile) + 8))
-        self.db_liste.move(self.db_liste.x(), int(self.db_ly + (self.db_e_name.height() + 10 if mein else 0)))
-        if mein:
-            t = custommacros.taste_text(mein["vk"], mein["mods"])
+        self.db_liste.move(self.db_liste.x(), int(self.db_ly + (self.db_e_name.height() + 10 if hk else 0)))
+        if hk:
+            t = hubkeys.text(hk)
+            self.db_e_taste.move(self.db_e_name.x() + (self.db_e_name.width() + 8 if mein else 0), self.db_e_taste.y())
             self.db_e_taste.beschriften(ue("Taste drücken …") if self.db_e_taste.an else ue("Taste: {1}", t) if t else ue("Taste wählen"),
                                         hell=self.db_e_taste.an or not t)
+        if mein:
             self.db_e_weg.move(int(self.db_rx - Seite.OX - self.db_e_weg.width()), self.db_e_weg.y())
             x = self.db_e_taste.x() + self.db_e_taste.width() + 12
             self.db_e_zeit.setGeometry(x, self.db_e_zeit.y(), max(1, self.db_e_weg.x() - 12 - x), self.db_e_zeit.height())
@@ -4335,7 +4368,7 @@ class HubFenster(QWidget):
                 ini.schreiben(paths.daten("hub.ini"), "Fenster", "Seite", name)
             except OSError:
                 pass
-        self.seite = name
+        war, self.seite = getattr(self, "seite", ""), name
         self.aw_sicht_key = ""
         self.stufen_sicht = None
         if name == "arena":
@@ -4346,6 +4379,8 @@ class HubFenster(QWidget):
             self.au_baum_fuellen()
         if name == "einstellungen":
             self.gt.zeigen()
+        elif war == "einstellungen" and self.gt.anzahl():
+            self.hub.info(ue("Deine Änderungen an GTA sind noch nicht gespeichert"), 4000)
         self.aktualisieren()
 
     def _update_text(self) -> tuple:
@@ -4690,10 +4725,9 @@ class HubFenster(QWidget):
     def _akt_makros(self) -> None:
         an = macros.aktiv
         self.hk_tafel.setzen(an)
-        mehr = [(custommacros.taste_text(m["vk"], m["mods"]), m["name"]) for m in custommacros.alle() if m["vk"]]
-        if mehr != self.hk_stand:                              # selbst gebaute Makros stehen unter den mitgebrachten
-            self.hk_stand = mehr
-            self.hk_tafel.gruppe_setzen("makros", [(ue(a), ue(b)) for a, b in macros.LISTE] + mehr)
+        g = self._hk_gruppen()
+        if g != self.hk_tafel.gruppen:
+            self.hk_tafel.gruppen_setzen(g)
             self.hk_tafel.einpassen(self.hk_hoechst)
 
     def _akt_antisave(self) -> None:
@@ -4708,8 +4742,8 @@ class HubFenster(QWidget):
         if antisave.fehler:
             i, fi = "⚠ " + ue(antisave.fehler), F.GELB
         elif an:
-            i, fi = ue("Nicht vergessen: nach dem Story-Modus wieder ausschalten (F9) – das rote Overlay oben "
-                       "erinnert dich."), F.GEDIMMT
+            i, fi = mit_tasten(ue("Nicht vergessen: nach dem Story-Modus wieder ausschalten (F9) – das rote Overlay oben "
+                       "erinnert dich.")), F.GEDIMMT
         elif not winapi.gta_fenster():
             i, fi = ue("„An“ geht, sobald GTA läuft."), F.LEISE
         else:
@@ -4786,7 +4820,7 @@ class HubFenster(QWidget):
             gemerkt = self.hub.thema_gemerkt()            # 1.1.34: gewählt, aber der Neustart wartet noch
             wartet = gemerkt != AKZENT_WAHL
             self.es_thema.setzen(gemerkt)
-            self.es_thema_text.setzen(ue("Gilt ab dem nächsten Neustart (Umschalt+F12)") if wartet else ue("Der Hub startet dafür kurz neu"))
+            self.es_thema_text.setzen(mit_tasten(ue("Gilt ab dem nächsten Neustart (Umschalt+F12)")) if wartet else ue("Der Hub startet dafür kurz neu"))
             self.es_thema_text.farbe(F.ORANGE_HELL if wartet else F.GEDIMMT)
         else:
             self.gt.aktualisieren()
@@ -4931,7 +4965,7 @@ class AntiSaveOverlay(QWidget):
             self.fuss.setzen("⚠ " + ue(antisave.fehler))
         else:
             self.fuss.farbe(F.GELB if lange else F.LEISE)
-            self.fuss.setzen(ue("Lange an – F9 = aus") if lange else ue("F9 = aus"))
+            self.fuss.setzen(mit_tasten(ue("Lange an – F9 = aus")) if lange else mit_tasten(ue("F9 = aus")))
 
 
 # ==============================================================================
@@ -4949,11 +4983,11 @@ class Hub(QObject):
         self.letzter_gta_start = 0.0
         self._as_frage = False
         self.gta_modus_laeuft = False     # Knopf Vollbild/Fenster: Tastenfolge läuft
-        self.db_test_laeuft = False       # Seite Debug: angekreuzte Folgen werden an GTA geschickt
+        self.db_test_laeuft = False       # Seite Makros: angekreuzte Folgen werden an GTA geschickt
         self.db_test_abbruch = False
         self.db_test_runde = ""           # "2/5" während einer Wiederholung
         self.db_test_jetzt = None         # (Runde, id, Schritt, Taste) – was gerade an GTA geht
-        self.db_test_ende = None          # (Text, Art) – Ergebnis für die Statuszeile der Seite Debug
+        self.db_test_ende = None          # (Text, Art) – Ergebnis für die Statuszeile der Seite Makros
         self.db_test_start, self.db_test_gesamt = 0.0, 1.0    # für den Ladebalken (ms)
         self.db_test_marken = []          # Anteile, an denen ein neuer Schritt beginnen sollte
         self.db_test_system = []          # (von, bis) Anteile mit fester Systemzeit (GTA nach vorne holen)
@@ -5127,10 +5161,15 @@ class Hub(QObject):
         self.update_neustart()
 
     # --- Updates (Wunsch 18.12.) ----------------------------------------------------
+    def ungespeichert(self) -> bool:
+        """Liegen in den Einstellungen Änderungen an GTA, die noch nicht gespeichert sind?"""
+        f = getattr(self, "fenster", None)
+        return gtasettings.geaendert or bool(f and f.gt.anzahl())
+
     def update_darf(self) -> bool:
         """Darf der Hub jetzt kurz neu starten? (auch mit offenem GTA, nur nicht mitten in etwas Laufendem)"""
         return not (cashflow.aktiv() or gtastart.laeuft or macros.laeuft or arenagrind.laeuft()
-                    or antisave.aktiv() or gtasettings.geaendert or crew.laeuft or crew.wartet_auf_platz or channel.sendet
+                    or antisave.aktiv() or self.ungespeichert() or crew.laeuft or crew.wartet_auf_platz or channel.sendet
                     or cashflow.hochfahren or self.chat_eingabe.isVisible())    # 1.1.70: nicht mitten im Tippen (T)
 
     def update_takt(self) -> None:
@@ -5558,7 +5597,7 @@ class Hub(QObject):
             if bot.an:
                 return "", F.TUERKIS, "●"
         elif key == "einstellungen":
-            if gtasettings.geaendert:
+            if self.ungespeichert():
                 return "", F.ORANGE, "●"
         elif key == "debug":
             if any(timings.geaendert(e[0], z) for z in timings.SAETZE for l in timings.BEREICHE.values() for e in l):
@@ -5792,9 +5831,9 @@ class Hub(QObject):
             return
         self._einladung_uhr.stop()
         protokoll("Crew: Einladung ist da (nach dem Fragen im Chat)")
-        crew._setzen(ue("Einladung ist da – F10 in GTA oder „Crew-Lobby beitreten“"), "ok")
+        crew._setzen(mit_tasten(ue("Einladung ist da – F10 in GTA oder „Crew-Lobby beitreten“")), "ok")
         sounds.beitreten(True)
-        if not self.gta_karte(True, ue("Einladung ist da"), ue("F10: beitreten")):
+        if not self.gta_karte(True, ue("Einladung ist da"), mit_tasten(ue("F10: beitreten"))):
             self.info(ue("Einladung ist da – „Crew-Lobby beitreten“"), 4000)
         self.fenster.aktualisieren()
 
@@ -5878,7 +5917,7 @@ class Hub(QObject):
             return
         if not self._neustart_frei():
             protokoll(f"Farbe gewählt: {name} – gilt ab dem nächsten Neustart")
-            self.info(ue("Farbe gemerkt – sie gilt ab dem nächsten Neustart (Umschalt+F12)"), 4000)
+            self.info(mit_tasten(ue("Farbe gemerkt – sie gilt ab dem nächsten Neustart (Umschalt+F12)")), 4000)
             self.fenster.aktualisieren()
             return
         protokoll(f"Farbe gewechselt: {name} – Hub startet neu")
@@ -5887,7 +5926,7 @@ class Hub(QObject):
 
     def _neustart_frei(self) -> bool:
         return not (cashflow.aktiv() or gtastart.laeuft or macros.laeuft or arenagrind.laeuft() or antisave.aktiv()
-                    or gtasettings.geaendert or crew.laeuft or crew.wartet_auf_platz
+                    or self.ungespeichert() or crew.laeuft or crew.wartet_auf_platz
                     or channel.sendet)
 
     def groesse_wechseln(self, name: str) -> None:
@@ -6334,7 +6373,7 @@ class Hub(QObject):
         threading.Thread(target=lauf, name="GTA umschalten", daemon=True).start()
         self.info(ue("GTA wird umgestellt – Maus und Tastatur kurz gesperrt (Esc 1 s halten = abbrechen)"), 4000)
 
-    # --- Seite Debug: angekreuzte Folgen testen ----------------------------------
+    # --- Seite Makros: angekreuzte Folgen testen ----------------------------------
     def folgen_testen(self, folgen: list, mal: int = 1) -> str:
         """Angekreuztes [(id, Satz, Schritte | None)] der Reihe nach an GTA – genau mit den Zeiten aus der Liste.
         Wie die Knöpfe Vollbild/Fenster: GTA nach vorne, Maus/Tastatur gesperrt, Esc 1 s = Abbruch."""
@@ -6851,7 +6890,7 @@ class Hub(QObject):
         if antisave.aktiv():                             # Neustart würde die Sperre aufheben
             self.info(ue("Neu starten geht erst, wenn Anti-Save aus ist"), 3000)
             return
-        if gtasettings.geaendert:
+        if self.ungespeichert():
             self.info(ue("Erst deine GTA-Einstellungen speichern oder verwerfen"), 3000)
             return
         if update.stand == "neu" and not update.git_ordner():
@@ -6878,7 +6917,7 @@ class Hub(QObject):
         protokoll("Hub wird neu gestartet (Umschalt+F12)")
 
     def beenden(self) -> None:
-        if cashflow.aktiv() or arenagrind.laeuft() or gtasettings.geaendert or antisave.aktiv():
+        if cashflow.aktiv() or arenagrind.laeuft() or self.ungespeichert() or antisave.aktiv():
             self.zeigen()
         if antisave.aktiv() and not frage(self.fenster, "GTA Hub", ue("Anti-Save ist an und wird beim Beenden "
                                                                      "ausgeschaltet – GTA speichert dann wieder.\n"
@@ -6889,7 +6928,7 @@ class Hub(QObject):
         if arenagrind.laeuft() and not frage(self.fenster, "GTA Hub", ue("Arena-Grind läuft noch und wird mit "
                                                                          "beendet.\nWirklich beenden?")):
             return
-        if gtasettings.geaendert and not frage(
+        if self.ungespeichert() and not frage(
                 self.fenster, "GTA Hub", ue("Deine GTA-Einstellungen haben ungespeicherte Änderungen.\n"
                                             "Trotzdem beenden (Änderungen gehen verloren)?"), nein_vorwahl=True):
             return

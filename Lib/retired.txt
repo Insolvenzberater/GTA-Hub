@@ -78,3 +78,5 @@ docs/de-klassen.png
 docs/de-konten.png
 docs/gta-start.png
 docs/settings.png
+docs/de-debug.png
+docs/en-debug.png

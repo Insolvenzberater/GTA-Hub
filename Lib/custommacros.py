@@ -1,5 +1,5 @@
 """Eigene Makros (Wunsch 27.12.: „man kann auch neue Makros erstellen“): Name, Taste und Schritte liegen in
-data\\macros.json (kommt mit in die Sicherung). Gebaut werden sie auf der Seite Debug, Reiter „Makros“; ihre Schritte
+data\\macros.json (kommt mit in die Sicherung). Gebaut werden sie auf der Seite „Makros“; ihre Schritte
 gehen dort durch dieselben Knöpfe wie die mitgebrachten (Lib/timings.py fragt für „makro.e…“ hier nach).
 Ausführen: Module/macros.py, die Taste fängt Lib/hotkeys.py ab – nur, solange GTA vorne ist."""
 import copy
@@ -8,7 +8,6 @@ import json
 import threading
 
 from . import files, paths
-from .log import protokoll
 from .language import ue
 
 DATEI = paths.daten("macros.json")
@@ -121,12 +120,13 @@ def schritte(id_: str) -> list:
 _VK = {0x13: "PAUSE", 0x21: "PAGEUP", 0x22: "PAGEDOWN", 0x23: "END", 0x24: "HOME", 0x25: "LEFT", 0x26: "UP", 0x27: "RIGHT",
        0x28: "DOWN", 0x2C: "SNAPSHOT", 0x2D: "INSERT", 0x2E: "DELETE", 0x5D: "APPS"}
 NUR_MODS = {0x10, 0x11, 0x12, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5}
-_NIE = {0x08, 0x0D, 0x1B, 0x14, 0x90, 0x91, 0x2C, 0x5B, 0x5C}  # Rück, Enter, Esc (Menüs), Feststell-/Num-/Rollen-Taste, Druck, Win
 
 
 def gta_taste(vk: int) -> str:
     """So heißt die Taste in GTAs Tastenliste (KEY_X), "" = kennt GTA nicht"""
     from Module import gtakeys
+    if vk == 0x04:
+        return "MOUSE_MIDDLE"
     if vk in _VK:
         return "KEY_" + _VK[vk]
     sc = ctypes.windll.user32.MapVirtualKeyW(vk, 4)        # MAPVK_VK_TO_VSC_EX: 0xE0.. = erweiterte Taste
@@ -137,43 +137,9 @@ def taste_text(vk: int, mods=()) -> str:
     """„Strg + F5“, "" = keine Taste gewählt"""
     if not vk:
         return ""
+    if vk == 0x04:
+        return "M3"
     from Module import gtakeys
     t = gta_taste(vk)
     name = gtakeys.taste_text(t) if t else ue("Taste {1}", vk)
     return " + ".join([{"ctrl": ue("Strg"), "alt": "Alt", "shift": "Shift"}[m] for m in MODS if m in mods] + [name])
-
-
-def _hub_tasten() -> dict:
-    """{(vk, mods): wofür} – vergeben, auch wenn die Funktion gerade aus ist"""
-    from Module import macros
-    from .hotkeys import VK
-    aus = {(VK[n], ()): ue(t) for n, t in macros.LISTE if n in VK}
-    aus.update({(VK["T"], ()): ue("Chat schreiben + Karte"), (VK["F7"], ()): ue("Chat-Overlay ein/aus"),
-                (VK["F8"], ()): ue("Cashflow einmal einsammeln"), (VK["F9"], ()): "Anti-Save",
-                (VK["F10"], ()): ue("Crew-Lobby beitreten"), (VK["F11"], ()): ue("Crew commenden"),
-                (VK["F11"], ("shift",)): ue("Hub zeigen / zurück zu GTA"), (VK["F12"], ("shift",)): ue("Hub neu starten + Update")})
-    return aus
-
-
-def pruefen(vk: int, mods, id_: str = "") -> tuple:
-    """Darf diese Taste ein Makro starten? -> ("fehler", warum) | ("warn", was in GTA dann nicht mehr geht) | ("", "")"""
-    mods = tuple(m for m in MODS if m in mods)
-    t = taste_text(vk, mods)
-    if vk in _NIE or (vk, mods) in ((0x73, ("alt",)), (0x09, ("alt",)), (0x2E, ("ctrl", "alt"))):
-        return "fehler", ue("{1} ist für Windows und die Menüs reserviert, nimm eine andere Taste", t)
-    if (vk, mods) in _hub_tasten():
-        return "fehler", ue("{1} gehört schon „{2}“, nimm eine andere Taste", t, _hub_tasten()[(vk, mods)])
-    for m in alle():
-        if m["id"] != id_ and (m["vk"], tuple(m["mods"])) == (vk, mods):
-            return "fehler", ue("{1} gehört schon „{2}“, nimm eine andere Taste", t, m["name"])
-    g = gta_taste(vk)
-    if g and not mods:
-        from Module import gtakeys
-        try:
-            da = gtakeys.auf_taste(gtakeys.belegung(), g)
-        except Exception as e:                             # GTAs Tastendatei nicht lesbar: dann ohne Hinweis
-            protokoll(f"Eigenes Makro: GTA-Belegung nicht lesbar ({e!r})")
-            da = []
-        if da:
-            return "warn", ue("Gespeichert. In GTA macht {1} dann nicht mehr „{2}“", t, gtakeys.text(da[0]))
-    return "", ""

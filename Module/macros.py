@@ -33,8 +33,7 @@ STOPP_PAUSE = 2000               # ms
 _stopp_frei_ab = 0.0
 _stopp_laeuft = False
 
-LISTE = [("F1", "Snack-Menü"), ("F2", "Panzerungs-Menü"), ("F3", "Auto einlagern"),
-         ("F5", "Sparrow bestellen"), ("F6", "Sparrow einlagern"), ("M3 · Home", "GTA Instant Stop")]
+# Welches Makro auf welcher Taste liegt: Lib/hubkeys.py
 
 # G Hub "GTA Instant Stop" (aufgezeichnete Verzögerungen): F5 runter, 350 ms, F5 hoch, 115 ms,
 # Esc runter, 82 ms, Esc hoch – jetzt Folge "makro.m3" in Lib\timings.py.
@@ -74,8 +73,10 @@ def m3_bereit() -> bool:
 def makro(nr: int) -> None:
     """nr 1..6 (läuft im eigenen Thread des Tastenkürzels)"""
     global laeuft, abbruch
+    from Lib import hubkeys
     from Module import cashflow
-    protokoll(f"Makro: {LISTE[nr - 1][0]} gedrückt ({LISTE[nr - 1][1]})  "
+    id_ = hubkeys.MAKROS[nr - 1]
+    protokoll(f"Makro: {hubkeys.text(id_) or 'Home'} gedrückt ({hubkeys.TASTEN[id_][1]})  "
               f"[GTA {'aktiv' if winapi.gta_aktiv() else 'NICHT aktiv'}]")
     if cashflow.sequenz_aktiv:
         signals.info(ue("Cashflow kassiert gerade – Makro übersprungen"))
@@ -119,7 +120,7 @@ def _stopp_ausfuehren() -> None:
 
 
 def eigenes(id_: str) -> None:
-    """Selbst gebautes Makro (Seite Debug). Es kann lang sein: solange sperrt der Hub Maus und Tastatur wie bei den
+    """Selbst gebautes Makro (Seite Makros). Es kann lang sein: solange sperrt der Hub Maus und Tastatur wie bei den
     Skripten (Esc 1 s = Abbruch), und verlässt man GTA, hört es sofort auf."""
     global laeuft, abbruch
     from Lib import hotkeys
@@ -189,7 +190,7 @@ def _gta() -> int:
     return winapi.gta_fenster()
 
 
-# Die Folgen und Zeiten stehen in Lib\timings.py (Seite Debug, immer der 120-FPS-Satz):
+# Die Folgen und Zeiten stehen in Lib\timings.py (Seite Makros, immer der 120-FPS-Satz):
 #   F1 Snack-Menü:      3x Rücktaste, M, 7x hoch, Enter, 2x runter, Enter
 #   F2 Panzerung:       3x Rücktaste, M, 7x hoch, Enter, runter, Enter, 3x hoch
 #   F3 Auto einlagern:  3x Rücktaste, M, 9x hoch, Enter, 3x hoch, Enter, 3x Rücktaste

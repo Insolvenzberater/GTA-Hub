@@ -231,7 +231,7 @@ def main() -> int:
     daten_uebernehmen()
     fehler_protokollieren()
 
-    from Lib import gta, hidhide, paths, language, steamhold, hotkeys, winapi
+    from Lib import gta, hidhide, paths, language, steamhold, hotkeys, hubkeys, winapi
     from Lib.log import protokoll
     from Lib.ui import palette_dunkel
     import threading
@@ -327,26 +327,29 @@ def main() -> int:
     # --- Tastenkürzel ------------------------------------------------------------------
     k = hotkeys.kuerzel
     k.neu("F2", arenawar.panik, arenawar.laeuft, auch_gesperrt=True)    # Arena War: $F2:: Notaus
-    for taste, nr in (("F1", 1), ("F2", 2), ("F3", 3), ("F5", 4), ("F6", 5)):    # F4 bleibt frei (Alt+F4)
-        k.neu(taste, lambda n=nr: macros.makro(n), macros.bereit_still, melden=macros.bereit)
+    # Alles andere mit k.hub: auf welcher Taste es liegt, steht in Lib/hubkeys.py und lässt sich im Hotkeys-Tab ändern
+    for nr, id_ in enumerate(hubkeys.MAKROS[:5], 1):
+        k.hub(id_, lambda n=nr: macros.makro(n), macros.bereit_still, melden=macros.bereit)
+    k.hub("m3", lambda: macros.makro(6), lambda: macros.aktiv and macros.m3_bereit(), gta=True)   # wenn er auf einer Taste liegt
     k.maus_m3(lambda: macros.makro(6), macros.m3_gehoert_uns, macros.m3_bereit)   # Maustaste 4 = Instant Stop (Wunsch 20.12.: war M3)
     macros.pad_starten()                                   # Controller: Home-Taste = Instant Stop (Wunsch 20.12.)
-    k.neu("F11", hub.bote.umschalten.emit, mods=("shift",))
-    k.neu("F12", hub.bote.neu_laden.emit, mods=("shift",))
+    k.hub("zeigen", hub.bote.umschalten.emit)
+    k.hub("neustart", hub.bote.neu_laden.emit)
     def f9() -> None:
         """Anti-Save an; ist es an und GTA läuft: erst fragen, ob GTA zu soll (Hub, Oberflächen-Thread)."""
         if antisave.aktiv() and gta.gta_da():
             hub.bote.antisave_frage.emit()
         else:
             antisave.umschalten()
-    k.neu("F9", f9, antisave.aktiv)          # 1.1.0: Anti-Save pausiert – F9 nur noch zum Ausschalten, an über „Skripte“
+    k.hub("antisave", f9, antisave.aktiv)          # 1.1.0: Anti-Save pausiert – F9 nur noch zum Ausschalten, an über „Skripte“
     # 1.1.35: gta=True prüft der Eingabe-Helfer sofort selbst (GTA vorne?), der Rest kommt als Tabelle vom Hub
-    k.neu("T", hub.bote.chat_eingabe.emit, channel.an, gta=True)                         # T = in den Crew-Kanal schreiben
+    k.hub("chat", hub.bote.chat_eingabe.emit, channel.an, gta=True)                         # T = in den Crew-Kanal schreiben
     # Wunsch 18.12.: nur in GTA – sonst bleiben F7/F10 für andere Programme frei
-    k.neu("F7", hub.bote.overlay_taste.emit, gta=True)                                 # F7 = Chat-Overlay ein/aus
-    k.neu("F10", hub.bote.beitreten_taste.emit, gta=True)   # F10 = beitreten (1.1.36: ohne Link -> Hinweis über GTA)
-    k.neu("F11", hub.bote.commend_taste.emit, gta=True)                                # F11 = Crew commenden
-    k.neu("F8", hub.bote.cashflow_taste.emit, unlock.an, gta=True)            # Wunsch 20.12.: F8 = Cashflow einmal einsammeln
+    k.hub("overlay", hub.bote.overlay_taste.emit, gta=True)                                 # F7 = Chat-Overlay ein/aus
+    k.hub("beitreten", hub.bote.beitreten_taste.emit, gta=True)   # F10 = beitreten (1.1.36: ohne Link -> Hinweis über GTA)
+    k.hub("commend", hub.bote.commend_taste.emit, gta=True)                                # F11 = Crew commenden
+    k.hub("cashflow", hub.bote.cashflow_taste.emit, unlock.an, gta=True)            # Wunsch 20.12.: F8 = Cashflow einmal einsammeln
+    k.umlegen()
     macros.eigene_anmelden()                               # 1.5.0: selbst gebaute Makros
     k.maus_rad(hub.bote.chat_rad.emit)                     # Mausrad, solange die T-Eingabe offen ist
     hub.chat_eingabe.rad = k.rad_setzen

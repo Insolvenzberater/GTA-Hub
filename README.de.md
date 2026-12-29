@@ -109,10 +109,10 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 
 ### 🛠️ Jede Tastenfolge, jedes Timing
 
-<p align="center"><img src="docs/de-debug.png" width="760" alt="Debug-Seite mit einem selbst gebauten Makro"></p>
+<p align="center"><img src="docs/de-macros.png" width="760" alt="Seite Makros mit einem selbst gebauten Makro"></p>
 
-- **Eigene Makros:** „＋ Neues Makro“, Namen geben, Taste drücken, Schritte bauen. Es läuft nur, wenn GTA vorne ist. Ist die
-  Taste schon vergeben oder braucht GTA sie, sagt der Hub das gleich.
+- **Eigene Makros:** „＋ Neues Makro“, Namen geben, Taste drücken, Schritte bauen. Es läuft nur, wenn GTA vorne ist. Liegt
+  auf der Taste schon etwas anderes, sagt der Hub das, entscheiden tust du.
 - Je ein Reiter für Makros, Autos, Skripte und das GTA-Fenster, geordnet wie die Seitenleiste. Jedes Makro steht für sich.
 - Alle Abläufe des Hubs als Liste: Taste, Anzahl, Halten und Pause je Schritt, in echten Millisekunden.
 - Schritte ändern, hinzufügen, verschieben – gilt ab dem nächsten Ablauf. Zwei Sätze für 60 und 120 FPS.
@@ -143,19 +143,20 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 
 | | |
 |---|---|
-| **Makros** | F1 Snacks, F2 Panzerung, F3 Auto einlagern, F5/F6 Sparrow, M3 (mittlere Maustaste) oder am Controller die Home-Taste (Xbox-Taste) = GTA Instant Stop. Nur aktiv, wenn GTA läuft. Eigene baust du unter Debug. |
+| **Makros** | F1 Snacks, F2 Panzerung, F3 Auto einlagern, F5/F6 Sparrow, M3 (mittlere Maustaste) oder am Controller die Home-Taste (Xbox-Taste) = GTA Instant Stop. Nur aktiv, wenn GTA läuft. Eigene baust du unter Makros. |
+| **Eigene Tasten** | Auf der Seite Hotkeys eine Zeile anklicken, neue Taste drücken, fertig. Gilt sofort. Ein Punkt zeigt, dass auf der Taste noch etwas anderes liegt, im Hub oder in GTA. ↺ holt die alte zurück. |
 | **Vollbild / Fenster** | Ein Klick schaltet GTA zwischen randlosem Vollbild und Fenster 1024 × 768 um (über GTAs eigenes Menü). |
 | **GTA stumm / minimieren** | Knöpfe in der Seitenleiste – stumm nur für GTA, im Windows-Lautstärkemixer. |
 | **Chat stumm** | Knopf mit der Sprechblase daneben – nur die Chat-Töne, Nachrichten kommen weiter. |
 | **Controller ausschalten** | Die Kachel links zeigt, ob ein echter Controller verbunden ist. Ein Klick schaltet alle sofort aus. Ein Bluetooth-Controller geht nach etwa 15 Sekunden wie immer mit seiner eigenen Taste wieder an (schneller mit einem zweiten Klick), und die Kachel merkt das von selbst. Am Kabel lässt sich ein Controller nicht richtig ausschalten: Den sperrt der Hub, bis du nochmal klickst oder ihn neu einsteckst. |
-| **Einstellungen** | Alles auf einer Seite mit Reitern. Drei für **GTA**: Hotkeys, Maus/Kamera/Ton und Grafik. Dann die Erweiterungen (FanControl, SignalRGB), der Hub selbst (Updates, Fenstergröße, Farbe, Sprache, Hardware-Controller) und die Cloud-Sicherung. Das Hub-Fenster hat eine eigene Titelleiste (ziehen, Doppelklick = maximieren) und lässt sich frei am Rand ziehen oder auf 860 × 620, 1600 × 900 bzw. 1920 × 1080 stellen. |
+| **Einstellungen** | Alles auf einer Seite mit Reitern. Drei für **GTA**: Hotkeys, Maus/Kamera/Ton und Grafik. Erst in Ruhe ausprobieren: In GTAs Dateien kommt nichts, bevor du auf „Speichern“ klickst. Dann die Erweiterungen (FanControl, SignalRGB), der Hub selbst (Updates, Fenstergröße, Farbe, Sprache, Hardware-Controller) und die Cloud-Sicherung. Das Hub-Fenster hat eine eigene Titelleiste (ziehen, Doppelklick = maximieren) und lässt sich frei am Rand ziehen oder auf 860 × 620, 1600 × 900 bzw. 1920 × 1080 stellen. |
 | **Updates** | Der Hub sucht beim Start, jede Stunde und beim Wechsel in den Hub (höchstens alle 10 Minuten) nach einer neuen Version und lädt sie still im Hintergrund. Dann steht links statt der Versionsnummer ein goldener Knopf „Update“: ein Klick, Ladebalken, kurzer Neustart. „Was ist neu?“ darunter zeigt immer die Änderungen. Von selbst installiert der Hub nichts: nur auf Klick oder mit Umschalt+F12. Läuft gerade ein Skript, geht das erst danach. Geht etwas schief, bleibt deine alte Version. Vor dem Einspielen startet das Update einmal zur Probe; geht das nicht, bleibt deine Version, wie sie ist. Bricht ein Update ab oder startet der Hub nicht mehr, zieht er sich selbst frisch von GitHub, deine Daten bleiben. |
 
 <details>
 <summary><b>Seite Skripte: AFK, Cashflow, Arena-Grind, Bot und Anti-Save</b> (gegen Rockstars Nutzungsbedingungen, Bann möglich)</summary>
 
 In einem neuen Hub ist diese Seite ausgeblendet. Aktivieren kannst du sie unter **Einstellungen → Hub → Skripte**, dort steht
-auch, was du damit riskierst. Dazu kommen dann F8, der Reiter „Erweiterungen“ und die Timings der Skripte unter „Debug“.
+auch, was du damit riskierst. Dazu kommen dann F8, der Reiter „Erweiterungen“ und die Timings der Skripte unter „Makros“.
 
 <p align="center"><img src="docs/de-window.png" width="760" alt="Seite Skripte mit dem Reiter AFK"></p>
 
@@ -317,10 +318,12 @@ py -3.12 -m venv .venv
 
 ## Tasten
 
+So liegen sie von Haus aus. Ändern kannst du alle auf der Seite Hotkeys, außer der Home-Taste, F2 beim Arena-Grind und Esc.
+
 | Taste | Wirkung |
 |---|---|
 | F1 F2 F3 F5 F6 | Makros (nur wenn GTA läuft und die Makros an sind) |
-| Deine Taste | Eigene Makros von der Seite „Debug“ (nur wenn GTA vorne ist und die Makros an sind), Esc 1 s halten = abbrechen |
+| Deine Taste | Eigene Makros von der Seite „Makros“ (nur wenn GTA vorne ist und die Makros an sind), Esc 1 s halten = abbrechen |
 | M3 (mittlere Maustaste) | GTA Instant Stop (F5, Esc) – nur wenn GTA vorne ist, sonst normaler Klick |
 | Controller Home-Taste | GTA Instant Stop – die Xbox-Taste in der Mitte (Xbox-Controller, XInput), nur wenn GTA vorne ist. Öffnet Steam oder Game Bar dabei ein Overlay, dort die Taste abschalten |
 | T | Crew-Chat: schreiben (nur mit GTA vorne und Kanal-Spiegel an; Umschalt+T bleibt normal) |
@@ -358,7 +361,7 @@ py -3.12 -m venv .venv
 <summary><b>Eingabe-Sperre</b></summary>
 
 Solange ein Skript Tasten an GTA schickt (Arena-Grind, ein Cashflow-Durchgang, die Anti-AFK-Bewegung, Autos,
-Debug-Test), kommt keine echte Taste und keine Mausbewegung an – du kannst es nicht aus Versehen stören. Nur
+ein Test auf der Seite Makros), kommt keine echte Taste und keine Mausbewegung an – du kannst es nicht aus Versehen stören. Nur
 was der Hub selbst schickt, geht durch. In den Wartezeiten dazwischen sind Maus und Tastatur frei.
 **Esc 1 Sekunde halten** gibt alles frei und bricht ab: Cashflow wird ganz normal gestoppt (nicht pausiert),
 Arena-Grind wird beendet. Strg+Alt+Entf geht immer.

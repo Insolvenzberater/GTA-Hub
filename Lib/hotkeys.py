@@ -119,8 +119,10 @@ class Kuerzel:
         self._helfer_schreib = threading.Lock()
         self._helfer_tabelle = None   # zuletzt an den Helfer geschickte Kürzel-Tabelle
         self._helfer_sperre = None
+        self._ids = {}                # Kennung aus Lib/hubkeys.py -> (Nummer in liste, nur mit GTA vorne)
+        self.m3_maus = True           # Instant Stop liegt auf der mittleren Maustaste
         self._eigene = 0              # so viele Einträge hinten in liste sind eigene Makros
-        self.pausiert = False         # Seite Debug wartet auf eine Taste: solange gehört dem Hub keine
+        self.pausiert = False         # der Hub wartet auf eine neue Taste: solange gehört dem Hub keine
 
     def eigene_setzen(self, eintraege: list, bedingung) -> None:
         """Eigene Makros [(vk, mods, aktion)] – nur mit GTA vorne. Gilt sofort, auch im laufenden Betrieb: die Liste wird
@@ -142,6 +144,26 @@ class Kuerzel:
         rechnet sie laufend aus (zustand_pruefen) und prüft beim Auslösen nochmal; sie darf nichts protokollieren.
         melden: wird aufgerufen, wenn das Kürzel gedrückt wurde, aber gerade nicht frei war (z. B. Protokoll)."""
         self.liste.append((VK[taste], frozenset(mods), aktion, bedingung, auch_gesperrt, gta, melden))
+
+    def hub(self, id_: str, aktion, bedingung=None, gta=False, melden=None) -> None:
+        """Wie neu(), die Taste steht aber in Lib/hubkeys.py und lässt sich im Hub ändern."""
+        self._ids[id_] = len(self.liste), gta
+        self.liste.append((0, frozenset(), aktion, bedingung, False, gta, melden))
+
+    def umlegen(self) -> None:
+        """Tasten aus Lib/hubkeys.py übernehmen: beim Start und nach jeder Änderung, gilt sofort."""
+        from . import hubkeys
+        l = list(self.liste)
+        for id_, (nr, gta) in self._ids.items():
+            vk, mods, nur_gta = hubkeys.griff(id_)
+            l[nr] = (vk, frozenset(mods), *l[nr][2:5], gta or nur_gta, l[nr][6])
+        self.liste = l
+        maus = hubkeys.taste("m3")[0] == hubkeys.M3
+        if maus != self.m3_maus:
+            self.m3_maus = maus
+            self.m3_an_setzen(self._makros_an)
+            self._posten(WM_APP_MAUS_AN)
+        self.zustand_pruefen()
 
     def maus_m3(self, aktion, gehoert_uns, bedingung=None) -> None:
         """M3 (mittlere Maustaste): gehoert_uns() (z. B. GTA vorne) -> M3 wird
@@ -165,7 +187,7 @@ class Kuerzel:
             self._posten(WM_APP_MAUS_AN)
 
     def _maus_noetig(self) -> bool:
-        return self.gesperrt or (self.gta_vorne and self.m3 is not None and not self._helfer_bereit) \
+        return self.gesperrt or (self.gta_vorne and self.m3 is not None and self.m3_maus and not self._helfer_bereit) \
             or (self.rad_an and self.rad is not None)
 
     def _tasten_noetig(self) -> bool:
@@ -212,7 +234,7 @@ class Kuerzel:
                 elif t == "bereit":
                     self._helfer_an = self._helfer_tabelle = self._helfer_sperre = None
                     self._helfer_bereit = True
-                    self.m3_an_setzen(self._m3_an_wunsch)
+                    self.m3_an_setzen(self._makros_an)
                     self._sperre_melden()
                     self.zustand_pruefen()                     # erst die Tabelle, dann den eigenen Hook aus
                     self._posten(WM_APP_MAUS_AN)               # Hub-eigene Hooks für M3/Kürzel aushängen
@@ -301,11 +323,12 @@ class Kuerzel:
         if melden is not None:
             threading.Thread(target=self._ausfuehren, args=(melden,), daemon=True).start()
 
-    _m3_an_wunsch = False
+    _m3_an_wunsch = _makros_an = False
 
     def m3_an_setzen(self, an: bool) -> None:
         """Makros an/aus an den Helfer melden (er nimmt M3 nur dann und nur mit GTA vorne)."""
-        self._m3_an_wunsch = bool(an) and self.m3 is not None
+        self._makros_an = bool(an)
+        self._m3_an_wunsch = self._makros_an and self.m3 is not None and self.m3_maus
         if self._helfer_an != self._m3_an_wunsch and self._an_helfer("an 1" if self._m3_an_wunsch else "an 0"):
             self._helfer_an = self._m3_an_wunsch
 
@@ -492,7 +515,7 @@ class Kuerzel:
                     return 1
                 # Wunsch 21.12.: Instant Stop wieder auf M3 (mittlere Maustaste) – Maustaste 4 ist wieder frei
                 x1 = wparam in (WM_MBUTTONDOWN, WM_MBUTTONUP) and not self._helfer_bereit   # sonst: Helfer
-                if x1 and wparam == WM_MBUTTONDOWN and self.m3 and self.m3[1]():
+                if x1 and wparam == WM_MBUTTONDOWN and self.m3 and self.m3_maus and self.m3[1]():
                     aktion, _g, bedingung = self.m3
                     self._m3_unten = True
                     if bedingung is None or bedingung():

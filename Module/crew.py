@@ -18,6 +18,7 @@ import time
 
 from Lib import vision, gta, gtascreen, ini, ocr, paths, winapi, clock
 from Lib.log import protokoll
+from Lib.hubkeys import mit_tasten
 from Lib.language import ue
 
 INI = paths.daten("hub.ini")
@@ -477,7 +478,7 @@ def platz_abbrechen() -> None:
         if not wartet_auf_platz:
             return
         wartet_auf_platz, _platz_nr = False, _platz_nr + 1
-    _platz_ende(ue("Warten abgebrochen"), ue("F10 startet einen neuen Versuch"), "warn")
+    _platz_ende(ue("Warten abgebrochen"), mit_tasten(ue("F10 startet einen neuen Versuch")), "warn")
 
 
 def _platz_ende(titel: str, text: str, art: str) -> None:
@@ -543,12 +544,12 @@ def _auf_platz_warten() -> None:
     pause = PLATZ_PAUSEN[max(1, min(_ablehnungen, len(PLATZ_PAUSEN))) - 1]
     if haengt:
         platz_titel, platz_status = ue("Discord ist noch nicht so weit"), ue("● Wartet auf Discord …")
-        platz_text = ue("Warte, bis „Beitreten“ frei wird – F10 bricht ab")
+        platz_text = mit_tasten(ue("Warte, bis „Beitreten“ frei wird – F10 bricht ab"))
         _setzen(ue("Discord hält dich noch für beigetreten – warte, bis „Beitreten“ frei wird"))
     else:
         _haengt_bis = 0.0
         platz_titel, platz_status = ue("Sitzung ist voll"), ue("● Wartet auf einen Platz …")
-        platz_text = ue("Warte auf einen Platz – F10 bricht ab")
+        platz_text = mit_tasten(ue("Warte auf einen Platz – F10 bricht ab"))
         _setzen(ue("Sitzung ist voll – warte, bis weniger als {1} Spieler drin sind", PLATZ_UNTER))
 
     def fertig(titel: str, text: str, art: str) -> None:
@@ -580,7 +581,7 @@ def _auf_platz_warten() -> None:
                           + (f", Discord sagt {art or 'nichts'}" if haengt else ""))
             if haengt:
                 if jetzt >= _haengt_bis:
-                    fertig(ue("Discord zeigt weiter „Beigetreten“"), ue("Lass dich in GTA einladen oder drück später nochmal F10"), "warn")
+                    fertig(ue("Discord zeigt weiter „Beigetreten“"), mit_tasten(ue("Lass dich in GTA einladen oder drück später nochmal F10")), "warn")
                     return
                 if art == "beitreten" and platz_frei is not None and nr == _platz_nr:
                     platz_frei()
@@ -593,10 +594,10 @@ def _auf_platz_warten() -> None:
             if n is None and jetzt - start < 6000:
                 pass                             # der Spiegel liest gleich
             elif n is None:
-                platz_text = ue("Spielerzahl nicht zu sehen – F10 bricht ab") if st else ue("Warte auf eine offene Einladung – F10 bricht ab")
+                platz_text = mit_tasten(ue("Spielerzahl nicht zu sehen – F10 bricht ab")) if st else mit_tasten(ue("Warte auf eine offene Einladung – F10 bricht ab"))
             elif n >= PLATZ_UNTER:
                 war_voll = True
-                platz_text = ue("{1}/{2} Spieler drin – F10 bricht ab", n, hoch)
+                platz_text = mit_tasten(ue("{1}/{2} Spieler drin – F10 bricht ab", n, hoch))
             elif jetzt - start < (PLATZ_SOFORT if war_voll else pause):
                 platz_text = ue("{1}/{2} Spieler – gleich neuer Versuch", n, hoch)
             elif art == "beitreten":
@@ -663,7 +664,7 @@ def _im_browser_beitreten(vorher) -> str:
         elif _aus_gta:
             fragen = "gta"
             _setzen(ue("Keine Einladung im Kanal – warte, bis jemand eine postet"), "warn",
-                    (ue("Keine Einladung im Kanal"), ue("F10 nochmal: im Chat nach einer Einladung fragen")))
+                    (ue("Keine Einladung im Kanal"), mit_tasten(ue("F10 nochmal: im Chat nach einer Einladung fragen"))))
         else:
             fragen = "hub" if chat_senden is not None else ""
             _setzen(ue("Keine Einladung im Kanal – warte, bis jemand eine postet"), "warn",
@@ -850,7 +851,7 @@ def _drin_klaeren() -> bool:
     m = _drin_stand[1] if _drin_stand else None
     if n is None:
         _setzen(ue("Discord zeigt „Beigetreten“ und sperrt den Knopf"), "warn",
-                (ue("Discord zeigt „Beigetreten“"), ue("Nicht in der Lobby? Dann gleich nochmal F10")))
+                (ue("Discord zeigt „Beigetreten“"), mit_tasten(ue("Nicht in der Lobby? Dann gleich nochmal F10"))))
         return False
     if (n == 1 and m != 1) or (m and n * 2 < m):
         _haengt_bis = clock.jetzt() + HAENGT_MAX
@@ -868,7 +869,7 @@ def _fragen_anbieten(titel: str) -> str:
     chat_wecken()
     frage_waehlen()
     if _aus_gta:
-        _ergebnis = (False, titel, ue("F10 nochmal: im Chat nach einer Einladung fragen"))
+        _ergebnis = (False, titel, mit_tasten(ue("F10 nochmal: im Chat nach einer Einladung fragen")))
         return "gta"
     return "hub" if chat_senden is not None else ""
 
@@ -1294,7 +1295,7 @@ def _app_druecken(h, liste: list, versuch: int) -> str:
         return "abbruch"
     if ohne_knopf:                               # es gibt eine offene -> nie behaupten, es gäbe keine, und nicht im Chat fragen
         _setzen(ue("Einladung ist da, aber Discord reagiert nicht auf den Klick. Versuch es gleich noch einmal."), "warn",
-                (ue("Nicht beigetreten"), ue("Einladung ist da – F10 nochmal drücken")))
+                (ue("Nicht beigetreten"), mit_tasten(ue("Einladung ist da – F10 nochmal drücken"))))
         return "fehler"
     if not liste:
         _setzen(ue("Keine Einladung im Kanal – warte, bis jemand eine postet"), "warn",
@@ -1589,8 +1590,8 @@ def _aus_afk_zurueck() -> bool:
                 winapi.aktivieren(g)
                 clock.schlafen(GTA_VOR_ENTER)
                 if gedrueckt >= 3 or winapi.vordergrund() != g:
-                    _setzen(ue("Drück in GTA einmal Enter und dann nochmal F10"), "warn",
-                            (ue("Wegen Untätigkeit rausgeworfen"), ue("In GTA Enter drücken, dann nochmal F10")))
+                    _setzen(mit_tasten(ue("Drück in GTA einmal Enter und dann nochmal F10")), "warn",
+                            (ue("Wegen Untätigkeit rausgeworfen"), mit_tasten(ue("In GTA Enter drücken, dann nochmal F10"))))
                     return False
                 gedrueckt += 1
                 winapi.eingaben_sperren(True)

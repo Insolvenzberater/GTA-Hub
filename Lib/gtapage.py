@@ -1,41 +1,26 @@
 """Seite „GTA-Hotkeys und Grafik“ (Wunsch 25.12.): Tasten, Menü-Einstellungen und Grafik von GTA im Hub ändern.
 1.4.1 (Wunsch 26.12.): links die Bereiche, rechts eine sortierte Liste wie im GTA-Menü, jede Zeile mit ihrem Regler, Schalter
-oder ihren Tasten. Was man sich eingewöhnt hat, wird nie ohne Rückfrage ersetzt; der alte Wert bleibt markiert (↺ holt ihn
-zurück). Ein Klick auf die Tastatur zeigt nur, was auf der Taste liegt – geändert wird über das Tastenfeld in der Zeile."""
+oder ihren Tasten. 29.12.: Alles ist erst ein Entwurf, in GTAs Dateien kommt es mit „Speichern“ (oder mit „Verwerfen“ gar nicht).
+Eingewöhntes wird dabei einmal aufgezählt; der alte Wert bleibt markiert (↺ holt ihn zurück). Ein Klick auf die Tastatur zeigt nur, was auf der Taste liegt – geändert wird über das Tastenfeld in der Zeile."""
 import os
 import subprocess
 
 from PySide6.QtCore import QObject, Signal
 
-from Module import antisave, gtasettings, gtagraphics, gtakeys as gt, channel, accounts, macros
-from . import custommacros, gta, ini, paths, unlock
+from Module import gtasettings, gtagraphics, gtakeys as gt, accounts
+from . import gta, hubkeys, ini, paths
 from .gtaoptions import GruppenWahl, OptionenListe
 from .gtakeyboard import BREIT, HOCH, TASTEN_BREIT, Tastatur
 from .cards import ReiterFeld, SuchFeld
 from .language import ue
-from .ui import F, auswahl, frage
+from .log import protokoll
+from .startparts import Klein
+from .ui import F, auswahl
 
 SORTE = {"tasten": "tasten", "menue": "werte", "grafik": "grafik"}     # Reiter -> Art im Verlauf (Rückgängig)
 AUFLOESUNG = ("video", "Aufloesung")                       # Breite und Höhe sind im Hub eine Einstellung
 B, H, HZ, MODUS = (("video", n) for n in ("ScreenWidth", "ScreenHeight", "RefreshRate", "Windowed"))
 vorher: dict = {}                                          # (Reiter, Schlüssel) -> Wert vor der ersten Änderung (bis der Hub endet)
-
-
-def hub_tasten() -> dict:
-    """{taste: wofür} – diese Tasten fängt der Hub in GTA ab, dort kommen sie nicht an."""
-    aus = {"KEY_F7": ue("Chat-Overlay ein/aus"), "KEY_F10": ue("Crew-Lobby beitreten"),
-           "KEY_F11": ue("Crew commenden")}
-    if unlock.an():
-        aus["KEY_F8"] = ue("Cashflow einmal einsammeln")
-    if channel.an():
-        aus["KEY_T"] = ue("Chat schreiben + Karte")
-    if antisave.aktiv():
-        aus["KEY_F9"] = "Anti-Save"
-    if macros.aktiv:
-        aus.update({("MOUSE_MIDDLE" if n.startswith("M3") else "KEY_" + n): ue(t) for n, t in macros.LISTE})
-        aus.update({custommacros.gta_taste(m["vk"]): m["name"] for m in custommacros.alle() if m["vk"] and not m["mods"]})
-        aus.pop("", None)
-    return aus
 
 
 def _kurz(w: str) -> str:
@@ -61,9 +46,18 @@ class GtaSeite(QObject):
         self.suche = SuchFeld(s, sx - o, sy, je(140, sb), th - je(4, 8), je(ue("Suchen …"), ue("Einstellung oder Taste suchen …")), je(9, 10))
         self.suche.textChanged.connect(lambda *_: self._gesucht())
         mx = x + int(self.reiter.breit) + 10
-        lage = (x + w - 230, 24, 230, 24) if self.klein else (mx, y, x + w - sb - 12 - mx, th - 2)
+        lage = (x + w - 230, 18, 230, 22) if self.klein else (mx, y, x + w - sb - 12 - mx, th - 2)
         self.status = s.text(*lage, "", groesse=je(8, 9), gewicht=600, fg=F.GEDIMMT, ausrichtung="rechts",
                              mitte=True, kuerzen=True)
+        # --- oben rechts: erst hiermit kommt etwas in GTAs Dateien
+        self.rechts, bh = x + w - o, je(26, 32)
+        self.k_sichern = Klein(s, 0, y - bh - je(6, 10), bh, ue("Speichern"), gr=je(8.5, 10))
+        self.k_sichern.geklickt.connect(self.speichern)
+        self.k_verwerfen = Klein(s, 0, y - bh - je(6, 10), bh, ue("Verwerfen"), gr=je(8.5, 10))
+        self.k_verwerfen.setToolTip(ue("Alles wieder so, wie es in GTA steht"))
+        self.k_verwerfen.geklickt.connect(self.verwerfen)
+        self.entwurf = {"tasten": {}, "werte": {}, "grafik": {}}
+        self.basis_bel, self.basis_werte = {}, {}
         ix, iw = x + ip, w - 2 * ip
         y += th + je(10, 16)
         # --- unten die Tastatur (nur Hotkeys)
@@ -90,7 +84,7 @@ class GtaSeite(QObject):
         self.k_zurueck.setToolTip(ue("Letzte Änderung rückgängig machen"))
         self.k_zurueck.geklickt.connect(self.rueckgaengig)
         self.k_standard = s.knopf(ix + bw + 6, 0, kw - bw - 6, je("Standard", ue("GTA-Standard")), F.BG2, F.TEXT, kn, je(8, 8.5))
-        self.k_standard.setToolTip(ue("Alle Hotkeys auf GTAs Standard zurücksetzen, fragt vorher"))
+        self.k_standard.setToolTip(ue("Alle Hotkeys auf GTAs Standard zurücksetzen, gilt erst mit „Speichern“"))
         self.k_standard.geklickt.connect(self.alles_standard)
         self.k_datei = s.knopf(ix + bw + 6, 0, kw - bw - 6, je(ue("Datei"), ue("Datei zeigen")), F.BG2, F.TEXT, kn, 9)
         self.k_datei.setToolTip(gtasettings.DATEI)
@@ -114,10 +108,10 @@ class GtaSeite(QObject):
         self.reiter.setzen(k)
         self.tastatur.aufnehmen(False)
         war, self.fremd = self.fremd, k if k in self.fremde else ""
-        for w in (self.gruppen, self.liste, self.suche, self.status, self.k_zurueck):
+        for w in (self.gruppen, self.liste, self.suche, self.status, self.k_zurueck, self.k_sichern):
             w.setVisible(not self.fremd)
         if self.fremd:
-            for w in (self.tastatur, self.info, self.k_standard, self.k_datei, self.leer):
+            for w in (self.tastatur, self.info, self.k_standard, self.k_datei, self.leer, self.k_verwerfen):
                 w.hide()
             if merken:
                 ini.schreiben(paths.daten("hub.ini"), "GTA-Hotkeys", "Ansicht", k)
@@ -203,6 +197,8 @@ class GtaSeite(QObject):
                         for b, kopf, l in alle]
         else:
             alle = [x for x in alle if x[0] == g]
+        if self.nur_taste in self.hub:
+            zeilen.append({"art": "kopf", "name": ue("Hub: {1}", self.hub[self.nur_taste])})
         for _, kopf, l in alle:
             if l:
                 if such or self.nur_taste or len(alle) > 1:
@@ -248,7 +244,7 @@ class GtaSeite(QObject):
         return self._mit_vorher(z)
 
     def _zeile_grafik(self, k: tuple) -> dict:
-        w = gtasettings.wert(*k)
+        w = self._g(*k)
         z = {"k": k, "name": self._name(k), "tipp": gtagraphics.tipp(k[1]), "lang": "  ·  ".join(
             x for x in (gtagraphics.tipp(k[1]), ue("In GTAs Datei: {1}", k[1])) if x), "vorher": None}
         alt = vorher.get(("grafik", k))
@@ -261,9 +257,9 @@ class GtaSeite(QObject):
             w = jetzt
             z["lang"] = ue("Alles, was deine Monitore können")
         elif k == HZ:
-            if gtasettings.wert(*MODUS) != "0":       # GTA nimmt die Bildrate nur bei echtem Vollbild
+            if self._g(*MODUS) != "0":       # GTA nimmt die Bildrate nur bei echtem Vollbild
                 return {**z, "art": "wahl", "fest": True, "text": w + " Hz", "namen": [w], "wert": 0, "tipp": ue("Nur bei Vollbild änderbar")}
-            b, h = gtasettings.wert(*B), gtasettings.wert(*H)
+            b, h = self._g(*B), self._g(*H)
             hz = {m[2] for m in gtagraphics.modi() if (str(m[0]), str(m[1])) == (b, h)} | {int(x) for x in (w, alt) if x and x.isdigit()}
             wahl = [(str(n), f"{n} Hz") for n in sorted(hz)]
         elif k[1] == "PauseOnFocusLoss":
@@ -298,24 +294,104 @@ class GtaSeite(QObject):
     def _text(z: dict, v: int) -> str:
         return (ue("An") if v else ue("Aus")) if z["art"] == "an" else z["namen"][v] if z["art"] == "wahl" else z["zeigen"](v)
 
-    @staticmethod
-    def _aufloesung() -> str:
-        return f"{gtasettings.wert(*B)} × {gtasettings.wert(*H)}"
+    def _g(self, *k) -> str:
+        """Grafikwert, wie er mit den ungespeicherten Änderungen ist"""
+        e = self.entwurf["grafik"]
+        if k in (B, H) and AUFLOESUNG in e:
+            return e[AUFLOESUNG].split(" × ")[k == H]
+        return e.get(k) or gtasettings.wert(*k)
+
+    def _aufloesung(self) -> str:
+        return f"{self._g(*B)} × {self._g(*H)}"
+
+    # --- Entwurf ----------------------------------------------------------------------------------------------------------
+    def anzahl(self) -> int:
+        return sum(len(d) for d in self.entwurf.values())
+
+    def _grafik_basis(self, k: tuple) -> str:
+        return " × ".join(gtasettings.wert(*q) for q in (B, H)) if k == AUFLOESUNG else gtasettings.wert(*k)
+
+    def _entwerfen(self, art: str, neu: dict, basis) -> None:
+        """Änderung vormerken; was wieder so ist wie in GTA, fällt raus."""
+        for k, w in neu.items():
+            if w == basis(k):
+                self.entwurf[art].pop(k, None)
+            else:
+                self.entwurf[art][k] = w
+        self.stand = None
+        self.aktualisieren()
+
+    def verwerfen(self) -> None:
+        for d in self.entwurf.values():
+            d.clear()
+        self.verlauf.clear()
+        self.tastatur.aufnehmen(False)
+        self.stand = None
+        self.aktualisieren()
+
+    def _heikel(self) -> list:
+        """Eingewöhntes und Aktionen ohne normale Taste: das zählt „Speichern“ vorher einmal auf."""
+        aus = []
+        for a, ts in self.entwurf["tasten"].items():
+            if all(t in gt.TOT for t in ts):
+                aus.append(ue("„{1}“ hat keine normale Taste mehr", gt.text(a)))
+        for n, v in self.entwurf["werte"].items():
+            if n in gt.SENSIBEL:
+                z = self._zeile_wert(n)
+                aus.append(f"{z['name']}: {self._text(z, self.basis_werte[n])} → {self._text(z, v)}")
+        for k, w in self.entwurf["grafik"].items():
+            if k == AUFLOESUNG or k[1] in gtagraphics.SENSIBEL:
+                z, alt = self._zeile_grafik(k), self._grafik_basis(k)
+                aus.append(f"{z['name']}: {self._grafik_text(k, z, alt)} → {self._grafik_text(k, z, w)}")
+        return aus
+
+    def _grafik_text(self, k: tuple, z: dict, w: str) -> str:
+        if z["art"] == "an":
+            return ue("An") if w == "true" else ue("Aus")
+        if z["art"] == "wahl":
+            l = self.auswahlen.get(k, [])
+            return z["namen"][l.index(w)] if w in l else w
+        return _kurz(w)
+
+    def speichern(self) -> None:
+        """Alle drei Reiter auf einmal. Läuft GTA, kommt es an, sobald GTA zu ist (accounts bzw. gtastart)."""
+        n, heikel = self.anzahl(), self._heikel()
+        if not n:
+            return
+        self.tastatur.aufnehmen(False)
+        if heikel:
+            text = ue("Damit ändert sich auch etwas, woran du dich gewöhnt hast:") + "\n\n" + "\n".join("•  " + z for z in heikel[:8])
+            if len(heikel) > 8:
+                text += "\n" + ue("… und {1} weitere", len(heikel) - 8)
+            if auswahl(self.f, ue("Änderungen speichern"), text, [ue("Speichern"), ue("Noch nicht")], vorwahl=0) != 0:
+                return
+        e = self.entwurf
+        try:
+            if e["tasten"] or e["werte"]:
+                gt.merken(tasten=dict(e["tasten"]), werte=dict(e["werte"]))
+                e["tasten"].clear()
+                e["werte"].clear()
+            if e["grafik"]:
+                for k, w in e["grafik"].items():
+                    for q, x in zip((B, H), w.split(" × ")) if k == AUFLOESUNG else ((k, w),):
+                        gtasettings.setzen(*q, x)
+                if gtasettings.geaendert:
+                    gtasettings.speichern()
+                e["grafik"].clear()
+        except OSError as f:
+            protokoll(f"GTA-Einstellungen: Speichern fehlgeschlagen ({f!r})")
+            self.f.hub.info(ue("Speichern fehlgeschlagen: {1}", f.strerror or f), 6000)
+        else:
+            self.f.hub.info(ue("Gespeichert. In GTA gilt es, sobald du das Spiel neu startest") if gta.gta_da() else ue("Gespeichert"), 3500)
+        self.stand = None
+        self.aktualisieren()
 
     # --- Werte ändern -----------------------------------------------------------------------------------------------------
     def wert_setzen(self, k, v: int) -> None:
-        """Vom Regler, Schalter oder der Auswahl. Eingewöhntes fragt beim ersten Mal nach, danach darf man frei probieren."""
-        z, key = self._zeile(k), (self.art, k)
-        sensibel = k in gt.SENSIBEL if self.art == "menue" else k == AUFLOESUNG or k[1] in gtagraphics.SENSIBEL
+        """Vom Regler, Schalter oder der Auswahl"""
+        z = self._zeile(k)
         if v == z["wert"]:
             return
-        if sensibel and key not in vorher:
-            alt, neu = self._text(z, z["wert"]), self._text(z, v)
-            if auswahl(self.f, ue("Einstellung ändern"), ue("„{1}“ steht bei dir auf {2}. Auf {3} ändern?", z["name"], alt, neu)
-                       + "\n\n" + ue("Der alte Wert bleibt in der Zeile markiert, der Pfeil daneben holt ihn zurück."),
-                       [ue("Auf {1} ändern", neu), ue("{1} behalten", alt)], vorwahl=1) != 0:
-                self.fuellen()
-                return
         if self.art == "menue":
             self._werte(k, v)
         else:
@@ -326,7 +402,7 @@ class GtaSeite(QObject):
             return "true" if v else "false"
         if z["art"] == "wahl":
             return self.auswahlen[k][v]
-        alt = gtasettings.wert(*k)
+        alt = self._g(*k)
         s = gtagraphics.bereich(k[1], alt)[2]
         return f"{v * s:.6f}" if "." in alt else str(int(v * s))
 
@@ -334,22 +410,14 @@ class GtaSeite(QObject):
         if merken:
             self.verlauf.append(("werte", (n, self.werte[n])))
             vorher.setdefault(("menue", n), self.werte[n])
-        gt.merken(werte={n: v})
-        self.stand = None
-        self.aktualisieren()
+        self._entwerfen("werte", {n: v}, self.basis_werte.get)
 
     def _grafik(self, k: tuple, w: str, merken: bool = True) -> None:
-        if k == AUFLOESUNG:
-            alt, teile = self._aufloesung(), list(zip((B, H), w.split(" × ")))
-        else:
-            alt, teile = gtasettings.wert(*k), [(k, w)]
-        if any([gtasettings.setzen(*q, x) for q, x in teile]):
-            gtasettings.speichern()
-            if merken:
-                self.verlauf.append(("grafik", (k, alt)))
-                vorher.setdefault(("grafik", k), alt)
-        self.stand = None
-        self.aktualisieren()
+        alt = self._aufloesung() if k == AUFLOESUNG else self._g(*k)
+        if merken and w != alt:
+            self.verlauf.append(("grafik", (k, alt)))
+            vorher.setdefault(("grafik", k), alt)
+        self._entwerfen("grafik", {k: w}, self._grafik_basis)
 
     def zeile_zurueck(self, k) -> None:
         if self.art == "tasten":
@@ -391,8 +459,6 @@ class GtaSeite(QObject):
         name = gt.taste_text(t)
         if t in gt.FEST and not (nimmt and gt.erlaubt(a, t)):
             s = gt._de(gt.FEST[t])
-        elif t in self.hub:
-            s = ue("Hub: {1}", self.hub[t])
         elif nimmt and not gt.erlaubt(a, t):
             s = ue("Geht nur bei Waffen und Zoom")
         else:
@@ -403,6 +469,8 @@ class GtaSeite(QObject):
                 s = ue("frei")
             elif nimmt and not hier and a not in liste:
                 s = ue("hier frei, sonst: {1}", s)
+            if t in self.hub:
+                s = ue("Hub: {1}", self.hub[t]) + (f"  ·  GTA: {s}" if liste else "")
         self.info.setzen(f"{name}:  {s}")
 
     def taste_ansehen(self, t: str) -> None:
@@ -435,9 +503,6 @@ class GtaSeite(QObject):
         a, platz = self.aktion, self.platz or 0
         if not a or platz < len(self.bel[a]) and self.bel[a][platz] == t:
             return
-        if t in self.hub:
-            self.f.hub.info(ue("{1} gehört dem Hub: {2}", gt.taste_text(t), self.hub[t]), 3500)
-            return
         neu, folgen, hindernis = gt.wechsel(self.bel, a, platz, t)
         if hindernis == "fest":
             self.f.hub.info(ue("{1} kann man in GTA hier nicht belegen", gt.taste_text(t)))
@@ -445,27 +510,17 @@ class GtaSeite(QObject):
         if hindernis == "hub":
             self.f.hub.info(ue("{1} braucht der Hub für „{2}“", gt.taste_text(t), gt.text(folgen[0][0])), 3500)
             return
-        alt = self.bel[a][platz] if platz < len(self.bel[a]) else ""
-        zeilen = []
-        for b, ersatz in folgen:
-            wohin = (ue("bekommt {1}", gt.taste_text(ersatz)) if ersatz and ersatz not in gt.TOT else
-                     ue("hat dann keine normale Taste mehr ({1})", gt.taste_text(ersatz)) if ersatz else
-                     ue("behält {1}", gt.taste_text(neu[b][0])))
-            zeilen.append(f"•  {gt.text(b)}: {wohin}")
-        if alt or folgen:                                  # nur eine freie zweite Taste kommt ohne Frage dazu
-            text = (ue("„{1}“ liegt auf {2}. Auf {3} ändern?", gt.text(a), gt.taste_text(alt), gt.taste_text(t)) if alt else
-                    ue("{1} zusätzlich für „{2}“ nehmen?", gt.taste_text(t), gt.text(a)))
-            if zeilen:
-                text += "\n\n" + ue("{1} ist schon belegt, darum ändert sich auch:", gt.taste_text(t)) + "\n" + "\n".join(zeilen)
-            if auswahl(self.f, ue("Hotkey ändern"), text, [ue("Ändern"), ue("Lassen, wie es ist")], vorwahl=1) != 0:
-                return
+        teile = [ue("„{1}“ {2}", gt.text(b), ue("bekommt {1}", gt.taste_text(ersatz)) if ersatz and ersatz not in gt.TOT else
+                    ue("hat dann keine normale Taste mehr") if ersatz else ue("behält {1}", gt.taste_text(neu[b][0]))) for b, ersatz in folgen]
+        if t in self.hub:
+            teile.insert(0, ue("{1} kommt in GTA nicht an, solange der Hub sie für „{2}“ nutzt", gt.taste_text(t), self.hub[t]))
         self._merken(neu)
+        if teile:                                          # nur zur Info, gespeichert ist noch nichts
+            self.f.hub.info("  ·  ".join(teile), 6000)
 
     def _merken(self, neu: dict) -> None:
         self.verlauf.append(("tasten", {b: list(self.bel[b]) for b in neu}))
-        gt.merken(tasten=neu)
-        self.stand = None
-        self.aktualisieren()
+        self._entwerfen("tasten", neu, self.basis_bel.get)
 
     def taste_weg(self, a: str, platz: int) -> None:
         if platz >= len(self.bel[a]):
@@ -473,9 +528,7 @@ class GtaSeite(QObject):
         t, rest = self.bel[a][platz], gt.ohne(self.bel, a, platz)
         if not rest:
             self.f.hub.info(ue("{1} braucht der Hub für „{2}“", gt.taste_text(t), gt.text(a)), 3500)
-        elif not (t in gt.TOT and len(self.bel[a]) == 1) and frage(self.f, ue("Taste entfernen"), ue(
-                "{1} von „{2}“ entfernen?", gt.taste_text(t), gt.text(a)) + ("" if len(self.bel[a]) > 1 else "\n\n" + ue(
-                "Dann hat die Aktion keine Taste mehr.")), nein_vorwahl=True):
+        elif not (t in gt.TOT and len(self.bel[a]) == 1):
             self._merken({a: rest})
 
     def eins_standard(self, a: str) -> None:
@@ -488,17 +541,13 @@ class GtaSeite(QObject):
         for b in dict.fromkeys(folgen):
             rest = [t for t in bel[b] if t not in std] or [t for t in gt.AKTION[b]["std"] if not gt.konflikte(bel, b, t)][:1]
             neu[b] = bel[b] = rest or [gt.tote_frei({**bel, b: []}, b)[0]]
-        namen = lambda ts: ", ".join(gt.taste_text(t) for t in ts)      # noqa: E731
-        text = ue("„{1}“ von {2} zurück auf GTAs Standard {3}?", gt.text(a), namen(self.bel[a]), namen(std))
+        self._merken(neu)
         if folgen:
-            text += "\n\n" + ue("Dafür ändern sich auch:") + "\n" + "\n".join(f"•  {gt.text(b)}: {namen(t)}" for b, t in neu.items() if b != a)
-        if auswahl(self.f, ue("GTA-Standard"), text, [ue("Zurücksetzen"), ue("Lassen, wie es ist")], vorwahl=1) == 0:
-            self._merken(neu)
+            self.f.hub.info(ue("Dafür ändern sich auch:") + " " + ", ".join(gt.text(b) for b in neu if b != a), 6000)
 
     def alles_standard(self) -> None:
         neu = {a: list(d["std"]) for a, d in gt.AKTION.items() if self.bel.get(a) != d["std"]}
-        if neu and frage(self.f, ue("GTA-Standard"), ue("Alle {1} geänderten Hotkeys auf GTAs Standard zurücksetzen?", len(neu)),
-                         nein_vorwahl=True):
+        if neu:
             self._merken(neu)
 
     def rueckgaengig(self) -> None:
@@ -506,9 +555,7 @@ class GtaSeite(QObject):
             if self.verlauf[i][0] == SORTE[self.art]:
                 art, alt = self.verlauf.pop(i)
                 if art == "tasten":
-                    gt.merken(tasten=alt)
-                    self.stand = None
-                    self.aktualisieren()
+                    self._entwerfen("tasten", alt, self.basis_bel.get)
                 else:
                     (self._werte if art == "werte" else self._grafik)(*alt, merken=False)
                 return
@@ -531,15 +578,28 @@ class GtaSeite(QObject):
             except OSError:
                 return 0
         wunsch = paths.daten(gt.WUNSCH_DATEI)
-        self.hub = hub_tasten()
+        self.hub = hubkeys.in_gta()
         stand = (self.art, zeit(accounts._neueste(accounts.TASTEN_DATEI)), zeit(accounts._neueste("pc_settings.bin")), zeit(wunsch),
-                 gtasettings.geaendert, tuple(self.hub))
+                 gtasettings.geaendert, tuple(self.hub.items()))
         if stand != self.stand and not self.liste.inhalt.zieht:
             self.stand = stand
-            self.bel, self.werte = gt.belegung(), gt.werte()
+            self.basis_bel, self.basis_werte = gt.belegung(), gt.werte()
+            for art, basis in (("tasten", self.basis_bel.get), ("werte", self.basis_werte.get), ("grafik", self._grafik_basis)):
+                d = self.entwurf[art]                      # steht inzwischen so in GTA (z. B. im Spiel geändert)
+                for k in [k for k, w in d.items() if w == basis(k)]:
+                    del d[k]
+            self.bel, self.werte = {**self.basis_bel, **self.entwurf["tasten"]}, {**self.basis_werte, **self.entwurf["werte"]}
             self.fuellen()
+        neu = self.anzahl()
+        self.k_sichern.beschriften(ue("Speichern ({1})", neu) if neu else ue("Speichern"), hell=bool(neu))
+        self.k_sichern.setzen(bool(neu))
+        self.k_sichern.move(int(self.rechts - self.k_sichern.width()), self.k_sichern.y())
+        self.k_verwerfen.move(self.k_sichern.x() - 8 - self.k_verwerfen.width(), self.k_verwerfen.y())
+        self.k_verwerfen.setVisible(bool(neu))
         n = gt.offen() if self.art != "grafik" else int(os.path.exists(gtasettings._marker()))
-        if n and gta.gta_da():
+        if neu:
+            t, f = self.je(ue("noch nicht gespeichert"), ue("Noch nicht gespeichert")), F.GELB
+        elif n and gta.gta_da():
             t, f = self.je(ue("gilt, sobald GTA zu ist"), ue("Gespeichert – kommt in GTA an, sobald GTA zu ist")), F.ORANGE_HELL
         elif gta.gta_da():
             t, f = self.je(ue("GTA läuft"), ue("GTA läuft – Änderungen gelten ab dem nächsten Start")), F.GEDIMMT
