@@ -25,6 +25,7 @@ from .version import VERSION
 from .chatoverlay import CommendMeldung, InfoMeldung, KartenGriff, KartenHalter, ChatEingabe, ChatOverlay, KartenLeiste, Minimap, schluessel as chat_schluessel
 from .gtaoptions import GruppenWahl
 from .gtapage import GtaSeite
+from .gtakeyboard import BREIT, HOCH
 from .hotkeytable import Belegung, TastenTafel
 from .hubkeys import mit_tasten
 from .steplist import SchrittListe
@@ -1209,12 +1210,15 @@ class SchrittEditor(Seite):
         ly = ty + ch + je(8, 12)
         # Links die Bereiche, rechts ihre Schritte offen untereinander (1.4.11, wie bei den Einstellungen)
         kw, luft, bh = je(164, 224), je(14, 22), je(26, 30)
-        self.db_uy = ende - P - bh                 # unterste Zeile: Schritt bearbeiten, senden
+        lx = ix + kw + luft
+        self.db_fest = self.db_makros and GROESSE != "klein"       # Tastatur-Bild immer da (Wunsch 29.12.), klein nur beim Wählen
+        kh = int(min((rx - lx) / BREIT, HOEHE * 0.038) * HOCH) + 26 if self.db_fest else 0       # so hoch wird es
+        self.db_unten = ende - P
+        self.db_uy = ende - P - bh - (kh + 18 if kh else 0)        # unterste Zeile: Schritt bearbeiten, senden
         self.db_ey = self.db_uy - je(36, 40)       # Werte des gewählten Schritts (nur wenn einer gewählt ist)
         self.db_ly, sh = ly, je(18, 20)            # Statuszeile direkt unter der Liste
-        lx = ix + kw + luft
         self.db_gruppe = {}                        # Reiter -> gewählter Bereich
-        self.db_wahl_l = GruppenWahl(self, ix - self.OX, ly, kw, self.db_ey - 30 - ly, je(26, 34), je(9, 10.5))
+        self.db_wahl_l = GruppenWahl(self, ix - self.OX, ly, kw, (ende - P if self.db_fest else self.db_ey - 30) - ly, je(26, 34), je(9, 10.5))
         self.db_wahl_l.gewaehlt.connect(self.db_gruppe_setzen)
         self.db_strich = strich = QWidget(self)       # klare Kante zwischen Auswahl und Tabelle
         strich.setGeometry(int(ix + kw + luft // 2 - self.OX), int(ly), 1, int(ende - P - ly))
@@ -1305,14 +1309,15 @@ class SchrittEditor(Seite):
         self.db_test_uhr.setInterval(30)
         self.db_test_uhr.timeout.connect(self.aktualisieren)
 
-        # Taste fürs Makro: Das Tastatur-Bild legt sich so lange über die Schritte (29.12.)
+        # Taste fürs Makro: Das Tastatur-Bild steht unter den Schritten, im kleinen Fenster legt es sich beim Wählen darüber (29.12.)
         self.db_bild = None
         if self.db_makros:
             bx = ix if GROESSE == "klein" else lx
-            by = ly + bh + je(12, 22)
+            by = ende - P - kh if kh else ly + bh + 12
             self.db_bild = Belegung(self, bx - self.OX, by, rx - bx, ende - P - by, GROESSE != "klein", self.fenster.hk_geht)
             self.db_bild.umgelegt.connect(self.db_makro_taste)
             self.db_bild.wartet.connect(self.db_makro_wartet)
+            self.db_bild.geklickt.connect(self.db_bild_klick)
             self.db_bild.hide()
 
     def aktualisieren(self) -> None:
@@ -1444,6 +1449,13 @@ class SchrittEditor(Seite):
         """Kennung des gewählten Makros in Lib/hubkeys.py, "" = kein Makro"""
         t = self.db_gruppe.get("makros", "") if self.db_bereich == "makros" else ""
         return t if not t or custommacros.ist_eigenes(t) else t.removeprefix("makro.")
+
+    def db_bild_klick(self, t: str) -> None:
+        """Taste eines Makros im Bild angeklickt: dieses Makro zeigen"""
+        for g, z in self.db_bild.auf(t):
+            if g == "makros":
+                self.db_gruppe_setzen(z["id"] if z["id"] not in hubkeys.TASTEN else "makro." + z["id"])
+                return
 
     def db_taste_alt(self) -> None:
         id_, weg = self.db_hk(), bool(self.db_bild.nimmt)
@@ -1837,7 +1849,7 @@ class SchrittEditor(Seite):
         if hk:
             t = hubkeys.text(hk)
             self.db_e_taste.move(self.db_e_name.x() + (self.db_e_name.width() + 8 if mein else 0), self.db_e_taste.y())
-            self.db_e_taste.beschriften(ue("Taste: {1}", t) if t else ue("Taste wählen"), hell=not t or bool(self.db_bild.nimmt))
+            self.db_e_taste.beschriften(ue("Taste wählen …") if self.db_bild.nimmt else ue("Taste: {1}", t) if t else ue("Taste wählen"), hell=not t or bool(self.db_bild.nimmt))
         wartet = bool(hk) and bool(self.db_bild.nimmt)
         self.db_e_alt.setVisible(bool(hk) and (bool(hubkeys.text(hk)) if wartet else hubkeys.geaendert(hk)))
         self.db_e_alt.beschriften(ue("Taste entfernen") if wartet else "↺")
@@ -1869,7 +1881,7 @@ class SchrittEditor(Seite):
         if hoch != l.height():
             l.resize(l.width(), hoch)
             l.hinrollen(l.wahl)
-        self.db_strich.resize(1, l.y() + hoch - self.db_ly)
+        self.db_strich.resize(1, int((self.db_unten if self.db_fest else l.y() + hoch) - self.db_ly))
         sy = l.y() + hoch + 5
         self.db_fort.move(self.db_fort.x(), sy + (self.db_sh - 12) // 2)
         n = sum(len(x[2]) if x[2] is not None else 1 for x in self.db_zu_senden())
@@ -1901,6 +1913,8 @@ class SchrittEditor(Seite):
                                                            tname(taste_n) if taste_n else ue("warten"))
             t += "   " + ue("(Esc 1 s = abbrechen)")
             art = "laeuft"
+        elif self.db_bild and self.db_bild.nimmt:
+            t, art = ue("Taste im Bild anklicken oder drücken, Esc bricht ab"), "ok"
         elif self.db_msg[0] and clock.jetzt() < self.db_msg[2]:
             t, art = self.db_msg[0], self.db_msg[1]
         else:
@@ -1922,14 +1936,16 @@ class SchrittEditor(Seite):
             self._akt_bild()
 
     def _akt_bild(self) -> None:
-        """Wartet das Makro auf seine Taste, steht statt der Schritte das Tastatur-Bild da."""
+        """Im kleinen Fenster steht das Tastatur-Bild nur da, solange das Makro auf seine Taste wartet – dann statt der Schritte."""
         an = bool(self.db_bild.nimmt)
-        self.db_bild.setVisible(an)
-        if an:
+        self.db_bild.setVisible(an or self.db_fest)
+        if an or self.db_fest:
             self.db_bild.belegen(self.fenster._hk_gruppen(), macros.aktiv, hubkeys.von_gta())
+            self.db_bild.zeigen(self.db_hk())
+        if an and not self.db_fest:
             weg = [self.db_liste, self.db_status, self.db_fort, self.db_taste_k, *(w for teile in self.db_feld_w for w in teile),
                    *self.db_struktur_k.values(), self.db_play, self.db_loop, self.db_loop_t]
-            for w in weg + ([self.db_wahl_l, self.db_strich] if GROESSE == "klein" else []):
+            for w in weg + [self.db_wahl_l, self.db_strich]:
                 w.hide()
 
     def db_hinweis(self, g, f_akt, n: int) -> str:

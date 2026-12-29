@@ -34,6 +34,7 @@ class Belegung(Tastatur):
     umgelegt = Signal(str, int, list)                      # (Kennung, vk, Zusatztasten); vk 0 = keine Taste mehr
     wartet = Signal(bool)
     nimmt = ""                                             # Kennung, die gerade auf eine Taste wartet
+    zeigt = ""                                             # Kennung, deren Taste hervorgehoben ist
 
     def __init__(self, eltern, x, y, w, h, maus: bool, pruefen):
         """Sucht sich im Platz w x h die passende Größe. pruefen(vk, mods, Kennung) -> True, wenn die Taste dafür geht"""
@@ -53,6 +54,11 @@ class Belegung(Tastatur):
             self.gruppen, self.wert, self.gta = gruppen, bool(wert), gta
             self.faerben()
 
+    def zeigen(self, id_: str) -> None:
+        if id_ != self.zeigt:
+            self.zeigt = id_
+            self.faerben()
+
     def zeilen(self) -> list:
         return [(g, z) for g in self.gruppen for z in g[3]]
 
@@ -63,14 +69,15 @@ class Belegung(Tastatur):
     def faerben(self) -> None:
         voll, ecken = {}, {}
         ich = next((z for _, z in self.zeilen() if z["id"] == self.nimmt), None)
+        hell = ich or next((z for g, z in self.zeilen() if z["id"] == self.zeigt and (self.wert or g[0] != "makros")), None)
         for g, z in self.zeilen():
             t = custommacros.gta_taste(z["vk"]) if z["vk"] and (self.wert or g[0] != "makros") else ""
             if t:
                 (ecken if z["mods"] else voll).setdefault(t, []).append(g[2])
-        stand, mods = {}, self.mods or (set(ich["mods"]) if ich else set())
+        stand, mods = {}, self.mods or (set(hell["mods"]) if hell else set())
         for t, _ in self.felder + self.tote:
             vk, farben, zustand = self.vk.get(t, 0), tuple(voll.get(t, ())), ""
-            if ich and (vk and vk == ich["vk"] and not self.mods or t in _MOD and _MOD[t] in mods):
+            if hell and (vk and vk == hell["vk"] and not self.mods or t in _MOD and _MOD[t] in mods):
                 zustand = "wahl"
             elif t not in _MOD and not (vk and self.pruefen(vk, tuple(self.mods), ich["id"] if ich else "")) and (ich or not farben):
                 zustand = "fest"

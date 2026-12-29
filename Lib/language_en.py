@@ -2332,6 +2332,8 @@ EN.update({
     '„{1}“ ist gelöscht': '“{1}” is deleted',
     'Makros an': 'Macros on',
     'Makro testen': 'Test macro',
+    'Taste wählen …': 'Choose key …',
+    'Taste im Bild anklicken oder drücken, Esc bricht ab': 'Click the key in the picture or press it, Esc cancels',
     'Klick auf einen Schritt ändert ihn': 'Click a step to change it',
     'Makros bauen und alle Tasten einstellen': 'Build macros and set every key',
     'Hub-Tasten': 'Hub keys',

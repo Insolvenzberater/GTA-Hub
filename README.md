@@ -109,7 +109,7 @@ text that stays readable on any background.
 <p align="center"><img src="docs/en-macros.png" width="760" alt="Hotkeys page with a self-made macro"></p>
 
 - **All on the Hotkeys page:** “＋ New macro”, give it a name, choose a key, build the steps. It only runs while GTA is in front.
-- **Choosing a key:** a keyboard picture shows in green which keys are still free. Grey ones are used by GTA itself.
+- **Choosing a key:** the keyboard picture below shows in green which keys are still free. Grey ones are used by GTA itself.
 - Every step has a key, count, hold and pause, in real milliseconds. Changing, adding and moving steps applies right away.
 - **Test:** “Test macro” sends it to GTA, ticked steps can also be sent on their own. A progress bar marks with ticks and a glow when each step
   should land.

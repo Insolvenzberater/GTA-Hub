@@ -112,7 +112,7 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 <p align="center"><img src="docs/de-macros.png" width="760" alt="Hotkeys-Seite mit einem selbst gebauten Makro"></p>
 
 - **Alles auf der Seite Hotkeys:** „＋ Neues Makro“, Namen geben, Taste wählen, Schritte bauen. Es läuft nur, wenn GTA vorne ist.
-- **Taste wählen:** Ein Tastatur-Bild zeigt grün, welche Tasten noch frei sind. Grau benutzt GTA selbst.
+- **Taste wählen:** Das Tastatur-Bild darunter zeigt grün, welche Tasten noch frei sind. Grau benutzt GTA selbst.
 - Jeder Schritt hat Taste, Anzahl, Halten und Pause, in echten Millisekunden. Ändern, hinzufügen, verschieben gilt sofort.
 - **Testen:** „Makro testen“ schickt es an GTA, angekreuzte Schritte gehen auch einzeln. Ein Fortschrittsbalken zeigt mit Strichen und
   Aufleuchten, wann welcher Schritt kommen sollte.
