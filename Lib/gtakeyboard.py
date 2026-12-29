@@ -93,7 +93,9 @@ class Tastatur(QWidget):
             st, hv = self.stand.get(t, "frei"), t == self._hover
             rund = min(7.0, r.height() * 0.24)
             stift, text = QPen(QColor(255, 255, 255, 26), 1), QColor("#7D8794")
-            if st == "wahl":
+            if isinstance(st, tuple):                      # Hotkeys-Tab: eigene Farben (Lib/hotkeytable.py)
+                text = self._bunt(p, r, rund, st, hv)
+            elif st == "wahl":
                 g = QLinearGradient(r.topLeft(), r.bottomRight())
                 g.setColorAt(0, QColor("#" + A.H1))
                 g.setColorAt(1, QColor("#" + A.H2))
@@ -112,8 +114,9 @@ class Tastatur(QWidget):
             else:
                 p.setBrush(QColor(0, 0, 0, 70))
                 text = QColor("#4A525D")
-            p.setPen(stift)
-            p.drawRoundedRect(r, rund, rund)
+            if not isinstance(st, tuple):
+                p.setPen(stift)
+                p.drawRoundedRect(r, rund, rund)
             s = _KURZ.get(t) or gt.taste_text(t)
             if t.startswith("KEY_NUMPAD") and t != "KEY_NUMPADENTER" or t in ("KEY_ADD", "KEY_SUBTRACT", "KEY_MULTIPLY", "KEY_DIVIDE",
                                                                              "KEY_DECIMAL"):

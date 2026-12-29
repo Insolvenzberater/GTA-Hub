@@ -144,7 +144,7 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 | | |
 |---|---|
 | **Makros** | F1 Snacks, F2 Panzerung, F3 Auto einlagern, F5/F6 Sparrow, M3 (mittlere Maustaste) oder am Controller die Home-Taste (Xbox-Taste) = GTA Instant Stop. Nur aktiv, wenn GTA läuft. Eigene baust du unter Makros. |
-| **Eigene Tasten** | Auf der Seite Hotkeys eine Zeile anklicken, neue Taste drücken, fertig. Gilt sofort. Ein Punkt zeigt, dass auf der Taste noch etwas anderes liegt, im Hub oder in GTA. ↺ holt die alte zurück. |
+| **Eigene Tasten** | Auf der Seite Hotkeys eine Zeile anklicken, dann im Tastatur-Bild die neue Taste wählen oder sie drücken. Gilt sofort. Die Farben zeigen, was schon belegt ist: Makros orange, Overlay türkis, Hub violett, GTA grau. ↺ holt die alte zurück. |
 | **Vollbild / Fenster** | Ein Klick schaltet GTA zwischen randlosem Vollbild und Fenster 1024 × 768 um (über GTAs eigenes Menü). |
 | **GTA stumm / minimieren** | Knöpfe in der Seitenleiste – stumm nur für GTA, im Windows-Lautstärkemixer. |
 | **Chat stumm** | Knopf mit der Sprechblase daneben – nur die Chat-Töne, Nachrichten kommen weiter. |

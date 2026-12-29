@@ -137,6 +137,14 @@ def gta_belegung() -> dict:
     return _bel[1]
 
 
+def von_gta() -> set:
+    """Tasten, auf denen in GTA selbst etwas liegt"""
+    from Module import gtakeys
+    b = gta_belegung()
+    return {t for t in {*gtakeys.SCAN.values(), "MOUSE_LEFT", "MOUSE_RIGHT", "MOUSE_MIDDLE", "MOUSE_EXTRABTN1", "MOUSE_EXTRABTN2", *gtakeys.RAD}
+            if gtakeys.auf_taste(b, t)} if b else set()
+
+
 def doppelt(vk: int, mods, id_: str = "") -> tuple:
     """([andere Funktionen des Hubs], [Aktionen in GTA]) auf dieser Taste"""
     if not vk:

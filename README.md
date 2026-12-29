@@ -141,7 +141,7 @@ text that stays readable on any background.
 | | |
 |---|---|
 | **Macros** | F1 snacks, F2 armor, F3 store car, F5/F6 Sparrow, M3 (middle mouse button) or the Home button (Xbox button) on the controller = GTA instant stop. Only active while GTA runs. Build your own under Macros. |
-| **Your own keys** | Click a row on the Hotkeys page, press the new key, done. It applies right away. A dot shows that the key is also used for something else, in the hub or in GTA. ↺ brings the old key back. |
+| **Your own keys** | Click a row on the Hotkeys page, then pick the new key on the keyboard picture or press it. It applies right away. The colours show what is already taken: macros orange, overlay turquoise, hub violet, GTA grey. ↺ brings the old key back. |
 | **Fullscreen / Window** | One click switches GTA between borderless fullscreen and a 1024 × 768 window (through GTA's own menu). |
 | **Mute / minimize GTA** | Buttons in the sidebar – mute affects only GTA, in the Windows volume mixer. |
 | **Mute chat** | The speech bubble button next to it – chat sounds only, messages still arrive. |

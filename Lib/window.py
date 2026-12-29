@@ -3240,31 +3240,30 @@ class HubFenster(QWidget):
     HK_GRUPPEN = (("makros", "MAKROS IN GTA", F.ORANGE), ("overlay", "OVERLAY & CREW", F.TUERKIS), ("hub", "HUB & SKRIPTE", F.VIOLETT))
 
     def _seite_makros(self) -> None:
-        """1.1.1: alle Tasten in einer Tafel. 29.12.: jede mit einem Klick änderbar (Lib/hubkeys.py), Überschneidungen als Info."""
+        """1.1.1: alle Tasten in einer Tafel. 29.12.: Zeile anklicken, im Tastatur-Bild die neue Taste wählen (Lib/hotkeytable.py)."""
         s = self.seiten["makros"] = Seite(self)
-        s.titel(ue("Hotkeys"), ue("Alle Tasten des Hubs. Klick auf eine, um sie zu ändern"), AKZENT["makros"])
+        s.titel(ue("Hotkeys"), ue("Zeile anklicken, dann unten die Taste wählen oder drücken"), AKZENT["makros"])
         y = je(78, 118, 128)
-        self.hk_tafel = TastenTafel(s, CX - s.OX, y, GW, 100, ue("Tasten in GTA"),
-                                    ue("Greifen nur, wenn GTA vorne ist – sonst bleiben die Tasten frei"), "🎛️",
-                                    self._hk_gruppen(), (ue("Makros in GTA"), ue("Eigene erstellst du unter „Makros“. Aus: Die Tasten gehören wieder GTA")),
-                                    "makros", kompakt=GROESSE == "klein")
-        self.hk_hoechst = HOEHE - y - je(12, 40)
-        self.hk_tafel.einpassen(self.hk_hoechst)
+        self.hk_tafel = TastenTafel(s, CX - s.OX, y, GW, HOEHE - y - je(12, 40), GROESSE == "klein", self.hk_geht)
         self.hk_tafel.umgeschaltet.connect(self.hub.makros_setzen)
         self.hk_tafel.gewaehlt.connect(self.hk_taste)
         self.hk_tafel.zurueck.connect(lambda k: self.hk_taste(k, *hubkeys.TASTEN[k][2:4]))
         self.hk_tafel.schritte.connect(self.makro_oeffnen)
+        self.hk_tafel.neues.connect(self.hk_neues_makro)
         self.hk_tafel.wartet.connect(self._tasten_pause)
+        self._akt_makros()
 
     def _hk_gruppen(self) -> list:
         def zeile(k):
-            hub, spiel = hubkeys.doppelt(*hubkeys.taste(k), k)
-            kurz = ue("Auch: {1}", ", ".join(hub)) if hub else ue("In GTA sonst: {1}", ", ".join(spiel)) if spiel else ""
-            return {"id": k, "taste": hubkeys.text(k), "text": hubkeys.name(k), "kurz": kurz, "info": hubkeys.info(k), "doppelt": bool(hub),
-                    "zurueck": custommacros.taste_text(*hubkeys.TASTEN[k][2:4]) if hubkeys.geaendert(k) else "",
-                    "makro": k in hubkeys.MAKROS or k not in hubkeys.TASTEN}
+            vk, mods = hubkeys.taste(k)
+            return {"id": k, "vk": vk, "mods": tuple(mods), "taste": hubkeys.text(k), "text": hubkeys.name(k),
+                    "zurueck": hubkeys.geaendert(k), "makro": k in hubkeys.MAKROS or k not in hubkeys.TASTEN}
         return [(g, ue(titel) if g != "hub" or unlock.an() else "HUB", farbe, [zeile(k) for k in hubkeys.liste(g)])
                 for g, titel, farbe in self.HK_GRUPPEN]
+
+    @staticmethod
+    def hk_geht(vk: int, mods, id_: str) -> bool:
+        return (vk != hubkeys.M3 or id_ == "m3") and not hubkeys.pruefen(vk, mods, id_)
 
     @staticmethod
     def _tasten_pause(an: bool) -> None:
@@ -3284,8 +3283,14 @@ class HubFenster(QWidget):
         return (f"{t}  ·  {i}", "warn") if i else (t, "ok")
 
     def hk_taste(self, id_: str, vk: int, mods) -> None:
-        self.hk_tafel.melden(*self.taste_umlegen(id_, vk, mods))
+        self.taste_umlegen(id_, vk, mods)
         self.aktualisieren()
+
+    def hk_neues_makro(self) -> None:
+        """„＋ Neues Makro“ im Hotkeys-Tab: weiter auf der Makro-Seite, die Taste geht hier wie dort"""
+        self.db_oeffnen("makros")
+        self.seite_zeigen("debug")
+        self.db_makro_neu()
 
     def makro_oeffnen(self, id_: str) -> None:
         """Vom Hotkeys-Tab zu den Schritten des Makros"""
@@ -4723,12 +4728,7 @@ class HubFenster(QWidget):
             zt.setzen(zt_text)
 
     def _akt_makros(self) -> None:
-        an = macros.aktiv
-        self.hk_tafel.setzen(an)
-        g = self._hk_gruppen()
-        if g != self.hk_tafel.gruppen:
-            self.hk_tafel.gruppen_setzen(g)
-            self.hk_tafel.einpassen(self.hk_hoechst)
+        self.hk_tafel.setzen(macros.aktiv, self._hk_gruppen(), hubkeys.von_gta(), len(custommacros.alle()) >= custommacros.HOECHSTENS)
 
     def _akt_antisave(self) -> None:
         an = antisave.aktiv()
@@ -5599,9 +5599,6 @@ class Hub(QObject):
         elif key == "einstellungen":
             if self.ungespeichert():
                 return "", F.ORANGE, "●"
-        elif key == "debug":
-            if any(timings.geaendert(e[0], z) for z in timings.SAETZE for l in timings.BEREICHE.values() for e in l):
-                return "", F.GRAU, "●"
         return "", F.GEDIMMT, ""
 
     # --- Fenster / Tray --------------------------------------------------------

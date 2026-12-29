@@ -17,6 +17,10 @@ GEMESSEN (27./28.12.2026, GTA Online und Hauptmenü)
   Hub reicht deinen durch                    GTA hört auf dich, Verzögerung 1 ms
   GTA hört schon auf deinen                  Umschalten oder eine leere Belegung in Steam ändern daran nichts. Geht deiner einmal
                                              aus und der Hub steckt sich neu ein, übernimmt der Hub
+  Tastatur in GTA benutzt, dann geht deiner  GTA wechselt auf deinen und bleibt dabei, der Hub ist stumm (29.12., nachgestellt:
+  an und drückt                              0 von 4, vorher 4 von 4). Kein anderes Spiel und kein Steam ist dafür nötig.
+                                             Meldet sich der Hub sofort, wenn deiner dazukommt, behält er GTA. War deiner an und
+                                             ist jetzt aus, steckt sich der Hub zur Sicherheit neu ein, sobald ein Skript startet
 
 DARUM EIN EIGENER PROZESS
   Ginge der Hub-Controller mit dem Hub weg, wäre deiner in GTA stumm. Der Helfer lebt, bis GTA zu ist, und ein neu gestarteter
@@ -40,7 +44,7 @@ from .log import protokoll
 NAME = os.environ.get("HUB_PAD_NAME", "GTA-Hub-Pad-1")          # neue Zahl, wenn sich der Aufbau ändert
 _FELDER = {"hub": (0, "I"), "gta": (4, "I"), "art": (8, "I"), "ende": (12, "I"), "nr": (20, "I"),
            "bericht": (24, "12s"), "helfer": (36, "I"), "stand": (40, "I"), "fehler": (44, "I"), "dauer": (48, "I"),
-           "erster": (52, "I")}
+           "erster": (52, "I"), "faellig": (56, "I")}
 NICHTS, DURCH, SKRIPT = range(3)                                # art: dein Controller kommt nicht an | kommt an | Skript steuert
 PRODUKT = 0x028E                                                # als solcher meldet sich der vom Hub (Xbox-360-Controller)
 STARTET, STECKT, KAPUTT = range(3)                              # stand
@@ -48,7 +52,8 @@ TAKT = 0.002                                                    # s
 MELDEN = 20.0                                                   # s: so lange meldet er sich nach dem Einstecken. Mit 3,5 hat GTA ihn manchmal verpasst
 KRAEFTIG, WINZIG = 20000, 1000                                  # von 32767: beim Laden sieht man nichts, danach darf die Kamera nicht wackeln
 LADEN = 90.0                                                    # s: beim GTA-Start so lange durchgehend, dann ist das Hauptmenü da
-JUNG = 300.0                                                    # s: verbindet sich deiner so früh, meldet sich der vom Hub vorher nochmal
+SUCHEN = 0.2                                                    # s: so schnell merkt er, dass deiner dazukommt, und meldet sich vor ihm
+HOEREN = 2500                                                   # ms: so lange braucht GTA nach dem Umstecken, bis es ihn hört
 
 _k = ctypes.WinDLL("kernel32", use_last_error=True)
 _k.OpenProcess.argtypes, _k.OpenProcess.restype = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD], wintypes.HANDLE
@@ -103,7 +108,7 @@ def starten(gta_pid: int) -> int:
         if gta_pid:
             s["gta"] = gta_pid
         return 0
-    s["helfer"] = s["stand"] = s["fehler"] = s["ende"] = s["dauer"] = s["erster"] = 0
+    s["helfer"] = s["stand"] = s["fehler"] = s["ende"] = s["dauer"] = s["erster"] = s["faellig"] = 0
     s["art"], s["hub"], s["gta"] = NICHTS, os.getpid(), gta_pid
     p = subprocess.Popen([sys.executable, "-m", "Lib.padbridge"], cwd=os.path.dirname(paths.LIB), close_fds=True,
                          creationflags=0x00000008)                # DETACHED_PROCESS: überlebt den Hub
@@ -153,6 +158,7 @@ def beenden() -> None:
 class Pad(vigem.Pad):
     """Für die Skripte: benimmt sich wie vigem.Pad, die Eingaben gehen über den Helfer. Solange es ihn gibt, kommt dein
     eigener Controller nicht in GTA an."""
+    umstecken = False
 
     def __init__(self, gta_pid: int):
         import threading
@@ -162,9 +168,21 @@ class Pad(vigem.Pad):
         self.wartezeit = starten(gta_pid)
         self.plugged = True
         self.reset()
+        self.umstecken = bool(self.s["faellig"])                 # deiner war an: GTA hört vielleicht noch auf ihn
         self.s["art"] = SKRIPT
 
+    def _warten(self) -> None:
+        """Vor der ersten Eingabe: Der Helfer steckt sich gerade um, GTA braucht danach kurz. Wartet im Skript, nie in der Oberfläche."""
+        self.umstecken = False
+        ende = clock.jetzt() + 3000
+        while self.s["faellig"] and laeuft() and clock.jetzt() < ende:
+            time.sleep(.02)
+        if not self.s["faellig"]:
+            time.sleep(HOEREN / 1000)
+
     def _senden(self) -> int:
+        if self.umstecken and any(bytes(self.report)):
+            self._warten()
         if not _lebt(self.s["helfer"]):
             raise vigem.PadFehler("Der Controller-Helfer läuft nicht mehr.")
         self.s["bericht"] = bytes(self.report)
@@ -219,7 +237,7 @@ class _Helfer:
             self.x.XInputSetState(self.platz, ctypes.byref(v))
 
     def suchen(self) -> None:
-        """Leere Plätze abzufragen dauert, darum nur jede Sekunde."""
+        """Leere Plätze abzufragen dauert, darum nicht bei jedem Durchgang."""
         eigen = self._eigener()
         self.nr.pop(eigen, None)
         for i in range(4):
@@ -282,16 +300,16 @@ def _lauf() -> None:
     _k.SetPriorityClass(_k.GetCurrentProcess(), 0x8000)          # etwas über normal
     h.suchen()
     gta = nr = 0
-    war, letzter, hub, geboren = None, bytes(12), True, 0.0
+    war, letzter, hub, geboren, skript = None, bytes(12), True, 0.0, False
     langsam = suchen = melden = 0.0
     while not s["ende"]:
         t = time.monotonic()
         da = bool(h.nr)
         if t >= suchen:
-            suchen = t + 1
+            suchen = t + SUCHEN
             h.suchen()
-            if h.nr and not da and t - geboren < JUNG:           # deiner ist gerade dazugekommen: GTA hört ihn erst in 2 s
-                melden = max(melden, t + MELDEN)
+            if h.nr and not da:                                  # deiner ist gerade dazugekommen: GTA hört ihn erst in 2 s
+                melden, s["faellig"] = max(melden, t + MELDEN), 0
         if t >= langsam:                                         # zweimal je Sekunde: Wer ist noch da?
             langsam, hub = t + .5, _lebt(s["hub"])
             if s["gta"] and not _lebt(s["gta"]):
@@ -302,14 +320,19 @@ def _lauf() -> None:
                 gta, alter = s["gta"], _alter(s["gta"])
                 geboren = t - alter
                 melden = t + max(MELDEN, LADEN - alter)
-                s["erster"] = int(alter < 30 or not h.nr)
+                s["erster"], s["faellig"] = int(alter < 30 or not h.nr), 0
         da = bool(h.nr)
         stand = h.lesen()
-        if da and not h.nr and not s["erster"]:                  # deiner ist aus: neu hinein, dann nimmt GTA den vom Hub
+        if da and not h.nr:
+            s["faellig"] = 1
+        # deiner ist aus: neu hinein, dann nimmt GTA den vom Hub. Mitten im Skript nur, wenn GTA ihn sicher noch nicht hört
+        laeuft_eins = s["art"] == SKRIPT                         # nur einmal lesen: der Hub kann es jederzeit ändern
+        beginnt, skript = laeuft_eins and not skript, laeuft_eins
+        if s["faellig"] and not h.nr and (beginnt or not s["erster"]):
             h.pad.raus()
             time.sleep(.4)
             h.pad.rein()
-            s["erster"], war, melden = 1, None, time.monotonic() + MELDEN
+            s["erster"], s["faellig"], war, melden = 1, 0, None, time.monotonic() + MELDEN
         letzter = letzter if stand is None else stand
         art = s["art"]
         if not hub:
