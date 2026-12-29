@@ -109,7 +109,7 @@ text that stays readable on any background.
 <p align="center"><img src="docs/en-macros.png" width="760" alt="Hotkeys page with a self-made macro"></p>
 
 - **All on the Hotkeys page:** “＋ New macro”, give it a name, choose a key, build the steps. It only runs while GTA is in front.
-- **Choosing a key:** the keyboard picture below shows in green which keys are still free. Grey ones are used by GTA itself.
+- **Choosing a key:** on the keyboard picture, free keys have a white outline. Grey ones are used by GTA itself.
 - Every step has a key, count, hold and pause, in real milliseconds. Changing, adding and moving steps applies right away.
 - **Test:** “Test macro” sends it to GTA, ticked steps can also be sent on their own. A progress bar marks with ticks and a glow when each step
   should land.
@@ -139,7 +139,7 @@ text that stays readable on any background.
 | | |
 |---|---|
 | **Macros** | F1 snacks, F2 armor, F3 store car, F5/F6 Sparrow, M3 (middle mouse button) or the Home button (Xbox button) on the controller = GTA instant stop. Only active while GTA runs. Build your own on the Hotkeys page. |
-| **Your own keys** | On the Hotkeys page, click “Key” on a macro or pick a row under “Hub keys”, then click the new key on the keyboard picture or press it. It applies right away. Free keys are green, GTA is grey, macros orange, overlay blue, hub violet. ↺ brings the old key back. |
+| **Your own keys** | The Hotkeys page lists macros and hub functions together, and they share one keyboard picture. Pick a row, click “Key”, then click the new key on the picture or press it. It applies right away. White outline = free, glowing = hub, grey = GTA. Click a glowing key to see what it does. ↺ brings the old key back. |
 | **Fullscreen / Window** | One click switches GTA between borderless fullscreen and a 1024 × 768 window (through GTA's own menu). |
 | **Mute / minimize GTA** | Buttons in the sidebar – mute affects only GTA, in the Windows volume mixer. |
 | **Mute chat** | The speech bubble button next to it – chat sounds only, messages still arrive. |

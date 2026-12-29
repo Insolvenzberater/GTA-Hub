@@ -39,6 +39,7 @@ _KURZ = {"MOUSE_LEFT": "M1", "MOUSE_RIGHT": "M2", "MOUSE_MIDDLE": "M3", "MOUSE_E
 class Tastatur(QWidget):
     """Klick auf eine Taste -> geklickt(taste), das zeigt nur, was darauf liegt. Erst nach aufnehmen() wählt ein Klick oder die
     nächste echte Taste sie aus -> gewaehlt(taste), Esc bricht ab."""
+    WAECHST = True                    # Lib\transition.py: wird beim Maximieren als Ganzes größer
     geklickt = Signal(str)
     gewaehlt = Signal(str)
     gezeigt = Signal(str)                                  # Maus liegt auf dieser Taste ("" = auf keiner)

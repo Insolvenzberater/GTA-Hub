@@ -23,6 +23,16 @@ TASTEN = {
     "cashflow": ("hub", "Cashflow einmal einsammeln", _F + 8, (), True), "antisave": ("hub", "Anti-Save ausschalten", _F + 9, (), False),
     "zeigen": ("hub", "Hub zeigen / zurück zu GTA", _F + 11, ("shift",), False),
     "neustart": ("hub", "Hub neu starten + Update", _F + 12, ("shift",), False)}
+# Was die festen Funktionen der Reihe nach tun (Hotkeys-Seite, an derselben Stelle wie die Schritte eines Makros)
+ABLAUF = {
+    "chat": ("Öffnet das Schreibfeld im Chat-Overlay, daneben die Karte", "Enter schickt die Nachricht in den Crew-Chat"),
+    "overlay": ("Klappt das Chat-Overlay ein oder wieder aus",),
+    "beitreten": ("Sucht die neueste offene Einladung im Crew-Chat", "Drückt in Discord auf „Beitreten“, ohne Discord zu öffnen", "Bestätigt die Frage in GTA"),
+    "commend": ("Liest die Spielerliste in GTA", "Findet alle aus deiner CEO oder deinem MC", "Schickt den Commend in den Crew-Chat"),
+    "cashflow": ("Schaut nach, ob Cashflow schon fällig ist", "Sammelt einmal ein, sonst erinnert dich der Hub später"),
+    "antisave": ("Schaltet Anti-Save aus, wenn es an ist",),
+    "zeigen": ("Holt den Hub nach vorne", "Nochmal drücken: zurück zu GTA"),
+    "neustart": ("Holt ein neues Update, wenn es eins gibt", "Startet den Hub neu")}
 SKRIPTE = ("cashflow", "antisave")                         # nur da, wenn die Skripte aktiviert sind
 MAKROS = ("f1", "f2", "f3", "f5", "f6", "m3")              # Nummer 1..6 in Module/macros.py
 _ABSCHNITT = "Tasten"
@@ -143,6 +153,13 @@ def von_gta() -> set:
     b = gta_belegung()
     return {t for t in {*gtakeys.SCAN.values(), "MOUSE_LEFT", "MOUSE_RIGHT", "MOUSE_MIDDLE", "MOUSE_EXTRABTN1", "MOUSE_EXTRABTN2", *gtakeys.RAD}
             if gtakeys.auf_taste(b, t)} if b else set()
+
+
+def gta_text(t: str) -> list:
+    """Das liegt in GTA auf dieser Taste (Hinweis im Tastatur-Bild)"""
+    from Module import gtakeys
+    namen = list(dict.fromkeys(gtakeys.text(a) for a in gtakeys.auf_taste(gta_belegung(), t)))
+    return ["GTA: " + ", ".join(namen[:4]) + (" …" if len(namen) > 4 else "")] if namen else []
 
 
 def pruefen(vk: int, mods, id_: str) -> str:

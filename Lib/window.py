@@ -25,8 +25,9 @@ from .version import VERSION
 from .chatoverlay import CommendMeldung, InfoMeldung, KartenGriff, KartenHalter, ChatEingabe, ChatOverlay, KartenLeiste, Minimap, schluessel as chat_schluessel
 from .gtaoptions import GruppenWahl
 from .gtapage import GtaSeite
-from .gtakeyboard import BREIT, HOCH
-from .hotkeytable import Belegung, TastenTafel
+from .gtakeyboard import BREIT, HOCH, TASTEN_BREIT
+from .hotkeytable import Belegung, TastenListe
+from .transition import Uebergang, aufnehmen
 from .hubkeys import mit_tasten
 from .steplist import SchrittListe
 from .log import protokoll
@@ -1203,49 +1204,54 @@ class SchrittEditor(Seite):
         self.db_system_k.move(int(rx - self.OX - self.db_system_k.width()), ty)
         self.db_system_k.setToolTip(ue("Feste Systemzeiten (türkis) in der Liste zeigen oder verstecken"))
         self.db_system_k.umgeschaltet.connect(lambda _an: self.db_system_klick())
-        self.db_an_k = Chip(self, 0, ty, ch, ue("Makros an"), macros.aktiv, gr=gr)
-        self.db_an_k.move(int(rx - self.OX - self.db_an_k.width()), ty)
+        self.db_an_k = Chip(eltern if self.db_makros else self, 0, 0, ch, ue("Makros an"), macros.aktiv, gr=gr)      # gilt für die ganze Seite
+        self.db_an_k.move(int(CX + CW - self.OX - self.db_an_k.width()), int(oben) - ch - je(6, 12))
         self.db_an_k.umgeschaltet.connect(lambda an: self.hub.makros_setzen(an))
         self.db_info = self.text(ix, ty - 4, 10, ch + 8, "", groesse=je(8, 9), fg=F.GEDIMMT, mitte=True, umbruch=True)
         ly = ty + ch + je(8, 12)
         # Links die Bereiche, rechts ihre Schritte offen untereinander (1.4.11, wie bei den Einstellungen)
-        kw, luft, bh = je(164, 224), je(14, 22), je(26, 30)
+        kw, luft, bh = je(206, 270) if self.db_makros else je(164, 224), je(14, 22), je(26, 30)
         lx = ix + kw + luft
         self.db_fest = self.db_makros and GROESSE != "klein"       # Tastatur-Bild immer da (Wunsch 29.12.), klein nur beim Wählen
-        kh = int(min((rx - lx) / BREIT, HOEHE * 0.038) * HOCH) + 26 if self.db_fest else 0       # so hoch wird es
-        self.db_unten = ende - P
-        self.db_uy = ende - P - bh - (kh + 18 if kh else 0)        # unterste Zeile: Schritt bearbeiten, senden
+        # Hotkeys-Seite rechts von oben nach unten: Name und Taste, Tastatur-Bild, Schritte
+        ky, kp = ty + bh + je(8, 12), je(8, 14)
+        kh = int(min((rx - lx - 2 * kp) / BREIT, HOEHE * 0.042) * HOCH) + 2 * kp if self.db_fest else 0       # so hoch wird das Bild
+        self.db_oben = ly if not self.db_makros else ky + (kh + je(8, 12) if kh else 0)       # hier beginnen die Schritte
+        self.db_uy = ende - P - bh                 # unterste Zeile: Schritt bearbeiten, senden
         self.db_ey = self.db_uy - je(36, 40)       # Werte des gewählten Schritts (nur wenn einer gewählt ist)
         self.db_ly, sh = ly, je(18, 20)            # Statuszeile direkt unter der Liste
         self.db_gruppe = {}                        # Reiter -> gewählter Bereich
-        self.db_wahl_l = GruppenWahl(self, ix - self.OX, ly, kw, (ende - P if self.db_fest else self.db_ey - 30) - ly, je(26, 34), je(9, 10.5))
+        self.db_wahl_l = (TastenListe if self.db_makros else GruppenWahl)(
+            self, ix - self.OX, ly, kw, (ende - P if self.db_fest else self.db_uy - 8 if self.db_makros else self.db_ey - 30) - ly, je(24, 34), je(9, 10.5))
         self.db_wahl_l.gewaehlt.connect(self.db_gruppe_setzen)
         self.db_strich = strich = QWidget(self)       # klare Kante zwischen Auswahl und Tabelle
-        strich.setGeometry(int(ix + kw + luft // 2 - self.OX), int(ly), 1, int(ende - P - ly))
+        strich.setGeometry(int(ix + kw + luft // 2 - self.OX), int(ty if self.db_makros else ly), 1, int(ende - P - (ty if self.db_makros else ly)))
         strich.setStyleSheet("background: rgba(255, 255, 255, 34);")
         # Makros: eigene anlegen (oben links), Name und Taste über der Tabelle (1.5.0)
         self.db_neu_k = Klein(self, ix - self.OX, ty, ch, ue("＋ Neues Makro"), gr=je(8.5, 9.5))
+        self.db_e_titel = self.text(lx, ty, 10, bh, "", groesse=je(9.5, 14), gewicht=700, fg=F.WEISS, mitte=True)      # Name, wo er feststeht
         self.db_neu_k.setToolTip(ue("Eigene Tastenfolge bauen und auf eine Taste legen"))
         self.db_neu_k.geklickt.connect(self.db_makro_neu)
-        self.db_e_name = Feld(self, lx - self.OX, ly, je(124, 240), bh, groesse=je(9, 10.5))
+        self.db_e_name = Feld(self, lx - self.OX, ty, je(124, 240), bh, groesse=je(9, 10.5))
         self.db_e_name.setStyleSheet(DB_FELD_STIL)
         self.db_e_name.setMaxLength(40)
         self.db_e_name.setToolTip(ue("Name des Makros"))
         self.db_e_name.textEdited.connect(self.db_makro_name)
         self.db_e_name.editingFinished.connect(self.db_makro_name_fertig)
         self.db_e_name.returnPressed.connect(self.db_name_enter)
-        self.db_e_taste = Klein(self, self.db_e_name.x() + self.db_e_name.width() + 8, ly, bh, "–", gr=je(8.5, 9.5))
-        self.db_e_taste.setToolTip(ue("Mit dieser Taste startet das Makro in GTA"))
+        self.db_e_taste = Klein(self, self.db_e_name.x() + self.db_e_name.width() + 8, ty, bh, "–", gr=je(8.5, 9.5))
+        self.db_e_taste.setToolTip(ue("Andere Taste wählen"))
         self.db_e_taste.geklickt.connect(self.db_taste_klick)
-        self.db_e_alt = Klein(self, 0, ly, bh, "↺", gr=je(8.5, 9.5))       # Taste entfernen bzw. die alte zurückholen
+        self.db_e_alt = Klein(self, 0, ty, bh, "↺", gr=je(8.5, 9.5))       # Taste entfernen bzw. die alte zurückholen
         self.db_e_alt.geklickt.connect(self.db_taste_alt)
-        self.db_e_weg = Klein(self, 0, ly, bh, ue("Makro löschen"), gr=je(8.5, 9.5))
+        self.db_e_weg = Klein(self, 0, ty, bh, ue("Makro löschen"), gr=je(8.5, 9.5))
         self.db_e_weg.geklickt.connect(self.db_makro_weg)
-        self.db_e_zeit = self.text(0, ly, 200, bh, "", groesse=9.5, gewicht=700, fg=A.H1, mitte=True)
+        self.db_e_zeit = self.text(0, ty, 200, bh, "", groesse=9.5, gewicht=700, fg=A.H1, mitte=True)
         self.db_e_zeit.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        self.db_liste = SchrittListe(self, lx - self.OX, ly, rx - lx + je(4, 8), self.db_uy - sh - 14 - ly, je(26, 30), je(80, 112), je(9, 10))
+        self.db_liste = SchrittListe(self, lx - self.OX, self.db_oben, rx - lx + (P - 1 if self.db_makros else je(4, 8)), self.db_uy - sh - 14 - self.db_oben, je(26, 30), je(80, 112), je(9, 10))
         self.db_liste.gewaehlt.connect(self.db_auswahl)
         self.db_liste.gehakt.connect(self.db_haken_klick)
+        self.db_zeit_t = ""
         self.db_haken = set()                      # angekreuzt: (id, Satz, Schritt-Index | None) – bleibt beim Umschalten
         self.db_feld_ziel = None                   # Zeile, zu der die Werte in den Feldern gehören
         self.db_msg = ("", "", 0.0)                # Meldung in der Statuszeile: (Text, Art, bis)
@@ -1309,16 +1315,24 @@ class SchrittEditor(Seite):
         self.db_test_uhr.setInterval(30)
         self.db_test_uhr.timeout.connect(self.aktualisieren)
 
-        # Taste fürs Makro: Das Tastatur-Bild steht unter den Schritten, im kleinen Fenster legt es sich beim Wählen darüber (29.12.)
+        # Das Tastatur-Bild steht über den Schritten, im kleinen Fenster legt es sich beim Wählen darüber (29.12.)
         self.db_bild = None
         if self.db_makros:
-            bx = ix if GROESSE == "klein" else lx
-            by = ende - P - kh if kh else ly + bh + 12
-            self.db_bild = Belegung(self, bx - self.OX, by, rx - bx, ende - P - by, GROESSE != "klein", self.fenster.hk_geht)
+            bx = lx if kh else ix
+            kh = kh or min(ende - P - ky, int((rx - bx - 2 * kp) / TASTEN_BREIT * HOCH) + 2 * kp + 2)
+            self.db_grund = QWidget(self)                      # dunkle Fläche: die Tastatur hebt sich klar vom Feld ab
+            self.db_grund.setObjectName("grund")
+            self.db_grund.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+            self.db_grund.setStyleSheet("#grund { background: rgba(0, 0, 0, 120); border: 1px solid rgba(255, 255, 255, 38); border-radius: 10px; }")
+            self.db_grund.setGeometry(int(bx - self.OX), int(ky), int(rx - bx), int(kh))
+            self.db_bild = Belegung(self, bx - self.OX + kp, ky + kp, rx - bx - 2 * kp, kh - 2 * kp, GROESSE != "klein", self.fenster.hk_geht)
+            self.db_bild.gezeigt.connect(self.db_bild_maus)
+            self.db_wahl_l.gezeigt.connect(lambda k: self.db_bild.hervorheben(self.db_hk(k)))
             self.db_bild.umgelegt.connect(self.db_makro_taste)
             self.db_bild.wartet.connect(self.db_makro_wartet)
             self.db_bild.geklickt.connect(self.db_bild_klick)
             self.db_bild.hide()
+            self.db_grund.hide()
 
     def aktualisieren(self) -> None:
         self.fenster.aktualisieren()
@@ -1391,6 +1405,8 @@ class SchrittEditor(Seite):
     @staticmethod
     def db_titel(titel: str) -> str:
         """So heißt der Bereich in der Anzeige"""
+        if titel in hubkeys.TASTEN:
+            return hubkeys.name(titel)
         if titel.startswith("makro."):
             m = custommacros.holen(titel)
             return m["name"] if m else next((ue(n) for i, n, _z in timings.MAKROS if i == titel), titel)
@@ -1440,22 +1456,49 @@ class SchrittEditor(Seite):
         if self.db_feld_ziel:
             self.db_uebernehmen(leise=True)
         auf = not self.db_bild.nimmt
-        self.db_bild.belegen(self.fenster._hk_gruppen(), macros.aktiv, hubkeys.von_gta())
+        self.db_bild.belegen(self.db_belegt(), hubkeys.von_gta())
         if auf:
+            self.db_grund.show()
             self.db_bild.show()                                # erst zeigen: ein verstecktes Bild bekäme die Tasten nicht
         self.db_bild.waehlen(self.db_hk() if auf else "")
 
-    def db_hk(self) -> str:
-        """Kennung des gewählten Makros in Lib/hubkeys.py, "" = kein Makro"""
-        t = self.db_gruppe.get("makros", "") if self.db_bereich == "makros" else ""
+    def db_fest_fkt(self) -> str:
+        """Die gewählte feste Funktion des Hubs, "" = es ist ein Makro gewählt"""
+        t = self.db_gruppe.get("makros", "") if self.db_makros else ""
+        return t if t in hubkeys.ABLAUF and t in hubkeys.alle() else ""
+
+    @staticmethod
+    def db_belegt() -> list:
+        """Alles, was der Hub auf der Tastatur belegt. Sind die Makros aus, wirken ihre Tasten nicht."""
+        aus = []
+        for k in hubkeys.alle():
+            vk, mods = hubkeys.taste(k)
+            aus.append({"id": k, "vk": vk, "mods": tuple(mods), "text": hubkeys.name(k), "an": macros.aktiv or k not in hubkeys.liste("makros")})
+        return aus
+
+    def db_hk(self, titel: str = None) -> str:
+        """Kennung des gewählten Eintrags (oder von titel) in Lib/hubkeys.py"""
+        t = titel if titel is not None else self.db_gruppe.get("makros", "") if self.db_bereich == "makros" else ""
         return t if not t or custommacros.ist_eigenes(t) else t.removeprefix("makro.")
 
     def db_bild_klick(self, t: str) -> None:
-        """Taste eines Makros im Bild angeklickt: dieses Makro zeigen"""
-        for g, z in self.db_bild.auf(t):
-            if g == "makros":
-                self.db_gruppe_setzen(z["id"] if z["id"] not in hubkeys.TASTEN else "makro." + z["id"])
-                return
+        """Taste im Bild angeklickt: zeigt, was darauf liegt (mehreres: der Reihe nach). Fehlt dem Gewählten noch eine Taste, bekommt es diese."""
+        ids, hk = [z["id"] for z in self.db_bild.auf(t)], self.db_hk()
+        if ids:
+            self.db_gruppe_setzen(self.db_eintrag(ids[(ids.index(hk) + 1) % len(ids)] if hk in ids else ids[0]))
+        elif hk and not hubkeys.taste(hk)[0] and self.db_bild.frei(t) and self.fenster.hk_geht(self.db_bild.vk[t], (), hk):
+            self.db_makro_taste(hk, self.db_bild.vk[t], [])
+
+    @staticmethod
+    def db_eintrag(id_: str) -> str:
+        """Gegenstück zu db_hk: so heißt die Kennung in der Liste"""
+        return "makro." + id_ if id_ in hubkeys.MAKROS else id_
+
+    def db_bild_maus(self, t: str) -> None:
+        """Maus liegt im Bild auf einer Taste: ihre Zeile links aufleuchten lassen, GTAs Funktionen als Hinweis"""
+        auf = self.db_bild.auf(t)
+        self.db_wahl_l.hervorheben(self.db_eintrag(auf[0]["id"]) if auf else "")
+        self.db_bild.setToolTip("\n".join([z["text"] for z in auf] + (hubkeys.gta_text(t) if t else [])))
 
     def db_taste_alt(self) -> None:
         id_, weg = self.db_hk(), bool(self.db_bild.nimmt)
@@ -1483,6 +1526,8 @@ class SchrittEditor(Seite):
     def db_ziel(self):
         """Worauf „＋ Schritt“ und „Auf Standard“ wirken: die gewählte Zeile, bei Makros sonst das ganze Makro"""
         g = self.db_gewaehlt()
+        if self.db_fest_fkt():
+            return None
         if g is None and self.db_bereich == "makros":
             return "kopf", self.db_gruppe["makros"], None, timings.MAKRO_SATZ
         return g
@@ -1511,6 +1556,9 @@ class SchrittEditor(Seite):
 
     def db_fuellen(self, halten: tuple = None) -> None:
         """Bereiche links und die Schritte des gewählten rechts. halten = (id, Index, Satz) -> diese Zeile bleibt gewählt."""
+        if self.db_fest_fkt():
+            self._db_fuellen_fest(self.db_fest_fkt())
+            return
         gruppen = self.db_gruppen()
         if self.db_gruppe.get(self.db_bereich) not in [g[0] for g in gruppen]:
             self.db_gruppe[self.db_bereich] = gruppen[0][0]
@@ -1523,9 +1571,9 @@ class SchrittEditor(Seite):
             zeit_t = (ue("{1} Schritt", 1) if n == 1 else ue("{1} Schritte", n)) + f"  ·  {zeit_t}"
         mein = self.db_eigenes()
         zeilen = [{"art": "titel", "name": self.db_titel(titel), "zusatz": unter if einzeln else ue(unter), "zeit": zeit_t,
-                   "weg": bool(mein), "kurz": einzeln, "spalten": not einzeln}]
+                   "weg": self.db_makros, "kurz": einzeln, "spalten": not einzeln}]
+        self.db_zeit_t = zeit_t
         if mein:
-            self.db_e_zeit.setzen(zeit_t)
             if not self.db_e_name.hasFocus() or halten is None or self.db_e_name.text().strip() != mein["name"]:
                 self.db_e_name.setText(mein["name"])
         self.db_zeilen = [("titel", titel, None, satz)]     # je Zeile: (Art, id, Schritt-Index, Satz)
@@ -1553,6 +1601,17 @@ class SchrittEditor(Seite):
             self.db_feld_ziel = None
         self.aktualisieren()
         self.db_liste.hinrollen(wahl)
+
+    def _db_fuellen_fest(self, id_: str) -> None:
+        """Feste Funktion des Hubs: ihr Ablauf steht da, wo ein Makro seine Schritte hat – nur zum Lesen."""
+        texte = hubkeys.ABLAUF[id_]
+        self.db_zeilen = [("titel", id_, None, "")] + [("ablauf", id_, i, "") for i in range(-1, len(texte))]
+        self.db_liste.setzen([{"art": "titel", "weg": True}, {"art": "ablauf", "nr": 0, "name": ue("Ablauf")}]
+                             + [{"art": "ablauf", "nr": i + 1, "name": ue(t)} for i, t in enumerate(texte)], -1, oben=True)
+        self.db_zeit_t = ""
+        self.db_haken_anzeigen()
+        self.db_feld_ziel = None
+        self.aktualisieren()
 
     def db_system_klick(self) -> None:
         self.db_system_an = not self.db_system_an
@@ -1759,12 +1818,15 @@ class SchrittEditor(Seite):
                 stand[i] = 2 if alle and n == len(alle) else 1 if n else 0
         self.db_liste.ankreuzen(stand)
         namen = []
-        tasten_kurz = {("makro." if k in hubkeys.TASTEN else "") + k: hubkeys.text(k).replace(" + ", "+") for k in hubkeys.liste("makros")}
+        tasten_kurz = {self.db_eintrag(k): hubkeys.text(k).replace(" + ", "+") for k in hubkeys.alle()} if self.db_makros else {}
         for titel, satz, _u, eintraege in self.db_gruppen():
             ids = {i for i, _n in eintraege}
             n = sum(k[0] in ids and k[1] == satz for k in self.db_haken)
             namen.append((titel, self.db_titel(titel) + (f"  ({n})" if n else "")) + (
                 (tasten_kurz.get(titel, ""),) if self.db_bereich == "makros" else ()))
+        if self.db_makros:                                 # eine Liste für alles, was eine Taste hat (29.12.)
+            namen = [("", ue("MAKROS"))] + namen + [("", "HUB")] + [
+                (k, hubkeys.name(k), tasten_kurz[k]) for g in ("overlay", "hub") for k in hubkeys.liste(g)]
         self.db_wahl_l.setzen(namen, self.db_gruppe.get(self.db_bereich, ""))
 
     def db_haken_klick(self, zeile: int) -> None:
@@ -1791,6 +1853,8 @@ class SchrittEditor(Seite):
 
     def db_zu_senden(self) -> list:
         """Angekreuztes, im Hotkeys-Tab sonst das ganze gewählte Makro"""
+        if self.db_fest_fkt():
+            return []
         if (n := self.db_angekreuzt()) or not self.db_makros or not (id_ := self.db_gruppe.get("makros")):
             return n
         alle = self.db_schritte_von(id_, timings.MAKRO_SATZ)
@@ -1818,8 +1882,10 @@ class SchrittEditor(Seite):
             w.setVisible(not self.db_makros)
         for w in (self.db_neu_k, self.db_an_k):
             w.setVisible(self.db_makros)
-        for w in (self.db_wahl_l, self.db_strich, self.db_liste, self.db_status, self.db_play, self.db_loop, self.db_loop_t):
+        for w in (self.db_wahl_l, self.db_strich, self.db_liste, self.db_status):
             w.show()
+        for w in (self.db_play, self.db_loop, self.db_loop_t):
+            w.setVisible(not self.db_fest_fkt())
         self.db_an_k.setzen(macros.aktiv)
         self.db_neu_k.setzen(len(custommacros.alle()) < custommacros.HOECHSTENS)
         self.db_satz_k.setzen(self.db_satz)
@@ -1842,24 +1908,30 @@ class SchrittEditor(Seite):
         taste = schritt and bool(f_akt[g[2]][0])
         mein, zl = self.db_eigenes(), self.db_ziel()
         hk = self.db_hk()
-        for w in (self.db_e_name, self.db_e_weg):
-            w.setVisible(bool(mein))
+        self.db_e_name.setVisible(bool(mein))
+        self.db_e_weg.setVisible(bool(mein) and not self.db_bild.nimmt)
         self.db_e_taste.setVisible(bool(hk))
-        self.db_liste.move(self.db_liste.x(), int(self.db_ly + (self.db_e_name.height() + 10 if hk else 0)))
+        self.db_e_titel.setVisible(bool(hk) and not mein)
         if hk:
             t = hubkeys.text(hk)
-            self.db_e_taste.move(self.db_e_name.x() + (self.db_e_name.width() + 8 if mein else 0), self.db_e_taste.y())
+            links = self.db_neu_k.x() if self.db_bild.nimmt and not self.db_fest else self.db_liste.x()      # klein: Platz für alle Knöpfe
+            self.db_neu_k.setVisible(links != self.db_neu_k.x())
+            self.db_e_titel.move(links, self.db_e_titel.y())
+            self.db_e_name.move(links, self.db_e_name.y())
+            self.db_e_titel.setzen(self.db_titel(self.db_gruppe["makros"]))
+            self.db_e_titel.resize(int(QFontMetricsF(self.db_e_titel.font()).horizontalAdvance(self.db_e_titel.text())) + 6, self.db_e_titel.height())
+            self.db_e_taste.move(self.db_e_name.x() + (self.db_e_name.width() + 8 if mein else self.db_e_titel.width() + je(8, 14)), self.db_e_taste.y())
             self.db_e_taste.beschriften(ue("Taste wählen …") if self.db_bild.nimmt else ue("Taste: {1}", t) if t else ue("Taste wählen"), hell=not t or bool(self.db_bild.nimmt))
         wartet = bool(hk) and bool(self.db_bild.nimmt)
         self.db_e_alt.setVisible(bool(hk) and (bool(hubkeys.text(hk)) if wartet else hubkeys.geaendert(hk)))
         self.db_e_alt.beschriften(ue("Taste entfernen") if wartet else "↺")
         self.db_e_alt.setToolTip("" if wartet else ue("Alte Taste zurückholen"))
         self.db_e_alt.move(self.db_e_taste.x() + self.db_e_taste.width() + 8, self.db_e_alt.y())
-        if mein:
-            self.db_e_weg.move(int(self.db_rx - self.OX - self.db_e_weg.width()), self.db_e_weg.y())
-            x = self.db_e_taste.x() + self.db_e_taste.width() + 12 + (self.db_e_alt.width() + 8 if wartet else 0)
-            self.db_e_zeit.setGeometry(x, self.db_e_zeit.y(), max(1, self.db_e_weg.x() - 12 - x), self.db_e_zeit.height())
-        self.db_e_zeit.setVisible(bool(mein) and self.db_e_zeit.width() >= 130)
+        self.db_e_weg.move(int(self.db_rx - self.OX - self.db_e_weg.width()), self.db_e_weg.y())
+        x = self.db_e_taste.x() + self.db_e_taste.width() + 12 + (self.db_e_alt.width() + 8 if self.db_e_alt.isVisibleTo(self) else 0)
+        self.db_e_zeit.setGeometry(x, self.db_e_zeit.y(), max(1, (self.db_e_weg.x() - 12 if mein and not wartet else int(self.db_rx - self.OX) - 4) - x), self.db_e_zeit.height())
+        self.db_e_zeit.setzen(ue("Taste im Bild anklicken oder drücken, Esc bricht ab") if wartet else self.db_zeit_t)
+        self.db_e_zeit.setVisible(bool(hk) and self.db_e_zeit.width() >= QFontMetricsF(self.db_e_zeit.font()).horizontalAdvance(self.db_e_zeit.text()) + 4)
         # Werte und Knöpfe erscheinen erst, wenn es etwas zu ändern gibt
         werte = bool(g) and g[0] != "kopf"
         self.db_taste_k.setVisible(schritt)
@@ -1881,7 +1953,11 @@ class SchrittEditor(Seite):
         if hoch != l.height():
             l.resize(l.width(), hoch)
             l.hinrollen(l.wahl)
-        self.db_strich.resize(1, int((self.db_unten if self.db_fest else l.y() + hoch) - self.db_ly))
+        if self.db_makros and not self.db_fest:            # klein: die Werte des Schritts stehen auch unter der Liste
+            self.db_wahl_l.resize(self.db_wahl_l.width(), int((self.db_ey if werte else self.db_uy) - 8 - self.db_wahl_l.y()))
+            self.db_wahl_l.rollen(0)
+        if not self.db_makros:
+            self.db_strich.resize(1, int(l.y() + hoch - self.db_ly))
         sy = l.y() + hoch + 5
         self.db_fort.move(self.db_fort.x(), sy + (self.db_sh - 12) // 2)
         n = sum(len(x[2]) if x[2] is not None else 1 for x in self.db_zu_senden())
@@ -1913,8 +1989,6 @@ class SchrittEditor(Seite):
                                                            tname(taste_n) if taste_n else ue("warten"))
             t += "   " + ue("(Esc 1 s = abbrechen)")
             art = "laeuft"
-        elif self.db_bild and self.db_bild.nimmt:
-            t, art = ue("Taste im Bild anklicken oder drücken, Esc bricht ab"), "ok"
         elif self.db_msg[0] and clock.jetzt() < self.db_msg[2]:
             t, art = self.db_msg[0], self.db_msg[1]
         else:
@@ -1939,8 +2013,9 @@ class SchrittEditor(Seite):
         """Im kleinen Fenster steht das Tastatur-Bild nur da, solange das Makro auf seine Taste wartet – dann statt der Schritte."""
         an = bool(self.db_bild.nimmt)
         self.db_bild.setVisible(an or self.db_fest)
+        self.db_grund.setVisible(an or self.db_fest)
         if an or self.db_fest:
-            self.db_bild.belegen(self.fenster._hk_gruppen(), macros.aktiv, hubkeys.von_gta())
+            self.db_bild.belegen(self.db_belegt(), hubkeys.von_gta())
             self.db_bild.zeigen(self.db_hk())
         if an and not self.db_fest:
             weg = [self.db_liste, self.db_status, self.db_fort, self.db_taste_k, *(w for teile in self.db_feld_w for w in teile),
@@ -1950,6 +2025,8 @@ class SchrittEditor(Seite):
 
     def db_hinweis(self, g, f_akt, n: int) -> str:
         """Was ansteht – grau in der Statuszeile, wenn gerade keine Meldung da ist."""
+        if self.db_fest_fkt():
+            return ""
         if g and g[0] == "schritt":
             taste, anz, h, pz = f_akt[g[2]]
             if taste:
@@ -1989,7 +2066,7 @@ class HubFenster(QWidget):
         self._rahmen_stil()
         self._groesse_uhr = QTimer(self)
         self._groesse_uhr.setSingleShot(True)
-        self._groesse_uhr.setInterval(350)
+        self._groesse_uhr.setInterval(120)
         self._groesse_uhr.timeout.connect(self._groesse_fertig)
         self._hinweis = None
         self.setStyleSheet(f"HubFenster {{ background: #{F.BG}; }}")
@@ -4034,38 +4111,14 @@ class HubFenster(QWidget):
     # --------------------------------------------------------------------------
     # SEITE: Makros
     # --------------------------------------------------------------------------
-    HK_GRUPPEN = (("makros", "MAKROS", F.ORANGE), ("overlay", "OVERLAY & CREW", "60A5FA"), ("hub", "HUB & SKRIPTE", F.VIOLETT))
-
     def _seite_makros(self) -> None:
-        """29.12. (Wunsch: „noch nicht wirklich einfach nutzbar“): Makros und die Tasten des Hubs auf einer Seite, je ein Reiter."""
+        """29.12.: Makros und die Funktionen des Hubs in einer Liste mit einer Tastatur – sie belegen dieselben Tasten."""
         s = self.seiten["makros"] = Seite(self)
         s.titel(ue("Hotkeys"), ue("Makros bauen und alle Tasten einstellen"), AKZENT["makros"])
-        y0, th, ende = je(74, 122, 132), je(30, 38), HOEHE - je(16, 30)
-        self.hk_reiter = ReiterFeld(s, CX - s.OX, y0, CW, ende - y0, [("makros", ue("Makros")), ("hub", ue("Hub-Tasten"))], th, je(9, 10.5))
-        self.hk_reiter.gewaehlt.connect(self.hk_oeffnen)
-        self.mk = SchrittEditor(self, s, ("makros",), y0 + th, ende)
-        self.hk_tafel = TastenTafel(s, CX - s.OX + 2, y0 + th + 2, CW - 4, ende - y0 - th - 4, GROESSE == "klein", self.hk_geht)
-        self.hk_tafel.gewaehlt.connect(self.hk_taste)
-        self.hk_tafel.zurueck.connect(lambda k: self.hk_taste(k, *hubkeys.TASTEN[k][2:4]))
-        self.hk_tafel.makro.connect(self.makro_oeffnen)
-        self.hk_tafel.wartet.connect(self._tasten_pause)
-        self.hk_oeffnen("makros")
-
-    def hk_oeffnen(self, k: str) -> None:
-        self.mk.db_bild.waehlen("")
-        self.hk_tafel.aufnehmen("")
-        self.hk_reiter.setzen(k)
-        self.mk.setVisible(k == "makros")
-        self.hk_tafel.setVisible(k == "hub")
-        if getattr(self, "seite", None) == "makros":
-            self.aktualisieren()
-
-    def _hk_gruppen(self) -> list:
-        def zeile(k):
-            vk, mods = hubkeys.taste(k)
-            return {"id": k, "vk": vk, "mods": tuple(mods), "taste": hubkeys.text(k), "text": hubkeys.name(k), "zurueck": hubkeys.geaendert(k)}
-        return [(g, ue(titel) if g != "hub" or unlock.an() else "HUB", farbe, [zeile(k) for k in hubkeys.liste(g)])
-                for g, titel, farbe in self.HK_GRUPPEN]
+        y0, ende = je(74, 106), HOEHE - je(16, 30)
+        ReiterFeld(s, CX - s.OX, y0, CW, ende - y0, [])
+        self.mk = SchrittEditor(self, s, ("makros",), y0, ende)
+        self.mk.show()
 
     @staticmethod
     def hk_geht(vk: int, mods, id_: str) -> bool:
@@ -4076,15 +4129,6 @@ class HubFenster(QWidget):
         """Während man eine neue Taste drückt, darf keine ein Makro auslösen."""
         from . import hotkeys
         hotkeys.kuerzel.pausieren(an)
-
-    def hk_taste(self, id_: str, vk: int, mods) -> None:
-        hubkeys.setzen(id_, vk, mods)
-        self.aktualisieren()
-
-    def makro_oeffnen(self, id_: str) -> None:
-        """Makro im Tastatur-Bild angeklickt: seine Schritte zeigen"""
-        self.hk_oeffnen("makros")
-        self.mk.db_gruppe_setzen(id_ if id_ not in hubkeys.TASTEN else "makro." + id_)
 
     # --------------------------------------------------------------------------
     # SEITE: Wartezeiten (Einstellungen -> Hub)
@@ -4463,7 +4507,6 @@ class HubFenster(QWidget):
             (self.mk if name == "makros" else self.zt).db_fuellen()
         if war == "makros" and name != "makros":           # wartet dort noch etwas auf eine Taste: Schluss damit
             self.mk.db_bild.waehlen("")
-            self.hk_tafel.aufnehmen("")
         if name == "autos":
             self.au_baum_fuellen()
         if name == "einstellungen":
@@ -4548,7 +4591,7 @@ class HubFenster(QWidget):
 
     def _groesse_fertig(self) -> None:
         if QApplication.mouseButtons() != Qt.MouseButton.NoButton:   # zieht noch am Rand
-            self._groesse_uhr.start()
+            self._groesse_uhr.start(120)
             return
         if (self.width(), self.height() - TB) != (BREITE, HOEHE) and not self.isMinimized():
             self.hub.groesse_frei(self.width(), self.height() - TB)
@@ -4560,6 +4603,16 @@ class HubFenster(QWidget):
         if e.type() == QEvent.Type.WindowStateChange and hasattr(self, "titelleiste"):
             self.titelleiste.update()
             Griff.legen(self.griffe, self.width(), self.height(), not self.isMaximized())
+            self._groesse_uhr.setInterval(30)            # Win + Pfeil, Andocken: nicht erst warten
+
+    def weiter_wie(self, alt: "HubFenster") -> None:
+        """Neu gebaut (andere Größe, Sprache): dieselbe Stelle auf der Seite wie vorher."""
+        for neu, war in ((self.mk, alt.mk), (self.zt, alt.zt)):
+            neu.db_gruppe, neu.db_satz = dict(war.db_gruppe), war.db_satz
+        if alt.zt.db_bereich in self.zt_reiter.felder:
+            self.zt_oeffnen(alt.zt.db_bereich)
+        if self.seite in ("makros", "zeiten"):
+            (self.mk if self.seite == "makros" else self.zt).db_fuellen()
 
     def moveEvent(self, e) -> None:
         """Wunsch 20.12.: Stelle merken (verzögert – beim Ziehen kommen viele Bewegungen)."""
@@ -4812,10 +4865,7 @@ class HubFenster(QWidget):
             zt.setzen(zt_text)
 
     def _akt_makros(self) -> None:
-        if self.hk_reiter.wahl == "makros":
-            self.mk.akt()
-        else:
-            self.hk_tafel.setzen(macros.aktiv, self._hk_gruppen(), hubkeys.von_gta())
+        self.mk.akt()
 
     def _akt_antisave(self) -> None:
         an = antisave.aktiv()
@@ -5961,17 +6011,42 @@ class Hub(QObject):
         self.tray_menue_bauen()
         protokoll("Sprache: " + ("English" if s == "en" else "Deutsch"))
 
-    def groesse_frei(self, b: int, h: int) -> None:
-        """1.1.0: am Rand gezogen -> in genau dieser Größe neu aufbauen."""
+    def _groesse_geht(self) -> bool:
         if cashflow.sequenz_aktiv or cashflow.hochfahren or gtastart.laeuft or macros.laeuft:
-            self.fenster.resize(BREITE, HOEHE + TB)
             self.info(ue("Größe wechseln geht, sobald der Run bzw. GTA-Start fertig ist"), 3000)
+            return False
+        return True
+
+    def groesse_frei(self, b: int, h: int) -> None:
+        """1.1.0: am Rand gezogen oder von Windows angedockt -> in genau dieser Größe neu aufbauen."""
+        if not self._groesse_geht():
+            if not self.fenster.isMaximized():
+                self.fenster.resize(BREITE, HOEHE + TB)
             return
-        paths.daten_anlegen()
         if not self.fenster.isMaximized():               # maximiert: nicht als Startgröße merken
-            ini.schreiben(language.INI, "Hub", "Fenstermasse", f"{b},{h}")
+            self._masse_merken(b, h)
         masse_setzen("", (b, h))
         self._fenster_neu_bauen()
+
+    @staticmethod
+    def _masse_merken(b: int, h: int) -> None:
+        paths.daten_anlegen()
+        ini.schreiben(language.INI, "Hub", "Fenstermasse", f"{b},{h}")
+
+    def max_umschalten(self) -> None:
+        """Maximieren bzw. zurück. Das Fenster entsteht gleich in der neuen Größe, das alte bleibt bis dahin stehen (29.12.)."""
+        f = self.fenster
+        if not self._groesse_geht():
+            return
+        if f.isMaximized():
+            pos, b, h = getattr(self, "_vor_max", None) or (None, GROESSEN["mittel"][0], GROESSEN["mittel"][1] + TB)
+            masse_setzen("", (b, h - TB))
+            self._fenster_neu_bauen(maxi=False, pos=pos)
+        else:
+            self._vor_max = f.pos(), f.width(), f.height()
+            geo = f.screen().availableGeometry()
+            masse_setzen("", (geo.width(), geo.height() - TB))
+            self._fenster_neu_bauen(maxi=True, pos=geo.topLeft())
 
     def update_reinschauen(self) -> None:
         """Beim Reintabben: höchstens alle 10 min bei GitHub nachsehen (eine kleine Anfrage)."""
@@ -6080,25 +6155,39 @@ class Hub(QObject):
         except OSError:
             pass
 
-    def _fenster_neu_bauen(self) -> None:
-        """Gleiche Seite, gleiche Stelle (aber ganz auf dem Bildschirm), „Immer oben“ bleibt."""
+    def _fenster_neu_bauen(self, maxi: bool = None, pos: QPoint = None) -> None:
+        """Gleiche Seite, gleiche Stelle (aber ganz auf dem Bildschirm), „Immer oben“ bleibt. Das alte Fenster geht erst weg,
+        wenn das neue davor steht, und die Inhalte gleiten an ihren neuen Platz (Lib\\transition.py)."""
         alt = self.fenster
-        pos = alt.pos()
+        maxi = alt.isMaximized() if maxi is None else maxi
+        pos = pos or alt.pos()
         oben = winapi.ist_immer_oben(int(alt.winId()))
-        maxi = alt.isMaximized()
+        sanft = alt.isVisible() and not alt.isMinimized()
+        teile = aufnehmen(alt, Seite, (Griff, HubHinweis)) if sanft else {}
         neu = HubFenster(self, alt.seite)
+        neu.weiter_wie(alt)
         self.fenster = neu
         geo = (QApplication.screenAt(pos + QPoint(20, 20)) or QApplication.primaryScreen()).availableGeometry()
         neu.move(max(geo.left(), min(pos.x(), geo.right() + 1 - neu.width())),
-                 max(geo.top(), min(pos.y(), geo.bottom() + 1 - neu.height() - 40)))
+                 max(geo.top(), min(pos.y(), geo.bottom() + 1 - neu.height())))
         neu._platziert = True
-        alt.hide()
-        alt.deleteLater()
-        self.zeigen()
         if maxi:
-            neu.showMaximized()
+            neu.setWindowState(neu.windowState() | Qt.WindowState.WindowMaximized)
+        gleiten = None
+        if sanft:
+            neu.aktualisieren()
+            winapi.fenster_animation(int(neu.winId()), False)      # sonst zoomt Windows es zusätzlich herein
+            gleiten = Uebergang(neu, teile, aufnehmen(neu, Seite, (Griff, HubHinweis)), alt.pos() - neu.pos())
+        self.zeigen()
         if oben:
             winapi.immer_oben(int(neu.winId()), True)
+        if gleiten:
+            gleiten.setGeometry(neu.rect())
+            gleiten.repaint()
+            gleiten.los()
+            QTimer.singleShot(400, lambda h=int(neu.winId()): winapi.fenster_animation(h, True))
+        alt.hide()
+        alt.deleteLater()
 
     # --- Cashflow ----------------------------------------------------------------
     def start_modus_klick(self, modus: str) -> None:

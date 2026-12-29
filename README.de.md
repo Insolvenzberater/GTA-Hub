@@ -112,7 +112,7 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 <p align="center"><img src="docs/de-macros.png" width="760" alt="Hotkeys-Seite mit einem selbst gebauten Makro"></p>
 
 - **Alles auf der Seite Hotkeys:** „＋ Neues Makro“, Namen geben, Taste wählen, Schritte bauen. Es läuft nur, wenn GTA vorne ist.
-- **Taste wählen:** Das Tastatur-Bild darunter zeigt grün, welche Tasten noch frei sind. Grau benutzt GTA selbst.
+- **Taste wählen:** Im Tastatur-Bild sind freie Tasten weiß umrandet. Grau benutzt GTA selbst.
 - Jeder Schritt hat Taste, Anzahl, Halten und Pause, in echten Millisekunden. Ändern, hinzufügen, verschieben gilt sofort.
 - **Testen:** „Makro testen“ schickt es an GTA, angekreuzte Schritte gehen auch einzeln. Ein Fortschrittsbalken zeigt mit Strichen und
   Aufleuchten, wann welcher Schritt kommen sollte.
@@ -142,7 +142,7 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 | | |
 |---|---|
 | **Makros** | F1 Snacks, F2 Panzerung, F3 Auto einlagern, F5/F6 Sparrow, M3 (mittlere Maustaste) oder am Controller die Home-Taste (Xbox-Taste) = GTA Instant Stop. Nur aktiv, wenn GTA läuft. Eigene baust du auf der Seite Hotkeys. |
-| **Eigene Tasten** | Auf der Seite Hotkeys: beim Makro auf „Taste“ klicken oder unter „Hub-Tasten“ eine Zeile wählen, dann im Tastatur-Bild die neue Taste anklicken oder sie drücken. Gilt sofort. Freie Tasten sind grün, GTA grau, Makros orange, Overlay blau, Hub violett. ↺ holt die alte zurück. |
+| **Eigene Tasten** | Auf der Seite Hotkeys stehen Makros und Hub-Funktionen in einer Liste und teilen sich ein Tastatur-Bild. Zeile wählen, auf „Taste“ klicken, dann im Bild die neue Taste anklicken oder sie drücken. Gilt sofort. Weiß umrandet = frei, leuchtend = Hub, grau = GTA. Klick auf eine leuchtende Taste zeigt, was darauf liegt. ↺ holt die alte zurück. |
 | **Vollbild / Fenster** | Ein Klick schaltet GTA zwischen randlosem Vollbild und Fenster 1024 × 768 um (über GTAs eigenes Menü). |
 | **GTA stumm / minimieren** | Knöpfe in der Seitenleiste – stumm nur für GTA, im Windows-Lautstärkemixer. |
 | **Chat stumm** | Knopf mit der Sprechblase daneben – nur die Chat-Töne, Nachrichten kommen weiter. |

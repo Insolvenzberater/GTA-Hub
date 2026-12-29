@@ -1043,3 +1043,9 @@ def logo_setzen(hwnd, ico: str) -> bool:
         return True
     except Exception:
         return False
+
+
+def fenster_animation(hwnd: int, an: bool) -> None:
+    """Windows' eigene Animation beim Zeigen, Maximieren und Schließen dieses Fensters"""
+    aus = ctypes.c_int(0 if an else 1)
+    ctypes.windll.dwmapi.DwmSetWindowAttribute(wintypes.HWND(hwnd), 3, ctypes.byref(aus), 4)      # DWMWA_TRANSITIONS_FORCEDISABLED

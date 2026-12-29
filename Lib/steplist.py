@@ -82,6 +82,15 @@ class _Inhalt(QWidget):
             if z.get("spalten"):
                 self._spaltennamen(p, QRectF(r.left(), o.bottom(), r.width(), r.bottom() - o.bottom()))
             return
+        if art == "ablauf":                                         # feste Funktion des Hubs: nur zum Lesen, nr 0 = Überschrift
+            if not z["nr"]:
+                p.fillRect(QRectF(int(r.left()), int(r.top()), int(r.width()), int(r.height()) - 1), QColor(*A.RGB, 20))
+            else:
+                self._text(p, QRectF(r.left() + 8, r.top(), 24, r.height()), str(z["nr"]), A.H1, gr, 700, MITTE)
+            self._linie(p, r, QColor(255, 255, 255, 26) if z["nr"] else QColor(*A.RGB, 150))
+            self._text(p, r.adjusted(44 if z["nr"] else 14, 0, -8, 0), z["name"], F.TEXT if z["nr"] else F.GEDIMMT, gr if z["nr"] else gr - 1.5,
+                       500 if z["nr"] else 700)
+            return
         haken, gewaehlt, hover = l.haken.get(i, 0), i == l.wahl, i == self._hover
         ganz = QRectF(int(r.left()), int(r.top()), int(r.width()), int(r.height()) - 1)
         if art == "kopf":
@@ -142,7 +151,7 @@ class _Inhalt(QWidget):
         """x der Taste, dann die rechten Kanten von Anzahl, Halten, Pause (Zahlen stehen genau untereinander)"""
         x = r.left() + 60
         a = x + self.l.taste
-        b = min(300.0, (r.right() - 12 - a) / 2.75)
+        b = (r.right() - 12 - a) / 2.75
         return x, int(a + b * 0.75), int(a + b * 1.75), int(a + b * 2.75)
 
     @staticmethod
@@ -160,7 +169,7 @@ class _Inhalt(QWidget):
 
     # --- Maus
     def _unter(self, pos) -> int:
-        return next((i for i, r in enumerate(self.felder) if self.l.zeilen[i]["art"] != "titel" and r.contains(pos)), -1)
+        return next((i for i, r in enumerate(self.felder) if self.l.zeilen[i]["art"] not in ("titel", "ablauf") and r.contains(pos)), -1)
 
     def mouseMoveEvent(self, e) -> None:
         i = self._unter(e.position())

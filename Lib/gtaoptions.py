@@ -47,30 +47,34 @@ class GruppenWahl(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         for i, (k, name, *taste) in enumerate(self.gruppen):
-            r, an = self.feld(i), k == self.wahl
-            if an:
-                p.setPen(QPen(QColor(*A.RGB, 120), 1))
-                p.setBrush(QColor(*A.RGB, 40))
-                p.drawRoundedRect(r.toRect().adjusted(0, 0, -1, -1).toRectF().translated(0.5, 0.5), 6, 6)
-                p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(_verlauf(QRectF(0, 0, 6, 1)))
-                p.drawRoundedRect(QRectF(r.left(), r.top() + r.height() * 0.22, 3, r.height() * 0.56), 1.5, 1.5)
-            elif i == self._hover:
-                p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(QColor(255, 255, 255, 14))
-                p.drawRoundedRect(r, 7, 7)
-            f = schrift(self.gr, 700 if an else 500)
-            p.setFont(f)
-            p.setPen(QColor("#FFFFFF") if an else QColor("#" + (F.TEXT if i == self._hover else F.GEDIMMT)))
-            t = r.adjusted(12, 0, -4, 0)
-            if taste:
-                kw = min(58.0, max(30.0, QFontMetricsF(schrift(self.gr - 1, 700)).horizontalAdvance(taste[0]) + 12))
-                kappe_malen(p, QRectF(int(t.left()), int(r.top()) + 4, int(kw), int(r.height()) - 8), taste[0] or "–", self.gr - 1, bool(taste[0]), 120)
-                p.setFont(f)
-                p.setPen(QColor("#FFFFFF") if an else QColor("#" + F.TEXT))
-                t.setLeft(t.left() + kw + 9)
-            p.drawText(t, LINKS, QFontMetricsF(f).elidedText(name, Qt.TextElideMode.ElideRight, t.width()))
+            self._zeile_malen(p, i, k, name, taste, self.feld(i))
         p.end()
+
+    def _zeile_malen(self, p, i: int, k: str, name: str, taste: list, r: QRectF) -> None:
+        an = k == self.wahl
+        if an:
+            p.setPen(QPen(QColor(*A.RGB, 120), 1))
+            p.setBrush(QColor(*A.RGB, 40))
+            p.drawRoundedRect(r.toRect().adjusted(0, 0, -1, -1).toRectF().translated(0.5, 0.5), 6, 6)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(_verlauf(QRectF(0, 0, 6, 1)))
+            p.drawRoundedRect(QRectF(r.left(), r.top() + r.height() * 0.22, 3, r.height() * 0.56), 1.5, 1.5)
+        elif i == self._hover:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(255, 255, 255, 14))
+            p.drawRoundedRect(r, 7, 7)
+        f = schrift(self.gr, 700 if an else 500)
+        p.setFont(f)
+        p.setPen(QColor("#FFFFFF") if an else QColor("#" + (F.TEXT if i == self._hover else F.GEDIMMT)))
+        t = r.adjusted(12, 0, -4, 0)
+        if taste:
+            kw = min(58.0, max(30.0, QFontMetricsF(schrift(self.gr - 1, 700)).horizontalAdvance(taste[0]) + 12))
+            rand = 4 if r.height() > 26 else 2
+            kappe_malen(p, QRectF(int(t.left()), int(r.top()) + rand, int(kw), int(r.height()) - 2 * rand), taste[0] or "–", self.gr - 1, bool(taste[0]), 120)
+            p.setFont(f)
+            p.setPen(QColor("#FFFFFF") if an else QColor("#" + F.TEXT))
+            t.setLeft(t.left() + kw + 9)
+        p.drawText(t, LINKS, QFontMetricsF(f).elidedText(name, Qt.TextElideMode.ElideRight, t.width()))
 
     def _unter(self, pos) -> int:
         return next((i for i in range(len(self.gruppen)) if self.feld(i).contains(pos)), -1)

@@ -9,7 +9,7 @@ dunkles Glas, feine Ränder, Verlaufsrahmen Türkis → Blau bei Hover/Aktiv, we
 """
 import math
 
-from PySide6.QtCore import QEasingCurve, QPoint, QPointF, QRectF, Qt, QTimer, QVariantAnimation, Signal
+from PySide6.QtCore import QEasingCurve, QPoint, QPointF, QRect, QRectF, Qt, QTimer, QVariantAnimation, Signal
 from PySide6.QtGui import (QBrush, QColor, QFont, QFontMetricsF, QGradient, QLinearGradient, QPainter, QPainterPath,
                            QRadialGradient,
                            QPen)
@@ -1047,7 +1047,7 @@ class ReiterFeld(QWidget):
     RUND, KEHLE = 13.0, 8.0
 
     def __init__(self, eltern, x, y, w, h, reiter, hoch: int = 36, groesse: float = 10):
-        """reiter = [(Kennung, Text)]"""
+        """reiter = [(Kennung, Text)], leer = nur das Feld"""
         super().__init__(eltern)
         self.setGeometry(int(x), int(y), int(w), int(h))
         self.setMouseTracking(True)
@@ -1058,8 +1058,8 @@ class ReiterFeld(QWidget):
             self.felder[k] = (lx, lx + b)
             lx += b + 4
         self.breit = lx                                  # bis hier gehen die Reiter, rechts daneben ist Platz
-        self.wahl, self._hover = self.reiter[0][0], ""
-        self.von, self.bis = self.felder[self.wahl]
+        self.wahl, self._hover = self.reiter[0][0] if self.reiter else "", ""
+        self.von, self.bis = self.felder.get(self.wahl, (0.0, 0.0))
         self._weg = QVariantAnimation(self)
         self._weg.setDuration(220)
         self._weg.setEasingCurve(QEasingCurve.Type.OutCubic)
@@ -1087,6 +1087,9 @@ class ReiterFeld(QWidget):
         w, h, o, r, k = self.width() - 1.0, self.height() - 1.0, float(self.hoch), self.RUND, self.KEHLE
         x0, x1 = self.von, self.bis
         p = QPainterPath()
+        if not self.reiter:
+            p.addRoundedRect(QRectF(1, 1, w - 1, h - 1), r, r)
+            return p
         if x0 <= 1.0 + r + k:                            # erster Reiter: linke Kante läuft gerade durch
             p.moveTo(1, h - r)
             x0 = 1.0
@@ -1535,6 +1538,11 @@ class Titelleiste(QWidget):
     Ziehen verschiebt das Fenster (mit Andocken von Windows), Doppelklick = maximieren / zurück."""
     KNOEPFE = ("min", "max", "zu")
 
+    def gleitteil(self) -> QRect:
+        """Lib\\transition.py: nur die Knöpfe rechts zählen, der Rest ist leer."""
+        b = 46 * len(self.KNOEPFE)
+        return QRect(self.width() - b, 0, b, self.height())
+
     def __init__(self, fenster, hoehe: int):
         super().__init__(fenster)
         self.setGeometry(0, 0, fenster.width(), hoehe)
@@ -1590,18 +1598,7 @@ class Titelleiste(QWidget):
             self.max_umschalten()
 
     def max_umschalten(self) -> None:
-        f = self.window()
-        hub = getattr(f, "hub", None)
-        if f.isMaximized():
-            f.showNormal()
-            vm = getattr(hub, "_vor_max", None)
-            if vm:
-                f.resize(vm[1], vm[2])
-                f.move(vm[0])
-        else:
-            if hub is not None:
-                hub._vor_max = (f.pos(), f.width(), f.height())
-            f.showMaximized()
+        self.window().hub.max_umschalten()
 
     def paintEvent(self, e) -> None:
         p = QPainter(self)
