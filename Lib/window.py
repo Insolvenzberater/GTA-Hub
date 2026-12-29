@@ -28,6 +28,7 @@ from .gtapage import GtaSeite
 from .steplist import SchrittListe, TasteFaenger
 from .log import protokoll
 from .language import ue
+from .danger import FreischaltDialog, GefahrKnopf
 from .cards import (KONTO, CloudKachel, Griff, HubBanner, Karte, Kachel, Knopf, glyphe, symbol_schrift, KontoKarte, MenueKachel, ModulWahl, Navigation, Plakette, ProfilKarte, ReiterFeld, Schalter, SuchFeld, Taste,
                      TastenKachel, TastenTafel, Titelleiste, beschriften, glyphe, symbol_schrift)
 from .startparts import Ablauf, Chip, Klein, NachtChip, StartKnopf, Wahl, WahlKarte, Fortschritt
@@ -3438,11 +3439,13 @@ class HubFenster(QWidget):
         zeile("hub", y + 5 * zh, ue("Steam-Meldung"), self.es_steam,
               ue("„Controller verbunden“ kommt von Steam. Dort aus: Benachrichtigungen → „Wenn ich einen Controller verbinde oder trenne“"))
         frei = unlock.an()
-        self.es_skripte = Klein(s, 0, 0, ch, ue("Ausblenden") if frei else ue("Freischalten …"), gr=gr)
+        self.es_skripte = Klein(s, 0, 0, ch, ue("Ausblenden"), gr=gr) if frei else GefahrKnopf(s, 0, 0, ch, ue("Freischalten …"), gr)
         self.es_skripte.geklickt.connect(self.hub.skripte_frei_klick)
-        zeile("hub", y + 6 * zh, ue("Skripte"), self.es_skripte,
-              ue("AFK, Cashflow, Arena-Grind, Bot und Anti-Save sind sichtbar. Sie können zum Bann führen.") if frei else
-              ue("Lassen GTA von allein laufen. Nicht erlaubt bei Rockstar, dein Konto kann dafür gebannt werden."))
+        satz = zeile("hub", y + 6 * zh, ue("Skripte"), self.es_skripte,
+                     ue("AFK, Cashflow, Arena-Grind, Bot und Anti-Save sind sichtbar. Sie können zum Bann führen.") if frei else
+                     ue("Lassen GTA von allein laufen. Nicht erlaubt bei Rockstar, dein Konto kann dafür gebannt werden."))
+        if not frei:
+            satz.farbe("F2A59E")
         self.es_hoch["hub"] = y + 7 * zh + je(8, 14) - y0
 
         # --- Sicherung ---------------------------------------------------------------------------------------------------
@@ -5901,14 +5904,7 @@ class Hub(QObject):
         if cashflow.aktiv() or cashflow.hochfahren or gtastart.laeuft or macros.laeuft or arenagrind.laeuft() or bot.an or antisave.aktiv():
             self.info(ue("Geht, sobald kein Skript mehr läuft"), 3000)
             return
-        if frei and auswahl(self.fenster, ue("Skripte freischalten"), ue(
-                "Das ist ernst gemeint: Damit kannst du dein GTA-Konto verlieren.\n\n"
-                "Cashflow, AFK, Arena-Grind und Bot spielen GTA Online, während du nicht davor sitzt. Anti-Save ist ein Exploit. "
-                "Beides verstößt gegen Rockstars Nutzungsbedingungen.\n\n"
-                "Rockstar kann dein Konto dafür zurücksetzen, zeitweise sperren oder für immer bannen. Der Hub kann das nicht "
-                "verhindern und niemand kann es rückgängig machen. Du nutzt die Skripte auf eigenes Risiko.\n\n"
-                "Alles andere im Hub funktioniert auch ohne sie."),
-                [ue("Verstanden, freischalten"), ue("Abbrechen")], warnung=True, vorwahl=1) != 0:
+        if frei and not FreischaltDialog(self.fenster).exec():
             return
         unlock.setzen(frei)
         protokoll("Skripte: " + ("freigeschaltet" if frei else "ausgeblendet"))

@@ -946,7 +946,27 @@ def anhang_geladen(bgra) -> bool:
     """Grauer Platzhalter / Ladekreis statt Bild? -> False (später nochmal)."""
     import numpy as np
     klein = bgra[::4, ::4, :3].astype(np.float32)
-    return klein.size > 0 and float(klein.std()) > 9.0
+    return klein.size > 0 and (float(klein.std()) > 9.0 or _blass_geladen(bgra))
+
+
+BLASS_RUHIG = 1000                       # ms: so lange muss ein blasses Bild unverändert bleiben (ein Ladekreis dreht sich)
+_blass = {}                              # Abdruck eines blassen Bildes -> wann zuerst gesehen
+
+
+def _blass_geladen(bgra) -> bool:
+    """1.5.23: Dünnes graues Logo auf Dunkelgrau hat so wenig Kontrast wie ein Platzhalter, aber scharfe Linien – ein
+    Platzhalter ist leer oder verschwommen. Der Rand zählt nicht mit: runde Ecken hat auch der Platzhalter."""
+    import numpy as np
+    r = max(12, min(bgra.shape[:2]) // 10)
+    hell = bgra[r:-r, r:-r, :3].astype(np.int16).max(axis=2)
+    if min(hell.shape) < 8:
+        return False
+    scharf = (np.abs(np.diff(hell, axis=1)) > 20).mean() + (np.abs(np.diff(hell, axis=0)) > 20).mean()
+    if scharf < 0.002:
+        return False
+    if len(_blass) > 200:
+        _blass.clear()
+    return clock.jetzt() - _blass.setdefault(hash(hell.tobytes()), clock.jetzt()) >= BLASS_RUHIG
 
 
 def anhang_speichern(nid: str, bgra, nr: int = 1, karte: bool = False) -> bool:
