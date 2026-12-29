@@ -16,7 +16,9 @@ import os
 import re
 import sys
 import time
+import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
@@ -27,6 +29,7 @@ QUELLEN = {"key.csv": TABELLE.format(BROUGHY, 1689972026), "lap.csv": TABELLE.fo
            "extra.csv": TABELLE.format(BROUGHY, 626102035), "mess.csv": TABELLE.format(METOXYS, 12228106),
            "spiel.json": "https://raw.githubusercontent.com/DurtyFree/gta-v-data-dumps/master/vehicles.json",
            "handling.json": "https://raw.githubusercontent.com/DurtyFree/gta-v-data-dumps/master/vehicleHandlings.json"}
+BILD = "https://docs.fivem.net/vehicles/{}.webp"     # Lib/carimages.py holt sie erst, wenn man ein Auto anklickt
 WEG = {"Planes", "Helicopters", "Boats"}          # stehen in keiner Garage
 MEILE = 1.609344
 # Zustände, die nicht das normale Fahren sind (metoxys)
@@ -41,6 +44,22 @@ def holen(name: str, ordner: str) -> str:
     r = urllib.request.Request(QUELLEN[name], headers={"User-Agent": "Mozilla/5.0 (compatible; data lookup)"})
     with urllib.request.urlopen(r, timeout=60) as a:
         return a.read().decode("utf-8")
+
+
+def mit_bild(modelle: set) -> set:
+    """Die Modellnamen, zu denen es ein Bild gibt (fragt nur nach, lädt nichts)"""
+    def da(m):
+        r = urllib.request.Request(BILD.format(m), method="HEAD", headers={"User-Agent": "Mozilla/5.0 (compatible; data lookup)"})
+        try:
+            with urllib.request.urlopen(r, timeout=30) as a:
+                return a.headers.get("Content-Type", "").startswith("image/")
+        except urllib.error.HTTPError as f:
+            if f.code == 404:
+                return False
+            raise
+    liste = sorted(modelle)
+    with ThreadPoolExecutor(6) as x:
+        return {m for m, ja in zip(liste, x.map(da, liste)) if ja}
 
 
 def zahl(t: str):
@@ -170,6 +189,8 @@ def bauen(ordner: str = "") -> dict:
             deutsch += " (Drift)"
         lap, mph = zeit.get(r[1], (None, None))
         e = {"k": r[0], "n": r[1]}
+        if modelle:
+            e["m"] = {"uranus1": "uranus"}.get(modelle[0], modelle[0])
         if deutsch and deutsch != r[1]:
             e["d"] = deutsch
         extra = sorted({n for n in namen if n not in (r[1], deutsch)})
@@ -199,6 +220,10 @@ def bauen(ordner: str = "") -> dict:
         e.update(zu_haben(r))
         erg.append(e)
     ergaenzen(erg, antrieb, fahr)
+    bilder = mit_bild({e["m"] for e in erg if "m" in e})
+    for e in erg:
+        if e.get("m") not in bilder:
+            e.pop("m", None)
     return {"stand": time.strftime("%Y-%m-%d"), "autos": erg}
 
 

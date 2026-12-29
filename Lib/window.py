@@ -28,6 +28,9 @@ from .gtapage import GtaSeite
 from .gtakeyboard import BREIT, HOCH, TASTEN_BREIT
 from .hotkeytable import Belegung, TastenListe
 from .transition import Uebergang, aufnehmen
+from . import mechanic
+from .carpanel import AutoFeld
+from .mechanic import MechanikerDialog
 from .hubkeys import mit_tasten
 from .steplist import SchrittListe
 from .log import protokoll
@@ -1386,7 +1389,7 @@ class SchrittEditor(Seite):
                      [("autos.sys_aktivieren", "vor"), ("autos.sys_fokus", "vor"),
                       ("autos.fokus", "Warten nach dem Holen von GTA"),
                       ("autos.anfang", "Offene Menüs schließen"), ("autos.handy", "Handy auf, zu den Kontakten"),
-                      ("autos.kontakt", "Hoch bis zum Mechaniker (Anzahl auch auf der Seite Autos)"),
+                      ("autos.kontakt", "Hoch bis zum Mechaniker (Anzahl: Seite Autos, Knopf „Mechaniker“)"),
                       ("autos.anrufen", "Anrufen"), ("autos.sys_anruf", "nach"), ("autos.sys_takt", "nach")]),
                     ("Menü bedienen", z, "Zeiten im Mechaniker-Menü – Runter prüft der Hub per Texterkennung",
                      [("autos.interaktion", "Fahrzeugstandorte öffnen (Scan)"), ("autos.s_runter", "Eine Zeile runter (Scan)"),
@@ -2930,41 +2933,23 @@ class HubFenster(QWidget):
     # --------------------------------------------------------------------------
     # SEITE: Autos (Garagen über den Mechaniker)
     # --------------------------------------------------------------------------
-    AUTOS_SCHRITTE = ("1. „Garagen scannen“: der Hub öffnet Interaktionsmenü → Fahrzeuge verwalten → Fahrzeugstandorte und liest\n"
-                      "    jede Garage mit allen Stellplätzen ein (auch Etagen und leere Plätze).\n"
-                      "2. Bei „Hoch bis Mechaniker“ einstellen, wie oft du in den Handy-Kontakten hoch musst, bis er markiert ist.\n"
-                      "3. Auto wählen und „Anfordern“ (oder Doppelklick) – der Hub ruft den Mechaniker an und bestellt genau dieses.")
-
     def _seite_autos(self) -> None:
         s = self.seiten["autos"] = Seite(self)
         s.titel(ue("Autos"), ue("Deine Garagen einlesen und Autos per Mechaniker anfordern"), AKZENT["autos"])
-        y = je(86, 122, 130)
-        self.au_status = s.text(CX, y, CW, None, ue("● Bereit"), groesse=15, gewicht=700, fg=F.GEDIMMT)
-        # 1.1.0: drei Karten nebeneinander (Platz für weitere Funktionen) statt Erklärtext + Knopfreihe
-        y = je(124, 170, 190)
-        KO, P = je(44, 52), 16
-        kh = je(36, 44)
-        ch = KO + kh + P
-        km = s.karte(X1, y, SP, ch, ue("Mechaniker"), "📞", F.ORANGE)
-        km.setzen(rechts=je("", ue("so oft hoch")))
-        bw = je(30, 38)
-        self.au_minus = s.knopf(X1 + P, y + KO, bw, "−", F.BG2, F.ROT, kh, 12)
-        self.au_hoch = s.text(X1 + P + bw + 6, y + KO, SP - 2 * P - 2 * bw - 12, kh, "", groesse=12, gewicht=700,
-                              fg=F.WEISS, bg=F.AKTIV, ausrichtung="mitte", mitte=True)
-        self.au_plus = s.knopf(X1 + SP - P - bw, y + KO, bw, "+", F.BG2, F.GRUEN, kh, 12)
-        self.au_minus.geklickt.connect(lambda: self.autos_hoch_klick(-1))
-        self.au_plus.geklickt.connect(lambda: self.autos_hoch_klick(1))
-        # 1.2.11 (Wunsch 24.12.): leise wie die Notizen der Nachbarkarten statt orange – das sah nach einem Fehler aus.
-        # Drinnen gibt es „Fahrzeugstandorte“ im Interaktionsmenü nicht
-        s.karte(X2, y, SP, ch, ue("Garagen"), "🅿️", F.ORANGE).setzen(rechts=je(ue("nur draußen"), ue("nur draußen möglich")))
-        self.au_scan = s.knopf(X2 + P, y + KO, SP - 2 * P, ue("🔍  Garagen scannen"), F.BG2, F.AUS, kh, je(10, 11))
-        self.au_scan.geklickt.connect(self.autos_scan_klick)
-        self.au_scan.setToolTip(ue("Geht nur draußen: vorher Garage, Unternehmen oder Villa verlassen"))
-        s.karte(X3, y, SP, ch, ue("Auto holen"), "🚗", F.ORANGE).setzen(rechts=je("", ue("Doppelklick in der Liste")))
-        self.au_hol = s.knopf(X3 + P, y + KO, SP - 2 * P, ue("🚗  Anfordern"), F.BG2, F.AUS, kh, je(10, 11))
+        # 1.6.5 (Wunsch 29.12.): oben das angeklickte Auto mit Bild; scannen beim Reiter Garagen, Mechaniker in einem eigenen Fenster
+        y, ph, kw = je(74, 110, 118), je(152, 188, 212), je(146, 210)
+        self.au_feld = AutoFeld(s, CX - s.OX, y, GW, ph, je(190, 330, 380), kw + je(14, 24), GROESSE != "klein")
+        kx, kh, lh = CX + GW - kw - je(14, 24), je(38, 46), je(30, 34)
+        ky = y + (ph - kh - lh - 8 - 22) // 2 + 4
+        self.au_hol = s.knopf(kx, ky, kw, ue("🚗  Anfordern"), F.BG2, F.AUS, kh, je(10, 11))
         self.au_hol.geklickt.connect(self.autos_anfordern_klick)
-        y += ch - 16 - kh + 8
-        y += 16 + kh + 8
+        self.au_hol.setToolTip(ue("Oder Doppelklick in der Liste"))
+        self.au_mech = s.knopf(kx, ky + kh + 8, kw, ue("📞  Mechaniker"), F.BTN_NORM, F.TEXT, lh, je(9, 9.5))
+        self.au_mech.geklickt.connect(self.autos_mechaniker_klick)
+        self.au_mech.setToolTip(ue("Einstellen, wo er in deinen Handy-Kontakten steht"))
+        self.au_status = s.text(kx, ky + kh + lh + 12, kw, 18, "", groesse=je(8, 9), gewicht=700, fg=F.ORANGE, ausrichtung="mitte",
+                                mitte=True, kuerzen=True)
+        y += ph + je(10, 16)
         # 1.2.6 (Wunsch 24.12.): ein Feld mit Reitern statt zweier Umschalter – alles darunter gehört zusammen
         th, IP = je(30, 38), je(10, 14)
         self.au_reiter = ReiterFeld(s, CX - s.OX, y, GW, HOEHE - je(34, 46) - y, [
@@ -2984,12 +2969,16 @@ class HubFenster(QWidget):
         IX, IW = CX + IP, GW - 2 * IP
         # Feste Liste (Wunsch 13.12.), seit 1.2.10 eine für alle Garagen wie in GTA (Wunsch 24.12.: Spezialgaragen sind nur
         # für das Skript etwas Eigenes) – einmal aufgebaut, beim Scannen werden nur die Felder gefüllt
-        lg = s.label(IX, y, IW // 2, ue("GARAGEN"))
-        self.au_stand = s.text(IX + IW // 2, y, IW - IW // 2, None, "", groesse=8, fg=F.LEISE, ausrichtung="rechts")
+        sw, sh = je(150, 200), je(26, 32)
+        self.au_scan = s.knopf(IX + IW - sw, y - 2, sw, ue("🔍  Garagen scannen"), F.BTN_NORM, F.TEXT, sh, je(9, 9.5))
+        self.au_scan.geklickt.connect(self.autos_scan_klick)
+        self.au_scan.setToolTip(ue("Geht nur draußen: vorher Garage, Unternehmen oder Villa verlassen"))
+        self.au_stand = s.text(IX, y - 2, IW - sw - 12, sh, "", groesse=je(8.5, 9), fg=F.GEDIMMT, mitte=True, kuerzen=True)
         ly = y + 18
         lh = HOEHE - je(34, 46) - IP - ly
+        gy = y + sh + je(4, 6)                           # hier steht der Knopf darüber, die Tabellen nebenan fangen höher an
         bb, bg = je(90, 260), je(130, 320)
-        self.au_baum = Liste(s, IX - s.OX, ly, IW, lh, [ue("Garage / Etage / Platz"), ue("Belegt"), ue("Gescannt")],
+        self.au_baum = Liste(s, IX - s.OX, gy, IW, lh - (gy - ly), [ue("Garage / Etage / Platz"), ue("Belegt"), ue("Gescannt")],
                              [IW - bb - bg, bb, bg - 16])
         self.au_baum.setRootIsDecorated(True)
         self.au_baum.setFont(schrift(je(9, 10)))
@@ -2998,7 +2987,7 @@ class HubFenster(QWidget):
         self.au_baum_stand = self.au_bau = None
         self.au_felder = {}
         self.au_leer = s.text(IX, ly + je(60, 90), IW, None, "", groesse=je(10, 11), fg=F.GEDIMMT, ausrichtung="mitte")
-        self._autos_klassen(s, IX, IW, y, ly, lh, (lg, self.au_stand, self.au_baum))
+        self._autos_klassen(s, IX, IW, y, ly, lh, (self.au_scan, self.au_stand, self.au_baum))
         self.au_leer.raise_()
 
     # --- 1.1.106 (Wunsch 24.12.): dieselben Autos nach Fahrzeugklasse statt nach Garage, mit Werten zum Sortieren
@@ -3186,6 +3175,8 @@ class HubFenster(QWidget):
                                    "ort": orte[0][1] if orte else "", "z": vehicles.zu_haben(e)}.get(
                                        k) if k in ("n", "ort", "z") else vehicles.text(e, k) for k in self.au_spalten])
             it.setData(0, rolle, orte[0][0] if orte else None)
+            it.setData(1, rolle, e["n"] if e else None)       # für das Feld oben
+            it.setData(2, rolle, [o[1] for o in orte])
             tipp = "\n".join([" · ".join(x for x in ((e or {}).get("h"), vehicles.klasse(e["k"] if e else "")) if x)]
                              + ([" · ".join(f"{ue(vehicles.WERTE[k][0])} {vehicles.text(e, k)}" for k in "rb")]
                                 if e and "r" not in self.au_spalten else [])       # kleines Fenster: ohne eigene Spalte
@@ -3215,7 +3206,7 @@ class HubFenster(QWidget):
         self.au_tabelle.setUpdatesEnabled(True)
         self.au_tabelle.blockSignals(False)
         name = ue("Alle Klassen") if self.au_klasse is None else vehicles.klasse(self.au_klasse)
-        self.au_titel.setzen(name.upper() if zeilen or self.au_gesucht else ue("Noch keine Autos – erst „Garagen scannen“"))
+        self.au_titel.setzen(name.upper() if zeilen or self.au_gesucht else ue("Noch keine Autos – erst im Reiter „Garagen“ scannen"))
 
     def au_baum_fuellen(self) -> None:
         """Feste Garagen-Liste: wird nur aufgebaut, wenn sich der Plan ändert (Anzahl Garagen, Spezialgaragen,
@@ -3344,6 +3335,23 @@ class HubFenster(QWidget):
         d = it.data(0, Qt.ItemDataRole.UserRole) if it and it.isSelected() else None
         return tuple(d) if d and d[2] else None
 
+    def au_gezeigt(self) -> tuple:
+        """(Eintrag, Name, wo es steht) des angeklickten Autos für das Feld oben – auch, wenn man es nicht hat."""
+        if self.au_sicht == "klassen":
+            it = self.au_tabelle.currentItem()
+            if not it or not it.isSelected():
+                return None, "", ""
+            n = it.data(1, Qt.ItemDataRole.UserRole)
+            orte = it.data(2, Qt.ItemDataRole.UserRole) or []
+            e = next((x for x in vehicles.alle() if x["n"] == n), None)
+            return e, it.text(0), orte[0] + (ue("  +{1} weitere", len(orte) - 1) if len(orte) > 1 else "") if orte else ""
+        d = self.au_gewaehlt()
+        for x in vehicles.meine(cars.laden()) if d else ():
+            for stelle, text in x["orte"]:
+                if tuple(stelle) == d:
+                    return x["e"], vehicles.name(x["e"]) if x["e"] else x["name"], text
+        return None, "", ""
+
     def _akt_autos(self) -> None:
         if self.au_sicht == "klassen":
             self.au_klassen_fuellen()
@@ -3353,28 +3361,21 @@ class HubFenster(QWidget):
                                           else self.au_garagen_treffer)
         self.au_leer.setzen(ue("Nichts gefunden zu „{1}“", self.au_gesucht) if nichts else "")
         self.au_leer.setVisible(bool(nichts))
-        self.au_hoch.setzen(str(cars.hoch()))
         frei = not cars.laeuft
-        for k in (self.au_minus, self.au_plus):
-            k.setEnabled(frei)
+        self.au_feld.setzen_auto(*self.au_gezeigt())
+        self.au_mech.farbe(F.TEXT if frei else F.AUS, F.BTN_NORM if frei else F.BG2)
         scan = cars.laeuft == "scan"
-        self.au_scan.farbe(F.WEISS if frei or scan else F.AUS, F.BTN_STOPP if scan else F.BTN_BLAU if frei else F.BG2)
+        self.au_scan.farbe(F.TEXT if frei or scan else F.AUS, F.BTN_STOPP if scan else F.BTN_NORM if frei else F.BG2)
         self.au_scan.setzen(ue("■  Abbrechen") if scan else ue("🔍  Garagen scannen"))
         hol = cars.laeuft == "anfordern"
         geht = frei and self.au_gewaehlt() is not None
         self.au_hol.farbe(F.WEISS if geht or hol else F.AUS, F.BTN_STOPP if hol else F.BTN_START if geht else F.BG2)
         self.au_hol.setzen(ue("■  Abbrechen") if hol else ue("🚗  Anfordern"))
-        if cars.laeuft:
-            self.au_status.setzen(("● " + (ue("Scannt") if scan else ue("Fordert an")))
-                                  + (f" – {cars.fortschritt}" if cars.fortschritt else " …"))
-            self.au_status.farbe(F.ORANGE)
-        else:
-            self.au_status.setzen(ue("● Bereit"))
-            self.au_status.farbe(F.GEDIMMT)
+        self.au_status.setzen(cars.fortschritt or (ue("Scannt") if scan else ue("Fordert an")) + " …" if cars.laeuft else "")
+        self.au_status.setToolTip(cars.fortschritt)     # lange Garagennamen passen nicht ganz hin
         self.au_meldung.setzen(cars.meldung)
         self.au_meldung.setToolTip(cars.meldung)        # in „klein“ passt neben das Suchfeld nicht alles
         self.au_meldung.farbe({"ok": F.GRUEN, "warn": F.GELB, "fehler": F.ROT}.get(cars.meldung_art, F.GEDIMMT))
-
 
     def _autos_skript_laeuft(self) -> bool:
         if cashflow.sequenz_aktiv or arenagrind.laeuft() or gtastart.laeuft or gtawindow.laeuft or crew.laeuft \
@@ -3386,10 +3387,10 @@ class HubFenster(QWidget):
             return True
         return False
 
-    def autos_hoch_klick(self, d: int) -> None:
-        if not cars.laeuft:
-            cars.hoch_setzen(cars.hoch() + d)
-        self.aktualisieren()
+    def autos_mechaniker_klick(self, anfordern: bool = False) -> bool:
+        if cars.laeuft:
+            return False
+        return bool(MechanikerDialog(self, anfordern).exec())
 
     def autos_scan_klick(self) -> None:
         if cars.laeuft == "scan":
@@ -3412,6 +3413,8 @@ class HubFenster(QWidget):
                               ue("Erst ein Auto in der Liste wählen"), 2500)
             return
         if self._autos_skript_laeuft():
+            return
+        if not mechanic.gefragt() and not self.autos_mechaniker_klick(True):      # nur beim ersten Mal
             return
         cars.anfordern(*g)
         self.aktualisieren()
@@ -4613,6 +4616,35 @@ class HubFenster(QWidget):
             self.zt_oeffnen(alt.zt.db_bereich)
         if self.seite in ("makros", "zeiten"):
             (self.mk if self.seite == "makros" else self.zt).db_fuellen()
+        if self.seite == "autos":
+            self._autos_weiter(alt)
+
+    def _autos_weiter(self, alt: "HubFenster") -> None:
+        """Suche, Klasse, Sortierung, aufgeklappte Garagen und das angeklickte Auto übernehmen."""
+        def alle(baum):
+            stapel = [baum.topLevelItem(i) for i in range(baum.topLevelItemCount())]
+            while stapel:
+                it = stapel.pop()
+                yield it
+                stapel += [it.child(i) for i in range(it.childCount())]
+
+        def kennung(it):
+            return tuple(repr(it.data(i, Qt.ItemDataRole.UserRole)) for i in (0, 1))
+        self.au_klasse, self.au_sort, self.au_sort_um = alt.au_klasse, alt.au_sort, alt.au_sort_um
+        self.au_suche.setText(alt.au_suche.text())
+        self.au_klasse = alt.au_klasse                       # eine neue Suche beginnt sonst in allen Klassen
+        self._akt_autos()
+        for neu, war in ((self.au_baum, alt.au_baum), (self.au_tabelle, alt.au_tabelle)):
+            offen = {kennung(it) for it in alle(war) if it.isExpanded()}
+            wahl = war.currentItem()
+            wahl = kennung(wahl) if wahl and wahl.isSelected() else None
+            for it in alle(neu):
+                k = kennung(it)
+                if k in offen:
+                    it.setExpanded(True)
+                if k == wahl:
+                    neu.setCurrentItem(it)
+        self._akt_autos()
 
     def moveEvent(self, e) -> None:
         """Wunsch 20.12.: Stelle merken (verzögert – beim Ziehen kommen viele Bewegungen)."""

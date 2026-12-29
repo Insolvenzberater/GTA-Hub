@@ -93,6 +93,8 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 
 <p align="center"><img src="docs/de-cars.png" width="760" alt="Seite Autos mit aufgeklappter Garage"></p>
 
+- **Auto anklicken:** oben erscheinen Bild, Werte und Stellplatz. Der Hub lädt nur die Bilder der Autos, die du anklickst,
+  aus der öffentlichen [Fahrzeugliste der FiveM-Doku](https://docs.fivem.net/docs/game-references/vehicle-references/vehicle-models/) und merkt sie sich.
 - **Garagen scannen** (nur draußen, nicht in Garage, Unternehmen oder Villa): der Hub geht über das Interaktionsmenü durch jede Garage und liest alle Stellplätze mit
   der Windows-Texterkennung ein – auch leere Plätze, Etagen und Spezialgaragen (Firmengaragen, Nachtclub,
   Arenawerkstatt, Villen …). Vorher muss nichts angelegt werden.
@@ -105,7 +107,8 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 <p align="center"><img src="docs/de-classes.png" width="760" alt="Autos nach Klassen mit Höchstgeschwindigkeit"></p>
 
 - **Anfordern:** Auto wählen, Doppelklick – der Hub ruft über das Handy den Mechaniker an, geht zur richtigen
-  Garage und bestellt genau dieses Auto. Vorher prüft er, dass wirklich Garage und Auto stimmen.
+  Garage und bestellt genau dieses Auto. Vorher prüft er, dass wirklich Garage und Auto stimmen. Beim ersten Mal fragt er,
+  wo der Mechaniker in deinen Handy-Kontakten steht; ändern kannst du das später mit dem Knopf „Mechaniker“.
 
 ### 🛠️ Eigene Makros
 
