@@ -1,5 +1,5 @@
 """Bilder für die Seite Autos (Wunsch 29.12.): Klick auf ein Auto -> freigestelltes Bild aus der öffentlichen Fahrzeugliste der
-FiveM-Doku, für die neuesten Autos ein Foto von gtabase.com. Geladen wird nur, was man anklickt; danach liegt es in data/Cars
+FiveM-Doku, für die neuesten Autos ein Foto von gtabase.com, das der Hub mit der Schablone aus Lib/carmasks freistellt. Geladen wird nur, was man anklickt; danach liegt es in data/Cars
 und kommt von dort (nicht in der Cloud-Sicherung). In Lib/vehicles.json steht der Modellname („m“) oder das Foto („f“)."""
 import os
 import re
@@ -16,6 +16,7 @@ from .log import protokoll
 URL = "https://docs.fivem.net/vehicles/{}.webp"
 FOTO_URL = "https://www.gtabase.com/{}"
 GROESSTE, NOCHMAL = 4_000_000, 60.0          # Bytes · nach einem Fehlschlag so lange nicht wieder versuchen (s)
+MASKEN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "carmasks")
 BREIT, HOCH = 900, 520                       # größer zeigt es der Hub nie
 _ERLAUBT = re.compile(r"[a-z0-9_]+|(?:[A-Za-z0-9_-]+/)+[A-Za-z0-9_-]+\.jpg")
 
@@ -37,7 +38,7 @@ def kennung(e) -> str:
 
 
 def ist_foto(k: str) -> bool:
-    """Foto mit Hintergrund statt eines freigestellten Autos"""
+    """Foto von gtabase.com statt eines schon freigestellten Autos"""
     return "/" in k
 
 
@@ -51,6 +52,30 @@ def _lesen(roh: bytes) -> QImage:
     if b.isNull() or b.width() <= BREIT and b.height() <= HOCH:
         return b
     return b.scaled(BREIT, HOCH, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+
+
+def abdruck(b: QImage) -> bytes:
+    """8 × 8 Graustufen: gleich, solange es dasselbe Foto ist, auch neu komprimiert"""
+    k = b.scaled(8, 8, Qt.AspectRatioMode.IgnoreAspectRatio,
+                 Qt.TransformationMode.SmoothTransformation).convertToFormat(QImage.Format.Format_Grayscale8)
+    return b"".join(bytes(k.constScanLine(y))[:8] for y in range(8))
+
+
+def _freistellen(b: QImage, k: str) -> QImage:
+    """Auto aus dem Foto schneiden. Ohne passende Schablone (auch: Foto wurde ausgetauscht) bleibt das Foto, wie es ist."""
+    m = QImage(os.path.join(MASKEN, os.path.basename(k)[:-4] + ".png"))
+    if b.isNull() or m.isNull():
+        return b
+    soll, ist = bytes.fromhex(m.text("photo")), abdruck(b)
+    if len(soll) != len(ist) or sum(abs(x - y) for x, y in zip(soll, ist)) > 6 * len(ist):
+        protokoll(f"Autos: Foto {k} hat sich geändert, Schablone passt nicht mehr")
+        return b
+    x, y, w, h = (int(v) for v in m.text("car").split())        # wo das Auto im Foto steht, in Schablonen-Pixeln
+    f, g = b.width() / m.width(), b.height() / m.height()
+    b = b.convertToFormat(QImage.Format.Format_ARGB32)
+    b.setAlphaChannel(m.convertToFormat(QImage.Format.Format_Grayscale8).scaled(
+        b.size(), Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation))
+    return b.copy(int(x * f), int(y * g), int(w * f), int(h * g)).convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
 
 
 def _holen(modell: str) -> None:
@@ -70,6 +95,8 @@ def _holen(modell: str) -> None:
                 with open(ziel + ".tmp", "wb") as f:
                     f.write(roh)
                 files.tauschen(ziel + ".tmp", ziel)
+        if ist_foto(modell):
+            bild = _freistellen(bild, modell)
     except Exception as f:
         protokoll(f"Autos: Bild {modell} nicht geladen ({type(f).__name__})")
     with _lock:

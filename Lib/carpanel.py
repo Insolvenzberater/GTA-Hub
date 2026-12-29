@@ -112,7 +112,7 @@ class AutoFeld(Karte):
         dpr = self.devicePixelRatioF()
         if self._gemalt is None or self._gemalt.devicePixelRatio() != dpr:
             b, h = int(feld.width() * dpr), int(feld.height() * dpr)
-            if carimages.ist_foto(self.modell()):
+            if carimages.ist_foto(self.modell()) and not self._bild.hasAlphaChannel():      # keine passende Schablone
                 z = _weich(self._bild, b, min(h, int(b / 1.55)))
             else:
                 z = self._bild.scaled(b, h, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
