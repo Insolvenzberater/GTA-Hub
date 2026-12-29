@@ -2,7 +2,7 @@
 import time
 
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QFontMetricsF, QPainter, QPixmap, QRadialGradient
+from PySide6.QtGui import QColor, QFontMetricsF, QImage, QLinearGradient, QPainter, QPixmap, QRadialGradient
 
 from Module import vehicles
 from . import carimages
@@ -14,6 +14,21 @@ from .ui import A, F, schrift
 LINKS = int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
 EIN = 0.18                                   # s: so weich kommt das Bild herein
 WARTEN = 160                                 # ms: wer mit den Pfeiltasten durch die Liste läuft, lädt nicht jedes Bild
+
+
+def _weich(bild: QImage, b: int, h: int) -> QImage:
+    """Foto auf b × h zuschneiden und zu allen Rändern hin ausblenden, damit kein Kasten in der Karte steht."""
+    z = bild.scaled(b, h, Qt.AspectRatioMode.KeepAspectRatioByExpanding, Qt.TransformationMode.SmoothTransformation)
+    z = z.copy((z.width() - b) // 2, (z.height() - h) // 2, b, h).convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
+    p = QPainter(z)
+    p.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationIn)
+    for ende, rand in ((QPointF(b, 0), 0.16), (QPointF(0, h), 0.2)):
+        g = QLinearGradient(QPointF(0, 0), ende)
+        for stelle, deckt in ((0, 0), (rand * 0.5, 110), (rand, 255), (1 - rand, 255), (1 - rand * 0.5, 110), (1, 0)):
+            g.setColorAt(stelle, QColor(0, 0, 0, deckt))
+        p.fillRect(z.rect(), g)
+    p.end()
+    return z
 
 
 class AutoFeld(Karte):
@@ -30,7 +45,7 @@ class AutoFeld(Karte):
         carimages.melder.da.connect(self._bild_da)
 
     def modell(self) -> str:
-        return (self.e or {}).get("m", "")
+        return carimages.kennung(self.e)
 
     def setzen_auto(self, e, name: str, ort: str) -> None:
         """e = Eintrag aus Lib/vehicles.json oder None, name = "" -> nichts gewählt, ort = wo es steht"""
@@ -96,8 +111,11 @@ class AutoFeld(Karte):
     def _auto(self, p: QPainter, feld: QRectF) -> None:
         dpr = self.devicePixelRatioF()
         if self._gemalt is None or self._gemalt.devicePixelRatio() != dpr:
-            z = self._bild.scaled(int(feld.width() * dpr), int(feld.height() * dpr), Qt.AspectRatioMode.KeepAspectRatio,
-                                  Qt.TransformationMode.SmoothTransformation)
+            b, h = int(feld.width() * dpr), int(feld.height() * dpr)
+            if carimages.ist_foto(self.modell()):
+                z = _weich(self._bild, b, min(h, int(b / 1.55)))
+            else:
+                z = self._bild.scaled(b, h, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
             z.setDevicePixelRatio(dpr)
             self._gemalt = QPixmap.fromImage(z)
         t = min(1.0, (time.perf_counter() - self._seit) / EIN)

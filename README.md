@@ -92,7 +92,8 @@ text that stays readable on any background.
 <p align="center"><img src="docs/en-cars.png" width="760" alt="Cars page with a garage expanded"></p>
 
 - **Click a car:** its picture, values and parking spot appear at the top. The hub only loads pictures of cars you click,
-  from the public [FiveM vehicle list](https://docs.fivem.net/docs/game-references/vehicle-references/vehicle-models/), and keeps them.
+  from the public [FiveM vehicle list](https://docs.fivem.net/docs/game-references/vehicle-references/vehicle-models/) and,
+  for the newest cars, from [GTABase](https://www.gtabase.com/), and keeps them.
 - **Scan garages** (only outside, not in a garage, business or mansion): the hub walks through every garage via the interaction menu and reads all slots with
   Windows text recognition – empty slots, floors and special garages (office garages, nightclub, Arena Workshop,
   mansions …) included. Nothing has to be set up first.

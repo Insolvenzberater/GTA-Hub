@@ -94,7 +94,8 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 <p align="center"><img src="docs/de-cars.png" width="760" alt="Seite Autos mit aufgeklappter Garage"></p>
 
 - **Auto anklicken:** oben erscheinen Bild, Werte und Stellplatz. Der Hub lädt nur die Bilder der Autos, die du anklickst,
-  aus der öffentlichen [Fahrzeugliste der FiveM-Doku](https://docs.fivem.net/docs/game-references/vehicle-references/vehicle-models/) und merkt sie sich.
+  aus der öffentlichen [Fahrzeugliste der FiveM-Doku](https://docs.fivem.net/docs/game-references/vehicle-references/vehicle-models/) und
+  für die neuesten Autos von [GTABase](https://www.gtabase.com/), und merkt sie sich.
 - **Garagen scannen** (nur draußen, nicht in Garage, Unternehmen oder Villa): der Hub geht über das Interaktionsmenü durch jede Garage und liest alle Stellplätze mit
   der Windows-Texterkennung ein – auch leere Plätze, Etagen und Spezialgaragen (Firmengaragen, Nachtclub,
   Arenawerkstatt, Villen …). Vorher muss nichts angelegt werden.

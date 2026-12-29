@@ -30,6 +30,16 @@ QUELLEN = {"key.csv": TABELLE.format(BROUGHY, 1689972026), "lap.csv": TABELLE.fo
            "spiel.json": "https://raw.githubusercontent.com/DurtyFree/gta-v-data-dumps/master/vehicles.json",
            "handling.json": "https://raw.githubusercontent.com/DurtyFree/gta-v-data-dumps/master/vehicleHandlings.json"}
 BILD = "https://docs.fivem.net/vehicles/{}.webp"     # Lib/carimages.py holt sie erst, wenn man ein Auto anklickt
+# Fehlt es dort: Umbauten mit derselben Karosserie zeigen das normale Modell, die übrigen ein Foto von gtabase.com ("f")
+WIE = {"uranus1": "uranus", "driftcoquette": "coquette", "driftdominator8": "dominator8", "driftelegy": "elegy", "taxi_custom": "taxi"}
+FOTO_SEITE = "https://www.gtabase.com/{}"
+_DB, _MAIN = "igallery/gta5-database/{}-1080.jpg", "images/gta-5/vehicles/{}.jpg"
+FOTO = {"polignus": _DB.format("ignus-pursuit"), "merula": _DB.format("merula"), "cartuccia": _DB.format("cartuccia-gt"),
+        "horus": _DB.format("horus"), "lrcgt": _DB.format("lrc-gt"), "velenogt": _DB.format("veleno-gt"),
+        "estride": _DB.format("e-stride"), "warden": _DB.format("warden"), "laufer": _DB.format("laufer"),
+        "arbitergt": _MAIN.format("muscle/main/arbiter-gt"), "s95": _MAIN.format("sports/main/s95"),
+        "cyclone2": _MAIN.format("super/main/cyclone-ii"), "ignus2": _MAIN.format("super/main/weaponized-ignus"),
+        "astron2": _MAIN.format("suvs/main/astron-custom"), "caracara3": _MAIN.format("temp/caracara-armored")}
 WEG = {"Planes", "Helicopters", "Boats"}          # stehen in keiner Garage
 MEILE = 1.609344
 # Zustände, die nicht das normale Fahren sind (metoxys)
@@ -46,10 +56,10 @@ def holen(name: str, ordner: str) -> str:
         return a.read().decode("utf-8")
 
 
-def mit_bild(modelle: set) -> set:
-    """Die Modellnamen, zu denen es ein Bild gibt (fragt nur nach, lädt nichts)"""
+def mit_bild(modelle: set, seite: str = BILD) -> set:
+    """Die Modellnamen (oder Fotos), zu denen es ein Bild gibt (fragt nur nach, lädt nichts)"""
     def da(m):
-        r = urllib.request.Request(BILD.format(m), method="HEAD", headers={"User-Agent": "Mozilla/5.0 (compatible; data lookup)"})
+        r = urllib.request.Request(seite.format(m), method="HEAD", headers={"User-Agent": "Mozilla/5.0 (compatible; data lookup)"})
         try:
             with urllib.request.urlopen(r, timeout=30) as a:
                 return a.headers.get("Content-Type", "").startswith("image/")
@@ -190,7 +200,7 @@ def bauen(ordner: str = "") -> dict:
         lap, mph = zeit.get(r[1], (None, None))
         e = {"k": r[0], "n": r[1]}
         if modelle:
-            e["m"] = {"uranus1": "uranus"}.get(modelle[0], modelle[0])
+            e["m"] = WIE.get(modelle[0], modelle[0])
         if deutsch and deutsch != r[1]:
             e["d"] = deutsch
         extra = sorted({n for n in namen if n not in (r[1], deutsch)})
@@ -223,7 +233,9 @@ def bauen(ordner: str = "") -> dict:
     bilder = mit_bild({e["m"] for e in erg if "m" in e})
     for e in erg:
         if e.get("m") not in bilder:
-            e.pop("m", None)
+            foto = FOTO.get(e.pop("m", None))
+            if foto and mit_bild({foto}, FOTO_SEITE):
+                e["f"] = foto
     return {"stand": time.strftime("%Y-%m-%d"), "autos": erg}
 
 
