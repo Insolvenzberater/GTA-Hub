@@ -3003,7 +3003,7 @@ class HubFenster(QWidget):
         self.au_spalten = je(["n", "v", "p", "z"], ["n", "v", "r", "b", "w", "g", "o", "s", "p", "z", "ort"])
         rest = tw - 16
         breiten = dict(v=je(100, 122), r=je(62, 78), b=je(74, 84), w=je(80, 72, 80), g=je(88, 78, 88), o=je(90, 82, 90), s=je(54, 46, 54), p=je(94, 100, 104),
-                       z=je(92, 98, 112))
+                       z=je(106, 114, 118))
         frei = rest - sum(breiten.get(k, 0) for k in self.au_spalten)
         breiten["n"] = frei if GROESSE == "klein" else int(frei * je(0.5, 0.64, 0.5))
         breiten["ort"] = frei - breiten["n"]

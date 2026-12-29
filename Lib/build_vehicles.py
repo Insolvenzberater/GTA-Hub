@@ -152,17 +152,22 @@ KLASSEN = ("Supers", "Sports", "Sports Classics", "Muscle", "Motorcycles", "Off-
 KEIN_AUTO = {"Thruster"}                          # fliegt nur
 
 
+BRAUCHT = {"Warehouse", "Facility", "Nightclub", "Arena", "Freakshop", "Bail Office", "Salvage Yard", "Bunker"}
+
+
 def zu_haben(r: list) -> dict:
-    """1.3.15 (Wunsch 26.12.): Wie kommt man an das Auto? Spalten Source, Where/Last Available und Notes -> "z":
+    """1.3.15 (Wunsch 26.12.): Wie kommt man an das Auto? Spalten Source, Where/Last Available, Storage Location und Notes -> "z":
     k = Shop, d = gehört zu etwas dazu, u = Umbau (zb: woraus), f = freischalten, s = nur auf der Straße,
-    e = nicht mehr dauerhaft im Shop (zd: zuletzt), x = gar nicht. zo = wo genau."""
+    e = nicht mehr dauerhaft im Shop (zd: zuletzt), x = gar nicht. zo = wo genau, bei x: mission/story, sonst nur Verkehr.
+    zs = Unternehmen, das man dafür braucht (dort steht es auch)."""
     quelle, wo, notiz = r[9].strip(), r[11].strip(), r[21]
     try:
         return {"z": "e", "zd": time.strftime("%Y-%m-%d", time.strptime(wo, "%d %B %Y"))}
     except ValueError:
         pass
     if wo in ("-", ""):
-        return {"z": "x"}
+        nur = "mission" if "Only available in missions" in notiz else "story" if "single player" in notiz else ""
+        return {"z": "x", **({"zo": nur} if nur else {})}
     if wo in ("Traffic Spawn", "Special Spawn"):
         return {"z": "s", **({"zo": wo} if wo[0] == "S" else {})}
     if quelle == "Upgrade":
@@ -172,8 +177,9 @@ def zu_haben(r: list) -> dict:
         m = re.search(r"Tier (\d+)", notiz)
         return {"z": "f", "zo": wo + (f" {m.group(1)}" if m else "")}
     if quelle in ("Property", "MOC"):
-        return {"z": "d"}
-    return {"z": "k", "zo": quelle}
+        return {"z": "d", "zs": "MOC" if quelle == "MOC" else r[12].strip()}
+    ort = r[12].strip()
+    return {"z": "k", "zo": quelle, **({"zs": ort} if ort in BRAUCHT else {})}
 
 
 def bauen(ordner: str = "") -> dict:
@@ -229,7 +235,7 @@ def bauen(ordner: str = "") -> dict:
         for k, w in werte.items():
             if w:
                 e[k] = int(w) if k in "sp" else round(w, 1 if k in ("v", "hv", "w") else 2 if k in "bg" else 3)
-        if r[4]:
+        if r[4].strip(" -"):
             e["h"] = r[4]
         e.update(zu_haben(r))
         erg.append(e)

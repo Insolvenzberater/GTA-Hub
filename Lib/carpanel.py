@@ -83,7 +83,7 @@ class AutoFeld(Karte):
         if not e:
             return []
         alle = [(ue(vehicles.WERTE[k][0]), vehicles.text(e, k)) for k in ("vrwgs" if self.gross else "vr")]
-        return alle + [(ue(vehicles.WERTE["p"][0]), vehicles.text(e, "p")), (ue("Zu haben"), vehicles.zu_haben(e))]
+        return alle + [(ue(vehicles.WERTE["p"][0]), vehicles.text(e, "p")), (ue("Zu haben"), vehicles.zu_haben(e, self.gross))]
 
     def malen_inhalt(self, p: QPainter) -> None:
         h = float(self.height())
@@ -156,4 +156,5 @@ class AutoFeld(Karte):
         for i, (titel, wert) in enumerate(w):
             xx, yy = x + (i % spalten) * sb, y + (i // spalten) * paar
             zeile(yy, 14, titel, 8, 600, F.LEISE, sb - 8, xx)
-            zeile(yy + 14, 20 if self.gross else 17, wert, 11 if self.gross else 9.5, 700, F.TEXT, sb - 8, xx)
+            zeile(yy + 14, 20 if self.gross else 17, wert, 11 if self.gross else 9.5, 700, F.TEXT,
+                  (sb if i + 1 < len(w) else x + b - xx) - 8, xx)

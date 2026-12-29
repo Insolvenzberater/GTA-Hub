@@ -26,8 +26,11 @@ WERTE = {"v": ("Top-Speed", True), "r": ("Runde", False), "b": ("0–60 mph", Fa
 # GTA nennt es in der Garage anders als in den Spieldateien
 ANDERS = {"monstertruck": "The Liberator"}
 # 1.3.15 (Wunsch 26.12.: kann man es noch kaufen?): Reihenfolge = leicht zu bekommen zuerst
-ZU_HABEN = {"k": "kaufbar", "s": "nur Straße", "u": "Umbau", "f": "freischalten", "d": "gehört dazu", "e": "nur Event",
-            "x": "nicht zu haben"}
+ZU_HABEN = {"k": "kaufbar", "s": "nur Straße", "u": "Umbau", "f": "freischalten", "d": "nur dabei", "e": "zeitweise",
+            "x": "unverkäuflich"}
+NUR = {"mission": "nur Missionen", "story": "nur Story"}
+FIRMEN = {"Warehouse": "Fahrzeuglager", "Facility": "Untergrund-Einrichtung", "Nightclub": "Nachtclub", "Arena": "Arena-Werkstatt",
+          "Freakshop": "Freakshop", "Bail Office": "Kautionsbüro", "Salvage Yard": "Schrotthandel", "Bunker": "Bunker", "MOC": "MOC"}
 LAEDEN = {"SSASA": "Southern S. A. Super Autos", "L.Motorsport": "Legendary Motorsport", "Warstock": "Warstock Cache & Carry",
           "P and M": "Pedal and Metal Cycles", "Benny's": "Benny's Original Motor Works", "ArenaWar": "Arena War"}
 _autos = _namen = None
@@ -177,14 +180,27 @@ def _datum(iso: str) -> str:
     return f"{t}.{m}.{j}" if language.aktiv != "en" else f"{t} {'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split()[int(m) - 1]} {j}"
 
 
-def zu_haben(e) -> str:
-    """Spalte „Zu haben“: „kaufbar“, „Event 06/26“ (= Monat, in dem es das zuletzt gab), „Umbau“ …"""
+def _monat(iso: str) -> str:
+    n = int(iso[5:7]) - 1
+    return ("January February March April May June July August September October November December" if language.aktiv == "en" else
+            "Januar Februar März April Mai Juni Juli August September Oktober November Dezember").split()[n] + " " + iso[:4]
+
+
+def zu_haben(e, genau: bool = False) -> str:
+    """Spalte „Zu haben“: „kaufbar“, „zeitweise“, „mit Nachtclub“, „nur Missionen“ …
+    genau (großes Feld): dazu das nötige Unternehmen oder wann es das zuletzt gab"""
     z = (e or {}).get("z")
     if not z:
         return "–"
-    if z == "e":
-        return ue("Event {1}", f"{e['zd'][5:7]}/{e['zd'][2:4]}")
-    return ue(ZU_HABEN[z])
+    firma = ue(FIRMEN[e["zs"]]) if e.get("zs") in FIRMEN else ""
+    if z == "d" and firma:
+        return ue("mit {1}", firma)
+    t = ue(NUR.get(e.get("zo"), ZU_HABEN[z]) if z == "x" else ZU_HABEN[z])
+    if genau and z == "k" and firma:
+        return t + " · " + ue("braucht {1}", firma)
+    if genau and z == "e":
+        return t + " · " + ue("zuletzt {1}", _monat(e["zd"]))
+    return t
 
 
 def zu_haben_text(e) -> str:
@@ -194,8 +210,10 @@ def zu_haben_text(e) -> str:
         return ""
     if z == "k":
         t = ue("Kaufbar bei {1}", LAEDEN.get(wo, wo))
+        if e.get("zs") in FIRMEN:
+            t += ue(" – du brauchst dafür: {1}", ue(FIRMEN[e["zs"]]))
     elif z == "e":
-        t = ue("Nicht mehr fest im Shop, nur ab und zu bei Aktionen – zuletzt am {1}", _datum(e["zd"]))
+        t = ue("Aus dem Shop genommen, kommt aber zeitweise zurück – zuletzt am {1}", _datum(e["zd"]))
     elif z == "s":
         t = ue("In keinem Shop: steht nur an bestimmten Orten") if wo else ue("In keinem Shop: fährt nur auf der Straße herum")
     elif z == "u":
@@ -212,9 +230,13 @@ def zu_haben_text(e) -> str:
              "Career Progress": ue("Freischalten: Karriere-Fortschritt"), "Lucky Wheel": ue("Nur am Glücksrad im Casino"),
              "Casino Missions": ue("Freischalten: Casino-Missionen")}.get(art, ue("freischalten"))
     elif z == "d":
-        t = ue("Gibt es nur zusammen mit einem Unternehmen oder Fahrzeug, zu dem es gehört")
+        t = ue("Nicht einzeln im Shop: bekommst du über dein Unternehmen ({1})", ue(FIRMEN.get(e.get("zs"), "Unternehmen")))
     else:
-        t = ue("In GTA Online nicht zu bekommen")
+        t = {"mission": ue("Gibt es nur in Missionen, nicht zum Behalten"),
+             "story": ue("Gibt es nur im Story-Modus")}.get(wo, ue("Kommt in GTA Online vor, aber kein Shop verkauft es"))
+        gleich = next((x for x in alle() if x["n"] == e["n"].split(" (")[0] and x is not e and x.get("z") == "k"), None)
+        if gleich:
+            t += " – " + ue("kaufen kannst du: {1}", name(gleich))
     return t + _stand_text()
 
 

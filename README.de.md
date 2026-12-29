@@ -101,8 +101,8 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
   Arenawerkstatt, Villen …). Vorher muss nichts angelegt werden.
 - **Reiter „Meine Autos“:** dieselben Autos nach Supersportwagen, Sportwagen, Motorrädern … sortiert, mit Höchstgeschwindigkeit,
   Rundenzeit, Beschleunigung, Bremsweg, Kurvengrip und Preis. Ein Klick auf die Spalte bringt das Beste nach oben,
-  „Alle Fahrzeuge“ zeigt auch die, die du noch nicht hast. „Zu haben“ sagt, ob man ein Auto noch kaufen kann oder ob es
-  nur bei Events, auf der Straße, als Umbau oder gar nicht zu bekommen ist.
+  „Alle Fahrzeuge“ zeigt auch die, die du noch nicht hast. „Zu haben“ sagt, ob man ein Auto noch kaufen kann, welches
+  Unternehmen man dafür braucht, oder ob es nur zeitweise, auf der Straße, als Umbau oder gar nicht zu bekommen ist.
 - **Suchfeld:** findet in allen Reitern nach Auto, Marke oder Garage.
 
 <p align="center"><img src="docs/de-classes.png" width="760" alt="Autos nach Klassen mit Höchstgeschwindigkeit"></p>
