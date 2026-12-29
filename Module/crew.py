@@ -542,7 +542,7 @@ def _auf_platz_warten() -> None:
         _ablehnungen += 0 if haengt else 1
     pause = PLATZ_PAUSEN[max(1, min(_ablehnungen, len(PLATZ_PAUSEN))) - 1]
     if haengt:
-        platz_titel, platz_status = ue("Discord hängt noch"), ue("● Wartet auf Discord …")
+        platz_titel, platz_status = ue("Discord ist noch nicht so weit"), ue("● Wartet auf Discord …")
         platz_text = ue("Warte, bis „Beitreten“ frei wird – F10 bricht ab")
         _setzen(ue("Discord hält dich noch für beigetreten – warte, bis „Beitreten“ frei wird"))
     else:
@@ -1249,7 +1249,7 @@ def _app_nachsehen(h, liste: list, ziele, w) -> tuple:
     for nid in fehlen:
         if _abbruch:
             break
-        _setzen(ue("Sehe in Discord an der Einladung nach …"))
+        _setzen(ue("Prüfe die Einladung in Discord …"))
         art, nid = _app_springen(h, nid, w)
         if art:
             liste = sorted(liste + [(art, nid, "")], key=lambda x: int(x[1]) if x[1].isdigit() else 0, reverse=True)
@@ -1293,7 +1293,7 @@ def _app_druecken(h, liste: list, versuch: int) -> str:
         _setzen(ue("Abgebrochen"), "warn", (ue("Abgebrochen"), ue("Beitreten abgebrochen")))
         return "abbruch"
     if ohne_knopf:                               # es gibt eine offene -> nie behaupten, es gäbe keine, und nicht im Chat fragen
-        _setzen(ue("Einladung ist da, aber Discord nimmt den Klick nicht an – versuch es gleich nochmal"), "warn",
+        _setzen(ue("Einladung ist da, aber Discord reagiert nicht auf den Klick. Versuch es gleich noch einmal."), "warn",
                 (ue("Nicht beigetreten"), ue("Einladung ist da – F10 nochmal drücken")))
         return "fehler"
     if not liste:
@@ -1512,7 +1512,7 @@ def _gta_bestaetigen(vorher, discord, wiederholen=None, annahme=None) -> None:
         _nachsehen_starten()
         return
     if (annahme is None or annahme.ok) and not ocr.geht():
-        _setzen(ue("Texterkennung ging nicht – zeigt GTA eine Frage, bitte selbst mit Enter bestätigen"), "warn",
+        _setzen(ue("Die Texterkennung hat nicht funktioniert. Fragt GTA etwas, bestätige es bitte selbst mit Enter."), "warn",
                 (ue("Einladung angenommen"), ue("Fragt GTA nach, selbst mit Enter bestätigen")))
         return
     if veraendert or (annahme and annahme.unklar):
@@ -2074,7 +2074,7 @@ def commend_ende(text: str, art: str = "warn", details: str = "") -> None:
     if commend_rueckmeldung:
         ok = art == "ok"
         try:
-            commend_rueckmeldung(ok, ue("Commend gesendet") if ok else ue("Nicht gecommendet"),
+            commend_rueckmeldung(ok, ue("Commend gesendet") if ok else ue("Kein Commend gesendet"),
                                  details or text.lstrip("✓ ").strip())
         except Exception as e:
             protokoll(f"Crew-Commend: Rückmeldung ging nicht ({e!r})")

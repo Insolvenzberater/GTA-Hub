@@ -1032,7 +1032,7 @@ class ChatOverlay(_Zeiger, QWidget):
         if channel.aeltere_laden():
             self._lade_bis = clock.jetzt() + 4000
         else:
-            self._info = (ue("Ältere Nachrichten gehen gerade nicht"), GRAU, clock.jetzt() + 2500)
+            self._info = (ue("Ältere Nachrichten sind gerade nicht verfügbar"), GRAU, clock.jetzt() + 2500)
         self._tick(erzwingen=True)
 
     # --- Maus (nur bei offener Eingabe) -------------------------------------------------------------------------

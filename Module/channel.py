@@ -1108,7 +1108,7 @@ def _lesen_ocr() -> dict:
     b = a.bgra[:, :, :3].copy()
     z = ocr.zeilen(b)
     if z is None:
-        _setzen_daten(hinweis=ue("Texterkennung geht nicht"), art="fehler")
+        _setzen_daten(hinweis=ue("Texterkennung funktioniert nicht"), art="fehler")
         return {}
     d = zerlegen(z, b.shape[1], b.shape[0])
     _eingabe = d["eingabe"]
@@ -1440,7 +1440,7 @@ def commend_nachholen(name: str) -> None:
     """1.2.4 (Wunsch 24.12.): Wer beim letzten Commend in Discord fehlte und jetzt zugeordnet ist, bekommt ihn nachträglich –
     nur diese Person, mit Meldung über GTA wie bei F11."""
     if crew.commend_laeuft or crew.laeuft or _commend:
-        crew._c_setzen(ue("Der Chat ist gerade nicht bereit – gleich nochmal"), "warn")
+        crew._c_setzen(ue("Der Chat ist gerade nicht bereit. Versuch es gleich noch einmal."), "warn")
         return
     crew._rueckmelden = True
     crew._c_setzen(ue("Hole den Commend für {1} nach …", name))
@@ -1459,7 +1459,7 @@ def _commend_los(namen: list, nachholen: bool = False) -> None:
         return
     h = webchannel.fenster()
     if not h or webchannel.gezeigt or sendet or _beitritt:
-        c(ue("Der Chat ist gerade nicht bereit – gleich nochmal"), "warn")
+        c(ue("Der Chat ist gerade nicht bereit. Versuch es gleich noch einmal."), "warn")
         return
     r = winapi.kind_fenster(h, "Chrome_RenderWidgetHostHWND") or h
     _commend, sendet = True, True
@@ -2344,7 +2344,7 @@ def _senden_hinten_los(h, r, text: str, antwort: dict | None) -> None:
         if d is None or not d["liste"] or d["kanal_id"] != webchannel.kanal_id(crew.link()):
             raise NichtGesendet(ue("Nicht im Crew-Kanal – nichts gesendet"))
         if d["feld_frei"] is None:
-            raise NichtGesendet(ue("Kein Eingabefeld (darfst du dort schreiben?) – nichts gesendet"))
+            raise NichtGesendet(ue("Kein Eingabefeld gefunden. Darfst du dort schreiben? Nichts gesendet."))
         voll = not d["feld_frei"]                    # Wunsch 20.12.: alter Text im Feld wird gelöscht, nicht abgebrochen
         p = _leser.feld_mitte()
         alt = _leser.antwort_leiste()                # alte, offene Antwort (z. B. von Hand) – nicht mitschicken
@@ -2393,7 +2393,7 @@ def _senden_hinten_los(h, r, text: str, antwort: dict | None) -> None:
             raise NichtGesendet(ue("Discord hat nicht abgeschickt – nichts gesendet"), nochmal=False)
     protokoll(f"Kanal-Spiegel: Nachricht gesendet ({len(text)} Zeichen, {webchannel.browser()[0]}, im Hintergrund{art})")
     _meldung(ue("Gesendet") if not art else ue("Gesendet – als Antwort an {1}", antwort.get("autor", ""))
-             if art == ", als Antwort" else ue("Gesendet – Antworten ging nicht, mit @Erwähnung"), "ok")
+             if art == ", als Antwort" else ue("Gesendet – nicht als Antwort, sondern mit @Erwähnung"), "ok")
 
 
 def _gleich(a, b) -> bool:
@@ -2474,7 +2474,7 @@ def _senden_uia_los(h, text: str, antwort: dict | None) -> str:
             _meldung(ue("Nicht im Crew-Kanal – nichts gesendet"), "warn")
             return ""
         if d["feld_frei"] is None:
-            _meldung(ue("Kein Eingabefeld (darfst du dort schreiben?) – nichts gesendet"), "warn")
+            _meldung(ue("Kein Eingabefeld gefunden. Darfst du dort schreiben? Nichts gesendet."), "warn")
             return ""
         _sperren_an()
         winapi.aktivieren(h)
@@ -2540,7 +2540,7 @@ def _senden_uia_los(h, text: str, antwort: dict | None) -> str:
         if art == "antwort-offen":
             _meldung(ue("Gesendet – als Antwort an {1}", antwort.get("autor", "")), "ok")
         elif art == "erwaehnung":
-            _meldung(ue("Gesendet – Antworten ging nicht, mit @Erwähnung"), "ok")
+            _meldung(ue("Gesendet – nicht als Antwort, sondern mit @Erwähnung"), "ok")
         else:
             _meldung(ue("Gesendet"), "ok")
         return "gesendet"

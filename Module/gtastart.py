@@ -235,7 +235,7 @@ def _hochfahren(launcher: int) -> None:
     # --- 1. Alles schließen, warten, bis Steam es merkt ---
     _fenster_war_da = False
     _launcher_mal.clear()
-    stufe_beginnt(1, "Schaue, ob noch etwas von GTA läuft")
+    stufe_beginnt(1, "Prüfe, ob noch etwas von GTA läuft")
     alles_zu(launcher)
     fenster_seit, nutzer_drin = 0.0, False            # zählt erst ab dem neuen Fenster
 
@@ -382,7 +382,7 @@ def _story_waehlen() -> None:
                     log("Story lädt")
                     return
                 schlaf(150)
-        log("Hauptmenü steht noch da -> Enter nochmal")
+        log("Hauptmenü noch da – drücke Enter noch einmal")
     raise Nochmal("Der Story-Modus startet nicht")
 
 
@@ -438,7 +438,7 @@ def _sitzung_waehlen(online: bool = False) -> None:
                         if _kurz(lambda: not gtascreen.hinweisseite(sicht()), 3000):
                             log("Einladungssitzung gewählt")
                             return
-            log("Pausenmenü reagiert anders als erwartet – Menü zu und nochmal")
+            log("Das Pausenmenü reagiert anders als erwartet. Der Hub schließt es und versucht es noch einmal.")
             for _ in range(4):                         # alles zu – mit der Rücktaste, Esc macht es sonst wieder auf
                 if gtascreen.leiste(bild_jetzt()):
                     break
@@ -713,14 +713,14 @@ def fokus_wache() -> None:
             _launcher_zurueck(aktiv)
         if nutzer_drin:
             nutzer_drin = False
-            log("Du bist wieder raus aus GTA")
+            log("Du hast GTA wieder verlassen")
         return
     if nutzer_drin:
         return
     # GTA ist vorne: Hast du selbst reingetabbt? (Fenster schon länger da + gerade eben Eingabe)
     if clock.jetzt() - fenster_seit > FOKUS_GRAB and winapi.leerlauf_ms() < 1000:
         nutzer_drin = True
-        log("Du schaust in GTA rein – Start läuft weiter, bitte nichts drücken")
+        log("Du siehst gerade in GTA zu. Der Start läuft weiter, bitte nichts drücken.")
         return
     log("GTA hatte den Fokus -> nach hinten", False)
     nach_hinten()

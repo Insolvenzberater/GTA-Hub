@@ -544,7 +544,7 @@ class GtaSeite(QObject):
         elif gta.gta_da():
             t, f = self.je(ue("GTA läuft"), ue("GTA läuft – Änderungen gelten ab dem nächsten Start")), F.GEDIMMT
         else:
-            t, f = self.je(ue("gespeichert"), ue("Gespeichert – genau so steht es in GTA")), F.GRUEN
+            t, f = self.je(ue("gespeichert"), ue("Gespeichert, in GTA steht jetzt genau das")), F.GRUEN
         if self.art == "grafik" and not os.path.exists(gtasettings.DATEI):
             t, f = self.je(ue("GTA einmal starten"), ue("Keine settings.xml gefunden – GTA einmal starten, dann ist sie da")), F.ROT
         self.status.setzen(t)

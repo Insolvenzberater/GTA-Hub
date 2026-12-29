@@ -114,7 +114,7 @@ def sichern(erzwingen: bool = False) -> int:
             return 0
         lw = os.path.splitdrive(o)[0]
         if lw and not os.path.isdir(lw + os.sep):
-            stand, fehler = "fehler", "Laufwerk nicht da (Drive-Programm gestartet?)"
+            stand, fehler = "fehler", "Laufwerk nicht gefunden. Läuft das Drive-Programm?"
             return -1
         stand = "sichert"
         n = _spiegeln(paths.DATEN, paths.ordner_umziehen(o)[0], True)

@@ -221,7 +221,7 @@ def installieren() -> bool:
                 package.pakete(paths.HUB, inhalt)
             kaputt = package.probe(roh, paths.HUB)
             if kaputt:
-                raise RuntimeError(ue("Probestart ging nicht") + " – " + kaputt)
+                raise RuntimeError(ue("Teststart fehlgeschlagen") + " – " + kaputt)
             rescue.update_beginnt(neueste)               # bricht es ab hier ab, zieht der nächste Start alles neu
         n, _req = package.entpacken(io.BytesIO(roh), paths.HUB, vorher, melden)
         rescue.update_fertig()

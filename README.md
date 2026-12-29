@@ -151,7 +151,7 @@ text that stays readable on any background.
 <details>
 <summary><b>Scripts page: AFK, Cashflow, Arena Grind, Bot and Anti-Save</b> (against Rockstar's terms of service, can get you banned)</summary>
 
-In a new hub this page is hidden. You can unlock it under **Settings → Hub → Scripts**, which also tells you what you're
+In a new hub this page is hidden. You can enable it under **Settings → Hub → Scripts**, which also tells you what you're
 risking. F8, the “Add-ons” tab and the script timings under “Debug” come with it.
 
 <p align="center"><img src="docs/en-window.png" width="760" alt="Scripts page with the AFK tab"></p>

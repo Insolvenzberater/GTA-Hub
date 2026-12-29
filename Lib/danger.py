@@ -1,5 +1,5 @@
 """Alles, was den Nutzer sein GTA-Konto kosten kann, sieht auch so aus: roter Knopf mit Warndreieck und das Warnfenster
-vor dem Freischalten der Skripte (Wunsch 29.12.). Kein Look einer Fehlermeldung – es ist ja nichts kaputt."""
+vor dem Aktivieren der Skripte (Wunsch 29.12.). Kein Look einer Fehlermeldung – es ist ja nichts kaputt."""
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFontMetricsF, QLinearGradient, QPainter, QPainterPath, QPen, QRadialGradient
 from PySide6.QtWidgets import QDialog
@@ -62,45 +62,49 @@ class GefahrKnopf(_Flaeche):
         p.end()
 
 
-class FreischaltDialog(QDialog):
-    """Warnung vor den Skripten. exec() ist nur wahr, wenn der rote Knopf geklickt wurde – Enter und Esc schalten nichts frei."""
+class SkripteDialog(QDialog):
+    """Vor dem Aktivieren der Skripte: erst, was sie tun, dann, was dem Konto passieren kann. exec() ist nur wahr, wenn der
+    rote Knopf geklickt wurde – Enter und Esc aktivieren nichts."""
     BREIT, RAND, STREIFEN = 580, 26, 12
 
     def __init__(self, eltern):
         super().__init__(eltern)
-        self.setWindowTitle(ue("Skripte freischalten"))
-        x, w = self.RAND, self.BREIT - 2 * self.RAND
+        self.setWindowTitle(ue("Skripte aktivieren"))
+        x, w, innen = self.RAND, self.BREIT - 2 * self.RAND, 18
 
         def text(xx, yy, breite, inhalt, **stil) -> int:
             t = Text(self, xx, yy, breite, None, inhalt, umbruch=True, **stil)
             t.resize(t.width(), max(t.height(), t.heightForWidth(t.width())))
             return yy + t.height()
-        y = self.STREIFEN + 24
-        self.zeichen = QRectF(x, y, 62, 58)
-        y = text(x + 82, y - 1, w - 82, ue("Bann-Gefahr"), groesse=18, gewicht=800, fg="FF8A7E") + 2
-        y = text(x + 82, y, w - 82, ue("Damit kannst du dein GTA-Konto verlieren."), groesse=11, gewicht=600, fg=F.WEISS)
-        y = max(y, int(self.zeichen.bottom())) + 20
-        self.felder, b = [], (w - 24) / 3
-        unten = y
-        for i, (titel, satz) in enumerate(((ue("Zurückgesetzt"), ue("Geld, Autos und Fortschritt weg")),
-                                           (ue("Gesperrt"), ue("Eine Zeit lang kein GTA Online")),
-                                           (ue("Für immer gebannt"), ue("Das Konto ist verloren")))):
-            fx = x + i * (b + 12)
-            z = text(int(fx + 14), y + 12, int(b - 24), titel, groesse=10.5, gewicht=700, fg="FF9C92")
-            unten = max(unten, text(int(fx + 14), z + 2, int(b - 24), satz, groesse=9, fg=F.TEXT) + 12)
-            self.felder.append([fx, y, b])
-        self.felder = [QRectF(fx, fy, fb, unten - fy) for fx, fy, fb in self.felder]
-        y = unten + 18
-        for satz in (ue("AFK, Cashflow, Arena-Grind und Bot spielen GTA Online, während du nicht davor sitzt. Anti-Save ist ein "
-                        "Exploit. Beides verstößt gegen Rockstars Nutzungsbedingungen."),
-                     ue("Der Hub kann einen Bann nicht verhindern, und niemand kann ihn rückgängig machen. Du nutzt die "
-                        "Skripte auf eigenes Risiko.")):
-            y = text(x, y, w, satz, groesse=10, fg=F.TEXT) + 10
-        y = text(x, y, w, ue("Alles andere im Hub funktioniert auch ohne sie."), groesse=10, fg=F.LEISE) + 22
-        self.frei = GefahrKnopf(self, x, y, 38, ue("Auf eigenes Risiko freischalten"), 10)
+        y = text(x, self.STREIFEN + 20, w, ue("Skripte aktivieren"), groesse=17, gewicht=800, fg=F.WEISS) + 4
+        y = text(x, y, w, ue("Skripte spielen GTA Online automatisch für dich weiter, auch wenn du nicht am PC sitzt. "
+                             "Danach findest du sie links im Menü unter „Skripte“."), groesse=10, fg=F.TEXT) + 16
+
+        oben, y = y, y + 14                                                     # Was sie tun
+        for name, satz in (("AFK", ue("Hält dich online, damit GTA dich nicht rauswirft")),
+                           ("Cashflow", ue("Sammelt regelmäßig das Geld aus deinen Unternehmen ein")),
+                           (ue("Arena-Grind"), ue("Spielt mit 2 oder 3 Accounts Arena-Runden für Arena-Punkte")),
+                           ("Bot", ue("Lässt einen Zweit-Account auf einem anderen PC mitspielen")),
+                           ("Anti-Save", ue("Verhindert das Speichern, um ein Heist-Finale zu wiederholen"))):
+            Text(self, x + innen, y, 104, 20, name, groesse=10, gewicht=700, fg=F.WEISS, mitte=True)
+            y = max(y + 20, text(x + innen + 108, y + 1, w - 2 * innen - 108, satz, groesse=9.5, fg=F.TEXT)) + 7
+        self.tun = QRectF(x, oben, w, y + 7 - oben)
+
+        oben, y = y + 7 + 12, y + 7 + 12 + 16                                   # Was passieren kann
+        self.zeichen = QRectF(x + innen, y + 2, 42, 39)
+        tx, tb = x + innen + 60, w - 2 * innen - 60
+        y = text(tx, y - 2, tb, ue("Dein Konto kann dafür gebannt werden"), groesse=12, gewicht=800, fg="FF9C92") + 4
+        y = text(tx, y, tb, ue("Automatisches Spielen und Exploits wie Anti-Save verstoßen gegen Rockstars Nutzungsbedingungen. "
+                               "Rockstar kann deinen Fortschritt zurücksetzen, dein Konto zeitweise sperren oder für immer bannen."),
+                 groesse=9.5, fg=F.TEXT) + 6
+        y = text(tx, y, tb, ue("Der Hub kann das weder verhindern noch rückgängig machen."), groesse=9.5, gewicht=700, fg=F.WEISS) + 16
+        self.gefahr = QRectF(x, oben, w, y - oben)
+
+        y += 18
+        self.frei = GefahrKnopf(self, x, y, 38, ue("Auf eigenes Risiko aktivieren"), 10)
         self.frei.geklickt.connect(self.accept)
         self.nein = StartKnopf(self, 0, y, 38, 10)
-        self.nein.setzen(ue("Lieber nicht"), "ok")
+        self.nein.setzen(ue("Abbrechen"), "ok")
         self.nein.move(self.BREIT - x - self.nein.width(), y)
         self.nein.geklickt.connect(self.reject)
         self.setFixedSize(self.BREIT, y + 38 + 24)
@@ -110,9 +114,9 @@ class FreischaltDialog(QDialog):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         w, h = self.width(), self.height()
         p.fillRect(self.rect(), QColor(13, 7, 9))
-        g = QRadialGradient(QPointF(self.zeichen.center()), w * 0.75)          # Glut hinter dem Warndreieck
-        g.setColorAt(0, _ton(ROT, 92))
-        g.setColorAt(0.45, _ton(TIEF, 62))
+        g = QRadialGradient(QPointF(self.zeichen.center()), w * 0.8)            # Glut hinter dem Warndreieck
+        g.setColorAt(0, _ton(ROT, 70))
+        g.setColorAt(0.45, _ton(TIEF, 52))
         g.setColorAt(1, _ton(TIEF, 0))
         p.fillRect(self.rect(), g)
         p.save()                                                                # Absperrband oben
@@ -127,11 +131,13 @@ class FreischaltDialog(QDialog):
             s.lineTo(x + 14, self.STREIFEN)
             p.drawPath(s)
         p.restore()
+        p.setPen(QPen(QColor(255, 255, 255, 30), 1))
+        p.setBrush(QColor(255, 255, 255, 10))
+        p.drawRoundedRect(self.tun.adjusted(0.5, 0.5, -0.5, -0.5), 10, 10)
+        p.setPen(QPen(_verlauf(self.gefahr, 170), 1.2))
+        p.setBrush(_ton(ROT, 34))
+        p.drawRoundedRect(self.gefahr.adjusted(0.5, 0.5, -0.5, -0.5), 10, 10)
         dreieck(p, self.zeichen)
-        for r in self.felder:
-            p.setPen(QPen(_verlauf(r, 130), 1))
-            p.setBrush(_ton(ROT, 26))
-            p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), 10, 10)
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.setPen(QPen(_ton(ROT, 150), 1.5))
         p.drawRect(QRectF(0.75, 0.75, w - 1.5, h - 1.5))

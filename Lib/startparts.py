@@ -246,6 +246,32 @@ class Klein(_Flaeche):
         p.end()
 
 
+class Gruppe(QWidget):
+    """Hintergrund für zusammengehörige Zeilen: ruhiges Feld mit Überschrift und feinen Linien zwischen den Zeilen."""
+
+    def __init__(self, eltern, x, y, w, kopf: int, zeile: int, anzahl: int, titel: str = "", gr: float = 9, gefahr: bool = False):
+        super().__init__(eltern)
+        self.kopf, self.zeile, self.anzahl, self.titel, self.gr, self.gefahr = kopf, zeile, anzahl, titel, gr, gefahr
+        self.setGeometry(int(x), int(y), int(w), kopf + zeile * anzahl)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+
+    def paintEvent(self, e) -> None:
+        p, w, h = QPainter(self), float(self.width()), float(self.height())
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(QPen(QColor(239, 68, 68, 120) if self.gefahr else QColor(255, 255, 255, 26), 1))
+        p.setBrush(QColor(239, 68, 68, 20) if self.gefahr else QColor(255, 255, 255, 9))
+        p.drawRoundedRect(QRectF(0.5, 0.5, w - 1, h - 1), 10, 10)
+        if self.titel:
+            p.setFont(schrift(self.gr, 700))
+            p.setPen(QColor(255, 156, 146) if self.gefahr else QColor(*A.RGB))
+            p.drawText(QRectF(14, 4, w - 28, self.kopf - 4), LINKS, self.titel)
+        p.setPen(QPen(QColor(255, 255, 255, 16), 1))
+        for i in range(1, self.anzahl):
+            y = self.kopf + i * self.zeile + 0.5
+            p.drawLine(QPointF(14, y), QPointF(w - 14, y))
+        p.end()
+
+
 class Chip(_Flaeche):
     """Kleiner Schalter zum Antippen, so breit wie sein Text: links ein Kästchen mit Haken (an) oder leer (aus)."""
     umgeschaltet = Signal(bool)

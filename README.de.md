@@ -154,7 +154,7 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 <details>
 <summary><b>Seite Skripte: AFK, Cashflow, Arena-Grind, Bot und Anti-Save</b> (gegen Rockstars Nutzungsbedingungen, Bann möglich)</summary>
 
-In einem neuen Hub ist diese Seite ausgeblendet. Freischalten kannst du sie unter **Einstellungen → Hub → Skripte**, dort steht
+In einem neuen Hub ist diese Seite ausgeblendet. Aktivieren kannst du sie unter **Einstellungen → Hub → Skripte**, dort steht
 auch, was du damit riskierst. Dazu kommen dann F8, der Reiter „Erweiterungen“ und die Timings der Skripte unter „Debug“.
 
 <p align="center"><img src="docs/de-window.png" width="760" alt="Seite Skripte mit dem Reiter AFK"></p>

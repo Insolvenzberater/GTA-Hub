@@ -690,14 +690,14 @@ def _garage_lesen(g, nr: int, name: str, seit: float, ab: dict, m: dict):
         if leer:
             protokoll(f"Autos: Garage {nr} {name}: leer")
             return _leer_eintrag(ab, nr, name)
-        return ue("Garage {1} ging nicht auf", name or nr)
+        return ue("Garage {1} ließ sich nicht öffnen", name or nr)
     zurueck = lambda: _warte(g, lambda x: ist_garagenliste(x) and x["zaehler"][0] == nr, "autos.sys_menue")
     if ist_autoliste(a):
         plaetze = _liste_lesen(g, a)
         if plaetze is None:
             return ue("Autos in {1} nicht lesbar", name)
         if zurueck() is None:
-            return ue("Zurück in die Garagenliste ging nicht")
+            return ue("Zurück zur Garagenliste hat nicht geklappt")
         e = _eintrag(nr, name, plaetze)
         protokoll(f"Autos: Garage {nr} {name}: {len(e['autos'])} / {len(plaetze)} – " + ", ".join(e["autos"]))
         return e
@@ -709,7 +709,7 @@ def _garage_lesen(g, nr: int, name: str, seit: float, ab: dict, m: dict):
         if i:
             u = _zum_platz(g, u, i)
             if u is None:
-                return ue("Runter in den Etagen von {1} ging nicht", name)
+                return ue("Weiter runter in den Etagen von {1} hat nicht geklappt", name)
         seit = clock.jetzt()
         fortschritt = ue("Garage {1} · {2}", nr, en)
         um = _stabil(g, u) or u
@@ -720,7 +720,7 @@ def _garage_lesen(g, nr: int, name: str, seit: float, ab: dict, m: dict):
             protokoll(f"Autos: Garage {nr} {name} · {en}: leer")
             continue
         if e is None or not ist_autoliste(e):
-            return ue("Abgebrochen") if abbruch else ue("Etage {1} ging nicht auf", en)
+            return ue("Abgebrochen") if abbruch else ue("Etage {1} ließ sich nicht öffnen", en)
         plaetze = _liste_lesen(g, e)
         if plaetze is None:
             return ue("Autos in {1} nicht lesbar", en)
@@ -729,9 +729,9 @@ def _garage_lesen(g, nr: int, name: str, seit: float, ab: dict, m: dict):
         protokoll(f"Autos: Garage {nr} {name} · {en}: {len(et['autos'])} / {len(plaetze)} – " + ", ".join(et["autos"]))
         u = _warte(g, lambda x: x["kopf"] == kopf and x["markiert"] == i, "autos.sys_menue")
         if u is None:
-            return ue("Zurück zu den Etagen ging nicht")
+            return ue("Zurück zu den Etagen hat nicht geklappt")
     if not _folge("autos.zurueck") or zurueck() is None:
-        return ue("Zurück in die Garagenliste ging nicht")
+        return ue("Zurück zur Garagenliste hat nicht geklappt")
     return {"nr": nr, "name": name, "leer": all(x["leer"] for x in etagen), "autos": [], "etagen": etagen}
 
 
@@ -872,7 +872,7 @@ def _scan_ablauf(g) -> None:
     _setzen(ue("Öffne Interaktionsmenü → Fahrzeugstandorte …"))
     m = standorte(g)
     if not m:
-        return _abgebrochen(ue("Garagenliste kam nicht – das geht nur draußen: erst Garage, Unternehmen oder Villa verlassen"))
+        return _abgebrochen(ue("Garagenliste nicht gefunden. Sie öffnet sich nur draußen: Verlass erst Garage, Unternehmen oder Villa."))
     n = m["zaehler"][1]                           # „1 / 21“ -> 21 Garagen
     ab = vorbereiten(laden(), n)
     speichern(ab)
@@ -894,7 +894,7 @@ def _scan_ablauf(g) -> None:
         m = _lesen(g) or m
         neu = _runter(g, m)
         if neu is None or not ist_garagenliste(neu) or neu["zaehler"][0] != nr + 1:
-            return _abgebrochen(ue("Runter zur Garage {1} ging nicht", nr + 1) + " – " + ue("Garage 1–{1} sind gespeichert", fertig))
+            return _abgebrochen(ue("Weiter runter zur Garage {1} hat nicht geklappt", nr + 1) + " – " + ue("Garage 1–{1} sind gespeichert", fertig))
         m, seit = neu, clock.jetzt()
     _folge("autos.schliessen")
     if fertig < n:
@@ -948,7 +948,7 @@ def _anfordern(g, garage_nr: int, etage_nr: int, platz_nr: int) -> None:
     fortschritt = ue("Anruf")
     m = anrufen(g)
     if not m:
-        return _abgebrochen(ue("Mechaniker-Menü kam nicht"))
+        return _abgebrochen(ue("Mechaniker-Menü ist nicht erschienen"))
     fortschritt = ue("Garage {1}", gar["name"])
     m = _suchen(g, m, garage_nr, gar["name"])
     if m is None:
@@ -961,7 +961,7 @@ def _anfordern(g, garage_nr: int, etage_nr: int, platz_nr: int) -> None:
     if et:
         u = _warte(g, ist_untermenue, "autos.sys_menue")
         if u is None:
-            return _abgebrochen(ue("Garage ging nicht auf"))
+            return _abgebrochen(ue("Garage ließ sich nicht öffnen"))
         u = _stabil(g, u) or u
         fortschritt = ue("Etage {1}", et["name"])
         k = next((k for k in sorted(u["zeilen"]) if gleich(_sauber(u["zeilen"][k]), et["name"])), None)
@@ -970,14 +970,14 @@ def _anfordern(g, garage_nr: int, etage_nr: int, platz_nr: int) -> None:
             return _setzen(ue("Etage „{1}“ beim Mechaniker nicht gefunden – bitte neu scannen", et["name"]), "warn")
         u = _zum_platz(g, u, k)
         if u is None:
-            return _abgebrochen(ue("Runter in den Etagen von {1} ging nicht", gar["name"]))
+            return _abgebrochen(ue("Weiter runter in den Etagen von {1} hat nicht geklappt", gar["name"]))
         seit = clock.jetzt()
         _vor_enter(seit)
         if not _folge("autos.waehlen"):
             return _abgebrochen(ue("Abgebrochen"))
     a = _warte(g, ist_autoliste, "autos.sys_menue")
     if a is None:
-        return _abgebrochen(ue("Garage ging nicht auf"))
+        return _abgebrochen(ue("Garage ließ sich nicht öffnen"))
     a = _stabil(g, a) or a
     fortschritt = ue("Auto {1}", auto)
     if a["zaehler"]:
@@ -988,7 +988,7 @@ def _anfordern(g, garage_nr: int, etage_nr: int, platz_nr: int) -> None:
     else:
         a = _zum_platz(g, a, auto_nr - 1)
     if a is None:
-        return _abgebrochen(ue("Runter in der Autoliste ging nicht"))
+        return _abgebrochen(ue("Weiter runter in der Autoliste hat nicht geklappt"))
     seit = clock.jetzt()
     a = _stabil(g, a) or a
     dort = platz_text(markiert_text(a))

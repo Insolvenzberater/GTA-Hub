@@ -28,10 +28,10 @@ from .gtapage import GtaSeite
 from .steplist import SchrittListe, TasteFaenger
 from .log import protokoll
 from .language import ue
-from .danger import FreischaltDialog, GefahrKnopf
+from .danger import SkripteDialog, GefahrKnopf
 from .cards import (KONTO, CloudKachel, Griff, HubBanner, Karte, Kachel, Knopf, glyphe, symbol_schrift, KontoKarte, MenueKachel, ModulWahl, Navigation, Plakette, ProfilKarte, ReiterFeld, Schalter, SuchFeld, Taste,
                      TastenKachel, TastenTafel, Titelleiste, beschriften, glyphe, symbol_schrift)
-from .startparts import Ablauf, Chip, Klein, NachtChip, StartKnopf, Wahl, WahlKarte, Fortschritt
+from .startparts import Ablauf, Chip, Gruppe, Klein, NachtChip, StartKnopf, Wahl, WahlKarte, Fortschritt
 from .ui import A, MODERN
 from .ui import (F, AKZENT_WAHL, chat_hintergrund, nacht_stil, Balken, Feld, Liste, MonitorAnsicht, StringFeld, Text, auswahl, dunkel, frage, hinweis, schrift,
                  zeilenhoehe)
@@ -1291,11 +1291,11 @@ class HubFenster(QWidget):
         yv = gy + 30 + 2 * (kh + 6)
         self.gta_voll = Knopf(self, kx, yv, hw, kh, ue("Vollbild"), groesse=9, gewicht=700, fg=F.AUS, bg=F.BG2,
                               ausrichtung="mitte", mitte=True)
-        self.gta_voll.setToolTip(ue("GTA zurück ins randlose Vollbild mit 120 FPS (deine Tastenfolge)"))
+        self.gta_voll.setToolTip(ue("GTA zurück ins randlose Vollbild mit 120 FPS"))
         self.gta_voll.geklickt.connect(lambda: self.hub.gta_modus_klick("vollbild"))
         self.gta_fen = Knopf(self, kx + hw + 6, yv, 136 - hw - 6, kh, ue("Fenster"), groesse=9, gewicht=700,
                              fg=F.AUS, bg=F.BG2, ausrichtung="mitte", mitte=True)
-        self.gta_fen.setToolTip(ue("GTA ins Fenster 1024×768 mit 60 FPS (deine Tastenfolge)"))
+        self.gta_fen.setToolTip(ue("GTA ins Fenster 1024×768 mit 60 FPS"))
         self.gta_fen.geklickt.connect(lambda: self.hub.gta_modus_klick("fenster"))
         self.pad_knopf = PadKnopf(self, kx, yv + kh + 6, 136, kh, "", groesse=8.5, gewicht=700, fg=F.AUS, bg=F.BG2,
                                   ausrichtung="mitte", mitte=True)
@@ -1360,7 +1360,7 @@ class HubFenster(QWidget):
             "an": (ue("Verbunden"), ue("Alle angeschlossenen Controller ausschalten. Der virtuelle vom Hub (AFK) läuft weiter.")),
             "geht": (ue("Geht aus …"), ""),
             "kommt": (ue("Geht an …"), ""),
-            "aus": (ue("Ausgeschaltet"), ue("Gleich geht er wieder mit seiner eigenen Taste an. Sofort: hier klicken") if controller.geht_aus()
+            "aus": (ue("Ausgeschaltet"), ue("Gleich geht er wieder mit seiner eigenen Taste an. Sofort einschalten: hier klicken") if controller.geht_aus()
                     else ue("Am Kabel: klicken oder neu einstecken schaltet ihn wieder ein")),
         }.get(zustand, (ue("Nicht verbunden"), ue("Gerade ist kein Controller an. Sobald du einen einschaltest, steht es hier.")))
         self.pad_knopf.zeigen(zustand, text)
@@ -1383,8 +1383,8 @@ class HubFenster(QWidget):
             art, text = "gruen", ue("Startet neu …") if h.neustart_versuche < NEUSTART_MAX else ue("Klick: neu starten")
             tipp = ue("{1} ist installiert und läuft nach dem Neustart", update.neueste)
         elif st == "fehler" and update.fehler_bei == "laden":
-            art, text = "rot", ue("Nochmal versuchen")
-            tipp = ue("Update ging nicht: {1}. Deine Version ist unverändert.", update.fehler)
+            art, text = "rot", ue("Erneut versuchen")
+            tipp = ue("Update fehlgeschlagen: {1}. Deine Version ist unverändert.", update.fehler)
         self.update_streifen.unter = ue("installiert: {1}", VERSION) if text else ""
         self.update_streifen.setzen(art, text, anteil, tipp)
         if h.neu_hinweis:
@@ -2628,7 +2628,7 @@ class HubFenster(QWidget):
                 ("online", ue("Online bleiben"), ue("Ohne GTA+"), False,
                  ue(je("Kein Rauswurf, sammelt nichts ein", "Bewegt dich regelmäßig, damit GTA dich nicht rauswirft. Sammelt nichts ein.")), "🌙"),
                 ("cashflow", ue("Geld einsammeln"), ue("Braucht GTA+"), True,
-                 ue(je("Crew losschicken, Safes leeren", "Cashflow: Schickt deine Crew los und leert die Safes. Dazwischen bleibst du online.")), "💸"))):
+                 ue(je("Personal losschicken, Safes leeren", "Cashflow: Schickt dein Personal los und leert die Safes. Dazwischen bleibst du online.")), "💸"))):
             k = self.sk_karten[m] = dazu("afk", WahlKarte(s, ix - s.OX + i * (kb + 12), karten_y, kb, kh, titel, schild, gold, unter,
                                                           symbol, je(11, 13)))
             k.geklickt.connect(lambda m=m: self.sk_art_setzen(m))
@@ -2637,11 +2637,11 @@ class HubFenster(QWidget):
         x = frage_("afk", z[0], ue("Wo ist GTA?"), "ruhe")
         self.sk_wo = Wahl(s, 0, 0, ch, [("unsichtbar", ue("Unsichtbar")), ("fenster", ue("Kleines Fenster")), ("vorne", ue("Im Vordergrund"))], gr, je(11, 15))
         self.sk_wo.gewaehlt.connect(self.hub.wo_klick)
-        self.sk_wo.setToolTip(ue("Unsichtbar: GTA ist weg vom Bildschirm und läuft trotzdem weiter.\n"
-                                 "Kleines Fenster: GTA bleibt sichtbar, klein an deinem Platz.\n"
-                                 "Im Vordergrund: GTA ist minimiert und kommt für jede Taste kurz nach vorne. Braucht keine Zusatzprogramme."))
+        self.sk_wo.setToolTip(ue("Unsichtbar: GTA verschwindet vom Bildschirm und läuft weiter.\nKleines Fenster: GTA bleibt klein "
+                                 "an deiner Position sichtbar.\nIm Vordergrund: GTA ist minimiert und kommt für jede Taste kurz "
+                                 "nach vorne. Braucht keine Zusatzprogramme."))
         x = reihe(x, z[0], ch, "afk", [self.sk_wo], ("ruhe",))
-        self.sk_platz = Klein(s, 0, 0, ch, ue("Platz ändern"), "🖥️", gr)
+        self.sk_platz = Klein(s, 0, 0, ch, ue("Position ändern"), "🖥️", gr)
         self.sk_platz.geklickt.connect(self.hub.platz_klick)
         reihe(x, z[0], ch, "afk", [self.sk_platz], ("ruhe", "platz"))
         x = frage_("afk", z[1], ue("Wie lange?"), "ruhe", "online")
@@ -2651,14 +2651,14 @@ class HubFenster(QWidget):
         self.sk_gta_zu = Chip(s, 0, 0, ch, ue("Danach GTA schließen"), gr=gr)
         self.sk_gta_zu.umgeschaltet.connect(self.hub.afk_gta_zu_klick)
         reihe(x, z[1], ch, "afk", [self.sk_gta_zu], ("ruhe", "online", "dauer"))
-        x = frage_("afk", z[1], ue("Nur kurz da?"), "ruhe", "cashflow")
+        x = frage_("afk", z[1], ue("Nur einmal?"), "ruhe", "cashflow")
         self.sk_einmal = Klein(s, 0, 0, ch, ue("Einmal einsammeln"), "💰", gr)
-        self.sk_einmal.setToolTip(ue("Ein Durchgang ohne AFK, danach gehört GTA wieder dir"))
+        self.sk_einmal.setToolTip(ue("Ein Durchgang ohne AFK, danach spielst du normal weiter"))
         self.sk_einmal.geklickt.connect(lambda: self.hub.start_modus_klick("einmal"))
         reihe(x, z[1], ch, "afk", [self.sk_einmal], ("ruhe", "cashflow"))
         x = frage_("afk", z[2], ue("Extras"), "ruhe")
         self.sk_klein = Chip(s, 0, 0, ch, ue("Strom sparen (60 FPS)"), symbol="⚡", gr=gr)
-        self.sk_klein.setToolTip(ue("GTA rechnet beim AFK ein kleines Bild mit 60 FPS statt voller Größe. Danach ist alles wie vorher."))
+        self.sk_klein.setToolTip(ue("GTA läuft beim AFK mit kleinem Bild und 60 FPS. Danach stellt der Hub alles wieder zurück."))
         self.sk_klein.umgeschaltet.connect(lambda _an: self.hub.fenster_afk_klick())
         x = reihe(x, z[2], ch, "afk", [self.sk_klein], ("ruhe",))
         reihe(x, z[2], ch, "afk", nachts("afk"), ("ruhe", "online"))
@@ -2678,12 +2678,12 @@ class HubFenster(QWidget):
         ay = oben + k1 + je(6, 12) + je(34, 44) + je(8, 14)       # hier steht nur eine Erklärung statt der Karten
         zy = ay + lh + ah + je(14, 24)
         kopf("arena", ue("Arena-Punkte sammeln"),
-             ue("Spielt mit 2 oder 3 Accounts immer wieder dieselbe Arena-Runde. GTA bleibt dabei vorne, der PC gehört solange dem Skript."))
+             ue("Spielt mit 2 oder 3 Accounts immer wieder dieselbe Arena-Runde. GTA bleibt dabei im Vordergrund, du kannst den PC währenddessen nicht benutzen."))
         ablauf("arena", ay)
         self.sk_arena = {}
         for i, (gruppe, text, felder) in enumerate((
                 ("rolle", ue("Dieser PC ist"), [("helper", "Helper"), ("winner", "Winner"), ("winner2", "Winner 2")]),
-                ("spieler", ue("Ihr seid"), [(2, ue("2 Spieler")), (3, ue("3 Spieler"))]),
+                ("spieler", ue("Anzahl"), [(2, ue("2 Spieler")), (3, ue("3 Spieler"))]),
                 ("launcher", "Launcher", [(0, "Steam"), (1, "Epic")]))):
             x = frage_("arena", zy + i * zh, text)
             w = self.sk_arena[gruppe] = Wahl(s, 0, 0, ch, felder, gr, je(11, 15))
@@ -2691,7 +2691,7 @@ class HubFenster(QWidget):
             reihe(x, zy + i * zh, ch, "arena", [w])
         x = frage_("arena", zy + 3 * zh, ue("Extras"))
         x = reihe(x, zy + 3 * zh, ch, "arena", nachts("arena"))
-        platz = Klein(s, 0, 0, ch, ue("Platz ändern"), "🖥️", gr)   # Arena-Grind: GTA steht vorne an deinem Platz
+        platz = Klein(s, 0, 0, ch, ue("Position ändern"), "🖥️", gr)   # Arena-Grind: GTA steht vorne an deinem Platz
         platz.geklickt.connect(self.hub.platz_klick)
         reihe(x, zy + 3 * zh, ch, "arena", [platz])
         start("arena", start_y, self.sk_arena_klick)
@@ -2706,7 +2706,7 @@ class HubFenster(QWidget):
         self.sk_bot_wo.gewaehlt.connect(lambda w: self.hub.wo_klick("fenster" if w != "vorne" and cashflow.sichtbar else w))
         self.sk_bot_wo.setToolTip(ue("Im Hintergrund: GTA kommt nie nach vorne.\nIm Vordergrund: GTA kommt für jede Taste kurz nach vorne. Braucht keine Zusatzprogramme."))
         reihe(x, zy, ch, "bot", [self.sk_bot_wo])
-        x0 = x = frage_("bot", zy + zh, ue("Was macht er?"))
+        x0 = x = frage_("bot", zy + zh, ue("Aufgaben"))
         my = zy + zh + (zh - ch) // 2
         for m, (name, was) in bot.MODULE.items():
             c = Chip(s, 0, 0, ch, ue(name), bot.module[m], gr=gr)
@@ -2720,7 +2720,7 @@ class HubFenster(QWidget):
         mehr("bot", start_y, ue("Mehr zum Bot"), "bot")
 
         # --- Anti-Save (eigener Reiter, kein AFK) ------------------------------------------------------------------------
-        kopf("antisave", ue("Heist-Finale nochmal spielen"),
+        kopf("antisave", ue("Heist-Finale wiederholen"),
              ue("Kein AFK, du spielst selbst: Solange Anti-Save an ist, kann GTA nicht speichern. So bleibt das Finale nach der Auszahlung offen."))
         ablauf("antisave", ay)
         self.sk_anti_stand = dazu("antisave", s.text(ix, zy, iw, zh, "", groesse=je(11, 13), gewicht=700, fg=F.GEDIMMT, mitte=True, kuerzen=True))
@@ -2795,12 +2795,12 @@ class HubFenster(QWidget):
         eins = ((ue("GTA startet"), ue("Unsichtbar bis in eine Lobby, etwa 2–3 min") if wo == "unsichtbar" else
                  ue("Im Hintergrund bis in eine Lobby, etwa 2–3 min")) if not da else
                 {"unsichtbar": (ue("GTA verschwindet"), ue("Sofort weg vom Bildschirm, du machst normal weiter")),
-                 "fenster": (ue("GTA macht Platz"), ue("Geht im Hintergrund an seinen Platz")),
+                 "fenster": (ue("GTA macht Platz"), ue("Geht im Hintergrund an seine Position")),
                  "vorne": (ue("GTA kommt kurz"), ue("Für die Tasten nach vorne, danach ist es minimiert"))}[wo])
-        zwei = (ue("Hub richtet ein"), ue("Kleines Bild mit 60 FPS, das spart Strom") if klein else ue("Verbindet sich mit GTA, das Bild bleibt groß"))
+        zwei = (ue("Einrichtung"), ue("Kleines Bild mit 60 FPS, das spart Strom") if klein else ue("Verbindet sich mit GTA, das Bild bleibt groß"))
         drei = ((ue("Geld kommt rein"), ue("Alle {1} min ein Run, jeder {2}. mit Safes", cashflow.INTERVALL // 60000, cashflow.SAFE_ALLE)) if cash
                 else (ue("Du bleibst online"), ue("Bewegt dich alle {1}", cashflow.afk_text(0 if cashflow.modus == "controller" else -1))))
-        return eins, zwei, drei, (ue("Du stoppst"), ue("GTA steht wieder da wie vorher") if wo == "unsichtbar" else ue("GTA ist wieder wie vorher"))
+        return eins, zwei, drei, (ue("Du stoppst"), ue("GTA läuft wieder wie vorher") if wo == "unsichtbar" else ue("GTA läuft wieder wie vorher"))
 
     def _akt_skripte(self) -> None:
         text, farbe, _pct, _k = cashflow.status_info()
@@ -2820,7 +2820,7 @@ class HubFenster(QWidget):
         schritt = 4 if stopp else 0 if not lauf else 1 if cashflow.hochfahren else 2 if cashflow.fenster_aktiv else 3
         teile = self._sk_ablauf_afk(wo, cash, gta_da and not cashflow.hochfahren)
         if stopp:
-            teile = teile[:3] + ((ue("Hub stellt zurück"), stopp[2] or ue("Einen Moment noch")),)
+            teile = teile[:3] + ((ue("GTA wird zurückgestellt"), stopp[2] or ue("Einen Moment noch")),)
         self.sk_ablauf["afk"].setzen(teile, schritt, schritt in (1, 2, 4))
         self.sk_balken.setzen(cashflow.stopp_anteil if stopp else None)
         self.sk_wo.setzen(wo)
@@ -2843,9 +2843,9 @@ class HubFenster(QWidget):
                 name.setzen(ue(n))
         laedt = gta_da and not fenster
         if lauf and cashflow.pausiert:
-            self._sk_starter("afk", ue("Fortsetzen"), "start", ue("Pausiert. Maus und Tastatur gehören dir."))
+            self._sk_starter("afk", ue("Fortsetzen"), "start", ue("Pausiert. Maus und Tastatur sind frei."))
         elif lauf:
-            self._sk_starter("afk", ue("Stoppen"), "stopp", ue("Läuft. Du kannst den Hub zuklappen und normal weitermachen.") if wo != "vorne" else
+            self._sk_starter("afk", ue("Stoppen"), "stopp", ue("Läuft. Du kannst den Hub schließen und normal weitermachen.") if wo != "vorne" else
                              ue("Läuft. Esc 1 s halten stoppt es auch."))
         elif stopp and cashflow.stopp_phase != "monitor":    # solange der Monitor aus ist, darf man auch wieder starten
             self._sk_starter("afk", ue("Stoppt …"), "warten",
@@ -2855,11 +2855,11 @@ class HubFenster(QWidget):
             erg, wann = cashflow.stopp_ergebnis
             if not gta_da or erg == "ok" and time.time() - wann > 12 or erg == "fehler" and not gtawindow.ist_klein():
                 erg = ""
-            fertig = {"ok": ue("Fertig, GTA ist wieder wie vorher."), "fehler": ue("GTA ist noch im kleinen Fenster. Klick links unten auf „Vollbild“.")}.get(erg, "")
+            fertig = {"ok": ue("Fertig, GTA läuft wieder wie vorher."), "fehler": ue("GTA ist noch im kleinen Fenster. Klick links unten auf „Vollbild“.")}.get(erg, "")
             grund = ue("Arena-Grind läuft gerade – erst beenden") if al else ue("GTA lädt gerade noch – warte, bis das GTA-Fenster da ist") if laedt else ""
-            unter = grund or fertig or (ue("GTA ist zu. Der Hub startet es selbst und legt dann los.") if not gta_da else
-                              {"unsichtbar": ue("Ein Klick, und GTA ist weg vom Bildschirm. Maus und Tastatur bleiben frei."),
-                               "fenster": ue("GTA läuft klein an deinem Platz weiter. Maus und Tastatur bleiben frei."),
+            unter = grund or fertig or (ue("GTA ist geschlossen. Der Hub startet es und legt dann los.") if not gta_da else
+                              {"unsichtbar": ue("Ein Klick, und GTA verschwindet vom Bildschirm. Maus und Tastatur bleiben frei."),
+                               "fenster": ue("GTA läuft klein an deiner Position weiter. Maus und Tastatur bleiben frei."),
                                "vorne": ue("GTA kommt für jede Taste kurz nach vorne, Maus und Tastatur sind dann gesperrt.")}[wo])
             self._sk_starter("afk", ue("Cashflow starten") if cash else ue("AFK starten"), "aus" if grund else "start", unter)
         geht = not lauf and not al and bool(fenster)
@@ -2875,7 +2875,7 @@ class HubFenster(QWidget):
             (ue("Runde um Runde"), ue("Läuft, bis du es beendest")),
             (ue("F2 beendet alles"), ue("GTA und Skript gehen sofort zu"))), 3 if al else 0)
         self._sk_starter("arena", ue("Stoppen") if al else ue("Arena-Grind starten"), "stopp" if al else "start",
-                         ue("Läuft. F2 schließt GTA und das Skript sofort.") if al else ue("Maus und Tastatur solange nicht benutzen."))
+                         ue("Läuft. F2 schließt GTA und das Skript sofort.") if al else ue("Maus und Tastatur bitte nicht benutzen."))
 
         # Bot
         self._module_zeigen()
@@ -2887,14 +2887,14 @@ class HubFenster(QWidget):
             (ue("Du stoppst"), ue("Jederzeit hier im Hub"))), 3 if bot.an else 0)
         self._sk_starter("bot", ue("Stoppen") if bot.an else ue("Bot starten"), "stopp" if bot.an else "start",
                          ue("{1}  ·  {2} Einladungen  ·  {3}x wiederbelebt", bot.zustand or ue("Aktiv"), bot.zaehler["einladungen"],
-                            bot.zaehler["respawns"]) if bot.an else ue("Läuft auch nach einem Neustart des Hubs von selbst weiter."))
+                            bot.zaehler["respawns"]) if bot.an else ue("Läuft nach einem Neustart des Hubs automatisch weiter."))
 
         # Anti-Save
         self.sk_ablauf["antisave"].setzen((
             (ue("Anti-Save an"), ue("Kurz vor der Auszahlung im Finale")),
             (ue("Auszahlung"), ue("Danach in den Story-Modus wechseln")),
             (ue("Mit F9 aus"), ue("Wenn der Story-Modus geladen ist")),
-            (ue("Nochmal spielen"), ue("Zurück online ist das Finale wieder da"))), 1 if an else 0)
+            (ue("Finale wiederholen"), ue("Zurück online ist das Finale wieder da"))), 1 if an else 0)
         self.sk_anti_stand.farbe(F.ROT if an else F.GEDIMMT)
         self.sk_anti_stand.setzen(ue("⛔ AN  ·  GTA kann nicht speichern  ·  seit {1}", clock.dauer((time.time() - antisave.seit) * 1000)) if an
                                   else ue("○ Aus  ·  GTA speichert normal"))
@@ -2906,7 +2906,7 @@ class HubFenster(QWidget):
 
     def _seite_cashflow(self) -> None:
         s = self.seiten["cashflow"] = Seite(self)
-        s.titel("Cashflow", ue("Braucht GTA+  ·  Crew losschicken (Hangar, Lager, Agenten), Safes abräumen, Anti-AFK"), AKZENT["cashflow"],
+        s.titel("Cashflow", ue("Braucht GTA+  ·  Personal losschicken (Hangar, Lager, Agenten), Safes leeren, Anti-AFK"), AKZENT["cashflow"],
                 (ue("Skripte"), "skripte"))
         y = je(86, 122, 130)
         self.status = s.text(CX, y, CW, None, ue("● Bereit"), groesse=15, gewicht=700, fg=F.GEDIMMT)
@@ -2954,7 +2954,7 @@ class HubFenster(QWidget):
         self.btn_afk = s.knopf(X1, y + 18, SP, ue("▶  AFK-Cashflow"), F.BG2, F.AUS, h, 11)
         self.btn_einmal = s.knopf(X2, y + 18, SP, ue("💸  Einmal einsammeln"), F.BG2, F.AUS, h, je(10, 11))
         self.btn_selbst = s.knopf(X3, y + 18, SP, ue("✋  Selbst eingesammelt"), F.BG2, F.TEXT, h, je(9, 10))
-        self.btn_selbst.setToolTip(ue("Selbst eingesammelt – nur die Zeit merken und erinnern, wenn wieder fällig"))
+        self.btn_selbst.setToolTip(ue("Selbst eingesammelt: Der Hub merkt sich nur die Zeit und erinnert dich, wenn es wieder fällig ist"))
         self.btn_afk.geklickt.connect(lambda: self.hub.start_modus_klick("afk"))
         self.btn_einmal.geklickt.connect(lambda: self.hub.start_modus_klick("einmal"))
         self.btn_selbst.geklickt.connect(lambda: self.hub.start_modus_klick("selbst"))
@@ -3004,7 +3004,7 @@ class HubFenster(QWidget):
     # --------------------------------------------------------------------------
     def _seite_arena(self) -> None:
         s = self.seiten["arena"] = Seite(self)
-        s.titel(ue("Arena-Grind"), ue("AP farmen mit 2–3 Accounts · dein Arena-War-Skript, läuft im Hub mit"),
+        s.titel(ue("Arena-Grind"), ue("AP farmen mit 2–3 Accounts im Arena War"),
                 zurueck=(ue("Skripte"), "skripte"), akzent=
                 AKZENT["arena"])
         self.aw_status = s.text(CX, je(72, 110, 120), CW, None, ue("○ Aus"), groesse=13, gewicht=700, fg=F.GEDIMMT)
@@ -3076,7 +3076,7 @@ class HubFenster(QWidget):
         lk1 = s.text(CX, y, 100, None, ue("FindText öffnen"), groesse=8, gewicht=600, fg=F.VIOLETT)
         lk2 = s.text(CX + 118, y, 100, None, ue("Voraussetzungen"), groesse=8, gewicht=600, fg=F.VIOLETT)
         lk3 = s.text(CX + 236, y, 90, None, ue("Ordner öffnen"), groesse=8, gewicht=600, fg=F.VIOLETT)
-        s.text(CX + CW - 176, y, 176, None, ue("F2 = Panik: GTA + Skript zu"), groesse=8, fg=F.LEISE,
+        s.text(CX + CW - 176, y, 176, None, ue("F2 = Notaus"), groesse=8, fg=F.LEISE,
                ausrichtung="rechts")
         lk1.geklickt.connect(self.hub.findtext_oeffnen)
         lk2.geklickt.connect(lambda: VoraussetzungenDialog(self.hub).exec())
@@ -3257,7 +3257,7 @@ class HubFenster(QWidget):
             gruppen.append((art, ue(titel), self.HK_FARBEN[art], [(ue(a), ue(b)) for a, b in liste]))
         self.hk_tafel = TastenTafel(s, CX - s.OX, y, GW, 100, ue("Tasten in GTA"),
                                     ue("Greifen nur, wenn GTA vorne ist – sonst bleiben die Tasten frei"), "🎛️",
-                                    gruppen, (ue("Makros in GTA"), ue("Eigene baust du unter „Debug“. Aus = die Tasten gehören wieder ganz GTA")), "makros",
+                                    gruppen, (ue("Makros in GTA"), ue("Eigene erstellst du unter „Debug“. Aus: Die Tasten gehören wieder GTA")), "makros",
                                     kompakt=GROESSE == "klein")
         self.hk_hoechst, self.hk_stand = HOEHE - y - je(20, 40), None
         self.hk_tafel.einpassen(self.hk_hoechst)
@@ -3387,15 +3387,15 @@ class HubFenster(QWidget):
         drei Teile von GTA (Lib\\gtapage.py), dann die Erweiterungen, der Hub selbst und die Sicherung. Dort steht in jeder
         Zeile links, worum es geht, daneben die Auswahl und dahinter, was sie bewirkt."""
         s = self.seiten["einstellungen"] = Seite(self)
-        s.titel(ue("Einstellungen"), ue("GTA, ohne ins Spiel zu müssen, und alles zum Hub"), AKZENT["einstellungen"])
+        s.titel(ue("Einstellungen"), ue("GTA einstellen, ohne das Spiel zu öffnen, und den Hub anpassen"), AKZENT["einstellungen"])
         y0 = je(74, 122, 132)
         self.gt = GtaSeite(self, s, CX, y0, GW, HOEHE - je(16, 30), je,
                            ([("erweiterungen", ue("Erweiterungen"))] if unlock.an() else [])     # nur für die Skripte
                            + [("hub", "Hub"), ("sicherung", ue("Sicherung"))])
         self.es_teile, self.es_hoch = [], {}                 # (Reiter, Teil) · Reiter -> Höhe des Feldes
-        th, P, lw = je(30, 38), je(16, 24), je(112, 180)
+        th, P = je(30, 38), je(16, 24)
         ix, iw, oben = CX + P, GW - 2 * P, y0 + th + je(14, 24)
-        ch, gr, zh = je(28, 32), je(8.5, 9.5), je(50, 62)
+        ch, gr, zh = je(28, 32), je(8.5, 9.5), je(49, 58)
         k1 = zeilenhoehe(schrift(je(13, 16), 800))
 
         def dazu(k, w):
@@ -3408,59 +3408,69 @@ class HubFenster(QWidget):
             dazu(k, s.text(ix, oben + k1 + 2, iw, je(34, 24), unter, groesse=je(9, 10), fg=F.TEXT, umbruch=True))
             return oben + k1 + je(42, 40)
 
-        def zeile(k, zy, frage_, teil, unter=""):
-            """-> der Text dahinter"""
-            dazu(k, s.text(ix, zy, lw - 8, zh, frage_, groesse=je(9, 10), gewicht=700, fg=F.TEXT, mitte=True, kuerzen=True))
-            teil.move(int(ix + lw - s.OX), int(zy + (zh - ch) // 2))
-            dazu(k, teil)
-            x = ix + lw + teil.width() + 14
-            return dazu(k, s.text(x, zy, ix + iw - x, zh, unter, groesse=gr, fg=F.GEDIMMT, umbruch=True, mitte=True))
+        kh = je(26, 32)                                      # Überschrift einer Gruppe
 
-        # --- Hub ---------------------------------------------------------------------------------------------------------
-        y = kopf("hub", ue("Der Hub selbst"), ue("Version, Aussehen und wie dein Controller mit GTA zusammenarbeitet"))
+        def gruppe(k, gy, titel, anzahl, gefahr=False):
+            """Feld hinter den nächsten Zeilen -> y der ersten Zeile"""
+            hoch = kh if titel else 0
+            dazu(k, Gruppe(s, ix - s.OX, gy, iw, hoch, zh, anzahl, titel, je(9, 10.5), gefahr))
+            return gy + hoch
+
+        def zeile(k, zy, name, teil, unter=""):
+            """Links Name und Erklärung, rechts am Rand das Bedienfeld -> die Erklärung"""
+            teil.move(int(ix + iw - 12 - teil.width() - s.OX), int(zy + (zh - ch) // 2))
+            dazu(k, teil)
+            b, nh = iw - 14 - 12 - teil.width() - 18, zeilenhoehe(schrift(je(9, 10), 700))
+            dazu(k, s.text(ix + 14, zy + je(4, 7), b, nh, name, groesse=je(9, 10), gewicht=700, fg=F.WEISS, kuerzen=True))
+            u = zy + je(4, 7) + nh
+            return dazu(k, s.text(ix + 14, u, b, zy + zh - 2 - u, unter, groesse=je(8, 9), fg=F.GEDIMMT, umbruch=True))
+
+        # --- Hub: Allgemein, Controller, Skripte ------------------------------------------------------------------------
+        luft, y = je(8, 14), gruppe("hub", oben, ue("Allgemein"), 4)
         self.es_upd = Klein(s, 0, 0, ch, ue("Nach Updates suchen"), gr=gr)
         self.es_upd.geklickt.connect(self.hub.update_klick)
-        self.es_upd_text = zeile("hub", y, "Version", self.es_upd)
+        self.es_upd_text = zeile("hub", y, ue("Version"), self.es_upd)
         self.es_groesse = Wahl(s, 0, 0, ch, [(n, groesse_text(n)) for n in ("klein", "mittel", "gross")], gr, je(9, 15))
         self.es_groesse.gewaehlt.connect(self.hub.groesse_wechseln)
-        self.es_groesse_text = zeile("hub", y + zh, ue("Fenstergröße"), self.es_groesse)
+        zeile("hub", y + zh, ue("Fenstergröße"), self.es_groesse, ue("Du kannst das Fenster auch am Rand ziehen."))
         self.es_thema = Wahl(s, 0, 0, ch, [("nacht", ue("Nachtgrün")), ("blau", ue("Blau"))], gr, je(11, 15))
         self.es_thema.gewaehlt.connect(self.hub.thema_wechseln)
         self.es_thema_text = zeile("hub", y + 2 * zh, ue("Farbe"), self.es_thema)
         self.es_sprache = Wahl(s, 0, 0, ch, [("de", "Deutsch"), ("en", "English")], gr, je(11, 15))
         self.es_sprache.gewaehlt.connect(self.hub.sprache_wechseln)
         zeile("hub", y + 3 * zh, ue("Sprache"), self.es_sprache, ue("Nur der Hub. GTA behält seine eigene Sprache."))
+        y = gruppe("hub", y + 4 * zh + luft, ue("Controller"), 2)
         self.es_echt = Chip(s, 0, 0, ch, ue("Bleibt immer bei GTA"), steamhold.echt, gr=gr)
         self.es_echt.umgeschaltet.connect(self.hub.controller_bleibt_klick)
-        zeile("hub", y + 4 * zh, je(ue("Controller"), ue("Hardware-Controller")), self.es_echt,
-              ue("Er steuert GTA auch, wenn Browser oder Discord vorne ist. Aus, wenn du nebenbei ein anderes Spiel damit spielst."))
+        zeile("hub", y, ue("Dein Controller"), self.es_echt,
+              ue("Steuert GTA auch im Hintergrund. Für andere Spiele ausschalten."))
         self.es_steam = Klein(s, 0, 0, ch, ue("Steam öffnen"), gr=gr)
         self.es_steam.geklickt.connect(self.hub.steam_meldung_klick)
-        zeile("hub", y + 5 * zh, ue("Steam-Meldung"), self.es_steam,
-              ue("„Controller verbunden“ kommt von Steam. Dort aus: Benachrichtigungen → „Wenn ich einen Controller verbinde oder trenne“"))
+        zeile("hub", y + zh, ue("Steam-Meldung „Controller verbunden“"), self.es_steam,
+              ue("Abschalten unter Benachrichtigungen → „Wenn ich einen Controller verbinde oder trenne“."))
         frei = unlock.an()
-        self.es_skripte = Klein(s, 0, 0, ch, ue("Ausblenden"), gr=gr) if frei else GefahrKnopf(s, 0, 0, ch, ue("Freischalten …"), gr)
+        y = gruppe("hub", y + 2 * zh + luft, ue("Skripte"), 1, not frei)
+        self.es_skripte = Klein(s, 0, 0, ch, ue("Ausblenden"), gr=gr) if frei else GefahrKnopf(s, 0, 0, ch, ue("Aktivieren …"), gr)
         self.es_skripte.geklickt.connect(self.hub.skripte_frei_klick)
-        satz = zeile("hub", y + 6 * zh, ue("Skripte"), self.es_skripte,
-                     ue("AFK, Cashflow, Arena-Grind, Bot und Anti-Save sind sichtbar. Sie können zum Bann führen.") if frei else
-                     ue("Lassen GTA von allein laufen. Nicht erlaubt bei Rockstar, dein Konto kann dafür gebannt werden."))
-        if not frei:
-            satz.farbe("F2A59E")
-        self.es_hoch["hub"] = y + 7 * zh + je(8, 14) - y0
+        zeile("hub", y, ue("GTA automatisch spielen lassen"), self.es_skripte,
+              ue("AFK, Cashflow, Arena-Grind, Bot und Anti-Save sind aktiviert. Sie können zum Bann führen.") if frei else
+              ue("Hält dich online und sammelt Geld, während du weg bist. Kann zum Bann führen."))
+        self.es_hoch["hub"] = y + zh + je(12, 20) - y0
 
         # --- Sicherung ---------------------------------------------------------------------------------------------------
         y = kopf("sicherung", ue("Cloud-Sicherung"),
                  ue("Kopiert deine Einstellungen, Hotkeys, Autos und Zeiten in deinen Cloud-Ordner, z. B. Google Drive oder OneDrive"))
+        gruppe("sicherung", y, "", 3)
         self.es_sich_an = Wahl(s, 0, 0, ch, [(True, ue("An")), (False, ue("Aus"))], gr, je(14, 18))
         self.es_sich_an.gewaehlt.connect(lambda an: an != backup.an() and self.hub.sicherung_an_klick())
-        self.es_sich_text = zeile("sicherung", y, je(ue("Automatisch"), ue("Automatisch sichern")), self.es_sich_an)
+        self.es_sich_text = zeile("sicherung", y, ue("Automatisch sichern"), self.es_sich_an)
         self.es_sich_ordner = Klein(s, 0, 0, ch, ue("Ordner wählen"), gr=gr)
         self.es_sich_ordner.geklickt.connect(self.hub.sicherung_ordner_klick)
-        self.es_sich_wo = zeile("sicherung", y + zh, ue("Wohin?"), self.es_sich_ordner)
+        self.es_sich_wo = zeile("sicherung", y + zh, ue("Speicherort"), self.es_sich_ordner)
         self.es_sich_zurueck = Klein(s, 0, 0, ch, ue("Sicherung zurückholen"), gr=gr)
         self.es_sich_zurueck.geklickt.connect(self.hub.sicherung_zurueck_klick)
         zeile("sicherung", y + 2 * zh, ue("Neuer PC?"), self.es_sich_zurueck, ue("Holt alles aus dem Ordner zurück und fragt vorher nach"))
-        self.es_hoch["sicherung"] = y + 3 * zh + je(8, 14) - y0
+        self.es_hoch["sicherung"] = y + 3 * zh + je(12, 20) - y0
 
         self._es_erweiterungen(s, ix, oben, iw, y0, dazu)
         self.gt.gewechselt.connect(self.es_reiter)
@@ -3500,7 +3510,7 @@ class HubFenster(QWidget):
         self.ew_zurueck.geklickt.connect(lambda: self.seite_zeigen(self.ew_von or "skripte"))
         dazu("erweiterungen", self.ew_zurueck)
         self.ew_kopf = dazu("erweiterungen", s.text(ix, oben - 4, iw, 28, ue(
-            "Zwei kostenlose Programme, die der Hub mitbenutzen kann. Du brauchst sie nicht."), groesse=je(9, 10), fg=F.TEXT, mitte=True,
+            "Zwei kostenlose Programme, die der Hub mitbenutzen kann. Sie sind freiwillig."), groesse=je(9, 10), fg=F.TEXT, mitte=True,
             kuerzen=True))
         self.ew_rechts = ix + iw - s.OX
         luecke, zh, bh = je(20, 48), je(76, 74, 82), je(28, 32)       # zh: Höhe eines Schritts
@@ -3702,7 +3712,7 @@ class HubFenster(QWidget):
             k.geklickt.connect(lambda o=op: self.db_struktur(o))
             self.db_struktur_k[op] = k
         self.db_struktur_k["neu"].setToolTip(ue("Fügt darunter einen Schritt ein"))
-        self.db_struktur_k["standard"].setToolTip(ue("Diese Folge wieder so, wie der Hub sie mitbringt"))
+        self.db_struktur_k["standard"].setToolTip(ue("Setzt diese Folge auf den Standard des Hubs zurück"))
         self.db_ix, self.db_rx = ix, rx
         self.db_play = Klein(s, 0, self.db_uy, bh, ue("Senden ({1})", 0), gr=gk)
         self.db_play.geklickt.connect(self.db_play_klick)
@@ -3803,7 +3813,7 @@ class HubFenster(QWidget):
         self.db_auswahl()
         self.db_e_name.setFocus()
         self.db_e_name.selectAll()
-        self.db_meldung(ue("Gib ihm oben einen Namen und eine Taste, dann baust du unten seine Schritte"), "ok", 9000)
+        self.db_meldung(ue("Gib dem Makro oben einen Namen und eine Taste, dann fügst du unten seine Schritte hinzu"), "ok", 9000)
 
     def db_makro_name(self, text: str) -> None:
         m = self.db_eigenes()
@@ -3820,7 +3830,7 @@ class HubFenster(QWidget):
         from . import hotkeys
         hotkeys.kuerzel.pausieren(an)                           # sonst liefe beim Drücken gleich ein anderes Makro los
         if an:
-            self.db_meldung(ue("Drück jetzt die Taste, auch mit Strg, Alt oder Shift dazu. Esc = doch nicht"), "info", 60000)
+            self.db_meldung(ue("Drück jetzt die Taste, auch mit Strg, Alt oder Shift. Esc bricht ab"), "info", 60000)
         else:
             self.db_msg = ("", "", 0.0)
         self.aktualisieren()
@@ -3862,7 +3872,7 @@ class HubFenster(QWidget):
         if self.db_bereich == "allgemein":
             return ue("Fester Satz: ins Fenster 120 FPS, zurück 60 FPS")
         if self.db_bereich == "makros":
-            return (ue("Makros laufen immer mit deinen 120 FPS, du spielst dabei selbst") if macros.aktiv else
+            return (ue("Makros nutzen immer die Zeiten für 120 FPS") if macros.aktiv else
                     ue("Makros sind gerade aus, einschalten kannst du sie links unter „Hotkeys“"))
         return ""
 
@@ -4350,8 +4360,8 @@ class HubFenster(QWidget):
         if st == "fertig":
             return ue("{1} installiert – der Hub startet neu …", update.neueste), F.GRUEN
         if st == "fehler":
-            return (ue("GTA Hub {1} · Update ging nicht: {2}", v, update.fehler) if update.fehler_bei == "laden" else
-                    ue("GTA Hub {1} · Suche nach Updates ging nicht: {2}", v, update.fehler)), F.ROT
+            return (ue("GTA Hub {1} · Update fehlgeschlagen: {2}", v, update.fehler) if update.fehler_bei == "laden" else
+                    ue("GTA Hub {1} · Suche nach Updates fehlgeschlagen: {2}", v, update.fehler)), F.ROT
         if st == "aktuell":
             return ue("✓ GTA Hub {1} – aktuell", v), F.GRUEN
         return ue("GTA Hub {1}", v), F.GEDIMMT
@@ -4361,7 +4371,7 @@ class HubFenster(QWidget):
         if not o:
             text, f = ue("Noch kein Ordner gewählt"), F.GEDIMMT
         elif backup.stand == "fehler":
-            text, f = ue("Ging nicht: {1}", ue(backup.fehler)), F.ROT
+            text, f = ue("Fehlgeschlagen: {1}", ue(backup.fehler)), F.ROT
         elif not an:
             text, f = ue("Deine Daten liegen nur auf diesem PC"), F.GEDIMMT
         elif backup.stand == "sichert":
@@ -4530,7 +4540,7 @@ class HubFenster(QWidget):
                 "fehler": ue("Konnte nicht nach Updates suchen: {1} · nächster Versuch in 30 Minuten", update.fehler),
                 "git": ue("Entwickler-Ordner (Git) – Updates über git pull")}.get(anz, ue("Sucht nach Updates …"))
         if anz == "fehler" and update.fehler_bei == "laden":
-            tipp = ue("Update ging nicht: {1}. Deine Version ist unverändert.", update.fehler)
+            tipp = ue("Update fehlgeschlagen: {1}. Deine Version ist unverändert.", update.fehler)
         if time.monotonic() < self._suche_bis or (st == "sucht" and self._suche_bis):
             self.version_plakette.setzen("sucht", update.neueste, ue("Sucht nach Updates …"))   # selbst geklickt
             self._update_streifen_setzen()
@@ -4634,9 +4644,9 @@ class HubFenster(QWidget):
         elif lauf and not tastatur and not hoch:
             h = ue("Läuft im Hintergrund – Maus und Tastatur bleiben frei, GTA kommt nicht nach vorne.")
         elif hoch:
-            h, hf = ue("Läuft im Hintergrund – reinschauen geht, nur bitte nichts in GTA drücken."), F.GELB
+            h, hf = ue("Läuft im Hintergrund. Du kannst zusehen, drück nur bitte nichts in GTA."), F.GELB
         elif cashflow.status == "start_fehler":
-            h, hf = ue("GTA-Start hat nicht geklappt: {1}", ue(cashflow.start_fehler)), F.ROT
+            h, hf = ue("GTA-Start fehlgeschlagen: {1}", ue(cashflow.start_fehler)), F.ROT
         elif lauf:
             h = ""
         elif not gta_da:
@@ -4770,10 +4780,9 @@ class HubFenster(QWidget):
             self.es_upd.beschriften({"neu": ue("Update {1} installieren", update.neueste), "laedt": ue("Lädt …"), "sucht": ue("Sucht …"),
                                      "fertig": ue("Startet neu …")}.get(st, ue("Nach Updates suchen")), hell=st == "neu")
             self.es_upd.setzen(st not in ("laedt", "sucht", "fertig", "git"))
-            x = self.es_upd.x() + self.es_upd.width() + 14
-            self.es_upd_text.setGeometry(x, self.es_upd_text.y(), self.ew_rechts - x, self.es_upd_text.height())
+            self.es_upd.move(self.ew_rechts - 12 - self.es_upd.width(), self.es_upd.y())      # Text und Breite wechseln
+            self.es_upd_text.resize(self.es_upd.x() - 18 - self.es_upd_text.x(), self.es_upd_text.height())
             self.es_groesse.setzen(next((n for n, m in GROESSEN.items() if m == (BREITE, HOEHE)), None))
-            self.es_groesse_text.setzen(ue("Gerade {1} × {2}. Du kannst das Fenster auch am Rand ziehen.", BREITE, HOEHE))
             gemerkt = self.hub.thema_gemerkt()            # 1.1.34: gewählt, aber der Neustart wartet noch
             wartet = gemerkt != AKZENT_WAHL
             self.es_thema.setzen(gemerkt)
@@ -5755,7 +5764,7 @@ class Hub(QObject):
             return
         if not crew.einladung_erfragen():
             if not self.gta_karte(False, ue("Nicht gefragt"), ue("Der Chat kann gerade nicht senden")):
-                self.info(ue("Im Chat fragen ging gerade nicht"), 3000)
+                self.info(ue("Die Frage ließ sich nicht senden"), 3000)
             return
         crew._setzen(ue("Im Chat nach einer Einladung gefragt – kommt eine, meldet sich der Hub"))
         karte = self.gta_karte(True, ue("Im Chat gefragt"), ue("Kommt eine Einladung, meldet sich der Hub"))
@@ -5899,15 +5908,15 @@ class Hub(QObject):
         protokoll("Fenstergröße: " + groesse_text(name))
 
     def skripte_frei_klick(self) -> None:
-        """Einstellungen -> Hub: Seite „Skripte“ freischalten (erst nach der Warnung) oder wieder ausblenden."""
+        """Einstellungen -> Hub: Seite „Skripte“ aktivieren (erst nach der Warnung) oder wieder ausblenden."""
         frei = not unlock.an()
         if cashflow.aktiv() or cashflow.hochfahren or gtastart.laeuft or macros.laeuft or arenagrind.laeuft() or bot.an or antisave.aktiv():
             self.info(ue("Geht, sobald kein Skript mehr läuft"), 3000)
             return
-        if frei and not FreischaltDialog(self.fenster).exec():
+        if frei and not SkripteDialog(self.fenster).exec():
             return
         unlock.setzen(frei)
-        protokoll("Skripte: " + ("freigeschaltet" if frei else "ausgeblendet"))
+        protokoll("Skripte: " + ("aktiviert" if frei else "ausgeblendet"))
         self._fenster_neu_bauen()
         if frei:
             self.fenster.seite_zeigen("skripte")
@@ -5976,7 +5985,7 @@ class Hub(QObject):
             return
         if modus == "selbst":
             cashflow.selbst_gemacht()
-            self.info(ue("✋ Gemerkt – ich erinnere dich um {1} Uhr",
+            self.info(ue("✋ Gemerkt – der Hub erinnert dich um {1} Uhr",
                          time.strftime("%H:%M", time.localtime(cashflow.erinnerung))), 3000)
             self.fenster.aktualisieren()
             return
@@ -5988,7 +5997,7 @@ class Hub(QObject):
             rest = cashflow.bis_cooldown_um()
             if rest and rest > 60000:                  # noch nicht fällig: nur erinnern, nichts drücken
                 cashflow.erinnerung_stellen(cashflow.letzter_lauf + cashflow.INTERVALL / 1000)
-                self.info(ue("Noch nicht fällig (noch {1}) – ich erinnere dich um {2} Uhr", clock.dauer(rest),
+                self.info(ue("Noch nicht fällig (noch {1}) – der Hub erinnert dich um {2} Uhr", clock.dauer(rest),
                              time.strftime("%H:%M", time.localtime(cashflow.erinnerung))), 3500)
                 self.fenster.aktualisieren()
                 return
@@ -6033,7 +6042,7 @@ class Hub(QObject):
         """Linker Knopf unten: pausiert -> Fortsetzen, sonst laufenden Run abbrechen."""
         if cashflow.pausiert and cashflow.gestartet:
             if not cashflow.fortsetzen():
-                self.info(ue("Der abgebrochene Run räumt noch auf – gleich nochmal"))
+                self.info(ue("Der abgebrochene Run wird noch beendet. Versuch es gleich noch einmal."))
         else:
             cashflow.abbrechen()
         self.fenster.aktualisieren()
@@ -6079,7 +6088,7 @@ class Hub(QObject):
         try:
             os.startfile("steam://open/settings")
         except OSError as e:
-            self.info(ue("Ging nicht auf: {1}", e), 4000)
+            self.info(ue("Ließ sich nicht öffnen: {1}", e), 4000)
 
     def controller_bleibt_klick(self, an: bool) -> None:
         steamhold.echt_setzen(an)
@@ -6092,10 +6101,10 @@ class Hub(QObject):
             self.info(ue("Arena-Grind läuft gerade – erst beenden"))
             return
         if not gta.gta_da() and gtastart.laeuft:
-            self.info(ue("Der letzte GTA-Start wird noch beendet – gleich nochmal"))
+            self.info(ue("Der letzte GTA-Start wird noch beendet. Versuch es gleich noch einmal."))
             return
         if cashflow.stoppt() and cashflow.stopp_phase != "monitor":
-            self.info(ue("GTA wird gerade noch zurückgestellt – gleich nochmal"))
+            self.info(ue("GTA wird noch zurückgestellt. Versuch es gleich noch einmal."))
             return
         if cashflow.modus == "controller" and not self.hintergrund_da():
             self.fenster.aktualisieren()
@@ -6631,19 +6640,19 @@ class Hub(QObject):
             try:
                 if weg or ausgehend:
                     an, nicht = controller.einschalten()
-                    text = (ue("Ging nicht – ein Neustart des PCs schaltet ihn sicher wieder ein") if nicht else
+                    text = (ue("Einschalten fehlgeschlagen. Nach einem Neustart des PCs ist er wieder an.") if nicht else
                             ue("Controller ist wieder frei – ist er schon aus, drück seine Taste") if ausgehend else
                             ue("Controller wieder an"))
                 else:
                     aus, windows, nicht = controller.ausschalten()
-                    text = (ue("Windows hält den Controller gerade fest – versuch es gleich nochmal") if nicht else
+                    text = (ue("Windows gibt den Controller gerade nicht frei. Versuch es gleich noch einmal.") if nicht else
                             ue("Controller aus – in ein paar Sekunden geht er wieder mit seiner eigenen Taste an")
                             if windows and controller.bluetooth else
                             ue("Controller aus – klicken oder neu einstecken schaltet ihn wieder ein") if windows else
                             ue("Controller ausgeschaltet"))
             except Exception as e:                       # nie den Hub mitreißen
                 protokoll(f"Controller: Fehler {e!r}")
-                text = ue("Ließ sich nicht ausschalten – steht im Protokoll")
+                text = ue("Ausschalten fehlgeschlagen, Details stehen im Protokoll")
             self.bote.controller_fertig.emit(text)
         threading.Thread(target=lauf, daemon=True, name="Controller aus").start()
         self.fenster.pad_zeigen("kommt" if weg or ausgehend else "geht")
@@ -6661,8 +6670,7 @@ class Hub(QObject):
             extra += "\n  •  " + ue("Cashflow wird gestoppt")
         if arenagrind.laeuft():
             extra += "\n  •  " + ue("Arena-Grind wird beendet (sonst startet es GTA gleich wieder)")
-        text = ue("GTA und alles, was dranhängt, jetzt schließen?\n(Rockstar Launcher, Social Club, Epic-Launcher "
-                  "– wie in deiner Restart-Routine)") + ("\n" + extra if extra else "")
+        text = ue("GTA und alles, was dazugehört, jetzt schließen?\n(Rockstar Launcher, Social Club, Epic-Launcher)") + ("\n" + extra if extra else "")
         if not frage(self.fenster, ue("GTA schließen"), text, warnung=True, nein_vorwahl=True):
             return
         if cashflow.aktiv():
@@ -6749,7 +6757,7 @@ class Hub(QObject):
             self._gta_starten_los(epic, "nach Anti-Save")
         except Exception as e:
             protokoll(f"Anti-Save: GTA schließen ging nicht ({e!r})")
-            signals.info(ue("GTA schließen ging nicht: {1}", str(e)), 6000)
+            signals.info(ue("GTA ließ sich nicht schließen: {1}", str(e)), 6000)
 
     def bot_modul_klick(self, m: str, an: bool) -> None:
         bot.modul_setzen(m, an)
@@ -6794,10 +6802,10 @@ class Hub(QObject):
         nightmode.setzen(wer, was, an)
         if nightmode.aktiv(wer):                             # Skript läuft schon: der Haken wirkt sofort
             nightmode.nachziehen(wer)
-            t = ((ue("Die Lüfter werden jetzt leise") if an else ue("Die Lüfter gehen jetzt zurück")) if was == "luefter"
+            t = ((ue("Die Lüfter werden jetzt leise") if an else ue("Die Lüfter laufen jetzt wieder normal")) if was == "luefter"
                  else ue("Das RGB-Licht geht jetzt aus") if an else ue("Das RGB-Licht geht jetzt wieder an"))
         elif was == "luefter":
-            t = (ue("Beim Skript-Start werden die Lüfter leise, beim Stoppen ist alles wie vorher")
+            t = (ue("Beim Skript-Start werden die Lüfter leise, nach dem Stoppen laufen sie wieder wie vorher")
                  if an else ue("FanControl bleibt, wie es ist"))
         else:
             t = (ue("Beim Skript-Start geht das RGB-Licht aus, beim Stoppen wieder an")
@@ -6814,7 +6822,7 @@ class Hub(QObject):
             try:
                 os.startfile(extensions.naechster(was)[1])
             except OSError as e:
-                self.info(ue("Ging nicht auf: {1}", e), 4000)
+                self.info(ue("Ließ sich nicht öffnen: {1}", e), 4000)
         self.fenster.aktualisieren()
 
     # --- Controller ------------------------------------------------------------
@@ -7207,7 +7215,7 @@ class PlatzDialog(QDialog):
     def __init__(self, hub: Hub):
         super().__init__(hub.fenster)
         self.hub = hub
-        self.setWindowTitle(ue("Platz für GTA"))
+        self.setWindowTitle(ue("Position für GTA"))
         self.setStyleSheet(f"QDialog {{ background: #{F.BG}; }}")
         x, w, h = 22, 520, 230
         Text(self, x, 18, w, None, ue("Zieh GTA dahin, wo es beim AFK stehen soll"), groesse=11, gewicht=700, fg=F.WEISS)
@@ -7287,7 +7295,7 @@ class HintergrundDialog(QDialog):
     def _zeigen(self) -> None:
         for name, da in background.programme().items():
             if name in self.zeilen:
-                self.zeilen[name].setzen(ue("Schon da") if da else ue("Fehlt noch"))
+                self.zeilen[name].setzen(ue("Installiert") if da else ue("Nicht installiert"))
                 self.zeilen[name].farbe(F.GRUEN if da else F.LEISE)
         s, laeuft = background.stand, background.laeuft
         self.balken.setVisible(laeuft)
@@ -7297,12 +7305,12 @@ class HintergrundDialog(QDialog):
             text, knopf, art = ue(self.STAND.get(s, "Gleich fertig …")), ue("Installiert …"), "warten"
         elif self.fertig:
             text = (ue("Fertig. Starte den PC einmal neu, erst dann ist der Controller für andere Spiele unsichtbar.")
-                    if background.neustart_noetig() or s == "neustart" else ue("Alles da."))
+                    if background.neustart_noetig() or s == "neustart" else ue("Alles installiert."))
             knopf, art = ue("Fertig"), "ok"
         elif s.startswith("fehler:"):
-            text, knopf, art = ue("Hat nicht geklappt: {1}", s[7:]), ue("Nochmal versuchen"), "ok"
+            text, knopf, art = ue("Installation fehlgeschlagen: {1}", s[7:]), ue("Erneut versuchen"), "ok"
         else:
-            text = ue("ViGEmBus liegt beim Hub, HidHide lädt er von GitHub (8 MB). Danach muss der PC einmal neu starten.")
+            text = ue("ViGEmBus ist im Hub enthalten, HidHide lädt er von GitHub (8 MB). Danach muss der PC einmal neu starten.")
             knopf, art = ue("Beide installieren"), "ok"
         self.stand.setzen(text)
         self.los.setzen(knopf, art)

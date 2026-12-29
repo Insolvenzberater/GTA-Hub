@@ -61,7 +61,7 @@ MODULE = {
     "tot": ("Wiederbeleben", "Klickt nach dem Tod, bis die Figur wieder steht."),
     "bereit": ("Bereit machen", "Stellt in Job-Lobbys „Bereit zum Spielen“ ein."),
     "like": ("Jobs liken", "Drückt nach einem Job Enter für „Gefällt mir“."),
-    "afk": ("Anti-AFK", "Bewegt sich spätestens alle 45 s, in Menüs nur die Maus."),
+    "afk": ("Anti-AFK", "Bewegt sich mindestens alle 45 s, in Menüs nur die Maus."),
     "zurueck": ("Zurück nach Rauswurf", "Drückt „Fortfahren“, wenn GTA dich wegen Untätigkeit rauswirft."),
 }
 module = {k: ini.lesen(INI, "Bot", "Modul_" + k, "1") != "0" for k in MODULE}
