@@ -50,6 +50,8 @@ OVERLAY = re.compile(r"game\s+invites|spieleinladungen|pending\s+invites|offene\
 # Rückfrage des Overlays: „Join …'s Game? Joining another session will end your current session.“
 RUECKFRAGE = re.compile(r"will\s+end\s+your\s+current\s+session|join\s+\S+\s*'?s\s+game|"
                         r"aktuelle\s+sitzung\s+beendet|dem\s+spiel\s+von\s+.{1,40}beitreten", re.I)   # DE: Bilder 21.12.
+# Der Job läuft schon (Bild 31.12.): „Player is active on a Job. Would you like to spectate?“ – Deutsch geraten
+ZUSCHAUEN = re.compile(r"like\s+to\s+spectate|(m[öo]chtest|willst)\s+du\b.{0,40}(zuschauen|zusehen|beobachten)", re.I)
 # Lobby (Bilder vom 21.12.): Menüpunkt „Ready to Play“ / „Bereit zum Spielen“. Wer bereit ist, sieht ihn nicht mehr.
 BEREIT = re.compile(r"^\s*(ready\s+to\s+play|bereit\s+zum\s+spielen)\s*$", re.I)
 WEITER = re.compile(r"^\s*(continue|fortfahren)\s*$", re.I)
@@ -73,6 +75,7 @@ MENUE = re.compile(r"\b(ready|bereit|lobby|players|spieler|launch|starten|settin
 # 1.4.3 (Wunsch 26.12.: „sodass er nicht immer alles macht“): Modul -> (Name, was es macht). Alle an, bis man sie ausschaltet.
 MODULE = {
     "einladung": ("Einladungen annehmen", "Nimmt Rockstar-Einladungen an und bestätigt die Rückfrage in GTA."),
+    "zuschauen": ("Zuschauen", "Läuft der Job schon, schaut er zu. Ausgeschaltet lehnt er ab und bleibt im freien Modus."),
     "tot": ("Wiederbeleben", "Klickt nach dem Tod, bis die Figur wieder steht."),
     "bereit": ("Bereit machen", "Bestätigt in Job-Lobbys alles, was GTA verlangt, bis du bereit bist."),
     "like": ("Jobs liken", "Drückt nach einem Job Enter für „Gefällt mir“."),
@@ -81,7 +84,7 @@ MODULE = {
     "zurueck": ("Zurück nach Rauswurf", "Drückt „Fortfahren“, wenn GTA dich wegen Untätigkeit rauswirft."),
 }
 module = {k: ini.lesen(INI, "Bot", "Modul_" + k, "1") != "0" for k in MODULE}
-_ART_MODUL = {"einladung": "einladung", "join": "einladung", "gta_frage": "einladung", "schlange": "einladung",
+_ART_MODUL = {"einladung": "einladung", "join": "einladung", "gta_frage": "einladung", "schlange": "einladung", "zuschauen": "einladung",
               "tot": "tot", "bereit": "bereit", "weiter": "bereit", "like": "like"}
 
 
@@ -229,6 +232,8 @@ def entscheiden(zeilen, nur=None) -> tuple:
     z = next((z for z in zeilen if BEREIT.search(z[0])), None)
     if darf("schlange") and crew.warteschlange_frage(alles):          # 1.1.103: nie in eine GTA-Warteschlange (Wunsch 23.12.)
         return "schlange", None
+    if darf("zuschauen") and ZUSCHAUEN.search(alles):
+        return "zuschauen", None
     # GTA-Rückfrage nur ohne Lobby-Menü und nur mit „Sitzung/Session“ – Enter in einer Lobby wäre falsch
     if darf("gta_frage") and not z and crew.beitritt_frage(alles) and re.search(r"sitzung|session", alles, re.I):
         return "gta_frage", None
@@ -602,6 +607,11 @@ def _lauf() -> None:
                 if _vorne(g):
                     _taste("Enter", 70)
                     _merken(ue("Beitritt in GTA bestätigt"))
+            elif art == "zuschauen":                  # Job läuft schon: zuschauen oder ablehnen, sonst hinge er davor fest
+                if _vorne(g):
+                    _taste("Enter" if module["zuschauen"] else "Escape", 70)
+                    _merken(ue("Job läuft schon – schaut zu") if module["zuschauen"] else ue("Job läuft schon – Zuschauen abgelehnt"))
+                    clock.schlafen(1500)
             elif art == "schlange":                   # „Sitzung voll – Warteschlange?“ -> Nein
                 if _vorne(g):
                     _taste("Escape", 70)

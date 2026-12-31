@@ -4351,12 +4351,10 @@ class HubFenster(QWidget):
         y += je(62, 72) + je(18, 28)
         s.label(CX, y, CW, ue("WAS DER BOT MACHT"))
         y += 18
-        sp, reihen = 8, len(bot.MODULE) // 2 + 1        # in der letzten Reihe bleibt rechts Platz für den Hinweis
+        sp, reihen = 8, (len(bot.MODULE) + 1) // 2
         mb, mh = (GW - sp) // 2, min(je(60, 76, 84), (BY - je(8, 16) - y - (reihen - 1) * sp) // reihen)
         for i, (m, (name, was)) in enumerate(bot.MODULE.items()):
             self._bot_modul(m, ModulWahl(s, CX - s.OX + i % 2 * (mb + sp), y + i // 2 * (mh + sp), mb, mh, ue(name), bot.module[m], ue(was)))
-        s.text(XH + 14, y + (reihen - 1) * (mh + sp) + 8, HALB - 28, mh - 16,
-               ue("War der Bot an, geht er nach einem Neustart des Hubs von selbst wieder an."), groesse=8.5, fg=F.LEISE, umbruch=True)
         self.bot_an = s.knopf(CX, BY, HALB, ue("▶  Bot an"), F.BG2, F.LEISE)
         self.bot_aus = s.knopf(XH, BY, HALB, ue("■  Bot aus"), F.BG2, F.LEISE)
         self.bot_an.geklickt.connect(lambda: self.hub.bot_klick(True))
