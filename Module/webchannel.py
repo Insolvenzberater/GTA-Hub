@@ -677,105 +677,114 @@ def nachricht(li: Knoten, knopf_arten: dict, texte: dict, vorher: str = "", bots
     der ersten – die folgenden bekommen ihn von dort („folge“: True)."""
     m = NACHRICHT_ID.match(li.aid)
     antwort_k = li.finde("message-reply-context-")
-    antwort = ""
-    if antwort_k:
-        wer = next((k.name for k in antwort_k.alle() if k.typ == T_KNOPF and k.name.startswith("@")), "")
-        was = antwort_k.finde("message-content-")
-        antwort = (wer + " " + (BEARBEITET.sub("", _text(was)) if was else "")).strip()
-        antwort = ANTWORT_ANHANG.sub("🖼 …", antwort)     # „Klicken, um Anhang anzusehen“
-    zitat_id = was.aid.rsplit("-", 1)[-1] if antwort_k and was else ""
-    autor_k = li.finde("message-username-")
-    autor = ""
-    if autor_k:
-        autor = next((k.name for k in autor_k.alle() if k.typ == T_KNOPF and k.name), "") or _text(autor_k)
-    zeit_k = li.finde("message-timestamp-")
-    inhalt = [k for k in li.alle() if k.aid.startswith("message-content-")
-              and not (antwort_k and any(k is x for x in antwort_k.alle()))]
-    folge = False
-    if not autor_k and (inhalt or li.finde("message-accessories-")):
-        label = li.kinder[0].name if li.kinder else ""
-        if vorher and label.startswith(vorher):
-            autor, folge = vorher, True
-        elif label:
-            autor = _label_autor(label)
-            folge = bool(autor)
-    text = []
-    bearbeitet = False
-    for k in inhalt[:1]:
-        roh = _text(k)
-        # Wunsch 20.12.: Discord hängt „(Bearbeitet)“ / „(edited)“ an – samt verstecktem Datum („Sonntag, 20. Dezember
-        # 2026 um 01:13“) dahinter. Beides raus aus dem Text; das Overlay setzt „(bearbeitet)“ eigen ab.
-        roh, n_ = BEARBEITET.subn("", roh)
-        bearbeitet = bool(n_)
-        text += [z.strip() for z in roh.split("\n") if z.strip()]
-    zubehoer = li.finde("message-accessories-")
-    if zubehoer and fremde_karte(zubehoer):          # 1.1.30: Spotify & Co. – keine Einladung, nur Anhang
-        if not text:
-            text.append(texte["anhang"])
-        zubehoer_einladung = False
-    else:
-        zubehoer_einladung = True
-    if zubehoer and zubehoer_einladung:
-        art = next((knopf_arten[n] for k in zubehoer.alle() if k.typ == T_KNOPF
-                    if (n := re.sub(r"[^a-zäöü]", "", k.name.lower())) in knopf_arten), "")
-        spieler = ""
-        if not art:
-            art, spieler = _spieleinladung(zubehoer)
-        if art:
-            spieler = spieler or next((k.name for k in zubehoer.alle() if k.typ == T_TEXT and re.fullmatch(r"\d+/\d+.*", k.name)), "")
-            zeile = texte[art] + (f" · {spieler}" if spieler else "")
-            text.append(zeile)
-        elif not text:
-            text.append(texte["anhang"])
+    antwort, zitat_id = _zitat(antwort_k) if antwort_k else ("", "")
+    inhalt = next((k for k in li.alle() if k.aid.startswith("message-content-")
+                   and not (antwort_k and any(k is x for x in antwort_k.alle()))), None)
+    autor_k, zubehoer = li.finde("message-username-"), li.finde("message-accessories-")
+    autor, folge = _autor(li, autor_k, vorher, bool(inhalt or zubehoer))
+    text, bearbeitet = _inhalt_text(inhalt) if inhalt else ([], False)
+    fremd = bool(zubehoer and fremde_karte(zubehoer))    # 1.1.30: Spotify & Co. – keine Einladung, nur Anhang
+    if zubehoer:
+        einladung = "" if fremd else _einladung_zeile(zubehoer, knopf_arten, texte)
+        if einladung or not text:
+            text.append(einladung or texte["anhang"])
     if not text and not autor and not antwort:
         artikel = li.kinder[0] if li.kinder else li
         if artikel.name:
             text.append(artikel.name)
+    zeit_k = li.finde("message-timestamp-")
     erg = {"id": m.group(2) if m else li.aid, "kanal_id": m.group(1) if m else "", "autor": autor,
            "zeit": _zeit(_text(zeit_k)) if zeit_k else "", "text": text, "antwort": antwort}
     if zitat_id.isdigit():
         erg["antwort_id"] = zitat_id                     # 1.3.14: dieselben Smileys wie in der zitierten Nachricht
     if folge:
         erg["folge"] = True
-    if any(UNTERWEGS.search(k.klasse) for k in inhalt[:1]):
-        erg["unterwegs"] = True                  # 1.2.3: Discord schickt sie noch (vorläufige Nummer) oder es ging schief
-    if not zubehoer_einladung:
-        erg["fremd"] = True                      # 1.1.30: Spotify & Co. – fertig geladen, nicht darauf warten
+    if inhalt and UNTERWEGS.search(inhalt.klasse):
+        erg["unterwegs"] = True                          # 1.2.3: Discord schickt sie noch (vorläufige Nummer) oder es ging schief
+    if fremd:
+        erg["fremd"] = True                              # fertig geladen, nicht darauf warten
     if bearbeitet:
         erg["bearbeitet"] = True
-    if zubehoer:                                 # Wunsch 20.12.: angehängte Bilder (Foto davon zeigt das Overlay)
-        n_bild = sum(1 for k in zubehoer.alle() if k.typ == T_BILD and k.name in BILD_NAMEN)
-        art = "link" if not zubehoer_einladung else anhang_art(zubehoer)
-        if art == "gif" and texte["anhang"] not in text and not n_bild:
-            text.append(texte["anhang"])         # Text und GIF: das GIF nicht verschweigen
-        if texte["anhang"] in text and art:
-            erg["art"] = art
-        # 28.12.: auch mit Bild darin (z. B. Foto rechts neben dem Text) – sonst kam nur das kleine Foto ohne den Kasten
-        bot_karte = zubehoer_einladung and text == [texte["anhang"]] and (ist_bot(autor_k) if autor_k else autor in bots) \
-            and sum(1 for k in zubehoer.alle() if k.typ == T_TEXT and re.search(r"[^\W\d]", k.name)) >= 2    # Zahlen: Reaktionen
-        if n_bild and not bot_karte:
-            erg["bilder"] = n_bild
-        # 1.1.55 (Wunsch 21.12.): Karte eines Bots ohne eigenen Text (z. B. „✅ 2 commendations sent“) – statt
-        # „📎 Anhang“ die ganze Karte abfotografieren und als Bild zeigen. Nur mit Inhalt (≥ 2 Texte), nie bei einer
-        # GTA-Einladung (die hat oben schon ihre Zeile bekommen) – so wird keine halb geladene Karte zum Bild.
-        elif bot_karte or text == [texte["anhang"]] and erg.get("art") in (None, "link") \
-                and sum(1 for k in zubehoer.alle() if k.typ == T_TEXT and k.name) >= 2:
-            erg["bilder"], erg["karte"] = 1, True
-            erg.pop("art", None)                 # es ist die ganze Karte, nicht nur ihr Bild
-            if n_bild:
-                erg["karte_bild"] = True
-        elif text == [texte["anhang"]] and zubehoer_einladung and not erg.get("art"):
-            erg["leer"] = True                   # 1.1.105: Discord hat (noch) nicht gesagt, was angehängt ist
+    if zubehoer:
+        _anhang_dazu(erg, zubehoer, fremd, texte["anhang"], ist_bot(autor_k) if autor_k else autor in bots)
     # 1.1.81: Bot-Aushänge erkennen (botfilter entscheidet, was der Chat davon nicht zeigt)
     if zubehoer or inhalt:
-        texte_n = [k.name for k in zubehoer.alle() if k.typ == T_TEXT and k.name] if zubehoer else []
-        if botfilter.ist_sitzung(texte_n):
+        karte = [k.name for k in zubehoer.alle() if k.typ == T_TEXT and k.name] if zubehoer else []
+        if botfilter.ist_sitzung(karte):
             erg["sitzung"] = True
         elif autor_k and ist_bot(autor_k):
-            abdruck = botfilter.abdruck(texte_n + text)
-            if abdruck and not any(t.startswith("🎮") for t in text):
+            abdruck = botfilter.abdruck(karte + text)
+            if abdruck and not any(z.startswith("🎮") for z in text):
                 erg["aushang"] = abdruck
     return erg
+
+
+def _anhang_dazu(erg: dict, zubehoer: Knoten, fremd: bool, anhang: str, bot: bool) -> None:
+    """Was unter dem Text hängt: Bilder (Wunsch 20.12., das Foto davon zeigt das Overlay), GIF, Link oder die Karte eines Bots"""
+    text = erg["text"]
+    bilder = sum(1 for k in zubehoer.alle() if k.typ == T_BILD and k.name in BILD_NAMEN)
+    art = "link" if fremd else anhang_art(zubehoer)
+    if art == "gif" and anhang not in text and not bilder:
+        text.append(anhang)                              # Text und GIF: das GIF nicht verschweigen
+    if anhang in text and art:
+        erg["art"] = art
+    if text != [anhang]:                                 # mit eigenem Text: nur die Bilder zählen
+        if bilder:
+            erg["bilder"] = bilder
+        return
+    # 28.12.: auch mit Bild darin (z. B. Foto rechts neben dem Text) – sonst kam nur das kleine Foto ohne den Kasten
+    bot_karte = not fremd and bot \
+        and sum(1 for k in zubehoer.alle() if k.typ == T_TEXT and re.search(r"[^\W\d]", k.name)) >= 2    # Zahlen: Reaktionen
+    # 1.1.55 (Wunsch 21.12.): Karte eines Bots ohne eigenen Text (z. B. „✅ 2 commendations sent“) – statt „📎 Anhang“ die
+    # ganze Karte abfotografieren und als Bild zeigen. Nur mit Inhalt (≥ 2 Texte), nie bei einer GTA-Einladung (die hat
+    # schon ihre Zeile bekommen) – so wird keine halb geladene Karte zum Bild.
+    if bilder and not bot_karte:
+        erg["bilder"] = bilder
+    elif bot_karte or erg.get("art") in (None, "link") and sum(1 for k in zubehoer.alle() if k.typ == T_TEXT and k.name) >= 2:
+        erg["bilder"], erg["karte"] = 1, True
+        erg.pop("art", None)                             # es ist die ganze Karte, nicht nur ihr Bild
+        if bilder:
+            erg["karte_bild"] = True
+    elif not fremd and not erg.get("art"):
+        erg["leer"] = True                               # 1.1.105: Discord hat (noch) nicht gesagt, was angehängt ist
+
+
+def _zitat(k: Knoten) -> tuple:
+    """Zeile über einer Antwort -> („@Name Text“, Nummer der zitierten Nachricht)"""
+    wer = next((x.name for x in k.alle() if x.typ == T_KNOPF and x.name.startswith("@")), "")
+    was = k.finde("message-content-")
+    t = (wer + " " + (BEARBEITET.sub("", _text(was)) if was else "")).strip()
+    return ANTWORT_ANHANG.sub("🖼 …", t), was.aid.rsplit("-", 1)[-1] if was else ""      # „Klicken, um Anhang anzusehen“
+
+
+def _autor(li: Knoten, autor_k, vorher: str, hat_inhalt: bool) -> tuple:
+    """(Name, gehört zur Nachricht davor)"""
+    if autor_k:
+        return next((k.name for k in autor_k.alle() if k.typ == T_KNOPF and k.name), "") or _text(autor_k), False
+    label = li.kinder[0].name if hat_inhalt and li.kinder else ""
+    if vorher and label.startswith(vorher):
+        return vorher, True
+    autor = _label_autor(label) if label else ""
+    return autor, bool(autor)
+
+
+def _inhalt_text(k: Knoten) -> tuple:
+    """(Zeilen, bearbeitet). Wunsch 20.12.: Discord hängt „(Bearbeitet)“ / „(edited)“ an – samt verstecktem Datum („Sonntag,
+    20. Dezember 2026 um 01:13“) dahinter. Beides raus aus dem Text; das Overlay setzt „(bearbeitet)“ eigen ab."""
+    roh, n = BEARBEITET.subn("", _text(k))
+    return [z.strip() for z in roh.split("\n") if z.strip()], bool(n)
+
+
+def _einladung_zeile(zubehoer: Knoten, knopf_arten: dict, texte: dict) -> str:
+    """„🎮 GTA-Einladung – beitreten · 4/32“ oder "" (keine Einladung)"""
+    art, spieler = next((knopf_arten[n] for k in zubehoer.alle() if k.typ == T_KNOPF
+                         if (n := re.sub(r"[^a-zäöü]", "", k.name.lower())) in knopf_arten), ""), ""
+    if not art:
+        art, spieler = _spieleinladung(zubehoer)
+    if not art:
+        return ""
+    spieler = spieler or next((k.name for k in zubehoer.alle() if k.typ == T_TEXT and re.fullmatch(r"\d+/\d+.*", k.name)), "")
+    return texte[art] + (f" · {spieler}" if spieler else "")
 
 
 KARTE_WARTEN = 2500                          # ms: so lange darf ein Bild in einer Bot-Karte noch nachkommen

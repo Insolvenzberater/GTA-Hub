@@ -1199,6 +1199,15 @@ class SchrittEditor(Seite):
         P, ende = je(12, 18), int(unten - oben)
         ix, rx = CX + P, CX + CW - P              # Innenkanten des Feldes
         ch, gr, ty = je(26, 30), je(8.5, 9.5), je(8, 14)
+        bh, lx, ky, kp, kh, sh = self._kopfzeile_bauen(eltern, oben, P, ende, ix, rx, ch, gr, ty)
+        self._makrokopf_bauen(ix, ch, ty, bh, lx)
+        self._liste_bauen(P, rx, lx, sh)
+        gk = self._werte_bauen(ix, bh, lx)
+        self._knopfzeile_bauen(rx, bh, gk)
+        self._bild_bauen(P, ende, ix, rx, lx, ky, kp, kh)
+
+    def _kopfzeile_bauen(self, eltern, oben, P, ende, ix, rx, ch, gr, ty):
+        """Oben: gilt die Zeit gerade, welcher Satz, Systemzeiten, Makros an"""
         self.db_frage = self.text(ix, ty, 10, ch, ue("GTA läuft mit"), groesse=gr, gewicht=700, fg=F.TEXT, mitte=True)
         self.db_frage.resize(int(QFontMetricsF(schrift(gr, 700)).horizontalAdvance(self.db_frage.text())) + 12, ch)
         self.db_satz_k = Wahl(self, self.db_frage.x() + self.db_frage.width(), ty, ch, [(z, f"{z} FPS") for z in timings.SAETZE], gr, je(9, 14))
@@ -1231,6 +1240,10 @@ class SchrittEditor(Seite):
         self.db_strich = strich = QWidget(self)       # klare Kante zwischen Auswahl und Tabelle
         strich.setGeometry(int(ix + kw + luft // 2 - self.OX), int(ty if self.db_makros else ly), 1, int(ende - P - (ty if self.db_makros else ly)))
         strich.setStyleSheet("background: rgba(255, 255, 255, 34);")
+        return bh, lx, ky, kp, kh, sh
+
+    def _makrokopf_bauen(self, ix, ch, ty, bh, lx) -> None:
+        """Makros: eigene anlegen (oben links), Name und Taste über der Tabelle (1.5.0)"""
         # Makros: eigene anlegen (oben links), Name und Taste über der Tabelle (1.5.0)
         self.db_neu_k = Klein(self, ix - self.OX, ty, ch, ue("＋ Neues Makro"), gr=je(8.5, 9.5))
         self.db_e_titel = self.text(lx, ty, 10, bh, "", groesse=je(9.5, 14), gewicht=700, fg=F.WEISS, mitte=True)      # Name, wo er feststeht
@@ -1252,6 +1265,9 @@ class SchrittEditor(Seite):
         self.db_e_weg.geklickt.connect(self.db_makro_weg)
         self.db_e_zeit = self.text(0, ty, 200, bh, "", groesse=9.5, gewicht=700, fg=A.H1, mitte=True)
         self.db_e_zeit.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+
+    def _liste_bauen(self, P, rx, lx, sh) -> None:
+        """Die Schritte, darunter Ladebalken und Statuszeile"""
         self.db_liste = SchrittListe(self, lx - self.OX, self.db_oben, rx - lx + (P - 1 if self.db_makros else je(4, 8)), self.db_uy - sh - 14 - self.db_oben, je(26, 30), je(80, 112), je(9, 10))
         self.db_liste.gewaehlt.connect(self.db_auswahl)
         self.db_liste.gehakt.connect(self.db_haken_klick)
@@ -1263,6 +1279,9 @@ class SchrittEditor(Seite):
         self.db_fort = SchrittBalken(self, lx - self.OX, 0, self.db_fort_w, 12)
         self.db_fort.hide()
         self.db_status = self.text(lx, 0, rx - lx, sh, "", groesse=je(8.5, 9.5), gewicht=600, fg=F.GEDIMMT, mitte=True, kuerzen=True)
+
+    def _werte_bauen(self, ix, bh, lx):
+        """Werte des gewählten Schritts: Taste | Anzahl | Halten | Pause, jeweils −10 −1 [Feld] +1 +10"""
         # Werte des gewählten Schritts: Taste | Anzahl | Halten | Pause, jeweils −10 −1 [Feld] +1 +10
         gk, tw, fw = je(8.5, 9.5), je(20, 30), je(38, 56)
         self.db_ux = wx = lx if self.db_makros and GROESSE != "klein" else ix       # im Hotkeys-Tab direkt unter den Schritten
@@ -1294,6 +1313,10 @@ class SchrittEditor(Seite):
                 tx += tw + 3
             self.db_feld_w.append(teile)
             x = tx + je(8, 22)
+        return gk
+
+    def _knopfzeile_bauen(self, rx, bh, gk) -> None:
+        """Unterste Zeile: links den Schritt bearbeiten, rechts Angekreuztes senden"""
         # Unterste Zeile: links den Schritt bearbeiten, rechts Angekreuztes senden
         self.db_struktur_k = {}
         for op, text in (("neu", ue("＋ Schritt")), ("weg", ue("Löschen")), ("hoch", "▲"), ("runter", "▼"),
@@ -1318,6 +1341,9 @@ class SchrittEditor(Seite):
         self.db_test_uhr = QTimer(self)                      # Fortschritt flüssig, auch in langen Pausen
         self.db_test_uhr.setInterval(30)
         self.db_test_uhr.timeout.connect(self.aktualisieren)
+
+    def _bild_bauen(self, P, ende, ix, rx, lx, ky, kp, kh) -> None:
+        """Das Tastatur-Bild steht über den Schritten, im kleinen Fenster legt es sich beim Wählen darüber (29.12.)"""
 
         # Das Tastatur-Bild steht über den Schritten, im kleinen Fenster legt es sich beim Wählen darüber (29.12.)
         self.db_bild = None
@@ -1875,6 +1901,16 @@ class SchrittEditor(Seite):
             self.db_meldung(fehler, "fehler")
 
     def akt(self) -> None:
+        g, schritt, f_akt, taste = self._akt_kopfzeile()
+        zl = self._akt_makrokopf()
+        l, sy = self._akt_werte(g, schritt, f_akt, taste, zl)
+        n, ganz, laeuft = self._akt_senden(l)
+        self._akt_status(g, f_akt, l, sy, n, ganz, laeuft)
+        if self.db_bild:
+            self._akt_bild()
+
+    def _akt_kopfzeile(self):
+        """Was zu sehen ist und welche Zeiten gerade gelten"""
         fest = self.db_satz_fest()
         for w in (self.db_frage, self.db_satz_k):          # Auswahl nur, wo es zwei Sätze gibt (Autos, Cashflow)
             w.setVisible(not fest and not self.db_makros)
@@ -1906,6 +1942,10 @@ class SchrittEditor(Seite):
         schritt = bool(g) and g[0] == "schritt"
         f_akt = timings.holen(g[1], g[3]) if schritt else []
         taste = schritt and bool(f_akt[g[2]][0])
+        return g, schritt, f_akt, taste
+
+    def _akt_makrokopf(self):
+        """Makro: Name, Taste, Zurückholen, Löschen und wie lange es dauert"""
         mein, zl = self.db_eigenes(), self.db_ziel()
         hk = self.db_hk()
         self.db_e_name.setVisible(bool(mein))
@@ -1932,6 +1972,10 @@ class SchrittEditor(Seite):
         self.db_e_zeit.setGeometry(x, self.db_e_zeit.y(), max(1, (self.db_e_weg.x() - 12 if mein and not wartet else int(self.db_rx - self.OX) - 4) - x), self.db_e_zeit.height())
         self.db_e_zeit.setzen(ue("Taste im Bild anklicken oder drücken, Esc bricht ab") if wartet else self.db_zeit_t)
         self.db_e_zeit.setVisible(bool(hk) and self.db_e_zeit.width() >= QFontMetricsF(self.db_e_zeit.font()).horizontalAdvance(self.db_e_zeit.text()) + 4)
+        return zl
+
+    def _akt_werte(self, g, schritt, f_akt, taste, zl):
+        """Werte und Knöpfe erscheinen erst, wenn es etwas zu ändern gibt"""
         # Werte und Knöpfe erscheinen erst, wenn es etwas zu ändern gibt
         werte = bool(g) and g[0] != "kopf"
         self.db_taste_k.setVisible(schritt)
@@ -1960,6 +2004,10 @@ class SchrittEditor(Seite):
             self.db_strich.resize(1, int(l.y() + hoch - self.db_ly))
         sy = l.y() + hoch + 5
         self.db_fort.move(self.db_fort.x(), sy + (self.db_sh - 12) // 2)
+        return l, sy
+
+    def _akt_senden(self, l):
+        """Unten rechts: Senden bzw. Makro testen"""
         n = sum(len(x[2]) if x[2] is not None else 1 for x in self.db_zu_senden())
         ganz = self.db_makros and not self.db_angekreuzt()
         laeuft = self.hub.db_test_laeuft
@@ -1972,6 +2020,10 @@ class SchrittEditor(Seite):
         self.db_loop_t.move(self.db_loop.x() - self.db_loop_t.width(), self.db_loop_t.y())
         jetzt = self.hub.db_test_jetzt if laeuft else None
         l.laeuft(next((i for i, z in enumerate(self.db_zeilen) if jetzt and jetzt[1:3] == z[1:3] and z[0] in ("schritt", "wert")), -1))
+        return n, ganz, laeuft
+
+    def _akt_status(self, g, f_akt, l, sy, n, ganz, laeuft) -> None:
+        """Statuszeile: läuft gerade etwas > letzte Meldung > was ansteht"""
         # Statuszeile: läuft gerade etwas > letzte Meldung > was ansteht
         if self.hub.db_test_ende:
             t, art = self.hub.db_test_ende
@@ -2006,8 +2058,6 @@ class SchrittEditor(Seite):
                 self.db_test_uhr.start()
         else:
             self.db_test_uhr.stop()
-        if self.db_bild:
-            self._akt_bild()
 
     def _akt_bild(self) -> None:
         """Im kleinen Fenster steht das Tastatur-Bild nur da, solange das Makro auf seine Taste wartet – dann statt der Schritte."""
@@ -2051,6 +2101,204 @@ class SchrittEditor(Seite):
             return ue("Bereit: {1} angekreuzt · {2}× · ≈ {3} s", n, mal, f"{mal * ms / 1000:.1f}")
         return (ue("Klick auf einen Schritt ändert ihn") if self.db_makros else
                 ue("Klick auf einen Schritt ändert ihn, das Kästchen davor merkt ihn zum Senden vor"))
+
+
+class _SkriptSeite:
+    """Baut die Seite „Skripte“ (1.4.9, Wunsch 27.12.: „eine große Einheit, Übersicht, den Nutzer heranführen“): ein Feld mit vier
+    Reitern, jeder von oben nach unten zu lesen: aussuchen – so läuft es ab – einstellen – der eine helle Startknopf."""
+
+    def __init__(self, f: "HubFenster", s: Seite):
+        self.f, self.s = f, s
+        y, th, P = je(74, 122, 132), je(32, 38), je(16, 24)
+        ah, kh, zh, sh = je(72, 78, 82), je(80, 100, 112), je(38, 48, 54), je(46, 52, 56)   # Ablauf, Karten, Zeile, Start
+        self.ah, self.kh, self.zh, self.sh = ah, kh, zh, sh
+        self.ix, self.iw = CX + P, GW - 2 * P
+        self.lw = je(96, 150)                            # Spalte mit den Fragen links
+        self.ch, self.gr = je(28, 32), je(8.5, 9.5)
+        self.oben = y + th + je(12, 22)
+        self.f1, self.lh = je(13, 16), je(18, 24)
+        self.k1 = zeilenhoehe(schrift(self.f1, 800))
+        self.karten_y = self.oben + self.k1 + je(6, 12)  # AFK: zwei Karten statt der Erklärung
+        self.ablauf_y = self.karten_y + kh + je(12, 24, 28)
+        self.zeilen_y = self.ablauf_y + self.lh + ah + je(8, 18)
+        self.start_y = self.zeilen_y + 3 * zh + je(8, 18)
+        self.ay = self.oben + self.k1 + je(6, 12) + je(34, 44) + je(8, 14)      # die anderen Reiter haben nur eine Erklärung
+        self.zy = self.ay + self.lh + ah + je(14, 24)
+        f.sk_reiter = ReiterFeld(s, CX - s.OX, y, GW, self.start_y + sh + je(14, 22) - y, [
+            ("afk", "AFK"), ("arena", ue("Arena-Grind")), ("bot", "Bot"), ("antisave", "Anti-Save")], th, je(9.5, 10.5))
+        f.sk_teile, f.bot_module = [], {}                # sk_teile: (Reiter, {Bedingungen}, Teil)
+        f.sk_start, f.sk_text, f.sk_ablauf, f.sk_mehr = {}, {}, {}, {}
+        self.afk()
+        self.afk_laeuft()
+        self.arena()
+        self.bot()
+        self.antisave()
+
+    # --- Bausteine
+    def dazu(self, k, w, *wenn):
+        self.f.sk_teile.append((k, set(wenn), w))
+        return w
+
+    def kopf(self, k, titel, unter="") -> None:
+        s = self.s
+        self.dazu(k, s.text(self.ix, self.oben, self.iw, None, titel, groesse=self.f1, gewicht=800, fg=F.WEISS, kuerzen=True))
+        if unter:
+            self.dazu(k, s.text(self.ix, self.oben + self.k1 + 2, self.iw, je(34, 40), unter, groesse=je(9, 10), fg=F.TEXT, umbruch=True))
+
+    def ablauf(self, k, y) -> None:
+        self.dazu(k, self.s.label(self.ix, y, self.iw, ue("SO LÄUFT ES AB")))
+        self.f.sk_ablauf[k] = self.dazu(k, Ablauf(self.s, self.ix - self.s.OX, y + self.lh, self.iw, self.ah, je(9, 10)))
+
+    def frage(self, k, y, text, *wenn) -> int:
+        """Frage links -> x, wo die Antworten anfangen"""
+        self.dazu(k, self.s.text(self.ix, y, self.lw - 8, self.zh, text, groesse=je(9, 10), gewicht=700, fg=F.TEXT, mitte=True,
+                                 kuerzen=True), *wenn)
+        return self.ix + self.lw
+
+    def start(self, k, y, klick) -> None:
+        b = self.f.sk_start[k] = self.dazu(k, StartKnopf(self.s, self.ix - self.s.OX, y, self.sh, je(11, 12)))
+        b.geklickt.connect(klick)
+        self.f.sk_text[k] = self.dazu(k, self.s.text(self.ix + 200, y, self.iw - 200, self.sh, "", groesse=je(8.5, 9.5), fg=F.GEDIMMT,
+                                                     umbruch=True, mitte=True))
+
+    def mehr(self, k, y, text, seite, *wenn) -> None:
+        b = Klein(self.s, 0, y + (self.sh - 30) // 2, 30, text)
+        b.move(self.ix + self.iw - b.width() - self.s.OX, b.y())
+        b.geklickt.connect(lambda: self.f.seite_zeigen(seite))
+        self.f.sk_mehr[seite] = self.dazu(k, b, *wenn)
+
+    def reihe(self, x, y, h, k, teile, wenn=()) -> int:
+        """Teile nebeneinander, jedes so breit wie sein Text"""
+        for w in teile:
+            w.move(int(x - self.s.OX), int(y + (self.zh - h) // 2))
+            self.dazu(k, w, *wenn)
+            x += w.width() + 8
+        return x
+
+    def nachts(self, wer) -> list:
+        aus = []
+        for was, symbol, titel in (("luefter", "❄", ue("Lüfter leise")), ("licht", "💡", ue("RGB-Licht aus"))):
+            c = NachtChip(self.s, 0, 0, self.ch, titel, symbol=symbol, gr=self.gr)
+            c.geklickt.connect(lambda was=was: self.f.hub.nacht_klick(wer, was))
+            self.f.nacht_felder.append((wer, was, c))
+            aus.append(c)
+        return aus
+
+    # --- die vier Reiter
+    def afk(self) -> None:
+        f = self.f
+        self.kopf("afk", ue("Was soll GTA machen, während du weg bist?"))
+        kb = (self.iw - 12) // 2
+        f.sk_karten = {}
+        for i, (m, titel, schild, gold, unter, symbol) in enumerate((
+                ("online", ue("Online bleiben"), ue("Ohne GTA+"), False,
+                 ue(je("Kein Rauswurf, sammelt nichts ein", "Bewegt dich regelmäßig, damit GTA dich nicht rauswirft. Sammelt nichts ein.")), "🌙"),
+                ("cashflow", ue("Geld einsammeln"), ue("Braucht GTA+"), True,
+                 ue(je("Personal losschicken, Safes leeren", "Cashflow: Schickt dein Personal los und leert die Safes. Dazwischen bleibst du online.")), "💸"))):
+            k = f.sk_karten[m] = self.dazu("afk", WahlKarte(self.s, self.ix - self.s.OX + i * (kb + 12), self.karten_y, kb, self.kh, titel, schild, gold, unter,
+                                                          symbol, je(11, 13)))
+            k.geklickt.connect(lambda m=m: f.sk_art_setzen(m))
+        self.ablauf("afk", self.ablauf_y)
+        z = [self.zeilen_y + i * self.zh for i in range(3)]
+        x = self.frage("afk", z[0], ue("Wo ist GTA?"), "ruhe")
+        f.sk_wo = Wahl(self.s, 0, 0, self.ch, [("unsichtbar", ue("Unsichtbar")), ("fenster", ue("Kleines Fenster")), ("vorne", ue("Im Vordergrund"))], self.gr, je(11, 15))
+        f.sk_wo.gewaehlt.connect(f.hub.wo_klick)
+        f.sk_wo.setToolTip(ue("Unsichtbar: GTA verschwindet vom Bildschirm und läuft weiter.\nKleines Fenster: GTA bleibt klein "
+                                 "an deiner Position sichtbar.\nIm Vordergrund: GTA ist minimiert und kommt für jede Taste kurz "
+                                 "nach vorne. Braucht keine Zusatzprogramme."))
+        x = self.reihe(x, z[0], self.ch, "afk", [f.sk_wo], ("ruhe",))
+        f.sk_platz = Klein(self.s, 0, 0, self.ch, ue("Position ändern"), "🖥️", self.gr)
+        f.sk_platz.geklickt.connect(f.hub.platz_klick)
+        self.reihe(x, z[0], self.ch, "afk", [f.sk_platz], ("ruhe", "platz"))
+        x = self.frage("afk", z[1], ue("Wie lange?"), "ruhe", "online")
+        f.sk_dauer = Wahl(self.s, 0, 0, self.ch, [(st, ue("{1} h", st) if st else ue("Bis ich stoppe")) for st in cashflow.AFK_DAUER], self.gr, je(11, 15))
+        f.sk_dauer.gewaehlt.connect(f.hub.afk_dauer_klick)
+        x = self.reihe(x, z[1], self.ch, "afk", [f.sk_dauer], ("ruhe", "online"))
+        f.sk_gta_zu = Chip(self.s, 0, 0, self.ch, ue("Danach GTA schließen"), gr=self.gr)
+        f.sk_gta_zu.umgeschaltet.connect(f.hub.afk_gta_zu_klick)
+        self.reihe(x, z[1], self.ch, "afk", [f.sk_gta_zu], ("ruhe", "online", "dauer"))
+        x = self.frage("afk", z[1], ue("Nur einmal?"), "ruhe", "cashflow")
+        f.sk_einmal = Klein(self.s, 0, 0, self.ch, ue("Einmal einsammeln"), "💰", self.gr)
+        f.sk_einmal.setToolTip(ue("Ein Durchgang ohne AFK, danach spielst du normal weiter"))
+        f.sk_einmal.geklickt.connect(lambda: f.hub.start_modus_klick("einmal"))
+        self.reihe(x, z[1], self.ch, "afk", [f.sk_einmal], ("ruhe", "cashflow"))
+        x = self.frage("afk", z[2], ue("Extras"), "ruhe")
+        f.sk_klein = Chip(self.s, 0, 0, self.ch, ue("Strom sparen (60 FPS)"), symbol="⚡", gr=self.gr)
+        f.sk_klein.setToolTip(ue("GTA läuft beim AFK mit kleinem Bild und 60 FPS. Danach stellt der Hub alles wieder zurück."))
+        f.sk_klein.umgeschaltet.connect(lambda _an: f.hub.fenster_afk_klick())
+        x = self.reihe(x, z[2], self.ch, "afk", [f.sk_klein], ("ruhe",))
+        self.reihe(x, z[2], self.ch, "afk", self.nachts("afk"), ("ruhe", "online"))
+        self.reihe(x, z[2], self.ch, "afk", self.nachts("cashflow"), ("ruhe", "cashflow"))
+
+    def afk_laeuft(self) -> None:
+        f = self.f
+        z = [self.zeilen_y + i * self.zh for i in range(3)]
+        # läuft: statt der Fragen der Stand und drei Werte
+        f.sk_stand = self.dazu("afk", self.s.text(self.ix, z[0], self.iw, self.zh, "", groesse=je(11, 13), gewicht=700, fg=F.GRUEN, mitte=True, kuerzen=True), "lauf")
+        f.sk_zahlen, zb = [], self.iw // 3
+        for i, farbe in enumerate((F.GRUEN, F.BLAU, F.TEXT)):
+            w = self.dazu("afk", self.s.text(self.ix + i * zb, z[1], zb - 10, None, "–", groesse=je(13, 16), gewicht=700, fg=farbe, kuerzen=True), "lauf", "zahlen")
+            n = self.dazu("afk", self.s.text(self.ix + i * zb, z[1] + w.height() + 1, zb - 10, None, "", groesse=8, gewicht=600, fg=F.LEISE), "lauf", "zahlen")
+            f.sk_zahlen.append((w, n))
+        f.sk_balken = self.dazu("afk", Fortschritt(self.s, self.ix - self.s.OX, z[1] + je(4, 6), self.iw, je(8, 10)), "lauf", "stopp")
+        self.start("afk", self.start_y, f.sk_start_klick)
+        self.mehr("afk", self.start_y, ue("Mehr zu Cashflow"), "cashflow", "cashflow")
+
+    def arena(self) -> None:
+        f, ay, zy = self.f, self.ay, self.zy
+        self.kopf("arena", ue("Arena-Punkte sammeln"),
+             ue("Spielt mit 2 oder 3 Accounts immer wieder dieselbe Arena-Runde. GTA bleibt dabei im Vordergrund, du kannst den PC währenddessen nicht benutzen."))
+        self.ablauf("arena", ay)
+        f.sk_arena = {}
+        for i, (gruppe, text, felder) in enumerate((
+                ("rolle", ue("Dieser PC ist"), [("helper", "Helper"), ("winner", "Winner"), ("winner2", "Winner 2")]),
+                ("spieler", ue("Anzahl"), [(2, ue("2 Spieler")), (3, ue("3 Spieler"))]),
+                ("launcher", "Launcher", [(0, "Steam"), (1, "Epic")]))):
+            x = self.frage("arena", zy + i * self.zh, text)
+            w = f.sk_arena[gruppe] = Wahl(self.s, 0, 0, self.ch, felder, self.gr, je(11, 15))
+            w.gewaehlt.connect(lambda v, gruppe=gruppe: f.hub.arena_segment_klick(gruppe, v))
+            self.reihe(x, zy + i * self.zh, self.ch, "arena", [w])
+        x = self.frage("arena", zy + 3 * self.zh, ue("Extras"))
+        x = self.reihe(x, zy + 3 * self.zh, self.ch, "arena", self.nachts("arena"))
+        platz = Klein(self.s, 0, 0, self.ch, ue("Position ändern"), "🖥️", self.gr)   # Arena-Grind: GTA steht vorne an deinem Platz
+        platz.geklickt.connect(f.hub.platz_klick)
+        self.reihe(x, zy + 3 * self.zh, self.ch, "arena", [platz])
+        self.start("arena", self.start_y, f.sk_arena_klick)
+        self.mehr("arena", self.start_y, ue("Spieler einrichten"), "arena")
+
+    def bot(self) -> None:
+        f, ay, zy = self.f, self.ay, self.zy
+        self.kopf("bot", ue("Zweit-Account spielt mit"),
+             ue("Für einen zweiten Account an einem anderen PC: Er nimmt deine Einladungen an und bleibt online."))
+        self.ablauf("bot", ay)
+        x = self.frage("bot", zy, ue("Wo ist GTA?"))
+        f.sk_bot_wo = Wahl(self.s, 0, 0, self.ch, [("unsichtbar", ue("Im Hintergrund")), ("vorne", ue("Im Vordergrund"))], self.gr, je(11, 15))
+        f.sk_bot_wo.gewaehlt.connect(lambda w: f.hub.wo_klick("fenster" if w != "vorne" and cashflow.sichtbar else w))
+        f.sk_bot_wo.setToolTip(ue("Im Hintergrund: GTA kommt nie nach vorne.\nIm Vordergrund: GTA kommt für jede Taste kurz nach vorne. Braucht keine Zusatzprogramme."))
+        self.reihe(x, zy, self.ch, "bot", [f.sk_bot_wo])
+        x0 = x = self.frage("bot", zy + self.zh, ue("Aufgaben"))
+        my = zy + self.zh + (self.zh - self.ch) // 2
+        for m, (name, was) in bot.MODULE.items():
+            c = Chip(self.s, 0, 0, self.ch, ue(name), bot.module[m], gr=self.gr)
+            if x > x0 and x + c.width() > self.ix + self.iw:
+                x, my = x0, my + self.ch + 7
+            c.move(int(x - self.s.OX), int(my))
+            c.setToolTip(ue(was))
+            x += c.width() + 8
+            f._bot_modul(m, self.dazu("bot", c))
+        self.start("bot", self.start_y, lambda: f.hub.bot_klick(not bot.an))
+        self.mehr("bot", self.start_y, ue("Mehr zum Bot"), "bot")
+
+    def antisave(self) -> None:
+        """Eigener Reiter, kein AFK"""
+        f, ay, zy = self.f, self.ay, self.zy
+        self.kopf("antisave", ue("Heist-Finale wiederholen"),
+             ue("Kein AFK, du spielst selbst: Solange Anti-Save an ist, kann GTA nicht speichern. So bleibt das Finale nach der Auszahlung offen."))
+        self.ablauf("antisave", ay)
+        f.sk_anti_stand = self.dazu("antisave", self.s.text(self.ix, zy, self.iw, self.zh, "", groesse=je(11, 13), gewicht=700, fg=F.GEDIMMT, mitte=True, kuerzen=True))
+        f.sk_anti_text = self.dazu("antisave", self.s.text(self.ix, zy + self.zh, self.iw, je(56, 66), "", groesse=je(9, 9.5), fg=F.GEDIMMT, umbruch=True))
+        self.start("antisave", self.start_y, lambda: f.hub.antisave_klick(not antisave.aktiv()))
+        self.mehr("antisave", self.start_y, ue("Ganze Anleitung"), "antisave")
 
 
 class HubFenster(QWidget):
@@ -2289,14 +2537,27 @@ class HubFenster(QWidget):
     CREW_SCHRITTE_KURZ = '1.  Discord: Rechtsklick auf den Kanal → „Link kopieren“, unten einfügen\n2.  „Beitreten“ / F10: tritt der neuesten Einladung bei, bestätigt mit Enter'
 
     def _seite_crew(self) -> None:
+        """Links vier Karten (1.1.0): Kanal, darunter Crew-Lobby und Karten-Overlay neben Commend. Rechts der Kanal-Spiegel."""
         s = self.seiten["crew"] = Seite(self)
         s.titel(ue("Overlay"), ue("Crew-Chat, Crew-Lobby und Karte über GTA – alles aus deinem Discord-Kanal"), AKZENT["crew"])
-        LW = 2 * SP + GAP                                # links: Beitreten + Commend, rechts: Kanal-Spiegel
-        y = je(86, 122, 130)
-        self.cr_status = s.text(CX, y, LW, None, ue("● Bereit"), groesse=15, gewicht=700, fg=F.GEDIMMT)
-        # 1.1.0: links vier Karten – Kanal, Crew-Lobby | Commend, Karten-Overlay (statt Erklärtext + loser Knöpfe)
-        y0 = y = je(132, 186, 210)
+        LW = 2 * SP + GAP
+        self.cr_status = s.text(CX, je(86, 122, 130), LW, None, ue("● Bereit"), groesse=15, gewicht=700, fg=F.GEDIMMT)
+        y0 = je(132, 186, 210)
         P, KO = 16, je(44, 52)                          # Innenabstand, Höhe des Kartenkopfs
+        y = self._crew_kanal(s, y0, LW, P, KO)
+        # 1.2.4 (Wunsch 24.12.): rechts die Commend-Kachel mit der Namensliste, links Crew-Lobby und Karten-Overlay darunter
+        hb = je(38, 46)
+        hz, hk2, hf2 = KO + hb + 8 + 20 + P, je(32, 38), je(28, 32)
+        hkk = KO + 2 * hk2 + 6 + 6 + hf2 + P
+        bw2 = (LW - 14) // 2
+        self._crew_lobby(s, y, bw2, hz, hb, P, KO)
+        self._crew_commend(s, CX + bw2 + 14, y, LW - bw2 - 14, hz + 14 + hkk, hb, P, KO)
+        self._crew_karte(s, y + hz + 14, bw2, hkk, hk2, hf2, P, KO)
+        self._crew_spiegel(s, y0)
+        s.fuss(ue("Kein Bot, kein Discord-Token: der Hub liest wie ein Screenreader (Windows-Bedienungshilfen) und tippt wie du"))
+        self._crew_intro(s)                              # zuletzt gebaut = obenauf
+
+    def _crew_kanal(self, s, y, LW, P, KO) -> int:
         hf = je(30, 36)
         hk_ = 18 + 2 * hf + 6 + 14 + KO
         s.karte(CX, y, LW, hk_ + P, ue("Discord-Kanal"), "💬", F.TUERKIS)
@@ -2304,8 +2565,6 @@ class HubFenster(QWidget):
         kb = hf + 4                                      # ✎ / 🗑 neben der Auswahl
         dw = iw - 2 * (kb + 6)
         ix, iy = CX + P, y + KO
-        self.cr_kbox = s.text(ix, iy, dw, hf, "", bg=F.BG2)
-        self.cr_kbox.hide()
         self.cr_kwahl = Knopf(s, ix - s.OX, iy, dw, hf, "", groesse=je(9, 10), gewicht=700, fg=F.TEXT, bg=F.BG2,
                               mitte=True, kuerzen=True)
         self.cr_kwahl.setIndent(14)
@@ -2325,17 +2584,9 @@ class HubFenster(QWidget):
         self.cr_link.textChanged.connect(self.crew_link_getippt)
         iy += hf + 6
         self.cr_link_info = s.text(ix, iy, iw, None, "", groesse=8, fg=F.LEISE)
-        y += hk_ + P + 14
+        return y + hk_ + P + 14
 
-        # Crew-Lobby | Commend nebeneinander
-        hb = je(38, 46)
-        hz = KO + hb + 8 + 20 + P
-        # 1.2.4 (Wunsch 24.12.): rechts die Commend-Kachel mit der Namensliste, links Crew-Lobby und Karten-Overlay darunter
-        klein = GROESSE == "klein"
-        hk2, hf2 = je(32, 38), je(28, 32)
-        hkk = KO + 2 * hk2 + 6 + 6 + hf2 + P
-        hc = hz + 14 + hkk
-        bw2 = (LW - 14) // 2
+    def _crew_lobby(self, s, y, bw2, hz, hb, P, KO) -> None:
         kl_ = s.karte(CX, y, bw2, hz, ue("Crew-Lobby"), "🎮", F.BLAU)
         kl_.setzen(rechts=hubkeys.text("beitreten"))
         self.cr_beitreten = s.knopf(CX + P, y + KO, bw2 - 2 * P, ue("🎮  Crew-Lobby beitreten"), F.BG2, F.AUS, hb,
@@ -2344,32 +2595,33 @@ class HubFenster(QWidget):
         self.cr_beitreten.geklickt.connect(self.crew_beitreten_klick)
         self.cr_meldung = s.text(CX + P, y + KO + hb + 8, bw2 - 2 * P, None, "", groesse=9, gewicht=600,
                                  fg=F.GEDIMMT, kuerzen=True)
-        cx2 = CX + bw2 + 14
-        kc_ = s.karte(cx2, y, LW - bw2 - 14, hc, ue("Commend"), "👏", F.GRUEN)
+
+    def _crew_commend(self, s, cx2, y, kw, hc, hb, P, KO) -> None:
+        kc_ = s.karte(cx2, y, kw, hc, ue("Commend"), "👏", F.GRUEN)
         kc_.setzen(rechts=hubkeys.text("commend"))
         nw = je(80, 130)
-        cw2 = LW - bw2 - 14 - 2 * P - nw - 8
+        cw2 = kw - 2 * P - nw - 8
         self.cr_commend = s.knopf(cx2 + P, y + KO, cw2, ue("Commenden"), F.BG2, F.AUS, hb, je(10, 11))
         self.cr_commend.geklickt.connect(lambda: self.crew_commend_klick(True))
         self.cr_commend.setToolTip(ue("Liest in GTA die Spielerliste (Z), nimmt alle mit deiner Farbe und schickt /commend "
                                       "unsichtbar im gespiegelten Crew-Kanal"))
         self.cr_nurlesen = s.knopf(cx2 + P + cw2 + 8, y + KO, nw, ue("Nur lesen"), F.BG2, F.AUS, hb, 9)
         self.cr_nurlesen.geklickt.connect(lambda: self.crew_commend_klick(False))
-        self.cr_c_meldung = s.text(cx2 + P, y + KO + hb + 8, LW - bw2 - 14 - 2 * P, None, "", groesse=9,
+        self.cr_c_meldung = s.text(cx2 + P, y + KO + hb + 8, kw - 2 * P, None, "", groesse=9,
                                    gewicht=600, fg=F.GEDIMMT, kuerzen=True)
         from .fixednames import NamenListe
         y_namen = y + KO + hb + 8 + 24
-        self.cr_namen = NamenListe(s, cx2 + P - s.OX, y_namen, LW - bw2 - 14 - 2 * P, y + hc - P - y_namen, DB_FELD_STIL,
+        self.cr_namen = NamenListe(s, cx2 + P - s.OX, y_namen, kw - 2 * P, y + hc - P - y_namen, DB_FELD_STIL,
                                    je(22, 28), je(8, 10))
-        y += hz + 14
 
+    def _crew_karte(self, s, y, bw2, hkk, hk2, hf2, P, KO) -> None:
         # Karten-Overlay: Webseite bei T über GTA, 📌 = Minimap – Schalter im Kopf schaltet das ganze Modul
-        kk = s.karte(CX, y, bw2, hkk, ue("GTA-Karte") if klein else ue("Karten-Overlay"), "🗺️", F.VIOLETT)
+        kk = s.karte(CX, y, bw2, hkk, ue("GTA-Karte") if GROESSE == "klein" else ue("Karten-Overlay"), "🗺️", F.VIOLETT)
         self.cr_kt = Schalter(kk, bw2 - P - 44, 14, 44, 24)
         self.cr_kt.umgeschaltet.connect(lambda _w: self.crew_karte_klick())
         self.cr_kt.setToolTip(ue("Schaltet das ganze Karten-Overlay an oder aus: die Webseite bei T, die angeheftete "
                                  "Minimap und den Karten-Browser im Hintergrund"))
-        ik = bw2 - 2 * P
+        ix, ik = CX + P, bw2 - 2 * P
         ky2 = y + KO + hk2 + 6
         self.cr_karte_bereich = s.knopf(ix, y + KO, ik, ue("✂  Bereich einstellen"), F.BG2, F.TEXT, hk2, je(9, 10))
         self.cr_karte_bereich.geklickt.connect(self.crew_karte_bereich)
@@ -2385,20 +2637,15 @@ class HubFenster(QWidget):
         self.cr_karte_link.setText(ini.lesen(crew.INI, "Karte", "Link", ""))
         self.cr_karte_link.textChanged.connect(lambda t: webmap.link_setzen(t))
         self.cr_karte_teile = (kk, self.cr_kt, self.cr_karte_bereich, self.cr_karte_login, self.cr_karte_link)
-        self._commend_stand = ""
 
-        # --- rechts: Kanal-Spiegel (Wunsch 13.12.) ----------------------------------------------------------
-        y = y0
+    def _crew_spiegel(self, s, y) -> None:
+        """Rechts: der Chat des Kanals im Hub (Wunsch 13.12.)"""
         s.label(X3, y, SP, ue("KANAL-SPIEGEL"))
         hk = je(32, 40)
         halb = (SP - 8) // 2
         self.cr_spiegel = s.knopf(X3, y + 18, halb, "", F.BG2, F.AUS, hk, je(9, 10))   # 20.12.: halb – daneben Töne
         self.cr_spiegel.geklickt.connect(self.crew_spiegel_klick)
         self.cr_spiegel.setToolTip(ue("Holt den Chat deines Crew-Kanals unsichtbar in den Hub und über GTA – deine Discord-App bleibt dabei in Ruhe"))
-        # Wunsch 18.12.: kein Overlay-Knopf mehr (F7 klappt ein) – stattdessen Größe des Chats mit Vorschau
-        self.cr_overlay = s.knopf(X3 + halb + 8, y + 18, SP - halb - 8, ue("⤢  Chat-Größe"), F.BG2, F.TEXT, hk, je(9, 10))
-        self.cr_overlay.geklickt.connect(lambda: ChatGroesseDialog(self.hub).show())
-        self.cr_overlay.hide()                           # Wunsch 18.12.: keine Chat-Größe mehr – ein fester, guter Chat
         # Wunsch 20.12.: Chat-Töne – leiser „Plopp“ bei neuen Nachrichten, Glocke bei @Erwähnung / Antwort an dich
         self.cr_ton = s.knopf(X3 + halb + 8, y + 18, SP - halb - 8, "", F.BG2, F.AUS, hk, je(9, 10))
         # Wunsch 20.12.: einladender – ein normaler Klick öffnet das Menü mit allem (an/aus + beide Ton-Listen)
@@ -2435,8 +2682,8 @@ class HubFenster(QWidget):
                                      "schickt sie ab – nur im gemerkten Crew-Kanal"))
         self.cr_s_meldung = s.text(X3, y_meld, SP, None, "", groesse=8, gewicht=600, fg=F.GEDIMMT, kuerzen=True)
         self._kanal_stand = -1
-        s.fuss(ue("Kein Bot, kein Discord-Token: der Hub liest wie ein Screenreader (Windows-Bedienungshilfen) und tippt wie du"))
 
+    def _crew_intro(self, s) -> None:
         # Wunsch 19.12.: Neu installiert -> nur ein leuchtender „Jetzt einrichten“-Knopf, nichts startet von selbst.
         # Liegt über der Seite (zuletzt gebaut = obenauf) und fängt die Klicks ab, bis du einrichtest.
         iy = je(86, 122, 130)
@@ -2514,22 +2761,35 @@ class HubFenster(QWidget):
             w.setVisible(intro)
         if intro:
             self._intro_texte()
-        if intro and not self._intro_glanz.isActive():
-            self._intro_glanz.start()
-        for w in self.cr_karte_teile:
-            w.setVisible(channel.an() or webmap.an())      # 19.12.: Karte (gtaweb) erst, wenn der Spiegel an ist
+            if not self._intro_glanz.isActive():
+                self._intro_glanz.start()
+        self._akt_beitreten()
+        self._akt_kanalwahl()
+        self._akt_commend()
+        self._akt_karte()
+        self._akt_spiegel()
+        self._akt_chat()
+
+    MELDEFARBEN = {"ok": F.GRUEN, "warn": F.GELB, "fehler": F.ROT}        # sonst gedimmt
+
+    def _akt_beitreten(self) -> None:
         beitritt = crew.laeuft or crew.wartet_auf_platz
         geht = not beitritt and bool(crew.link())
-        nacht = MODERN                                    # 1.1.24: edel wie gewählte Felder, Abbrechen scharf rot
-        self.cr_beitreten.edel = nacht and geht
-        self.cr_beitreten.scharf = nacht and beitritt
-        self.cr_beitreten.farbe(("FCA5A5" if beitritt else A.TEXT_HELL) if nacht and (geht or beitritt)
+        self.cr_beitreten.edel = MODERN and geht           # 1.1.24: edel wie gewählte Felder, Abbrechen scharf rot
+        self.cr_beitreten.scharf = MODERN and beitritt
+        self.cr_beitreten.farbe(("FCA5A5" if beitritt else A.TEXT_HELL) if MODERN and (geht or beitritt)
                                 else F.WEISS if geht or beitritt else F.AUS,
                                 F.BTN_STOPP if beitritt else F.BTN_BLAU if geht else F.BG2)
         self.cr_beitreten.setzen(ue("■  Abbrechen") if beitritt else ue("🎮  Beitreten") if GROESSE == "klein"
                                  else ue("🎮  Crew-Lobby beitreten"))
-        hat = bool(crew.link())
-        liste = crew.kanaele()
+        self.cr_meldung.setzen(crew.meldung)
+        self.cr_meldung.farbe(self.MELDEFARBEN.get(crew.meldung_art, F.GEDIMMT))
+        self.cr_status.setzen(ue("● Tritt bei …") if crew.laeuft else ue("● Liest die Spielerliste …") if crew.commend_laeuft
+                              else crew.platz_status if crew.wartet_auf_platz else ue("● Bereit"))
+        self.cr_status.farbe(F.TUERKIS if beitritt or crew.commend_laeuft else F.GEDIMMT)
+
+    def _akt_kanalwahl(self) -> None:
+        liste, hat = crew.kanaele(), bool(crew.link())
         gew = crew._finden(liste, crew.link())
         self.cr_kwahl.setzen(crew.kanal_anzeige(gew) if gew else ue("Noch kein Kanal – Link unten einfügen"))
         self.cr_kwahl.farbe(F.TEXT if gew else F.GELB)
@@ -2540,112 +2800,107 @@ class HubFenster(QWidget):
                                  else ue("Gespeichert – öffnet direkt die Discord-App") if hat
                                  else ue("Noch kein Link – ohne ihn weiß der Hub nicht, welcher Kanal"))
         self.cr_link_info.farbe(F.GRUEN if hat else F.GELB)
-        farbe = {"ok": F.GRUEN, "warn": F.GELB, "fehler": F.ROT}.get(crew.meldung_art, F.GEDIMMT)
-        self.cr_meldung.setzen(crew.meldung)
-        self.cr_meldung.farbe(farbe)
-        self.cr_status.setzen(ue("● Tritt bei …") if crew.laeuft else crew.platz_status
-                              if crew.wartet_auf_platz and not crew.commend_laeuft else ue("● Liest die Spielerliste …")
-                              if crew.commend_laeuft else ue("● Bereit"))
-        self.cr_status.farbe(F.TUERKIS if beitritt or crew.commend_laeuft else F.GEDIMMT)
-        c_geht = not crew.commend_laeuft and not crew.laeuft
-        self.cr_commend.edel = MODERN and c_geht
-        self.cr_commend.farbe((A.TEXT_HELL if MODERN else F.WEISS) if c_geht
-                              else F.TUERKIS if crew.commend_laeuft else F.AUS,
-                              F.BTN_BLAU if c_geht else F.BG2)
+
+    def _akt_commend(self) -> None:
+        geht = not crew.commend_laeuft and not crew.laeuft
+        self.cr_commend.edel = MODERN and geht
+        self.cr_commend.farbe((A.TEXT_HELL if MODERN else F.WEISS) if geht else F.TUERKIS if crew.commend_laeuft else F.AUS,
+                              F.BTN_BLAU if geht else F.BG2)
         self.cr_commend.setzen(ue("●  Liest …") if crew.commend_laeuft else ue("●  Sendet …") if channel._commend
                                else ue("Commenden") if GROESSE == "klein" else ue("👏  Crew commenden"))
-        self.cr_nurlesen.farbe(F.TEXT if c_geht else F.AUS, F.BTN_NORM if c_geht else F.BG2)
+        self.cr_nurlesen.farbe(F.TEXT if geht else F.AUS, F.BTN_NORM if geht else F.BG2)
         self.cr_c_meldung.setzen(crew.commend_meldung)
         self.cr_c_meldung.setToolTip(crew.commend_meldung)
+        self.cr_c_meldung.farbe(self.MELDEFARBEN.get(crew.commend_art, F.GEDIMMT))
         self.cr_namen.auffrischen()
-        ka = webmap.an()
+
+    def _akt_karte(self) -> None:
+        for w in self.cr_karte_teile:
+            w.setVisible(channel.an() or webmap.an())      # 19.12.: Karte (gtaweb) erst, wenn der Spiegel an ist
         self.cr_kt.blockSignals(True)
-        self.cr_kt.setzen(ka)
+        self.cr_kt.setzen(webmap.an())
         self.cr_kt.blockSignals(False)
-        if webmap.angemeldet_zeigen:                      # Wunsch 20.12.: Anmelden mit „Fertig“ abschließen
-            self.cr_karte_login.setzen(ue("✓  Fertig"))
-            self.cr_karte_login.farbe(F.WEISS, F.BTN_START)
-        else:
-            self.cr_karte_login.setzen(ue("🌐  Seite einrichten"))
-            self.cr_karte_login.farbe(F.TEXT, F.BG2)
-        self.cr_c_meldung.farbe({"ok": F.GRUEN, "warn": F.GELB, "fehler": F.ROT}.get(crew.commend_art, F.GEDIMMT))
-        # Kanal-Spiegel
-        sp, ov = channel.an(), channel.overlay_an()
+        fertig = webmap.angemeldet_zeigen                  # Wunsch 20.12.: Anmelden mit „Fertig“ abschließen
+        self.cr_karte_login.setzen(ue("✓  Fertig") if fertig else ue("🌐  Seite einrichten"))
+        self.cr_karte_login.farbe(*(F.WEISS, F.BTN_START) if fertig else (F.TEXT, F.BG2))
+
+    def _akt_spiegel(self) -> None:
+        """Rechts oben: an/aus, Töne, was der Spiegel gerade tut und der Knopf zum Discord-Fenster"""
+        sp, ton = channel.an(), channel.ton_an()
         self.cr_spiegel.setzen(ue("●  Spiegeln") if sp else ue("○  Spiegeln"))
-        if not sp and crew.link():                     # 1.1.52: Kanal da, Spiegel aus -> Knopf lädt zum Klicken ein
+        if not sp and crew.link():                         # 1.1.52: Kanal da, Spiegel aus -> Knopf lädt zum Klicken ein
             self.cr_spiegel.farbe(F.WEISS, F.BTN_START)
         else:
             self.cr_spiegel.farbe(F.TUERKIS if sp else F.GEDIMMT, F.TUERKIS_BG if sp else F.BG2)
-        self.cr_overlay.farbe(F.TEXT, F.BTN_NORM)
-        ton = channel.ton_an()
         self.cr_ton.setzen(ue("🔔  Töne & Bilder") if ton else ue("🔕  Töne & Bilder"))
         self.cr_ton.farbe(F.TUERKIS if ton else F.GEDIMMT, F.TUERKIS_BG if ton else F.BG2)
-        d = channel.daten
-        self._exklusiv_hinweis = sp and ov and getattr(self.hub, "gta_exklusiv", False)
-        pause = channel.ruht()
-        if not sp:
-            k_text, k_farbe = ue("Aus – „Spiegeln“ einschalten"), F.LEISE
-        elif pause:
-            k_text, k_farbe = (ue("⏸  Pausiert, solange du AFK bist") if channel.afk_ruht()
-                               else ue("⏸  Pausiert – startet von selbst mit GTA")), F.GEDIMMT
-        elif self._exklusiv_hinweis:
-            k_text, k_farbe = ue("⚠ Exklusives Vollbild: kein Overlay möglich – Klick: auf „Randloses Fenster“ umstellen "
-                                 "(sieht gleich aus, gilt ab dem nächsten GTA-Start)"), F.GELB
-        elif d["hinweis"]:
-            k_text, k_farbe = d["hinweis"], {"warn": F.GELB, "fehler": F.ROT}.get(d["art"], F.GEDIMMT)
-        elif d["kanal"]:
-            k_text, k_farbe = "# " + d["kanal"], F.TUERKIS
-        else:
-            k_text, k_farbe = ue("Liest Discord …"), F.GEDIMMT
-        self.cr_kanal.setzen(k_text)
-        self.cr_kanal.farbe(k_farbe)
-        self.cr_kanal.setToolTip(k_text)
-        q = channel.quelle()
-        oeff = bool(crew.link()) and not channel.sendet and not crew.laeuft
-        blau = False
-        if q == "browser":
-            if webchannel.gezeigt:
-                self.cr_oeffnen.setzen(ue("Discord-Fenster verstecken"))
-            elif d.get("anmelden"):
-                self.cr_oeffnen.setzen(ue("Bei Discord anmelden"))
-                blau = oeff and sp
-            else:
-                self.cr_oeffnen.setzen(ue("Discord-Fenster zeigen"))
+        self._exklusiv_hinweis = sp and channel.overlay_an() and getattr(self.hub, "gta_exklusiv", False)
+        text, farbe = self._spiegel_stand(sp)
+        self.cr_kanal.setzen(text)
+        self.cr_kanal.farbe(farbe)
+        self.cr_kanal.setToolTip(text)
+        geht, blau = bool(crew.link()) and not channel.sendet and not crew.laeuft, False
+        if channel.quelle() == "browser":
+            geht = geht and sp
+            anmelden = not webchannel.gezeigt and channel.daten.get("anmelden")
+            blau = bool(anmelden and geht)
+            self.cr_oeffnen.setzen(ue("Discord-Fenster verstecken") if webchannel.gezeigt else ue("Bei Discord anmelden") if anmelden
+                                   else ue("Discord-Fenster zeigen"))
             self.cr_oeffnen.setToolTip(ue("Zeigt das Fenster, aus dem der Chat kommt (zum Anmelden oder Nachsehen), bzw. "
                                           "versteckt es wieder"))
-            oeff = oeff and sp
         else:
             self.cr_oeffnen.setzen(ue("Kanal öffnen"))
             self.cr_oeffnen.setToolTip(ue("Öffnet den Crew-Kanal über deinen Link in der Discord-App"))
-        self.cr_oeffnen.farbe(F.WEISS if oeff else F.AUS, F.BTN_BLAU if blau else F.BTN_NORM if oeff else F.BG2)
-        # Große Status-Karte, solange keine Nachrichten zu sehen sind
+        self.cr_oeffnen.farbe(F.WEISS if geht else F.AUS, F.BTN_BLAU if blau else F.BTN_NORM if geht else F.BG2)
+
+    def _spiegel_stand(self, sp: bool) -> tuple:
+        """(Text, Farbe) der Zeile unter „Spiegeln“"""
+        d = channel.daten
         if not sp:
-            self.cr_karte.setzen("💬", ue("Kanal-Spiegel ist aus"), ue("„Spiegeln“ oben einschalten – dann zeigt der Hub hier deinen Crew-Kanal"),
-                                 F.GEDIMMT, False)
-        elif pause:                                      # 19.12.: ruhig, ohne Ladebalken – es lädt ja nichts
-            self.cr_karte.setzen("⏸", ue("Chat pausiert"),
-                                 ue("Ein AFK-Skript läuft – der Chat ruht und spart Leistung. Danach ist er von selbst wieder da.")
-                                 if channel.afk_ruht() else
-                                 ue("GTA läuft nicht – der Chat ruht und spart Strom. Sobald GTA startet, ist er von selbst wieder da."), F.GEDIMMT, False)
-        elif d.get("anmelden"):
-            self.cr_karte.setzen("🔑", ue("Bei Discord anmelden"),
-                                 ue("Hier klicken und im Fenster anmelden, am einfachsten per QR-Code mit dem Handy. "
-                                    "Danach macht der Hub den Rest – einfach kurz warten."), F.GELB, False)
-        elif d["art"] in ("warn", "fehler") and d["hinweis"]:
-            self.cr_karte.setzen("⚠", d["hinweis"], "", F.GELB if d["art"] == "warn" else F.ROT, False)
-        else:
-            self.cr_karte.setzen("⏳", d["hinweis"] or ue("Verbinde mit Discord …"),
-                                 ue("Beim ersten Mal kann das bis zu einer Minute dauern – bitte warten"), F.TUERKIS, True)
-        self.cr_karte.setVisible(not (sp and d["nachrichten"]) or pause)
+            return ue("Aus – „Spiegeln“ einschalten"), F.LEISE
+        if channel.ruht():
+            return (ue("⏸  Pausiert, solange du AFK bist") if channel.afk_ruht()
+                    else ue("⏸  Pausiert – startet von selbst mit GTA")), F.GEDIMMT
+        if self._exklusiv_hinweis:
+            return ue("⚠ Exklusives Vollbild: kein Overlay möglich – Klick: auf „Randloses Fenster“ umstellen "
+                      "(sieht gleich aus, gilt ab dem nächsten GTA-Start)"), F.GELB
+        if d["hinweis"]:
+            return d["hinweis"], {"warn": F.GELB, "fehler": F.ROT}.get(d["art"], F.GEDIMMT)
+        return ("# " + d["kanal"], F.TUERKIS) if d["kanal"] else (ue("Liest Discord …"), F.GEDIMMT)
+
+    def _akt_chat(self) -> None:
+        """Rechts unten: Nachrichten oder die große Status-Karte, darunter das Feld zum Schreiben"""
+        sp, d = channel.an(), channel.daten
+        self.cr_karte.setzen(*self._chat_karte(sp))
+        self.cr_karte.setVisible(not (sp and d["nachrichten"]) or channel.ruht())
         if d["stand"] != self._kanal_stand:
             self._kanal_stand = d["stand"]
             self.cr_chat.setzen(channel.als_html(d["nachrichten"], CHAT_FARBEN) if sp else "")
         geht = sp and not channel.sendet and bool(self.cr_eingabe.text().strip())
-        self.cr_senden.farbe(F.WEISS if geht else F.TUERKIS if channel.sendet else F.AUS,
-                             F.BTN_BLAU if geht else F.BG2)
+        self.cr_senden.farbe(F.WEISS if geht else F.TUERKIS if channel.sendet else F.AUS, F.BTN_BLAU if geht else F.BG2)
         self.cr_senden.setzen(ue("● Sendet") if channel.sendet else ue("Senden"))
         self.cr_s_meldung.setzen(channel.meldung)
-        self.cr_s_meldung.farbe({"ok": F.GRUEN, "warn": F.GELB, "fehler": F.ROT}.get(channel.meldung_art, F.GEDIMMT))
+        self.cr_s_meldung.farbe(self.MELDEFARBEN.get(channel.meldung_art, F.GEDIMMT))
+
+    @staticmethod
+    def _chat_karte(sp: bool) -> tuple:
+        """(Symbol, Titel, Text, Farbe, lädt) – solange keine Nachrichten zu sehen sind"""
+        d = channel.daten
+        if not sp:
+            return ("💬", ue("Kanal-Spiegel ist aus"), ue("„Spiegeln“ oben einschalten – dann zeigt der Hub hier deinen Crew-Kanal"),
+                    F.GEDIMMT, False)
+        if channel.ruht():                                 # 19.12.: ruhig, ohne Ladebalken – es lädt ja nichts
+            return ("⏸", ue("Chat pausiert"), ue("Ein AFK-Skript läuft – der Chat ruht und spart Leistung. Danach ist er von selbst wieder da.")
+                    if channel.afk_ruht() else
+                    ue("GTA läuft nicht – der Chat ruht und spart Strom. Sobald GTA startet, ist er von selbst wieder da."), F.GEDIMMT, False)
+        if d.get("anmelden"):
+            return ("🔑", ue("Bei Discord anmelden"),
+                    ue("Hier klicken und im Fenster anmelden, am einfachsten per QR-Code mit dem Handy. "
+                       "Danach macht der Hub den Rest – einfach kurz warten."), F.GELB, False)
+        if d["art"] in ("warn", "fehler") and d["hinweis"]:
+            return "⚠", d["hinweis"], "", F.GELB if d["art"] == "warn" else F.ROT, False
+        return ("⏳", d["hinweis"] or ue("Verbinde mit Discord …"),
+                ue("Beim ersten Mal kann das bis zu einer Minute dauern – bitte warten"), F.TUERKIS, True)
 
     def crew_link_getippt(self, text: str) -> None:
         """Wunsch 14.12./15.12.: ein eingefügter Link gilt sofort – ohne Enter: kommt in die Liste und wird gewählt."""
@@ -2681,7 +2936,7 @@ class HubFenster(QWidget):
         from .choicesheet import ListenAuswahl
         jetzt = crew._kid(crew.link())
         eintraege = [(crew.kanal_anzeige(e), e["link"], crew._kid(e["link"]) == jetzt) for e in crew.kanaele()]
-        ListenAuswahl(self, self.cr_kbox, eintraege, self.crew_kanal_waehlen,
+        ListenAuswahl(self, self.cr_kwahl, eintraege, self.crew_kanal_waehlen,
                       ue("Noch kein Kanal – Link unten einfügen")).zeigen()
 
     def crew_kanal_waehlen(self, link_: str) -> None:
@@ -3454,183 +3709,10 @@ class HubFenster(QWidget):
     SK_REITER = ("afk", "arena", "bot", "antisave")
 
     def _seite_skripte(self) -> None:
-        """1.4.9 (Wunsch 27.12.: „eine große Einheit, Übersicht, den Nutzer heranführen“): ein Feld mit vier Reitern, jeder von
-        oben nach unten zu lesen: aussuchen – so läuft es ab – einstellen – der eine helle Startknopf."""
         s = self.seiten["skripte"] = Seite(self)
         s.titel(ue("Skripte"), ue("Einmal klicken, den Rest macht der Hub"), AKZENT["cashflow"])
-        y, th, P = je(74, 122, 132), je(32, 38), je(16, 24)
-        ah, kh, zh, sh = je(72, 78, 82), je(80, 100, 112), je(38, 48, 54), je(46, 52, 56)   # Ablauf, Karten, Zeile, Start
-        ix, iw, g = CX + P, GW - 2 * P, je(12, 24, 28)
-        oben = y + th + je(12, 22)
-        f1, f2 = je(13, 16), 9
-        k1 = zeilenhoehe(schrift(f1, 800))
-        karten_y = oben + k1 + je(6, 12)                     # AFK: zwei Karten statt der Erklärung
-        ablauf_y = karten_y + kh + g
-        lh = je(18, 24)
-        zeilen_y = ablauf_y + lh + ah + je(8, 18)
-        start_y = zeilen_y + 3 * zh + je(8, 18)
-        fh = start_y + sh + je(14, 22) - y
-        self.sk_reiter = ReiterFeld(s, CX - s.OX, y, GW, fh, [("afk", "AFK"), ("arena", ue("Arena-Grind")), ("bot", "Bot"),
-                                                              ("antisave", "Anti-Save")], th, je(9.5, 10.5))
+        _SkriptSeite(self, s)
         self.sk_reiter.gewaehlt.connect(self.sk_reiter_setzen)
-        self.sk_teile, self.bot_module = [], {}               # sk_teile: (Reiter, {Bedingungen}, Teil)
-        self.sk_start, self.sk_text, self.sk_ablauf, self.sk_mehr = {}, {}, {}, {}
-        lw = je(96, 150)                                     # Spalte mit den Fragen links
-
-        def dazu(k, w, *wenn):
-            self.sk_teile.append((k, set(wenn), w))
-            return w
-
-        def kopf(k, titel, unter=""):
-            dazu(k, s.text(ix, oben, iw, None, titel, groesse=f1, gewicht=800, fg=F.WEISS, kuerzen=True))
-            if unter:
-                dazu(k, s.text(ix, oben + k1 + 2, iw, je(34, 40), unter, groesse=je(9, 10), fg=F.TEXT, umbruch=True))
-
-        def ablauf(k, ay):
-            dazu(k, s.label(ix, ay, iw, ue("SO LÄUFT ES AB")))
-            self.sk_ablauf[k] = dazu(k, Ablauf(s, ix - s.OX, ay + lh, iw, ah, je(9, 10)))
-
-        def frage_(k, zy, text, *wenn):
-            dazu(k, s.text(ix, zy, lw - 8, zh, text, groesse=je(9, 10), gewicht=700, fg=F.TEXT, mitte=True, kuerzen=True), *wenn)
-            return ix + lw
-
-        def start(k, sy, klick):
-            b = self.sk_start[k] = dazu(k, StartKnopf(s, ix - s.OX, sy, sh, je(11, 12)))
-            b.geklickt.connect(klick)
-            self.sk_text[k] = dazu(k, s.text(ix + 200, sy, iw - 200, sh, "", groesse=je(8.5, 9.5), fg=F.GEDIMMT, umbruch=True, mitte=True))
-
-        def mehr(k, sy, text, seite, *wenn):
-            b = Klein(s, 0, sy + (sh - 30) // 2, 30, text)
-            b.move(ix + iw - b.width() - s.OX, b.y())
-            b.geklickt.connect(lambda: self.seite_zeigen(seite))
-            self.sk_mehr[seite] = dazu(k, b, *wenn)
-
-        def reihe(x, zy, h, k, teile, wenn=()):
-            """Teile nebeneinander, jedes so breit wie sein Text"""
-            for w in teile:
-                w.move(int(x - s.OX), int(zy + (zh - h) // 2))
-                dazu(k, w, *wenn)
-                x += w.width() + 8
-            return x
-        ch, gr = je(28, 32), je(8.5, 9.5)
-
-        def nachts(wer):
-            aus = []
-            for was, symbol, titel in (("luefter", "❄", ue("Lüfter leise")), ("licht", "💡", ue("RGB-Licht aus"))):
-                c = NachtChip(s, 0, 0, ch, titel, symbol=symbol, gr=gr)
-                c.geklickt.connect(lambda was=was: self.hub.nacht_klick(wer, was))
-                self.nacht_felder.append((wer, was, c))
-                aus.append(c)
-            return aus
-
-        # --- AFK ---------------------------------------------------------------------------------------------------------
-        kopf("afk", ue("Was soll GTA machen, während du weg bist?"))
-        kb = (iw - 12) // 2
-        self.sk_karten = {}
-        for i, (m, titel, schild, gold, unter, symbol) in enumerate((
-                ("online", ue("Online bleiben"), ue("Ohne GTA+"), False,
-                 ue(je("Kein Rauswurf, sammelt nichts ein", "Bewegt dich regelmäßig, damit GTA dich nicht rauswirft. Sammelt nichts ein.")), "🌙"),
-                ("cashflow", ue("Geld einsammeln"), ue("Braucht GTA+"), True,
-                 ue(je("Personal losschicken, Safes leeren", "Cashflow: Schickt dein Personal los und leert die Safes. Dazwischen bleibst du online.")), "💸"))):
-            k = self.sk_karten[m] = dazu("afk", WahlKarte(s, ix - s.OX + i * (kb + 12), karten_y, kb, kh, titel, schild, gold, unter,
-                                                          symbol, je(11, 13)))
-            k.geklickt.connect(lambda m=m: self.sk_art_setzen(m))
-        ablauf("afk", ablauf_y)
-        z = [zeilen_y + i * zh for i in range(3)]
-        x = frage_("afk", z[0], ue("Wo ist GTA?"), "ruhe")
-        self.sk_wo = Wahl(s, 0, 0, ch, [("unsichtbar", ue("Unsichtbar")), ("fenster", ue("Kleines Fenster")), ("vorne", ue("Im Vordergrund"))], gr, je(11, 15))
-        self.sk_wo.gewaehlt.connect(self.hub.wo_klick)
-        self.sk_wo.setToolTip(ue("Unsichtbar: GTA verschwindet vom Bildschirm und läuft weiter.\nKleines Fenster: GTA bleibt klein "
-                                 "an deiner Position sichtbar.\nIm Vordergrund: GTA ist minimiert und kommt für jede Taste kurz "
-                                 "nach vorne. Braucht keine Zusatzprogramme."))
-        x = reihe(x, z[0], ch, "afk", [self.sk_wo], ("ruhe",))
-        self.sk_platz = Klein(s, 0, 0, ch, ue("Position ändern"), "🖥️", gr)
-        self.sk_platz.geklickt.connect(self.hub.platz_klick)
-        reihe(x, z[0], ch, "afk", [self.sk_platz], ("ruhe", "platz"))
-        x = frage_("afk", z[1], ue("Wie lange?"), "ruhe", "online")
-        self.sk_dauer = Wahl(s, 0, 0, ch, [(st, ue("{1} h", st) if st else ue("Bis ich stoppe")) for st in cashflow.AFK_DAUER], gr, je(11, 15))
-        self.sk_dauer.gewaehlt.connect(self.hub.afk_dauer_klick)
-        x = reihe(x, z[1], ch, "afk", [self.sk_dauer], ("ruhe", "online"))
-        self.sk_gta_zu = Chip(s, 0, 0, ch, ue("Danach GTA schließen"), gr=gr)
-        self.sk_gta_zu.umgeschaltet.connect(self.hub.afk_gta_zu_klick)
-        reihe(x, z[1], ch, "afk", [self.sk_gta_zu], ("ruhe", "online", "dauer"))
-        x = frage_("afk", z[1], ue("Nur einmal?"), "ruhe", "cashflow")
-        self.sk_einmal = Klein(s, 0, 0, ch, ue("Einmal einsammeln"), "💰", gr)
-        self.sk_einmal.setToolTip(ue("Ein Durchgang ohne AFK, danach spielst du normal weiter"))
-        self.sk_einmal.geklickt.connect(lambda: self.hub.start_modus_klick("einmal"))
-        reihe(x, z[1], ch, "afk", [self.sk_einmal], ("ruhe", "cashflow"))
-        x = frage_("afk", z[2], ue("Extras"), "ruhe")
-        self.sk_klein = Chip(s, 0, 0, ch, ue("Strom sparen (60 FPS)"), symbol="⚡", gr=gr)
-        self.sk_klein.setToolTip(ue("GTA läuft beim AFK mit kleinem Bild und 60 FPS. Danach stellt der Hub alles wieder zurück."))
-        self.sk_klein.umgeschaltet.connect(lambda _an: self.hub.fenster_afk_klick())
-        x = reihe(x, z[2], ch, "afk", [self.sk_klein], ("ruhe",))
-        reihe(x, z[2], ch, "afk", nachts("afk"), ("ruhe", "online"))
-        reihe(x, z[2], ch, "afk", nachts("cashflow"), ("ruhe", "cashflow"))
-        # läuft: statt der Fragen der Stand und drei Werte
-        self.sk_stand = dazu("afk", s.text(ix, z[0], iw, zh, "", groesse=je(11, 13), gewicht=700, fg=F.GRUEN, mitte=True, kuerzen=True), "lauf")
-        self.sk_zahlen, zb = [], iw // 3
-        for i, farbe in enumerate((F.GRUEN, F.BLAU, F.TEXT)):
-            w = dazu("afk", s.text(ix + i * zb, z[1], zb - 10, None, "–", groesse=je(13, 16), gewicht=700, fg=farbe, kuerzen=True), "lauf", "zahlen")
-            n = dazu("afk", s.text(ix + i * zb, z[1] + w.height() + 1, zb - 10, None, "", groesse=8, gewicht=600, fg=F.LEISE), "lauf", "zahlen")
-            self.sk_zahlen.append((w, n))
-        self.sk_balken = dazu("afk", Fortschritt(s, ix - s.OX, z[1] + je(4, 6), iw, je(8, 10)), "lauf", "stopp")
-        start("afk", start_y, self.sk_start_klick)
-        mehr("afk", start_y, ue("Mehr zu Cashflow"), "cashflow", "cashflow")
-
-        # --- Arena-Grind -------------------------------------------------------------------------------------------------
-        ay = oben + k1 + je(6, 12) + je(34, 44) + je(8, 14)       # hier steht nur eine Erklärung statt der Karten
-        zy = ay + lh + ah + je(14, 24)
-        kopf("arena", ue("Arena-Punkte sammeln"),
-             ue("Spielt mit 2 oder 3 Accounts immer wieder dieselbe Arena-Runde. GTA bleibt dabei im Vordergrund, du kannst den PC währenddessen nicht benutzen."))
-        ablauf("arena", ay)
-        self.sk_arena = {}
-        for i, (gruppe, text, felder) in enumerate((
-                ("rolle", ue("Dieser PC ist"), [("helper", "Helper"), ("winner", "Winner"), ("winner2", "Winner 2")]),
-                ("spieler", ue("Anzahl"), [(2, ue("2 Spieler")), (3, ue("3 Spieler"))]),
-                ("launcher", "Launcher", [(0, "Steam"), (1, "Epic")]))):
-            x = frage_("arena", zy + i * zh, text)
-            w = self.sk_arena[gruppe] = Wahl(s, 0, 0, ch, felder, gr, je(11, 15))
-            w.gewaehlt.connect(lambda v, gruppe=gruppe: self.hub.arena_segment_klick(gruppe, v))
-            reihe(x, zy + i * zh, ch, "arena", [w])
-        x = frage_("arena", zy + 3 * zh, ue("Extras"))
-        x = reihe(x, zy + 3 * zh, ch, "arena", nachts("arena"))
-        platz = Klein(s, 0, 0, ch, ue("Position ändern"), "🖥️", gr)   # Arena-Grind: GTA steht vorne an deinem Platz
-        platz.geklickt.connect(self.hub.platz_klick)
-        reihe(x, zy + 3 * zh, ch, "arena", [platz])
-        start("arena", start_y, self.sk_arena_klick)
-        mehr("arena", start_y, ue("Spieler einrichten"), "arena")
-
-        # --- Bot ---------------------------------------------------------------------------------------------------------
-        kopf("bot", ue("Zweit-Account spielt mit"),
-             ue("Für einen zweiten Account an einem anderen PC: Er nimmt deine Einladungen an und bleibt online."))
-        ablauf("bot", ay)
-        x = frage_("bot", zy, ue("Wo ist GTA?"))
-        self.sk_bot_wo = Wahl(s, 0, 0, ch, [("unsichtbar", ue("Im Hintergrund")), ("vorne", ue("Im Vordergrund"))], gr, je(11, 15))
-        self.sk_bot_wo.gewaehlt.connect(lambda w: self.hub.wo_klick("fenster" if w != "vorne" and cashflow.sichtbar else w))
-        self.sk_bot_wo.setToolTip(ue("Im Hintergrund: GTA kommt nie nach vorne.\nIm Vordergrund: GTA kommt für jede Taste kurz nach vorne. Braucht keine Zusatzprogramme."))
-        reihe(x, zy, ch, "bot", [self.sk_bot_wo])
-        x0 = x = frage_("bot", zy + zh, ue("Aufgaben"))
-        my = zy + zh + (zh - ch) // 2
-        for m, (name, was) in bot.MODULE.items():
-            c = Chip(s, 0, 0, ch, ue(name), bot.module[m], gr=gr)
-            if x > x0 and x + c.width() > ix + iw:
-                x, my = x0, my + ch + 7
-            c.move(int(x - s.OX), int(my))
-            c.setToolTip(ue(was))
-            x += c.width() + 8
-            self._bot_modul(m, dazu("bot", c))
-        start("bot", start_y, lambda: self.hub.bot_klick(not bot.an))
-        mehr("bot", start_y, ue("Mehr zum Bot"), "bot")
-
-        # --- Anti-Save (eigener Reiter, kein AFK) ------------------------------------------------------------------------
-        kopf("antisave", ue("Heist-Finale wiederholen"),
-             ue("Kein AFK, du spielst selbst: Solange Anti-Save an ist, kann GTA nicht speichern. So bleibt das Finale nach der Auszahlung offen."))
-        ablauf("antisave", ay)
-        self.sk_anti_stand = dazu("antisave", s.text(ix, zy, iw, zh, "", groesse=je(11, 13), gewicht=700, fg=F.GEDIMMT, mitte=True, kuerzen=True))
-        self.sk_anti_text = dazu("antisave", s.text(ix, zy + zh, iw, je(56, 66), "", groesse=je(9, 9.5), fg=F.GEDIMMT, umbruch=True))
-        start("antisave", start_y, lambda: self.hub.antisave_klick(not antisave.aktiv()))
-        mehr("antisave", start_y, ue("Ganze Anleitung"), "antisave")
-
         self._sk_uhr = QTimer(self)                          # Zeiten laufend, solange die Seite offen ist
         self._sk_uhr.setInterval(1000)
         self._sk_uhr.timeout.connect(lambda: self.seite == "skripte" and self.isVisible() and self._akt_skripte())
@@ -3714,6 +3796,14 @@ class HubFenster(QWidget):
         cash = art == "cashflow"
         platz = wo == "fenster" or wo == "vorne" and cashflow.klein()
         self._sk_zeigen(*(("lauf", "zahlen") if lauf else ("lauf", "stopp") if stopp else ("ruhe",)), art, *(("platz",) if platz else ()), *(("dauer",) if cashflow.afk_stunden else ()))
+        self._akt_sk_afk(text, farbe, lauf, gta_da, wo, stopp, cash)
+        self._akt_sk_afk_start(lauf, fenster, gta_da, wo, al, stopp, cash)
+        self._akt_sk_arena(al)
+        self._akt_sk_bot(wo)
+        self._akt_sk_antisave(fenster, an)
+
+    def _akt_sk_afk(self, text, farbe, lauf, gta_da, wo, stopp, cash) -> None:
+        """Reiter AFK: Karten, Ablauf, Auswahl und – während es läuft – der Stand"""
 
         # AFK
         rest = cashflow.bis_cooldown_um()
@@ -3744,6 +3834,9 @@ class HubFenster(QWidget):
             for (wert, name), (v, n) in zip(self.sk_zahlen, felder):
                 wert.setzen(str(v))
                 name.setzen(ue(n))
+
+    def _akt_sk_afk_start(self, lauf, fenster, gta_da, wo, al, stopp, cash) -> None:
+        """Der Startknopf beim AFK und was daneben steht"""
         laedt = gta_da and not fenster
         if lauf and cashflow.pausiert:
             self._sk_starter("afk", ue("Fortsetzen"), "start", ue("Pausiert. Maus und Tastatur sind frei."))
@@ -3768,6 +3861,8 @@ class HubFenster(QWidget):
         geht = not lauf and not al and bool(fenster)
         self.sk_einmal.setzen(geht)
 
+    def _akt_sk_arena(self, al) -> None:
+
         # Arena-Grind
         f = arenagrind.form
         for gruppe, w in self.sk_arena.items():
@@ -3780,6 +3875,8 @@ class HubFenster(QWidget):
         self._sk_starter("arena", ue("Stoppen") if al else ue("Arena-Grind starten"), "stopp" if al else "start",
                          ue("Läuft. Halte Esc eine Sekunde, dann hört es auf.") if al else ue("Maus und Tastatur bitte nicht benutzen."))
 
+    def _akt_sk_bot(self, wo) -> None:
+
         # Bot
         self._module_zeigen()
         self.sk_bot_wo.setzen("vorne" if wo == "vorne" else "unsichtbar")
@@ -3791,6 +3888,8 @@ class HubFenster(QWidget):
         self._sk_starter("bot", ue("Stoppen") if bot.an else ue("Bot starten"), "stopp" if bot.an else "start",
                          ue("{1}  ·  {2} Einladungen  ·  {3}x wiederbelebt", bot.zustand or ue("Aktiv"), bot.zaehler["einladungen"],
                             bot.zaehler["respawns"]) if bot.an else ue("Läuft nach einem Neustart des Hubs automatisch weiter."))
+
+    def _akt_sk_antisave(self, fenster, an) -> None:
 
         # Anti-Save
         self.sk_ablauf["antisave"].setzen((
@@ -4806,6 +4905,20 @@ class HubFenster(QWidget):
             self.cf_detail.setzen("  ·  ".join(x for x in (detail, nr) if x))
 
     def _akt_cashflow(self) -> None:
+        hoch, lauf, seq, gta_da, fenster = self._akt_cf_stand()
+        self._akt_cf_knoepfe(hoch, lauf, gta_da, fenster)
+        self._akt_cf_stufen(hoch)
+        pause = self._akt_cf_hinweis(hoch, lauf, gta_da, fenster)
+        if pause:
+            self.btn_abbr.setzen(ue("▶  Fortsetzen"))
+            self.btn_abbr.farbe(F.WEISS, F.BTN_START)
+        else:
+            self.btn_abbr.setzen(ue("✕  Run abbrechen"))
+            self.btn_abbr.farbe(F.TEXT if seq or hoch else F.AUS, F.BTN_NORM if seq or hoch else F.BG2)
+        self.btn_stopp.farbe(F.WEISS if lauf else F.AUS, F.BTN_STOPP if lauf else F.BG2)
+
+    def _akt_cf_stand(self):
+        """Oben: Zustand, Balken, Schritt und die sechs Werte"""
         text, farbe, pct, _kurz = cashflow.status_info()
         self.status.farbe(farbe)
         self.status.setzen(text)
@@ -4827,6 +4940,10 @@ class HubFenster(QWidget):
 
         hoch, lauf, seq = cashflow.hochfahren, cashflow.aktiv(), cashflow.sequenz_aktiv
         gta_da, fenster, cd = gta.gta_da(), winapi.gta_fenster(), cashflow.INTERVALL // 60000
+        return hoch, lauf, seq, gta_da, fenster
+
+    def _akt_cf_knoepfe(self, hoch, lauf, gta_da, fenster) -> None:
+        """Die Startknöpfe und die AFK-Auswahl"""
         frei = not lauf and not (cashflow.stoppt() and cashflow.stopp_phase != "monitor")     # stellt GTA gerade noch zurück
         afk_geht = frei and (fenster or not gta_da)
         einmal_geht = frei and fenster
@@ -4852,6 +4969,9 @@ class HubFenster(QWidget):
                                 else "⏱  AFK " + kurz + "  ·  " + (ue("GTA vorne") if lang else ue("Hintergrund")))
         self.cf_afk_wahl.farbe(F.GELB if lang else F.TEXT)
 
+    def _akt_cf_stufen(self, hoch) -> None:
+        """Beim GTA-Start stehen statt der Kacheln die Stufen da"""
+
         fehl = cashflow.status == "start_fehler" and gtastart.stufe_nr
         sicht = bool(hoch or fehl)
         if sicht != self.stufen_sicht:
@@ -4863,6 +4983,9 @@ class HubFenster(QWidget):
                     c.setVisible(sicht)
         if sicht:
             self._stufen_anzeigen(hoch, fehl)
+
+    def _akt_cf_hinweis(self, hoch, lauf, gta_da, fenster):
+        """Der Satz unter den Knöpfen"""
 
         hf = F.GEDIMMT
         tastatur = cashflow.modus != "controller"
@@ -4900,13 +5023,7 @@ class HubFenster(QWidget):
             h = ""                                       # 1.1.0: keine Dauer-Erklärung mehr
         self.start_hinweis.farbe(hf)
         self.start_hinweis.setzen(h)
-        if pause:
-            self.btn_abbr.setzen(ue("▶  Fortsetzen"))
-            self.btn_abbr.farbe(F.WEISS, F.BTN_START)
-        else:
-            self.btn_abbr.setzen(ue("✕  Run abbrechen"))
-            self.btn_abbr.farbe(F.TEXT if seq or hoch else F.AUS, F.BTN_NORM if seq or hoch else F.BG2)
-        self.btn_stopp.farbe(F.WEISS if lauf else F.AUS, F.BTN_STOPP if lauf else F.BG2)
+        return pause
 
     def _stufen_anzeigen(self, hoch, fehl) -> None:
         """✓ fertig (mit Dauer) · ● gerade (letzte Meldung, Zeit läuft) · ✕ abgebrochen · ○ kommt noch"""
@@ -5206,6 +5323,24 @@ class Hub(QObject):
         self.info_karte = InfoMeldung()           # Wunsch 20.12.: Hinweise in GTA als Karte, nie am Mauszeiger
         self.tipp_filter = TippFilter(self)        # Wunsch 20.12.: Hover-Texte unten im Hub statt an der Maus
         QApplication.instance().installEventFilter(self.tipp_filter)
+        self._boten_verbinden()
+        self._overlays_bauen()
+        self._chat_starten()
+        self._tray_bauen()
+        cashflow.erinnerung_laden()               # gestellte „wieder fällig“-Erinnerung wieder aufnehmen
+        if not versteckt:
+            # 1.2.1: Wer gerade spielt, wird nie gestört – dann geht das Fenster still hinter GTA auf
+            self.zeigen(still=not war_vorne and winapi.gta_aktiv())
+
+        self.takt = QTimer(self)
+        self.takt.timeout.connect(self._takt)
+        self.takt.start(500)
+        self._upd_naechste = time.monotonic() + UPDATE_ERSTE
+        self.bote.update_fertig.connect(self._update_eingespielt)
+        self.bote.neustart_ohne_update.connect(lambda: self.neu_laden(nachgesehen=True))
+
+    def _boten_verbinden(self) -> None:
+        """Was andere Threads melden, kommt hier im Thread der Oberfläche an"""
 
         self.bote = Bote()
         self.bote.info.connect(self.info)
@@ -5238,6 +5373,9 @@ class Hub(QObject):
         signals.bote.meldung = self.bote.meldung.emit
         signals.bote.aktualisieren = self.bote.aktualisieren.emit
 
+    def _overlays_bauen(self) -> None:
+        """Alles, was über GTA liegt: Chat, Karten, Meldungen"""
+
         self.overlay = MiniOverlay()                     # Knopf dafür vorerst raus (Wunsch 11.12.)
         self.as_overlay = AntiSaveOverlay()
         self.chat_overlay = ChatOverlay()
@@ -5259,6 +5397,9 @@ class Hub(QObject):
         self.chat_eingabe.bei_zu = self.karte_zu
         self.bote.minimap_neu.connect(lambda: self.minimap.laden(webmap.minimap_datei()))
         gtasound.auch_vorne = lambda: self.chat_eingabe.ist_offen   # 1.1.57: beim Chatten GTA nicht stumm schalten
+
+    def _chat_starten(self) -> None:
+        """Wann der Chat ruht, und los"""
         channel.pause_wenn = lambda: (cashflow.sequenz_aktiv or arenagrind.laeuft() or arenawar.laeuft() or bool(cars.laeuft)
                                     or bool(gtawindow.laeuft) or gtastart.laeuft or (crew.laeuft and not crew.sucht_im_chat) or crew.commend_laeuft
                                     or self.gta_modus_laeuft or self.db_test_laeuft)
@@ -5271,22 +5412,13 @@ class Hub(QObject):
             threading.Thread(target=webchannel.beenden, daemon=True).start()   # übrig gebliebenen Browser schließen
         groesse_laden()
         self.fenster = HubFenster(self)
+
+    def _tray_bauen(self) -> None:
         self.tray = QSystemTrayIcon(self.icon, self)
         self.tray.setToolTip("GTA Hub")
         self.tray.activated.connect(self._tray_klick)
         self.tray_menue_bauen()
         self.tray.show()
-        cashflow.erinnerung_laden()               # gestellte „wieder fällig“-Erinnerung wieder aufnehmen
-        if not versteckt:
-            # 1.2.1: Wer gerade spielt, wird nie gestört – dann geht das Fenster still hinter GTA auf
-            self.zeigen(still=not war_vorne and winapi.gta_aktiv())
-
-        self.takt = QTimer(self)
-        self.takt.timeout.connect(self._takt)
-        self.takt.start(500)
-        self._upd_naechste = time.monotonic() + UPDATE_ERSTE
-        self.bote.update_fertig.connect(self._update_eingespielt)
-        self.bote.neustart_ohne_update.connect(lambda: self.neu_laden(nachgesehen=True))
 
     # --- Anzeige ---------------------------------------------------------------
     def _takt(self) -> None:
@@ -6613,115 +6745,118 @@ class Hub(QObject):
             return ue("GTA läuft nicht")
         if cashflow.aktiv() or arenagrind.laeuft() or macros.laeuft or gtastart.laeuft or gtawindow.laeuft:
             return ue("Geht nicht, solange ein Skript läuft")
-        dauern = []                                   # erwartete Dauer je Schritt (eine Runde)
+        holen = holen_zeiten(folgen[0][0], folgen[0][1]) if folgen else (0, 0, 0)
+        self._test_plan(folgen, mal, sum(holen) if not winapi.ist_aktiv(h) else 0)
+        self.db_test_start = clock.jetzt()
+        self.db_test_laeuft, self.db_test_abbruch, self.db_test_jetzt = True, False, None
+        self.fenster.aktualisieren()
+        protokoll(f"Debug: teste {mal}x " + ", ".join(f"{i} ({z}){'' if x is None else ' Schritte ' + ','.join(str(j + 1) for j in x)}"
+                                              for i, z, x in folgen))
+        threading.Thread(target=self._test_lauf, args=(h, folgen, mal, holen), name="Debug-Test", daemon=True).start()
+        return ""
+
+    def _test_plan(self, folgen: list, mal: int, vorlauf: float) -> None:
+        """Für den Ladebalken: erwartete Dauer und wo jeder Schritt anfängt. vorlauf = GTA nach vorne holen (System)"""
+        dauern = []                                       # je Schritt, eine Runde
         for id_, satz, auswahl in folgen:
             w = timings.holen(id_, satz)
             if isinstance(w, int):
                 dauern.append(w + (2 * gtawindow.HALTEN if id_ == "fenster.warnung" else 0))
             else:
                 dauern += [st[1] * (st[2] + st[3]) for j, st in enumerate(w) if auswahl is None or j in auswahl]
-        holen = holen_zeiten(folgen[0][0], folgen[0][1]) if folgen else (0, 0, 0)
-        vorlauf = sum(holen) if not winapi.ist_aktiv(h) else 0             # GTA nach vorne holen (System)
         gesamt = max(1, sum(dauern) * mal + vorlauf)
         marken, t = [], vorlauf
-        for _ in range(mal):
-            for d in dauern:
-                marken.append(t / gesamt)
-                t += d
-        self.db_test_gesamt, self.db_test_marken = gesamt, marken[1:] if not vorlauf else marken
+        for d in dauern * mal:
+            marken.append(t / gesamt)
+            t += d
+        self.db_test_gesamt, self.db_test_marken = gesamt, marken if vorlauf else marken[1:]
         self.db_test_system = [(0.0, vorlauf / gesamt)] if vorlauf else []
-        self.db_test_start = clock.jetzt()
-        self.db_test_laeuft, self.db_test_abbruch, self.db_test_jetzt = True, False, None
-        self.fenster.aktualisieren()
-        protokoll(f"Debug: teste {mal}x " + ", ".join(f"{i} ({z}){'' if x is None else ' Schritte ' + ','.join(str(j + 1) for j in x)}"
-                                              for i, z, x in folgen))
 
-        def warte(ms: float) -> bool:
-            ende = clock.jetzt() + ms
-            while clock.jetzt() < ende:
-                if self.db_test_abbruch:
-                    return False
-                clock.schlafen(min(50, ende - clock.jetzt()))
-            return True
+    def _test_warte(self, ms: float) -> bool:
+        ende = clock.jetzt() + ms
+        while clock.jetzt() < ende:
+            if self.db_test_abbruch:
+                return False
+            clock.schlafen(min(50, ende - clock.jetzt()))
+        return True
 
-        def lauf():
-            from Lib import sendkeys, hotkeys
-            grund = ""
-            hotkeys.kuerzel.sperren("debugtest", lambda: setattr(self, "db_test_abbruch", True))
-            try:
-                if not winapi.ist_aktiv(h):     # System: Aktivieren + bis vorne + Fokus + Ankommen (je Bereich)
-                    self.db_test_jetzt = ("", "system", None, "")
+    def _test_taste(self, taste: str, halten: float) -> None:
+        from Lib import sendkeys
+        sendkeys.send(timings.TASTEN[taste], False)
+        self._test_warte(halten)
+        sendkeys.send(timings.TASTEN[taste], True)
+
+    def _test_lauf(self, h: int, folgen: list, mal: int, holen: tuple) -> None:
+        """Eigener Thread. Endet er vorzeitig, steht der Grund in der Statuszeile."""
+        from Lib import hotkeys, sendkeys
+        hotkeys.kuerzel.sperren("debugtest", lambda: setattr(self, "db_test_abbruch", True))
+        try:
+            grund = self._test_nach_vorne(h, holen)
+            if not grund:
+                sendkeys.reset_all_keys()
+                winapi.eingaben_sperren(True)
+            for runde in range(mal):
+                if grund:
+                    break
+                if mal > 1:
+                    self.db_test_runde = f"{runde + 1}/{mal}"
                     signals.aktualisieren()
-                    sendkeys.win_activate(h, holen[0])
-                    if not sendkeys.win_wait_active(h, 5, holen[1]):
-                        grund = "GTA kam nicht nach vorne"
-                    clock.schlafen(holen[2])
-                if not grund:
-                    sendkeys.reset_all_keys()
-                    winapi.eingaben_sperren(True)
-                for runde in range(mal):
-                    if grund:
-                        break
-                    if mal > 1:
-                        self.db_test_runde = f"{runde + 1}/{mal}"
-                        signals.aktualisieren()
-                    for id_, satz, auswahl in folgen:
-                        if grund:
-                            break
-                        w = timings.holen(id_, satz)
-                        if auswahl is not None and isinstance(w, list):     # nur die angekreuzten Schritte
-                            w = [w[j] for j in auswahl if j < len(w)]
-                        if id_ == "fenster.warnung":     # wie im echten Ablauf: Leertaste, warten, Hinweis bestätigen
-                            vorher = gtawindow.art(h)
-                            w = [["Space", 1, gtawindow.HALTEN, w]]
-                            nachher = [["Enter", 1, gtawindow.HALTEN, 0]]
-                        else:
-                            vorher, nachher = None, []
-                        if isinstance(w, int):
-                            if not warte(w):
-                                grund = "Abgebrochen"
-                            continue
-                        for si, (taste, n, halten, pause) in enumerate(w):
-                            self.db_test_jetzt = (self.db_test_runde, id_,
-                                                  auswahl[si] if auswahl is not None and si < len(auswahl) else si, taste)
-                            signals.aktualisieren()
-                            for _ in range(n):
-                                if self.db_test_abbruch:
-                                    grund = "Abgebrochen"
-                                elif not winapi.gta_aktiv():
-                                    grund = "GTA ist nicht mehr vorne – abgebrochen"
-                                if grund:
-                                    break
-                                if taste:
-                                    k = timings.TASTEN[taste]
-                                    sendkeys.send(k, False)
-                                    warte(halten)
-                                    sendkeys.send(k, True)
-                                if not warte(pause):
-                                    grund = "Abgebrochen"
-                            if grund:
-                                break
-                        if nachher and not grund:          # noch nicht umgestellt -> der Hinweis steht: Enter
-                            hh = winapi.gta_fenster()
-                            if hh and gtawindow.art(hh) == vorher and winapi.gta_aktiv():
-                                k = timings.TASTEN["Enter"]
-                                sendkeys.send(k, False)
-                                warte(gtawindow.HALTEN)
-                                sendkeys.send(k, True)
-            except Exception as e:
-                grund = repr(e)
-                protokoll(f"Debug: Test-Fehler {e!r}")
-            finally:
-                winapi.eingaben_sperren(False)
-                hotkeys.kuerzel.entsperren("debugtest")
-                self.db_test_laeuft = False
-                self.db_test_runde = ""
-                self.db_test_jetzt = None
-            protokoll(f"Debug: Test {'fertig' if not grund else 'beendet: ' + grund}")
-            self.db_test_ende = (ue(grund), "fehler" if grund != "Abgebrochen" else "warn") if grund else (
-                ue("Fertig: {1}× gesendet", mal), "ok")
+                grund = next((g for f in folgen if (g := self._test_folge(h, *f))), "")
+        except Exception as e:
+            grund = repr(e)
+            protokoll(f"Debug: Test-Fehler {e!r}")
+        finally:
+            winapi.eingaben_sperren(False)
+            hotkeys.kuerzel.entsperren("debugtest")
+            self.db_test_laeuft = False
+            self.db_test_runde = ""
+            self.db_test_jetzt = None
+        protokoll(f"Debug: Test {'fertig' if not grund else 'beendet: ' + grund}")
+        self.db_test_ende = (ue(grund), "fehler" if grund != "Abgebrochen" else "warn") if grund else (
+            ue("Fertig: {1}× gesendet", mal), "ok")
+        signals.aktualisieren()
+
+    def _test_nach_vorne(self, h: int, holen: tuple) -> str:
+        """System: Aktivieren + bis vorne + Fokus + Ankommen (je Bereich) -> "" oder warum es nicht ging"""
+        from Lib import sendkeys
+        if winapi.ist_aktiv(h):
+            return ""
+        self.db_test_jetzt = ("", "system", None, "")
+        signals.aktualisieren()
+        sendkeys.win_activate(h, holen[0])
+        da = sendkeys.win_wait_active(h, 5, holen[1])
+        clock.schlafen(holen[2])
+        return "" if da else "GTA kam nicht nach vorne"
+
+    def _test_folge(self, h: int, id_: str, satz: str, auswahl) -> str:
+        """Eine Folge abspielen -> "" oder warum sie abgebrochen ist"""
+        w = timings.holen(id_, satz)
+        if id_ == "fenster.warnung":                      # wie im echten Ablauf: Leertaste, warten, Hinweis bestätigen
+            vorher = gtawindow.art(h)
+            grund = self._test_schritte(id_, [["Space", 1, gtawindow.HALTEN, w]], None)
+            hh = winapi.gta_fenster()
+            if not grund and hh and gtawindow.art(hh) == vorher and winapi.gta_aktiv():     # noch nicht umgestellt: Enter
+                self._test_taste("Enter", gtawindow.HALTEN)
+            return grund
+        if isinstance(w, int):
+            return "" if self._test_warte(w) else "Abgebrochen"
+        if auswahl is not None:                           # nur die angekreuzten Schritte
+            w = [w[j] for j in auswahl if j < len(w)]
+        return self._test_schritte(id_, w, auswahl)
+
+    def _test_schritte(self, id_: str, schritte: list, auswahl) -> str:
+        for si, (taste, n, halten, pause) in enumerate(schritte):
+            self.db_test_jetzt = (self.db_test_runde, id_, auswahl[si] if auswahl is not None and si < len(auswahl) else si, taste)
             signals.aktualisieren()
-        threading.Thread(target=lauf, name="Debug-Test", daemon=True).start()
+            for _ in range(n):
+                if self.db_test_abbruch:
+                    return "Abgebrochen"
+                if not winapi.gta_aktiv():
+                    return "GTA ist nicht mehr vorne – abgebrochen"
+                if taste:
+                    self._test_taste(taste, halten)
+                if not self._test_warte(pause):
+                    return "Abgebrochen"
         return ""
 
     # --- Platz des GTA-Fensters (Einstellungen -> Hub) ---------------------------

@@ -1128,7 +1128,11 @@ def _alles_erledigt(pruef) -> bool:
 def _pruef_abspielen(schritte: list, pruef_min: int, pruefen, ueberspringen, kurz_id: str, was: str,
                      titel: str = "", namen: tuple = (), weg: str = "", fertig=None,
                      erledigt=None, erledigt_text: str = "") -> None:
-    """Spielt die Folge ab und liest vor jedem Prüf-Enter (Pause >= pruef_min) per OCR, ob es übersprungen werden kann.
+    _Pruefung(schritte, pruef_min, pruefen, ueberspringen, kurz_id, was, titel, namen, weg, fertig, erledigt, erledigt_text).abspielen()
+
+
+class _Pruefung:
+    """Spielt eine Folge ab und liest vor jedem Prüf-Enter (Pause >= pruef_min) per OCR, ob es übersprungen werden kann.
     Schneller (Wunsch 12.12./13.12.): Nach dem Runter davor wartet der Hub nur, bis die Markierung sichtbar
     weiter ist (höchstens cashflow.sys_navi), und liest sofort.
     - überspringen -> kein Enter, nur kurz_id warten, sofort zum nächsten Eintrag
@@ -1137,116 +1141,135 @@ def _pruef_abspielen(schritte: list, pruef_min: int, pruefen, ueberspringen, kur
     erledigt(bgra) -> True: vor dem Menü-Enter (dem letzten Enter vor dem ersten Prüf-Enter, also in „Personal
     verwalten“ bzw. „Einkünfte … abholen“) gelesen – steht dort „alles erledigt“, geht es gar nicht hinein:
     nur die letzten ZU_AUS_APP Rücktasten der Folge und fertig (Wunsch 13.12.)."""
-    global schritt_nr, lauf_gespart, schritt_hinweis
-    kurz_bei = {}
-    pruef_idx = [j for j, (n, h, pz) in enumerate(schritte) if n == "Enter" and pz >= pruef_min]
-    menue_idx = max((j for j, (n, h, pz) in enumerate(schritte) if n == "Enter" and pruef_idx and j < pruef_idx[0]),
-                    default=None)
-    k = len(schritte)
-    while k > 0 and schritte[k - 1][0] == "BackSpace":
-        k -= 1
-    zu = schritte[k:][-ZU_AUS_APP:]
-    for j in pruef_idx:
-        k = _navi_vor(schritte, j)
-        if k is not None:
-            kurz_bei[k] = j
 
-    def eintrag(i):                              # Name des Eintrags, auf den Schritt i hinarbeitet
-        k = sum(1 for j in pruef_idx if j < i)
-        if k >= len(pruef_idx):
-            return ue("zurück, Menüs schließen")
-        n = ue(namen[k]) if k < len(namen) else ue("Eintrag {1}", k + 1)
-        return f"{n} ({k + 1}/{len(pruef_idx)})"
-    navi = timings.wert("cashflow.sys_navi")
-    frei_ab, gespart, gelesen, frisch_bei, kurz_ziel = None, 0, True, None, None
-    for i, (name, halten, pause) in enumerate(schritte):
-        if abbruch:
-            return
-        if titel:
-            _phase(f"{titel} · {eintrag(i)}")
-        if i == menue_idx and erledigt is not None and gelesen and zu:
-            if titel:
-                _phase(f"{titel} · " + ue("Texterkennung liest …"))
-            if _alles_erledigt(erledigt):
-                rest = schritte[i:]
-                g = max(0, sum(hh + pz for _, hh, pz in rest) - sum(hh + pz for _, hh, pz in zu))
-                gespart += g
-                lauf_gespart += g
-                schritt_nr += max(0, len(rest) - len(zu))
-                protokoll(f"Cashflow: {erledigt_text} – {was} übersprungen")
-                if titel:
-                    _phase(f"{titel} · {ue(erledigt_text)} · " + ue("zurück, Menüs schließen"))
-                    schritt_hinweis = (f"↷ {ue(erledigt_text)}", clock.jetzt())
-                for n_, h_, p_ in zu:
-                    taste(n_, h_, p_)
+    def __init__(self, schritte, pruef_min, pruefen, ueberspringen, kurz_id, was, titel, namen, weg, fertig, erledigt, erledigt_text):
+        self.schritte, self.pruefen, self.ueberspringen, self.kurz_id, self.was = schritte, pruefen, ueberspringen, kurz_id, was
+        self.titel, self.namen, self.weg, self.fertig = titel, namen, weg, fertig
+        self.erledigt, self.erledigt_text = erledigt, erledigt_text
+        self.pruef_idx = [j for j, (n, _h, pz) in enumerate(schritte) if n == "Enter" and pz >= pruef_min]
+        self.menue_idx = max((j for j, (n, _h, _p) in enumerate(schritte) if n == "Enter" and self.pruef_idx and j < self.pruef_idx[0]),
+                             default=None)
+        k = len(schritte)
+        while k > 0 and schritte[k - 1][0] == "BackSpace":
+            k -= 1
+        self.zu = schritte[k:][-ZU_AUS_APP:]
+        self.kurz_bei = {k: j for j in self.pruef_idx if (k := _navi_vor(schritte, j)) is not None}     # Runter -> sein Prüf-Enter
+        self.frei_ab = None                              # vorher nimmt GTA das Enter noch nicht an
+        self.gespart = 0
+        self.gelesen = True                              # OCR geht
+        self.frisch_bei = self.kurz_ziel = None
+
+    def abspielen(self) -> None:
+        navi = timings.wert("cashflow.sys_navi")
+        for i, (name, halten, pause) in enumerate(self.schritte):
+            if abbruch:
+                return
+            self._melden(self._eintrag(i))
+            if i == self.menue_idx and self.erledigt is not None and self.gelesen and self.zu and self._alles_erledigt(i):
                 break
-        if i in kurz_bei and gelesen and pause > navi:
-            h = _gta()
-            vor = _markierung(h)
-            taste(name, halten, 0)               # Runter – nicht 1,5 s warten
-            t_runter = clock.jetzt()
-            weiter = _auf_weiter(h, vor, navi)
-            for _ in range(2):                   # Runter verschluckt (GTA war noch beschäftigt)? -> nochmal
-                if weiter or abbruch or vor is None:
-                    break
-                jetzt = _markierung(h)
-                if jetzt is None or abs(jetzt - vor) > 0.015:
-                    break
-                protokoll("Cashflow: Runter nicht angekommen – nochmal")
-                taste(name, halten, 0)
-                t_runter = clock.jetzt()
-                weiter = _auf_weiter(h, vor, navi)
-            j = kurz_bei[i]
-            frei_ab = t_runter + pause + sum(hh + pz for _, hh, pz in schritte[i + 1:j])
-            kurz_ziel = j
-            frisch_bei = j if weiter else None
-            continue
-        if name == "Enter" and pause >= pruef_min and gelesen:
-            if titel:
-                _phase(f"{titel} · {eintrag(i)} · " + ue("Texterkennung liest …"))
-            # frisch: Markierung sichtbar weiter – oder davor lief die volle Pause (Hangar, Lager 1, Agent 1)
-            e = pruefen(kurz_ziel != i or frisch_bei == i)
-            frisch_bei = kurz_ziel = None
-            if ueberspringen(e):
-                schritt_nr += 1
-                kurz = timings.wert(kurz_id)
-                g = max(0, pause - kurz) + max(0, (frei_ab or 0) - clock.jetzt())
-                gespart += g
-                lauf_gespart += g
-                if titel:
-                    _phase(f"{titel} · {eintrag(i)} · {weg}")
-                    schritt_hinweis = (f"↷ {eintrag(i)} · {weg}", clock.jetzt())
-                frei_ab = None
-                if kurz:
-                    warte(kurz)
+            if i in self.kurz_bei and self.gelesen and pause > navi:
+                self._runter(i, name, halten, pause, navi)
                 continue
-            if e is None and not abbruch:
-                protokoll(f"Cashflow: {was} nicht gelesen – wie immer"
-                          + (f" (OCR: {ocr.letzter_text[:160]})" if ocr.letzter_text else ""))
-                gelesen = ocr.geht()             # OCR geht gar nicht -> für den Rest nicht weiter versuchen
-        if titel and name == "Enter" and pause >= pruef_min:
-            _phase(f"{titel} · {eintrag(i)} · " + (ue("einsammeln") if was == "Safes" else ue("bestellen")))
-        if name == "Enter" and frei_ab is not None:
-            noch = frei_ab - clock.jetzt()        # Rest der alten Wartezeit nach dem Runter nachholen
-            if noch > 0:
-                warte(noch)
-            frei_ab = None
-        if name == "Enter" and pause >= pruef_min and fertig is not None and gelesen:
-            taste(name, halten, 0)               # einsammeln/bestellen – dann nur bis es erledigt ist
-            if titel:
-                _phase(f"{titel} · {eintrag(i)} · " + ue("wartet bis erledigt …"))
-            t0 = clock.jetzt()
-            if _auf_fertig(fertig, pause, halten):
-                g = max(0, pause - (clock.jetzt() - t0))
-                gespart += g
-                lauf_gespart += g
-            continue
-        if name:
-            taste(name, halten, pause)
-        else:
-            warte(pause)
-    if gespart:
-        protokoll(f"Cashflow: {was} {gespart / 1000:.0f} s schneller")
+            pruef = i in self.pruef_idx
+            if pruef and self.gelesen and self._uebersprungen(i, pause):
+                continue
+            if pruef:
+                self._melden(f"{self._eintrag(i)} · " + (ue("einsammeln") if self.was == "Safes" else ue("bestellen")))
+            if name == "Enter" and self.frei_ab is not None:
+                noch, self.frei_ab = self.frei_ab - clock.jetzt(), None      # Rest der alten Wartezeit nach dem Runter nachholen
+                if noch > 0:
+                    warte(noch)
+            if pruef and self.fertig is not None and self.gelesen:
+                self._bis_fertig(i, name, halten, pause)
+            elif name:
+                taste(name, halten, pause)
+            else:
+                warte(pause)
+        if self.gespart:
+            protokoll(f"Cashflow: {self.was} {self.gespart / 1000:.0f} s schneller")
+
+    def _eintrag(self, i: int) -> str:
+        """Name des Eintrags, auf den Schritt i hinarbeitet"""
+        k = sum(1 for j in self.pruef_idx if j < i)
+        if k >= len(self.pruef_idx):
+            return ue("zurück, Menüs schließen")
+        n = ue(self.namen[k]) if k < len(self.namen) else ue("Eintrag {1}", k + 1)
+        return f"{n} ({k + 1}/{len(self.pruef_idx)})"
+
+    def _melden(self, text: str) -> None:
+        if self.titel:
+            _phase(f"{self.titel} · {text}")
+
+    def _sparen(self, ms: float) -> None:
+        global lauf_gespart
+        self.gespart += ms
+        lauf_gespart += ms
+
+    def _alles_erledigt(self, i: int) -> bool:
+        """Steht im Menü schon „alles erledigt“? Dann nur noch zurück aus der App."""
+        global schritt_nr, schritt_hinweis
+        self._melden(ue("Texterkennung liest …"))
+        if not _alles_erledigt(self.erledigt):
+            return False
+        rest = self.schritte[i:]
+        self._sparen(max(0, sum(h + pz for _, h, pz in rest) - sum(h + pz for _, h, pz in self.zu)))
+        schritt_nr += max(0, len(rest) - len(self.zu))
+        protokoll(f"Cashflow: {self.erledigt_text} – {self.was} übersprungen")
+        self._melden(f"{ue(self.erledigt_text)} · " + ue("zurück, Menüs schließen"))
+        if self.titel:
+            schritt_hinweis = (f"↷ {ue(self.erledigt_text)}", clock.jetzt())
+        for schritt in self.zu:
+            taste(*schritt)
+        return True
+
+    def _runter(self, i: int, name: str, halten: float, pause: float, navi: float) -> None:
+        """Runter vor einem Prüf-Enter: nicht 1,5 s warten, nur bis die Markierung weiter ist"""
+        h = _gta()
+        vor = _markierung(h)
+        for versuch in range(3):                         # verschluckt (GTA war noch beschäftigt)? -> nochmal
+            taste(name, halten, 0)
+            gedrueckt = clock.jetzt()
+            weiter = _auf_weiter(h, vor, navi)
+            if weiter or abbruch or vor is None or versuch == 2:
+                break
+            jetzt = _markierung(h)
+            if jetzt is None or abs(jetzt - vor) > 0.015:
+                break
+            protokoll("Cashflow: Runter nicht angekommen – nochmal")
+        self.kurz_ziel = j = self.kurz_bei[i]
+        self.frei_ab = gedrueckt + pause + sum(hh + pz for _, hh, pz in self.schritte[i + 1:j])
+        self.frisch_bei = j if weiter else None
+
+    def _uebersprungen(self, i: int, pause: float) -> bool:
+        """Eintrag lesen. Ist er leer bzw. unterwegs: kein Enter, gleich weiter -> True"""
+        global schritt_nr, schritt_hinweis
+        self._melden(f"{self._eintrag(i)} · " + ue("Texterkennung liest …"))
+        # frisch: Markierung sichtbar weiter – oder davor lief die volle Pause (Hangar, Lager 1, Agent 1)
+        e = self.pruefen(self.kurz_ziel != i or self.frisch_bei == i)
+        self.frisch_bei = self.kurz_ziel = None
+        if self.ueberspringen(e):
+            schritt_nr += 1
+            kurz = timings.wert(self.kurz_id)
+            self._sparen(max(0, pause - kurz) + max(0, (self.frei_ab or 0) - clock.jetzt()))
+            self._melden(f"{self._eintrag(i)} · {self.weg}")
+            if self.titel:
+                schritt_hinweis = (f"↷ {self._eintrag(i)} · {self.weg}", clock.jetzt())
+            self.frei_ab = None
+            if kurz:
+                warte(kurz)
+            return True
+        if e is None and not abbruch:
+            protokoll(f"Cashflow: {self.was} nicht gelesen – wie immer" + (f" (OCR: {ocr.letzter_text[:160]})" if ocr.letzter_text else ""))
+            self.gelesen = ocr.geht()                    # OCR geht gar nicht -> für den Rest nicht weiter versuchen
+        return False
+
+    def _bis_fertig(self, i: int, name: str, halten: float, pause: float) -> None:
+        """Einsammeln/bestellen – dann nur warten, bis es erledigt ist"""
+        taste(name, halten, 0)
+        self._melden(f"{self._eintrag(i)} · " + ue("wartet bis erledigt …"))
+        t0 = clock.jetzt()
+        if _auf_fertig(self.fertig, pause, halten):
+            self._sparen(max(0, pause - (clock.jetzt() - t0)))
 
 
 def _safes_abspielen(schritte: list) -> None:
@@ -1387,134 +1410,160 @@ def _draussen_pruefen() -> bool:
 
 
 def durchgang() -> None:
-    global _blind, _fokus_fehl, schritt_hinweis
-    global naechster_lauf, warte_dauer, skip_wartet, status, sequenz_aktiv, abbruch
-    global schritt_nr, schritt_gesamt, zaehler, letzter_lauf, letzter_mit_safe, gesamt, neustarts
-    global lauf_start, lauf_dauer, lauf_gespart, schritt_taste
-    with _lock:
-        if pausiert:                     # Timer lief gerade ab, als pausiert wurde
-            return
-        # Läuft gerade die Anti-AFK-Bewegung (Stick gehalten) oder kommt GTA ins Fenster? -> in 8 s nochmal
-        if afk_aktiv or fenster_aktiv:
-            naechster_lauf = clock.jetzt() + 8000
-            warte_dauer = 8000
-            timer.starten("Cashflow-Run", 8000, durchgang)
-            return
-        # Nächsten Durchgang sofort einplanen (auch wenn dieser hier ausfällt) – nicht bei „Einmal“
-        skip_wartet = False
-        if not einmal:
-            naechster_lauf = clock.jetzt() + INTERVALL
-            warte_dauer = INTERVALL
-            timer.starten("Cashflow-Run", INTERVALL, durchgang)
-        if sequenz_aktiv:
-            return
-        weg = not _gta() and not gta.gta_da()
-        if not _gta() and not weg:
-            status = "kein_gta"
-            return
-        tastatur = modus == "tastatur"
-        schritte = [] if manuell == "safes" else _schritte()
-        safe_dran = manuell == "safes" or (not manuell and zaehler >= SAFE_ALLE)
-        if not weg:
-            sequenz_aktiv = True
-    if weg:                              # GTA abgestürzt/zu -> neu starten (AFK über Nacht)
+    """Ein Run: offene Menüs zu, Personal bestellen, jedes fünfte Mal Safes leeren – und den nächsten einplanen."""
+    global status, sequenz_aktiv, abbruch, schritt_nr
+    plan = _run_planen()
+    if plan is None:
+        return
+    if plan == "weg":                    # GTA abgestürzt/zu -> neu starten (AFK über Nacht)
         _gta_neu_starten()
         return
+    tastatur, schritte, safe_dran = plan
     _nacht_pruefen()
-    abbruch = False
-    status = "laeuft"
-    schritt_nr = 0
-    anfang = _schritte("cashflow.anfang")
-    safes = _schritte("cashflow.safes") if safe_dran else []
-    schritt_gesamt = max(1, sum(1 for x in anfang + schritte + safes if x[0]))
-    h = _gta()
+    abbruch, status, schritt_nr = False, "laeuft", 0
+    anfang, safes = _schritte("cashflow.anfang"), _schritte("cashflow.safes") if safe_dran else []
     war_klein = False
     if not tastatur:                         # Hintergrundmodus: minimiert gäbe es kein Bild zum Lesen
         pad_verbinden()                      # in der Pause war er ausgesteckt
         steamhold.festhalten("cashflow")
         war_klein = _hinten_zeigen()
         uebergeben()
-    holen = 0 if not tastatur or (h and winapi.ist_aktiv(h)) else \
-        timings.wert("cashflow.sys_aktivieren") + timings.wert("cashflow.sys_fokus") + timings.wert("cashflow.fokus") \
-        + (timings.wert("cashflow.fokus_minimiert") if h and winapi.minimiert(h) else 0)
-    lauf_dauer = max(1.0, holen + sum(hh + pz for _, hh, pz in anfang + schritte + safes))
-    lauf_start, lauf_gespart, schritt_taste = clock.jetzt(), 0.0, None
-    schritt_hinweis = ("", 0.0)
-    _phase(ue("GTA nach vorne holen") if tastatur else ue("Läuft im Hintergrund"))
+    _run_dauer(tastatur, anfang + schritte + safes)
     safe_geleert = rausgeflogen = False
     protokoll(f"Cashflow: Run startet{' (mit Safes)' if safe_dran else ''}  "
               f"[GTA {'hat Fokus' if winapi.gta_aktiv() else 'im Hintergrund'}]")
     try:
-        if tastatur:
-            _sperren(leise=True)             # nur für den Run (12.12.: dazwischen frei)
-            if focus_gta():
-                _fokus_fehl = 0
-                _monitore_pruefen()
-            else:                            # 1.1.63: nicht 50 min warten, sondern gleich nochmal
-                _fokus_fehl += 1
-                abbruch = True
-                protokoll(f"Cashflow: GTA kam nicht nach vorne ({_fokus_fehl}. Mal)")
-            winapi.eingaben_sperren(True)    # den ganzen Run (nur dieser Thread darf jetzt senden)
-        _blind = False
-        if not abbruch and not _bild_lebt():
-            _blind = True
-            protokoll("Cashflow: GTA liefert kein lebendes Bild (Monitore aus?) – Run ohne Texterkennung, volle Wartezeiten")
-        _abspielen(anfang, ue("Offene Menüs schließen"))   # offene Menüs zu
-        if not _blind and not abbruch and (_rauswurf() if einmal else not _noch_online()):
-            rausgeflogen = abbruch = True
-            protokoll("Cashflow: GTA ist nicht mehr in GTA Online")
+        rausgeflogen = _run_anfangen(tastatur, anfang)
         _personal_abspielen(schritte)
-        # --- SAFES LEEREN (jeder 5. Durchgang) ---
-        # 7 Safes: Nachtclub, Spielhalle, Agentur, Schrotthandel, Kautionsbüro, Textilfabrik, Waschanlage.
-        # 12.12.: Dass einer übrig blieb, lag an den zu kurzen 6 s je Safe, nicht an der Anzahl ->
-        # wieder 6x runter (der 8. Eintrag vom 10.12. ist raus), dafür 7 s je Safe
-        # Am Ende ganz raus (Safe-Liste -> App -> Handy -> zu), jedes Mal mit Ladezeit –
-        # bleibt ein Menü offen, hängt der nächste Run
-        if not abbruch and safe_dran:
-            _safes_abspielen(safes)
-            if not abbruch:
-                zaehler = 0
-                safe_geleert = True
-        if not abbruch and zaehler < SAFE_ALLE and manuell != "safes":   # Safes von Hand: kein Personal-Run
-            zaehler += 1
-        if not abbruch:
-            neustarts = 0
+        safe_geleert = _run_safes(safe_dran, safes)
     finally:
-        if abbruch:
-            menues_schliessen(tastatur)
-            if status != "pad_fehler":
-                status = "abgebrochen" if gestartet else "gestoppt"
-        else:
-            status = "fertig"
-            gesamt += 1
-            if manuell == "safes" or (manuell == "personal" and not _manuell_faellig):
-                protokoll("Cashflow: von Hand – Zeit nicht neu gemerkt"
-                          + (" (Cooldown lief noch)" if manuell == "personal" else ""))
-            else:
-                letzter_lauf = time.time()
-                letzter_mit_safe = safe_geleert
-                try:
-                    _letzter_merken(letzter_lauf)    # UTC je Konto (Cooldown) + Runs je Konto
-                except Exception as e:
-                    protokoll(f"Cashflow: letzten Run nicht gemerkt ({e!r})")
+        _run_werten(tastatur, safe_geleert)
         if tastatur:                         # vor sequenz_aktiv = False: sonst könnte ein Anti-AFK
             winapi.eingaben_sperren(False)   # dazwischen anfangen und wir nähmen ihm die Sperre weg
             _nach_eingaben()                 # Sperre weg, GTA in den Hintergrund
         elif war_klein:
             winapi.gta_wegpacken()           # war vorher minimiert -> wieder so
-        sequenz_aktiv = False
-        abbruch = False
-        ende = status + (" – " + pad_fehler if status == "pad_fehler" else "")
-        protokoll("Cashflow: Run " + ende)
-        if not gestartet:
-            pad_trennen()
-        elif rausgeflogen:
-            _gta_neu_starten(laeuft_schon=True)
-        elif einmal and status == "fertig":
-            einmal_fertig()
-        elif status == "abgebrochen" and 0 < _fokus_fehl <= FOKUS_VERSUCHE and not einmal and not pausiert:
-            naechster_lauf, warte_dauer = clock.jetzt() + FOKUS_NOCHMAL, FOKUS_NOCHMAL
-            timer.starten("Cashflow-Run", FOKUS_NOCHMAL, durchgang)
+        sequenz_aktiv = abbruch = False
+        _run_danach(rausgeflogen)
+
+
+def _naechsten_planen(ms: float) -> None:
+    global naechster_lauf, warte_dauer
+    naechster_lauf, warte_dauer = clock.jetzt() + ms, ms
+    timer.starten("Cashflow-Run", ms, durchgang)
+
+
+def _run_planen():
+    """-> (Tastatur-Modus, Schritte fürs Personal, Safes dran) | "weg" = GTA ist zu | None = dieser Run fällt aus"""
+    global skip_wartet, status, sequenz_aktiv
+    with _lock:
+        if pausiert:                         # Timer lief gerade ab, als pausiert wurde
+            return None
+        if afk_aktiv or fenster_aktiv:       # Anti-AFK bewegt sich gerade oder GTA kommt ins Fenster -> in 8 s nochmal
+            _naechsten_planen(8000)
+            return None
+        # Nächsten Durchgang sofort einplanen (auch wenn dieser hier ausfällt) – nicht bei „Einmal“
+        skip_wartet = False
+        if not einmal:
+            _naechsten_planen(INTERVALL)
+        if sequenz_aktiv:
+            return None
+        if not _gta():
+            if not gta.gta_da():
+                return "weg"
+            status = "kein_gta"
+            return None
+        schritte = [] if manuell == "safes" else _schritte()
+        sequenz_aktiv = True
+        return modus == "tastatur", schritte, manuell == "safes" or (not manuell and zaehler >= SAFE_ALLE)
+
+
+def _run_dauer(tastatur: bool, alle: list) -> None:
+    """Für die Anzeige: wie viele Schritte und wie lange es ungefähr dauert"""
+    global schritt_gesamt, lauf_start, lauf_dauer, lauf_gespart, schritt_taste, schritt_hinweis
+    h, holen = _gta(), 0
+    if tastatur and not (h and winapi.ist_aktiv(h)):
+        holen = timings.wert("cashflow.sys_aktivieren") + timings.wert("cashflow.sys_fokus") + timings.wert("cashflow.fokus") \
+            + (timings.wert("cashflow.fokus_minimiert") if h and winapi.minimiert(h) else 0)
+    schritt_gesamt = max(1, sum(1 for x in alle if x[0]))
+    lauf_dauer = max(1.0, holen + sum(hh + pz for _, hh, pz in alle))
+    lauf_start, lauf_gespart, schritt_taste = clock.jetzt(), 0.0, None
+    schritt_hinweis = ("", 0.0)
+    _phase(ue("GTA nach vorne holen") if tastatur else ue("Läuft im Hintergrund"))
+
+
+def _run_anfangen(tastatur: bool, anfang: list) -> bool:
+    """GTA nach vorne, offene Menüs zu -> True, wenn GTA gar nicht mehr in GTA Online ist (dann ist abbruch gesetzt)"""
+    global _blind, _fokus_fehl, abbruch
+    if tastatur:
+        _sperren(leise=True)                 # nur für den Run (12.12.: dazwischen frei)
+        if focus_gta():
+            _fokus_fehl = 0
+            _monitore_pruefen()
+        else:                                # 1.1.63: nicht 50 min warten, sondern gleich nochmal
+            _fokus_fehl += 1
+            abbruch = True
+            protokoll(f"Cashflow: GTA kam nicht nach vorne ({_fokus_fehl}. Mal)")
+        winapi.eingaben_sperren(True)        # den ganzen Run (nur dieser Thread darf jetzt senden)
+    _blind = False
+    if not abbruch and not _bild_lebt():
+        _blind = True
+        protokoll("Cashflow: GTA liefert kein lebendes Bild (Monitore aus?) – Run ohne Texterkennung, volle Wartezeiten")
+    _abspielen(anfang, ue("Offene Menüs schließen"))
+    if not _blind and not abbruch and (_rauswurf() if einmal else not _noch_online()):
+        abbruch = True
+        protokoll("Cashflow: GTA ist nicht mehr in GTA Online")
+        return True
+    return False
+
+
+def _run_safes(dran: bool, safes: list) -> bool:
+    """Safes leeren (jeder 5. Durchgang) -> geleert? 7 Safes: Nachtclub, Spielhalle, Agentur, Schrotthandel, Kautionsbüro,
+    Textilfabrik, Waschanlage. 12.12.: Dass einer übrig blieb, lag an den zu kurzen 6 s je Safe -> 7 s. Am Ende ganz raus
+    (Safe-Liste -> App -> Handy -> zu), jedes Mal mit Ladezeit – bleibt ein Menü offen, hängt der nächste Run."""
+    global zaehler, neustarts
+    if not abbruch and dran:
+        _safes_abspielen(safes)
+    if abbruch:
+        return False
+    if dran:
+        zaehler = 0
+    if zaehler < SAFE_ALLE and manuell != "safes":       # Safes von Hand: kein Personal-Run
+        zaehler += 1
+    neustarts = 0
+    return dran
+
+
+def _run_werten(tastatur: bool, safe_geleert: bool) -> None:
+    """Abgebrochen: Menüs zu. Geschafft: Zeit merken, ab da läuft der Cooldown."""
+    global status, gesamt, letzter_lauf, letzter_mit_safe
+    if abbruch:
+        menues_schliessen(tastatur)
+        if status != "pad_fehler":
+            status = "abgebrochen" if gestartet else "gestoppt"
+        return
+    status = "fertig"
+    gesamt += 1
+    if manuell == "safes" or (manuell == "personal" and not _manuell_faellig):
+        protokoll("Cashflow: von Hand – Zeit nicht neu gemerkt" + (" (Cooldown lief noch)" if manuell == "personal" else ""))
+        return
+    letzter_lauf, letzter_mit_safe = time.time(), safe_geleert
+    try:
+        _letzter_merken(letzter_lauf)        # UTC je Konto (Cooldown) + Runs je Konto
+    except Exception as e:
+        protokoll(f"Cashflow: letzten Run nicht gemerkt ({e!r})")
+
+
+def _run_danach(rausgeflogen: bool) -> None:
+    protokoll("Cashflow: Run " + status + (" – " + pad_fehler if status == "pad_fehler" else ""))
+    if not gestartet:
+        pad_trennen()
+    elif rausgeflogen:
+        _gta_neu_starten(laeuft_schon=True)
+    elif einmal and status == "fertig":
+        einmal_fertig()
+    elif status == "abgebrochen" and 0 < _fokus_fehl <= FOKUS_VERSUCHE and not einmal and not pausiert:
+        _naechsten_planen(FOKUS_NOCHMAL)
 
 
 def menues_schliessen(tastatur: bool) -> None:

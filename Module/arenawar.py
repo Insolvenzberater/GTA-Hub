@@ -247,123 +247,135 @@ def _pruefen() -> None:
 # ==============================================================================
 
 def _hauptstart() -> None:
+    """Runde um Runde: Lobby -> Team -> Fahrzeug -> (Helper: sterben) -> Bewertung -> Abstimmung"""
     global _watchdog
     while True:
         _watchdog = clock.jetzt()
-        park_mouse()
-        while True:
-            if finde_lang(M.Host, M.Host_DE):         # bin ich Host? ("Host" oben in der Spielerliste)
-                if player_mode == 1:
-                    joined = finde_lang(M.Joined2, M.Joined2_DE)
-                else:
-                    joined = finde_lang(M.Joined1, M.Joined1_DE)
-                if joined and mode and winner_variant == 1:    # alle da -> Einstellungen bestätigen, Job starten
-                    rsleep(600)
-                    block(True)
-                    win_activate_gta()
-                    reset_all_keys()
-                    druck(ENTER, 70, 200)
-                    druck(UP, 70, 200)
-                    druck(ENTER, 70, 500)
-                    druck(UP, 70, 500)
-                    send(ENTER, False)
-                    rsleep(70)
-                    send(ENTER, True)
-                    block(False)
-                    gta_passiv()
-                    break
-            if finde_lang(M.Team, M.Team_DE):         # Team-Auswahl ist da
-                break
-        park_mouse()
-        while not finde_lang(M.Team, M.Team_DE):
-            _sleep(100)
+        _lobby()
+        _team()
+        _fahrzeug()
+        if not mode:
+            _sterben()
+        _bewertung()
+        _abstimmung()
 
-        rsleep(200)
+
+def _warte_auf(*paare) -> None:
+    while not finde_lang(*paare):
+        _sleep(100)
+
+
+def _los(sperren: bool = True) -> None:
+    """GTA nach vorne, keine Taste hängt"""
+    if sperren:
         block(True)
-        win_activate_gta()
-        reset_all_keys()
-        druck(UP, 70, 200)
-        send(ENTER, False)
-        rsleep(70)
-        send(ENTER, True)
-        park_mouse()
-        while not finde_lang(M.Vehicle, M.Vehicle_DE):
-            _sleep(100)
+    win_activate_gta()
+    reset_all_keys()
 
-        rsleep(200)
-        win_activate_gta()
-        reset_all_keys()
-        for _ in range(3):
-            druck(LEFT, 70, 300)
-        druck(UP, 70, 200)
-        druck(ENTER, 70, 200)
-        send(ENTER, False)
-        rsleep(70)
-        send(ENTER, True)
-        block(False)
-        gta_passiv()
 
-        if not mode:                                  # nur Helper: Strg+W halten (Wheelie -> sterben)
-            park_mouse()
-            while True:
-                r3 = finde(M.Three)
-                r2 = finde(M.Two)
-                r1 = finde(M.One)
-                rg = finde(M.Go)
-                if r3 or r2 or r1 or rg:
-                    break
+def _fertig() -> None:
+    block(False)
+    gta_passiv()
+
+
+def _tippen(taste: str) -> None:
+    """Letzte Taste einer Folge, ohne Pause danach"""
+    send(taste, False)
+    rsleep(70)
+    send(taste, True)
+
+
+def _lobby() -> None:
+    """Warten, bis die Team-Auswahl kommt. Bin ich Host und Winner, starte ich den Job, sobald alle da sind."""
+    park_mouse()
+    while True:
+        if finde_lang(M.Host, M.Host_DE):                 # „Host“ oben in der Spielerliste
+            joined = finde_lang(*((M.Joined2, M.Joined2_DE) if player_mode == 1 else (M.Joined1, M.Joined1_DE)))
+            if joined and mode and winner_variant == 1:   # alle da -> Einstellungen bestätigen, Job starten
+                rsleep(600)
+                _los()
+                for taste, pause in ((ENTER, 200), (UP, 200), (ENTER, 500), (UP, 500)):
+                    druck(taste, 70, pause)
+                _tippen(ENTER)
+                _fertig()
+                return
+        if finde_lang(M.Team, M.Team_DE):
+            return
+
+
+def _team() -> None:
+    park_mouse()
+    _warte_auf(M.Team, M.Team_DE)
+    rsleep(200)
+    _los()
+    druck(UP, 70, 200)
+    _tippen(ENTER)
+
+
+def _fahrzeug() -> None:
+    park_mouse()
+    _warte_auf(M.Vehicle, M.Vehicle_DE)
+    rsleep(200)
+    _los(sperren=False)                                   # gesperrt seit der Team-Auswahl
+    for _ in range(3):
+        druck(LEFT, 70, 300)
+    druck(UP, 70, 200)
+    druck(ENTER, 70, 200)
+    _tippen(ENTER)
+    _fertig()
+
+
+def _sterben() -> None:
+    """Nur Helper: ab dem Countdown Strg+W halten (Wheelie), bis die Bewertung oder die Abstimmung kommt"""
+    park_mouse()
+    while not any([finde(M.Three), finde(M.Two), finde(M.One), finde(M.Go)]):
+        pass
+    rsleep(200)
+    win_activate_gta()
+    send(W, False)
+    send(CTRL, False)
+    while not any([finde_lang(M.LDS, M.LDS_DE), finde_lang(M.VS, M.VS_DE)]):
+        pass
+    send(W, True)
+    send(CTRL, True)
+    gta_passiv()
+
+
+def _bewertung() -> None:
+    """Like/Dislike: Dislike, damit der Timer übersprungen wird"""
+    park_mouse()
+    rsleep(200)
+    while True:
+        if finde_lang(M.LDS, M.LDS_DE):
+            _los()
+            rsleep(100)
+            _tippen(SPACE)
+            _fertig()
+            return
+        if finde_lang(M.VS, M.VS_DE):
+            return
+
+
+def _abstimmung() -> None:
+    """Carnage 2, Carnage 3, Hot Bomb 1–3, Carnage 1 (Reihenfolge wie im Original)"""
+    park_mouse()
+    _warte_auf(M.VS, M.VS_DE)
+    _los()
+    rsleep(500)
+    for muster in (M.C2, M.C3, M.HB1, M.HB2, M.HB3, M.C1):
+        r = finde(muster)
+        if r:
             rsleep(200)
-            win_activate_gta()
-            send(W, False)
-            send(CTRL, False)
-            while True:                               # bis Like/Dislike- oder Abstimmungs-Bildschirm
-                lds = finde_lang(M.LDS, M.LDS_DE)
-                vs = finde_lang(M.VS, M.VS_DE)
-                if lds or vs:
-                    break
-            send(W, True)
-            send(CTRL, True)
-            gta_passiv()
-        park_mouse()
-        rsleep(200)
-        while True:
-            if finde_lang(M.LDS, M.LDS_DE):           # Like/Dislike: Dislike, damit der Timer übersprungen wird
-                block(True)
-                win_activate_gta()
-                reset_all_keys()
-                rsleep(100)
-                send(SPACE, False)
-                rsleep(70)
-                send(SPACE, True)
-                block(False)
-                gta_passiv()
-                break
-            if finde_lang(M.VS, M.VS_DE):
-                break
-        park_mouse()
-        while not finde_lang(M.VS, M.VS_DE):
-            _sleep(100)
-
-        block(True)
-        win_activate_gta()
-        reset_all_keys()
-        rsleep(500)
-        # Abstimmung: Carnage 2, Carnage 3, Hot Bomb 1–3, Carnage 1 (Reihenfolge wie im Original)
-        for muster in (M.C2, M.C3, M.HB1, M.HB2, M.HB3, M.C1):
-            r = finde(muster)
-            if r:
+            gta_click(r.x, r.y)
+            rsleep(200)
+            x, y = winapi.maus_position()
+            maus(x, y - 35)                               # Maus weg, sonst verdeckt sie die Jobs
+            while finde_lang(M.VS, M.VS_DE):              # klicken, bis die Abstimmung weg ist
                 rsleep(200)
-                gta_click(r.x, r.y)
+                klick(False)
                 rsleep(200)
-                x, y = winapi.maus_position()
-                maus(x, y - 35)                       # Maus weg, sonst verdeckt sie die Jobs
-                while finde_lang(M.VS, M.VS_DE):      # klicken, bis die Abstimmung weg ist
-                    rsleep(200)
-                    klick(False)
-                    rsleep(200)
-                    klick(True)
-        block(False)
-        gta_passiv()
+                klick(True)
+    _fertig()
 
 
 # ==============================================================================

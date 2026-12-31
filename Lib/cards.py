@@ -546,117 +546,27 @@ class Knopf(Text):
             p = QPainter(self)
             p.setRenderHint(QPainter.RenderHint.Antialiasing)
             r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-            rund = min(self._rund, r.height() / 2)
-            c = qf(self._bg)
-            aus = self._farbe and self._farbe[0] in (F.AUS, F.LEISE)          # ausgegraut: kein Hover
+            rund, c = min(self._rund, r.height() / 2), qf(self._bg)
+            aus = bool(self._farbe and self._farbe[0] in (F.AUS, F.LEISE))    # ausgegraut: kein Hover
             hv = self._hover and not aus
+            kraeftig, edel, scharf = (getattr(self, x, False) for x in ("kraeftig", "edel", "scharf"))
+            # „gruen“ = in der Akzentfarbe des Themas (Nachtgrün: Grün/Türkis, Blau: Himmelblau bis Blau)
+            gruen = edel or (180 <= c.hsvHue() <= 240 if THEMA == "blau" else 85 <= c.hsvHue() <= 175)
             if (c.hsvSaturation() < 80 or c.value() < 30) and MODERN:
-                # 1.1.34: ruhige Fläche – ein Hauch heller als die Kachel, feiner heller Rand; Hover: Rand im Verlauf
-                p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(QColor(255, 255, 255, 5 if aus else 9 if self._druck else 15 if hv else 8))
-                p.drawRoundedRect(r, rund, rund)
-                p.setBrush(Qt.BrushStyle.NoBrush)
-                if hv:
-                    p.setPen(QPen(paar_verlauf(r, 230, 230, quer=True), 1.3))
-                else:
-                    p.setPen(QPen(QColor(255, 255, 255, 12 if aus else 26), 1))
-                p.drawRoundedRect(r, rund, rund)
-            elif c.hsvSaturation() < 70:                    # grau: matte helle Fläche, je heller die Farbe, desto mehr
-                a = max(4, min(34, (c.value() - 20) * 0.38))
-                if aus:
-                    a = min(a, 6)
-                elif self._druck:
-                    a *= 0.6
-                elif hv:
-                    a += 8
-                p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(QColor(255, 255, 255, int(a)))
-                p.drawRoundedRect(r, rund, rund)
-                p.setBrush(Qt.BrushStyle.NoBrush)
-                p.setPen(QPen(QColor(255, 255, 255, int((12 if aus else 34 if getattr(self, "pfeil", False) else 20)
-                                                        + a * (0.9 if hv else 0.5))), 1))
-                p.drawRoundedRect(r, rund, rund)
-            else:                                         # Farbe: getönt wie der gewählte Ton in der Töne-Karte
-                b = heller(c, 0.28)
-                a1, a2 = (150, 70) if self._druck else (125, 62) if hv else (100, 48)
-                gewaehlt = MODERN and c.value() < 70 and c.hsvSaturation() >= 110
-                gewaehlt = gewaehlt or (MODERN and getattr(self, "edel", False))   # 1.1.24: Aktions-Knöpfe edel
-                if MODERN and not getattr(self, "kraeftig", False):   # 1.1.25: alle farbigen Knöpfe clean
-                    gewaehlt = True
-                farbton = c.hsvHue()
-                # „gruen“ = in der Akzentfarbe des Themas (Nachtgrün: Grün/Türkis, Blau: Himmelblau bis Blau)
-                gruen = getattr(self, "edel", False) or (180 <= farbton <= 240 if THEMA == "blau"
-                                                         else 85 <= farbton <= 175)
-                if getattr(self, "kraeftig", False):          # 1.1.12: satt statt getönt (z. B. GTA schließen)
-                    b = c
-                    a1, a2 = (200, 160) if self._druck else (255, 215) if hv else (235, 185)
-                if aus:
-                    a1, a2 = 40, 20
-                if getattr(self, "scharf", False) or gewaehlt:  # 1.1.18: dunkle Fläche, scharfer Rand (wie Versions-Plakette)
-                    rc = qf("F87171") if getattr(self, "scharf", False) else qf(A.H1 if THEMA != "blau" else "38BDF8") if gruen \
-                        else QColor.fromHsv(farbton, 150, 240)
-                    fl = QLinearGradient(r.topLeft(), r.bottomLeft())
-                    if getattr(self, "scharf", False):
-                        fl.setColorAt(0, QColor(46, 12, 16, 255) if hv else QColor(30, 8, 11, 255))
-                        fl.setColorAt(1, QColor(22, 5, 8, 255) if hv else QColor(14, 4, 6, 255))
-                    elif not gruen:                            # andere Farbtöne: dieselbe Machart in ihrer Farbe
-                        fl.setColorAt(0, QColor.fromHsv(farbton, 200, 58 if hv else 44))
-                        fl.setColorAt(1, QColor.fromHsv(farbton, 200, 30 if hv else 22))
-                    else:
-                        fl.setColorAt(0, QColor(*(A.WAHL_H if hv else A.WAHL)[0], 255))
-                        fl.setColorAt(1, QColor(*(A.WAHL_H if hv else A.WAHL)[1], 255))
-                    p.setPen(Qt.PenStyle.NoPen)
-                    p.setBrush(QBrush(fl))
-                    p.drawRoundedRect(r, rund, rund)
-                    if not aus:                               # feiner Schein innen an der Oberkante
-                        gl = QLinearGradient(r.topLeft(), r.bottomLeft())
-                        gl.setColorAt(0, qf(rc, 40 if hv else 26))
-                        gl.setColorAt(0.5, qf(rc, 0))
-                        p.setBrush(QBrush(gl))
-                        p.drawRoundedRect(r, rund, rund)
-                    p.setBrush(Qt.BrushStyle.NoBrush)
-                    if gruen and not getattr(self, "scharf", False):   # 1.1.34: Rand im Verlauf wie die Kacheln
-                        a = 90 if aus else 255 if hv else 220
-                        p.setPen(QPen(paar_verlauf(r, a, a, quer=True), 1.3))
-                    else:
-                        p.setPen(QPen(qf(rc, 90 if aus else 255 if hv else 215), 1.2))
-                    p.drawRoundedRect(r, rund, rund)
-                    if getattr(self, "pfeil", False):
-                        chevron_unten(p, QPointF(self.width() - 18, self.height() / 2), 5, QColor(220, 228, 236, 200))
-                    if self._ikon:
-                        self._ikon_malen(p)
-                        p.end()
-                        return
-                    p.end()
-                    super().paintEvent(e)
-                    return
-                if hv and MODERN and not self._druck:   # 1.1.23: Hover markant – heller, Schein, heller Rand
-                    a1, a2 = min(255, a1 + 55), min(255, a2 + 55)
-                g = QLinearGradient(r.topLeft(), r.topRight())
-                g.setColorAt(0, qf(b, a1))
-                g.setColorAt(1, qf(b, a2))
-                p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(QBrush(g))
-                p.drawRoundedRect(r, rund, rund)
-                if hv and MODERN:
-                    gl = QLinearGradient(r.topLeft(), r.bottomLeft())
-                    gl.setColorAt(0, QColor(255, 255, 255, 34))
-                    gl.setColorAt(0.55, QColor(255, 255, 255, 0))
-                    p.setBrush(QBrush(gl))
-                    p.drawRoundedRect(r, rund, rund)
-                p.setBrush(Qt.BrushStyle.NoBrush)
-                if hv and MODERN:
-                    p.setPen(QPen(qf(heller(c, 0.8), 255), 1.6))
-                else:
-                    p.setPen(QPen(qf(heller(c, 0.45), 120 if aus else 225 if hv else 190), 1.2))
-                p.drawRoundedRect(r, rund, rund)
+                self._ruhig_malen(p, r, rund, aus, hv)
+            elif c.hsvSaturation() < 70:
+                self._grau_malen(p, r, rund, c, aus, hv)
+            elif scharf or MODERN and (edel or not kraeftig or c.value() < 70 and c.hsvSaturation() >= 110):
+                self._dunkel_malen(p, r, rund, c.hsvHue(), gruen, aus, hv)    # 1.1.25: alle farbigen Knöpfe clean
+            else:
+                self._satt_malen(p, r, rund, c, kraeftig, aus, hv)
             if getattr(self, "pfeil", False):            # Auswahlfeld: kleiner Pfeil nach unten
                 chevron_unten(p, QPointF(self.width() - 18, self.height() / 2), 5, QColor(220, 228, 236, 200))
             if self._ikon:
                 self._ikon_malen(p)
-                p.end()
-                return
             p.end()
+            if self._ikon:
+                return
         elif self._ikon:
             p = QPainter(self)
             p.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -664,6 +574,71 @@ class Knopf(Text):
             p.end()
             return
         super().paintEvent(e)
+
+    @staticmethod
+    def _feld(p: QPainter, r: QRectF, rund: float, fuellung, rand=None) -> None:
+        p.setPen(rand if rand is not None else Qt.PenStyle.NoPen)
+        p.setBrush(fuellung if fuellung is not None else Qt.BrushStyle.NoBrush)
+        p.drawRoundedRect(r, rund, rund)
+
+    def _ruhig_malen(self, p, r, rund, aus, hv) -> None:
+        """1.1.34: ruhige Fläche – ein Hauch heller als die Kachel, feiner heller Rand; Hover: Rand im Verlauf"""
+        self._feld(p, r, rund, QColor(255, 255, 255, 5 if aus else 9 if self._druck else 15 if hv else 8))
+        self._feld(p, r, rund, None, QPen(paar_verlauf(r, 230, 230, quer=True), 1.3) if hv
+                   else QPen(QColor(255, 255, 255, 12 if aus else 26), 1))
+
+    def _grau_malen(self, p, r, rund, c, aus, hv) -> None:
+        """Matte helle Fläche, je heller die Farbe, desto mehr"""
+        a = max(4, min(34, (c.value() - 20) * 0.38))
+        a = min(a, 6) if aus else a * 0.6 if self._druck else a + 8 if hv else a
+        self._feld(p, r, rund, QColor(255, 255, 255, int(a)))
+        rand = 12 if aus else 34 if getattr(self, "pfeil", False) else 20
+        self._feld(p, r, rund, None, QPen(QColor(255, 255, 255, int(rand + a * (0.9 if hv else 0.5))), 1))
+
+    def _dunkel_malen(self, p, r, rund, ton: int, gruen: bool, aus, hv) -> None:
+        """1.1.18: dunkle Fläche, scharfer Rand (wie die Versions-Plakette), innen oben ein feiner Schein"""
+        scharf = getattr(self, "scharf", False)
+        if scharf:
+            rc, oben, unten = qf("F87171"), QColor(46, 12, 16) if hv else QColor(30, 8, 11), QColor(22, 5, 8) if hv else QColor(14, 4, 6)
+        elif gruen:
+            rc, (oben, unten) = qf(A.H1 if THEMA != "blau" else "38BDF8"), (QColor(*x) for x in (A.WAHL_H if hv else A.WAHL))
+        else:                                            # andere Farbtöne: dieselbe Machart in ihrer Farbe
+            rc, oben, unten = (QColor.fromHsv(ton, *x) for x in ((150, 240), (200, 58 if hv else 44), (200, 30 if hv else 22)))
+        fl = QLinearGradient(r.topLeft(), r.bottomLeft())
+        fl.setColorAt(0, oben)
+        fl.setColorAt(1, unten)
+        self._feld(p, r, rund, QBrush(fl))
+        if not aus:
+            gl = QLinearGradient(r.topLeft(), r.bottomLeft())
+            gl.setColorAt(0, qf(rc, 40 if hv else 26))
+            gl.setColorAt(0.5, qf(rc, 0))
+            self._feld(p, r, rund, QBrush(gl))
+        a = 90 if aus else 255 if hv else 220 if gruen and not scharf else 215
+        self._feld(p, r, rund, None, QPen(paar_verlauf(r, a, a, quer=True), 1.3) if gruen and not scharf      # 1.1.34: wie die Kacheln
+                   else QPen(qf(rc, a), 1.2))
+
+    def _satt_malen(self, p, r, rund, c, kraeftig: bool, aus, hv) -> None:
+        """Getönt wie der gewählte Ton in der Töne-Karte; kraeftig (1.1.12): satt, z. B. GTA schließen"""
+        b = c if kraeftig else heller(c, 0.28)
+        if aus:
+            a1, a2 = 40, 20
+        elif kraeftig:
+            a1, a2 = (200, 160) if self._druck else (255, 215) if hv else (235, 185)
+        else:
+            a1, a2 = (150, 70) if self._druck else (125, 62) if hv else (100, 48)
+        if hv and MODERN and not self._druck:            # 1.1.23: Hover markant – heller, Schein, heller Rand
+            a1, a2 = min(255, a1 + 55), min(255, a2 + 55)
+        g = QLinearGradient(r.topLeft(), r.topRight())
+        g.setColorAt(0, qf(b, a1))
+        g.setColorAt(1, qf(b, a2))
+        self._feld(p, r, rund, QBrush(g))
+        if hv and MODERN:
+            gl = QLinearGradient(r.topLeft(), r.bottomLeft())
+            gl.setColorAt(0, QColor(255, 255, 255, 34))
+            gl.setColorAt(0.55, QColor(255, 255, 255, 0))
+            self._feld(p, r, rund, QBrush(gl))
+        self._feld(p, r, rund, None, QPen(qf(heller(c, 0.8), 255), 1.6) if hv and MODERN
+                   else QPen(qf(heller(c, 0.45), 120 if aus else 225 if hv else 190), 1.2))
 
 
 class Karte(QWidget):

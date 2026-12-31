@@ -931,69 +931,25 @@ _kanal_um = -10 ** 9
 
 
 def _lesen_browser() -> dict:
-    global _anmelde_modus, _neustart_bis, _letzter_link, _uia_aktiv, _start_erlaubt, _war_login, _laedt_seit, _kanal_um
-    if _beitritt or _commend:                                  # Crew-Lobby beitreten sucht gerade im Browser -> Spiegel steht
-        return {}
-    if _ruhen():
-        return {}
-    name, exe = webchannel.browser()
-    if not exe:
-        _setzen_daten(hinweis=ue("Chat nicht verfügbar – Hub neu starten"),
-                      art="fehler", nachrichten=[])
+    global _anmelde_modus, _neustart_bis, _letzter_link, _laedt_seit
+    if _beitritt or _commend or _ruhen():                # Crew-Lobby beitreten sucht gerade im Browser -> Spiegel steht
         return {}
     link = crew.link()
     if link != _letzter_link:
         _letzter_link, _neustart_bis = link, 0.0
     soll = webchannel.kanal_id(link)
-    if not soll:
-        _setzen_daten(hinweis=ue("Erst den Link zum Discord-Kanal eintragen"), art="warn", nachrichten=[])
-        return {}
-    h = webchannel.fenster()
+    h = _browser_bereit(link, soll)
     if not h:
-        if im_spiel() and not _start_erlaubt:
-            # Der Browser holt sich beim Start kurz den Fokus – nicht mitten im Spiel
-            _setzen_daten(hinweis=ue("Der Chat startet, sobald GTA nicht vorne ist"), art="info")
-            return {}
-        _setzen_daten(hinweis=ue("Chat startet …"), art="info")
-        _start_erlaubt = False
-        h = webchannel.starten(link)
-        if not h:
-            _setzen_daten(hinweis=ue("Der Chat startet nicht – Hub neu starten"), art="fehler")
-            return {}
-    _start_erlaubt = False                           # 25.12.: Browser ist da – blieb sonst nach F10 stehen, und der Chat
-    #                                                  pausierte nach dem Ende von GTA nie mehr
-    if not webchannel.gezeigt and not webchannel.versteckt(h):
-        webchannel.verstecken(h)                       # z. B. nach einem Monitorwechsel wieder rausschieben
-    if webchannel.gezeigt and _anmelde_modus:
-        webchannel.rueckfragen_schliessen(h)
-    if webchannel.aufraeumen(h):
-        protokoll("Kanal-Browser: Rückfrage des Browsers geschlossen")
+        return {}
     with _leser_lock:
         d = _leser.lesen(h, crew.KNOPF_ARTEN, _texte(), LESEN_MAX)
     if d is None:
         _setzen_daten(hinweis=ue("Chat lädt noch …"), art="info")
         _haengt(link)
         return {}
-    u = d["url"].lower()
-    login = "/login" in u or "/register" in u
-    if login:
-        _war_login = True
-    elif _war_login and "discord.com" in u:
-        # Wunsch 14.12.: Nach der Anmeldung bleibt Discord im Ladebildschirm hängen, bis der Browser einmal zu und
-        # wieder auf ist – das macht der Hub jetzt selbst (die Anmeldung bleibt im Profil gespeichert).
-        _war_login = False
-        _anmelde_modus = False
-        protokoll("Kanal-Browser: angemeldet – starte den Browser neu, damit Discord den Kanal lädt")
-        _setzen_daten(hinweis=ue("Angemeldet – öffne den Crew-Kanal …"), art="info", anmelden=False, nachrichten=[], kanal="")
-        _meldung(ue("Angemeldet – der Chat ist gleich da"), "ok")
-        webchannel.beenden()
-        clock.schlafen(1500)
-        webchannel.starten(link)
-        return {}
-    if login or ("discord.com" in u and "/channels/" not in u):
-        _setzen_daten(hinweis=ue("Noch nicht bei Discord angemeldet"), art="warn", anmelden=True,
-                      nachrichten=[], kanal="")
-        return d
+    angemeldet = _anmeldung(d, link)
+    if angemeldet is not None:
+        return angemeldet
     if d["kanal_id"] == soll and d.get("kanal"):
         # Wunsch 15.12.: Name fürs Dropdown aus Discord – „Kanal · Server“ (Fenstertitel: Discord | "Kanal" | Server | …)
         teile = [t.strip() for t in winapi.fenster_titel(h).split(" | ")]
@@ -1005,23 +961,7 @@ def _lesen_browser() -> dict:
         return d
     _laedt_seit = 0.0
     if d["kanal_id"] != soll:
-        if webchannel.gezeigt:
-            _setzen_daten(hinweis=ue("Im Discord-Fenster ist gerade ein anderer Kanal offen"), art="warn")
-        elif im_spiel():                              # 1.2.12: mitten im Spiel kein Neustart, nur in der Kanalliste wechseln
-            _setzen_daten(hinweis=ue("Öffne den Crew-Kanal neu …"), art="info")
-            if clock.jetzt() - _kanal_um > KANAL_TAKT:
-                _kanal_um = clock.jetzt()
-                with _leser_lock:
-                    _leser.kanal_oeffnen(soll)
-        elif clock.jetzt() >= _neustart_bis:
-            _neustart_bis = clock.jetzt() + NEUSTART_PAUSE
-            protokoll("Kanal-Browser: falscher Kanal – öffne den Crew-Kanal neu")
-            _setzen_daten(hinweis=ue("Öffne den Crew-Kanal neu …"), art="info")
-            webchannel.beenden()
-            clock.schlafen(1500)
-            webchannel.starten(link)
-        else:
-            _setzen_daten(hinweis=ue("Der Crew-Kanal geht nicht auf – hat dieses Konto dort Zugriff?"), art="warn")
+        _falscher_kanal(link, soll)
         return d
     if _anmelde_modus and webchannel.gezeigt:
         _anmelde_modus = False
@@ -1034,6 +974,85 @@ def _lesen_browser() -> dict:
     webchannel.zaehmen(h)
     profil_schritt(h, d)
     return d
+
+
+def _browser_bereit(link: str, soll: str) -> int:
+    """Fenster des unsichtbaren Browsers, startet ihn bei Bedarf. 0 = gerade nicht, der Grund steht dann im Spiegel."""
+    global _start_erlaubt
+    if not webchannel.browser()[1]:
+        _setzen_daten(hinweis=ue("Chat nicht verfügbar – Hub neu starten"), art="fehler", nachrichten=[])
+        return 0
+    if not soll:
+        _setzen_daten(hinweis=ue("Erst den Link zum Discord-Kanal eintragen"), art="warn", nachrichten=[])
+        return 0
+    h = webchannel.fenster()
+    if not h:
+        if im_spiel() and not _start_erlaubt:
+            # Der Browser holt sich beim Start kurz den Fokus – nicht mitten im Spiel
+            _setzen_daten(hinweis=ue("Der Chat startet, sobald GTA nicht vorne ist"), art="info")
+            return 0
+        _setzen_daten(hinweis=ue("Chat startet …"), art="info")
+        _start_erlaubt = False
+        h = webchannel.starten(link)
+        if not h:
+            _setzen_daten(hinweis=ue("Der Chat startet nicht – Hub neu starten"), art="fehler")
+            return 0
+    _start_erlaubt = False                               # 25.12.: Browser ist da – blieb sonst nach F10 stehen, und der Chat
+    #                                                      pausierte nach dem Ende von GTA nie mehr
+    if not webchannel.gezeigt and not webchannel.versteckt(h):
+        webchannel.verstecken(h)                         # z. B. nach einem Monitorwechsel wieder rausschieben
+    if webchannel.gezeigt and _anmelde_modus:
+        webchannel.rueckfragen_schliessen(h)
+    if webchannel.aufraeumen(h):
+        protokoll("Kanal-Browser: Rückfrage des Browsers geschlossen")
+    return h
+
+
+def _anmeldung(d: dict, link: str):
+    """Steht Discord auf der Anmeldeseite oder kommt gerade von dort? -> was _lesen_browser zurückgibt; None = angemeldet"""
+    global _anmelde_modus, _war_login
+    u = d["url"].lower()
+    login = "/login" in u or "/register" in u
+    if login:
+        _war_login = True
+    elif _war_login and "discord.com" in u:
+        # Wunsch 14.12.: Nach der Anmeldung bleibt Discord im Ladebildschirm hängen, bis der Browser einmal zu und
+        # wieder auf ist – das macht der Hub jetzt selbst (die Anmeldung bleibt im Profil gespeichert).
+        _war_login = _anmelde_modus = False
+        protokoll("Kanal-Browser: angemeldet – starte den Browser neu, damit Discord den Kanal lädt")
+        _setzen_daten(hinweis=ue("Angemeldet – öffne den Crew-Kanal …"), art="info", anmelden=False, nachrichten=[], kanal="")
+        _meldung(ue("Angemeldet – der Chat ist gleich da"), "ok")
+        _browser_neu(link)
+        return {}
+    if login or ("discord.com" in u and "/channels/" not in u):
+        _setzen_daten(hinweis=ue("Noch nicht bei Discord angemeldet"), art="warn", anmelden=True, nachrichten=[], kanal="")
+        return d
+    return None
+
+
+def _browser_neu(link: str) -> None:
+    webchannel.beenden()
+    clock.schlafen(1500)
+    webchannel.starten(link)
+
+
+def _falscher_kanal(link: str, soll: str) -> None:
+    global _kanal_um, _neustart_bis
+    if webchannel.gezeigt:
+        _setzen_daten(hinweis=ue("Im Discord-Fenster ist gerade ein anderer Kanal offen"), art="warn")
+    elif im_spiel():                                     # 1.2.12: mitten im Spiel kein Neustart, nur in der Kanalliste wechseln
+        _setzen_daten(hinweis=ue("Öffne den Crew-Kanal neu …"), art="info")
+        if clock.jetzt() - _kanal_um > KANAL_TAKT:
+            _kanal_um = clock.jetzt()
+            with _leser_lock:
+                _leser.kanal_oeffnen(soll)
+    elif clock.jetzt() >= _neustart_bis:
+        _neustart_bis = clock.jetzt() + NEUSTART_PAUSE
+        protokoll("Kanal-Browser: falscher Kanal – öffne den Crew-Kanal neu")
+        _setzen_daten(hinweis=ue("Öffne den Crew-Kanal neu …"), art="info")
+        _browser_neu(link)
+    else:
+        _setzen_daten(hinweis=ue("Der Crew-Kanal geht nicht auf – hat dieses Konto dort Zugriff?"), art="warn")
 
 
 def _unten_halten(h, d: dict) -> dict:
@@ -1153,28 +1172,66 @@ def einladung_im_browser():
     """Wunsch 14./15.12.: „Crew-Lobby beitreten“ sucht die neueste Einladung im unsichtbaren Browser – von ganz unten
     nach oben, Seite für Seite (Discord hält nur einen Ausschnitt bereit). Solange pausiert der Spiegel und zeigt
     „Crew-Lobby wird beigetreten …“; danach steht der Browser wieder ganz unten.
-    -> (art, nachricht_id, kanal_id) – art „beitreten“/„drin“/„abgelaufen“, "" = keine Einladung gefunden –
+    -> (art, nachricht_id, kanal_id, alle) – art „beitreten“/„drin“/„abgelaufen“, "" = keine Einladung gefunden –
     oder None, wenn der Browser-Spiegel gerade nicht bereit ist (dann sucht Crew wie früher in Discord)."""
-    global _beitritt, _verlauf, _runter, _ruht, _start_erlaubt, _gta_weg_seit, _wach_bis
+    global _beitritt, _verlauf, _runter, _ruht, _wach_bis
     if not (an() and quelle() == "browser") or webchannel.gezeigt:
         return None
-    _wach_bis = clock.jetzt() + BEITRITT_WACH       # Wunsch 19.12.: Pause sofort raus, GTA startet gleich
+    _wach_bis = clock.jetzt() + BEITRITT_WACH            # Wunsch 19.12.: Pause sofort raus, GTA startet gleich
     if _ruht:
         _ruht = False
         _setzen_daten(hinweis=ue("🎮 Crew-Lobby wird beigetreten …"), art="info")
     soll = webchannel.kanal_id(crew.link())
-    if not soll:
+    da = _spiegel_wecken(soll) if soll else None
+    if da is None:
         return None
-    # 18.12.: Schläft der Browser (GTA war zu / startet gerade) oder lädt er noch, erst wecken und warten –
-    # sonst ging es über das sichtbare Discord. Erst nach BEITRITT_WECKEN ohne fertigen Spiegel wie früher.
+    h, d = da
+    _beitritt = True
+    _setzen_daten(hinweis=ue("🎮 Crew-Lobby wird beigetreten …"), art="info")
+    try:
+        d = _karten_abwarten(h, _unten_halten(h, d), soll)     # erst ganz nach unten – dort steht die neueste Einladung
+        gesehen, seiten = _hochblaettern(h, d, soll)
+        e = _einladungen(gesehen)
+        if not e:
+            leer = sum(1 for n in gesehen.values() if _texte()["anhang"] in n["text"])
+            protokoll(f"Crew: im Chat keine Einladung erkannt – {len(gesehen)} Nachrichten auf {seiten + 1} Seite(n) "
+                      f"gelesen, {leer} davon mit leerer Karte")
+            return "", "", soll, []
+        protokoll(f"Crew: {len(e)} Einladung(en) im Spiegel – neueste {e[0][1].get('zeit', '')} (Browser sagt "
+                  f"„{e[0][0]}“), {seiten} Seite(n) gelesen")
+        liste = [(a, n["id"], n.get("kanal_id") or soll) for a, n in e]
+        return *liste[0], liste
+    finally:
+        _verlauf, _runter = False, UNTEN_VERSUCHE        # beim nächsten Lesen wieder ganz unten (neueste Nachricht)
+        try:
+            with _leser_lock:
+                _leser.unten_halten(auch_ohne_bildlauf=True, ans_ende=True)
+        except Exception:
+            pass
+        _beitritt = False
+        _setzen_daten(hinweis="", art="info")
+        _wecken.set()
+
+
+def _kanal_lesen(h, soll: str):
+    """Alles, was Discord gerade bereithält – None, wenn es nicht der Crew-Kanal ist"""
+    with _leser_lock:
+        d = _leser.lesen(h, crew.KNOPF_ARTEN, _texte(), LESEN_MAX)
+    return d if d and d["kanal_id"] == soll else None
+
+
+def _spiegel_wecken(soll: str):
+    """18.12.: Schläft der Browser (GTA war zu / startet gerade) oder lädt er noch, erst wecken und warten – sonst ging es über
+    das sichtbare Discord. -> (Fenster, Gelesenes) oder None nach BEITRITT_WECKEN"""
+    global _ruht, _start_erlaubt, _gta_weg_seit
     ende, geweckt = clock.jetzt() + BEITRITT_WECKEN, False
     while True:
-        h, d = webchannel.fenster(), None
-        if h:
-            with _leser_lock:
-                d = _leser.lesen(h, crew.KNOPF_ARTEN, _texte(), LESEN_MAX)
-        if d and d["kanal_id"] == soll and d["liste"]:
-            break
+        h = webchannel.fenster()
+        d = _kanal_lesen(h, soll) if h else None
+        if d and d["liste"]:
+            if geweckt:
+                crew._setzen(ue("Suche die neueste Einladung im Chat …"))
+            return h, d
         if clock.jetzt() >= ende or crew._abbruch or daten["anmelden"]:
             if geweckt:
                 protokoll("Crew: Spiegel nicht rechtzeitig bereit – suche in Discord")
@@ -1186,90 +1243,58 @@ def einladung_im_browser():
             protokoll("Crew: Spiegel schläft bzw. lädt noch – wecke ihn und warte")
             crew._setzen(ue("Chat startet – suche gleich nach einer Einladung …"))
         clock.schlafen(BEITRITT_TAKT)
-    _beitritt = True
-    if geweckt:
-        crew._setzen(ue("Suche die neueste Einladung im Chat …"))
-    _setzen_daten(hinweis=ue("🎮 Crew-Lobby wird beigetreten …"), art="info")
-    t = _texte()
-    gesehen, ruhig = {}, 0
 
-    def einladungen() -> list:
-        """[(art, nachricht)] – neueste zuerst."""
-        erg = []
-        for n in sorted(gesehen.values(), key=_nr, reverse=True):
-            art = next((a for z in n["text"] if (a := einladung_art(z, t))), "")
-            if art:
-                erg.append((art, n))
-        return erg
 
-    try:
-        d = _unten_halten(h, d)                    # erst ganz nach unten – dort steht die neueste Einladung
-        # 1.1.28 (21.12.: Sykotiks Einladung „nicht gefunden“): Frisch geweckt füllt Discord die Karten erst nach
-        # ein paar Sekunden – vorher sah die Einladung aus wie ein leerer Anhang. Unten erst warten, bis sie da sind.
-        ende = clock.jetzt() + BEITRITT_KARTEN
-        while any(z in (t["anhang"], t["laedt"]) for n in d["nachrichten"][-12:] if not n.get("bilder") and not n.get("fremd") and not n.get("art")
-                  for z in n["text"]) \
-                and clock.jetzt() < ende and not crew._abbruch:
+def _karten_abwarten(h, d: dict, soll: str) -> dict:
+    """1.1.28: Frisch geweckt füllt Discord die Karten erst nach ein paar Sekunden – vorher sieht eine Einladung aus wie ein
+    leerer Anhang. Unten warten, bis sie da sind."""
+    t, ende = _texte(), clock.jetzt() + BEITRITT_KARTEN
+
+    def leer(n: dict) -> bool:
+        return not (n.get("bilder") or n.get("fremd") or n.get("art")) and any(z in (t["anhang"], t["laedt"]) for z in n["text"])
+    while any(leer(n) for n in d["nachrichten"][-12:]) and clock.jetzt() < ende and not crew._abbruch:
+        clock.schlafen(BEITRITT_TAKT)
+        d = _kanal_lesen(h, soll) or d
+    return d
+
+
+def _einladungen(gesehen: dict) -> list:
+    """[(art, nachricht)] – neueste zuerst. 19.12.: Frisch gestartet zeigt der Browser „abgelaufen“, wo die Discord-App
+    „Beitreten · 4/32 Spieler“ zeigt. Darum zählen alle Einladungen, gedrückt wird, wo wirklich ein offener Knopf da ist."""
+    t, erg = _texte(), []
+    for n in sorted(gesehen.values(), key=_nr, reverse=True):
+        art = next((a for z in n["text"] if (a := einladung_art(z, t))), "")
+        if art:
+            erg.append((art, n))
+    return erg
+
+
+def _hochblaettern(h, d: dict, soll: str) -> tuple:
+    """Seite für Seite nach oben -> (Nachrichten nach Nummer, Seite, auf der Schluss war). 1.1.28: nicht bei der ersten Einladung
+    aufhören, sondern mehrere sammeln – ist die neueste kaputt, kommt die nächstältere dran. 1.1.33: nach dem ersten Fund noch
+    BEITRITT_NACH_FUND Seiten, insgesamt höchstens BEITRITT_ZEIT."""
+    gesehen, ruhig, fund = {}, 0, None
+    bis = clock.jetzt() + BEITRITT_ZEIT
+    for seite in range(BEITRITT_SEITEN + 1):
+        neu = sum(n["id"] not in gesehen for n in d["nachrichten"])
+        gesehen.update((n["id"], n) for n in d["nachrichten"])      # immer der frischeste Stand (Karte war evtl. noch leer)
+        ruhig = 0 if neu else ruhig + 1
+        zahl = len(_einladungen(gesehen))
+        if zahl and fund is None:
+            fund = seite
+        if zahl >= BEITRITT_GENUG or seite == BEITRITT_SEITEN or ruhig >= BEITRITT_RUHIG or crew._abbruch \
+                or (fund is not None and seite - fund >= BEITRITT_NACH_FUND) or clock.jetzt() >= bis:
+            break
+        with _leser_lock:
+            _leser.nach_oben()                           # älteste in Sicht -> Discord lädt davor nach
+        ende = clock.jetzt() + BEITRITT_LADEN            # Wunsch 18.12.: warten, bis wirklich ältere da sind
+        while True:
             clock.schlafen(BEITRITT_TAKT)
-            with _leser_lock:
-                d2 = _leser.lesen(h, crew.KNOPF_ARTEN, _texte(), LESEN_MAX)
-            if d2 and d2["kanal_id"] == soll:
-                d = d2
-        blaettern_bis, fund_seite = clock.jetzt() + BEITRITT_ZEIT, None
-        for seite in range(BEITRITT_SEITEN + 1):
-            neu = 0
-            for n in d["nachrichten"]:
-                neu += n["id"] not in gesehen
-                gesehen[n["id"]] = n               # immer der frischeste Stand (Karte war evtl. noch leer)
-            # 19.12. (Live-Bilder Session 2): Der Browser zeigt frisch gestartet „abgelaufen“, wo die Discord-App
-            # „Beitreten · 4/32 Spieler“ zeigt – er kennt den Spielstand des Einladenden noch nicht. Darum liefert er
-            # alle Einladungen (egal welcher Zustand); gedrückt wird, wo wirklich ein offener Knopf da ist.
-            # 1.1.28 (Wunsch 21.12.): nicht bei der ersten aufhören – mehrere sammeln (neueste zuerst). Ist die
-            # neueste kaputt/beendet, kommt die nächstältere dran.
-            e = einladungen()
-            ruhig = 0 if neu else ruhig + 1
-            if e and fund_seite is None:
-                fund_seite = seite
-            # 1.1.33: nicht mehr bis zu 30 Seiten à 4 s – nach dem ersten Fund noch eine Seite (ältere Kandidaten,
-            # falls die neueste kaputt ist), und insgesamt höchstens BEITRITT_ZEIT
-            if len(e) >= BEITRITT_GENUG or seite == BEITRITT_SEITEN or ruhig >= BEITRITT_RUHIG or crew._abbruch \
-                    or (fund_seite is not None and seite - fund_seite >= BEITRITT_NACH_FUND) \
-                    or clock.jetzt() >= blaettern_bis:
+            d2 = _kanal_lesen(h, soll)
+            d = d2 or d
+            if d2 and any(n["id"] not in gesehen for n in d2["nachrichten"]) or clock.jetzt() >= ende or crew._abbruch:
                 break
-            with _leser_lock:
-                _leser.nach_oben()                 # älteste in Sicht -> Discord lädt davor nach
-            # Wunsch 18.12.: länger laden lassen – warten, bis wirklich ältere Nachrichten da sind (höchstens BEITRITT_LADEN)
-            ende = clock.jetzt() + BEITRITT_LADEN
-            while True:
-                clock.schlafen(BEITRITT_TAKT)
-                with _leser_lock:
-                    d2 = _leser.lesen(h, crew.KNOPF_ARTEN, _texte(), LESEN_MAX)
-                if d2 and d2["kanal_id"] == soll:
-                    d = d2
-                    if any(n["id"] not in gesehen for n in d2["nachrichten"]):
-                        break
-                if clock.jetzt() >= ende or crew._abbruch:
-                    break
-        e = einladungen()
-        if not e:
-            leer = sum(1 for n in gesehen.values() if t["anhang"] in n["text"])
-            protokoll(f"Crew: im Chat keine Einladung erkannt – {len(gesehen)} Nachrichten auf {seite + 1} Seite(n) "
-                      f"gelesen, {leer} davon mit leerer Karte")
-            return "", "", d["kanal_id"], []
-        protokoll(f"Crew: {len(e)} Einladung(en) im Spiegel – neueste {e[0][1].get('zeit', '')} (Browser sagt "
-                  f"„{e[0][0]}“), {seite} Seite(n) gelesen")
-        liste = [(a, n["id"], n.get("kanal_id") or d["kanal_id"]) for a, n in e]
-        return liste[0][0], liste[0][1], liste[0][2], liste
-    finally:
-        _verlauf, _runter = False, UNTEN_VERSUCHE  # beim nächsten Lesen wieder ganz unten (neueste Nachricht)
-        try:
-            with _leser_lock:
-                _leser.unten_halten(auch_ohne_bildlauf=True, ans_ende=True)
-        except Exception:
-            pass
-        _beitritt = False
-        _setzen_daten(hinweis="", art="info")
-        _wecken.set()
+    return gesehen, seite
 
 
 crew.browser_einladung = einladung_im_browser
@@ -1447,174 +1472,205 @@ def commend_nachholen(name: str) -> None:
 
 def _commend_los(namen: list, nachholen: bool = False) -> None:
     global _commend, _runter, sendet
-    c = crew.commend_ende                              # jede Meldung hier ist das Ende (Ton + Meldung über GTA)
-    ziel = webchannel.kanal_id(crew.link())
-    if not ziel:
-        c(ue("Erst einen Crew-Kanal eintragen (Seite Crew)"), "warn")
-        return
-    if not (an() and quelle() == "browser"):
-        c(ue("/commend schickt der Hub über den Crew-Chat – erst „Spiegeln“ einschalten"), "warn")
-        return
     h = webchannel.fenster()
-    if not h or webchannel.gezeigt or sendet or _beitritt:
-        c(ue("Der Chat ist gerade nicht bereit. Versuch es gleich noch einmal."), "warn")
+    grund = _commend_hindernis(h)
+    if grund:                                          # jede Meldung hier ist das Ende (Ton + Meldung über GTA)
+        crew.commend_ende(grund, "warn")
         return
-    r = winapi.kind_fenster(h, "Chrome_RenderWidgetHostHWND") or h
+    lauf = _Commend(h)
     _commend, sendet = True, True
     _setzen_daten(hinweis=ue("📣 Commend wird gesendet …"), art="info")
-    getippt, gewaehlt, fehlt, nachgeholt = False, [], [], []
     _probe_beenden()
     try:
-        # 1. Der Spiegel steht schon im Crew-Kanal – nur prüfen
-        with _leser_lock:
-            d = _leser.lesen(h, crew.KNOPF_ARTEN, _texte(), 3)
-        if not d or d["kanal_id"] != ziel:
-            c(ue("Der Spiegel steht gerade nicht im Crew-Kanal – nichts gesendet"), "warn")
-            return
-        if not d["feld_frei"]:
-            c(ue("Im Discord-Eingabefeld steht schon Text – nichts gesendet"), "warn")
-            return
-        # 2. Feld anklicken (Nachricht ans Fenster), /commend wählen
-        with _leser_lock:
-            p = _leser.feld_mitte()
-        if not p:
-            c(ue("Eingabefeld nicht gefunden – nichts gesendet"), "warn")
-            return
-        winapi.klick_senden(r, *p)
-        clock.schlafen(250)
-        getippt = True
-        winapi.zeichen_senden(r, "/commend")
-        m = _c_menue(h, lambda m: any(x.startswith("/commend user1") for x in m))
-        if not m:
-            c(ue("Discord zeigt /commend nicht an – nichts gesendet"), "warn")
-            return
-        _c_waehlen(r, next(i for i, x in enumerate(m) if x.startswith("/commend user1")))
-        if "user1" not in _c_feld():
-            c(ue("/commend ließ sich nicht wählen – nichts gesendet"), "warn")
-            return
-        # 3. Spieler: Name tippen, passenden Eintrag im Menü wählen (blau mit @)
-        platz = 1
-        for name in namen:
-            if platz > crew.COMMEND_MAX:
-                break
-            if platz > 1:
-                opt = f"user{platz}"
-                winapi.zeichen_senden(r, opt)
-                m = _c_menue(h, lambda m, o=opt: any(x.split()[0] == o for x in m if x.split()))
-                k = next((i for i, x in enumerate(m) if x.split() and x.split()[0] == opt), -1)
-                if k < 0:
-                    c(ue("Feld {1} nicht gefunden – nichts gesendet", opt), "warn")
-                    return
-                _c_waehlen(r, k)
-                if f"{opt}\u200b" not in _c_feld() and opt not in _c_feld():
-                    c(ue("Feld {1} ließ sich nicht öffnen – nichts gesendet", opt), "warn")
-                    return
-            vorher_at = _c_feld().count("@")
-            # 1.1.60: l/I und 0/O verwechselt die Texterkennung -> auch die anderen Schreibweisen suchen. Was einmal
-            # gefunden wurde, kommt beim nächsten Mal zuerst dran.
-            formen, k = crew.schreibweisen(name), -1
-            fest = crew.fester_name(name)
-            if fest:                                     # zugeordnet: Benutzername, sonst der eingetragene Name
-                formen = [fest[2] or fest[1]]
-            elif name in _c_gelernt:
-                formen = [_c_gelernt[name]] + [f for f in formen if f != _c_gelernt[name]]
-            for nr, form in enumerate(formen):
-                winapi.zeichen_senden(r, form)
-                finden = _c_fest if fest else _c_mitglied
-                m = _c_menue(h, lambda m, n=form: finden(m, n) >= 0, C_WEITERE_MAX if nr else C_MENUE_MAX)
-                if m and fest:                           # Liste füllt sich noch? Erst wenn sie steht, zählt „nur einer“
-                    clock.schlafen(400)
-                    m = _c_menue(h, lambda m, n=form: finden(m, n) >= 0, C_WEITERE_MAX)
-                k = finden(m, form) if m else -1
-                if k >= 0 and fest:
-                    break
-                if k >= 0:
-                    if form != name:
-                        protokoll(f"Crew-Commend: „{name}“ heißt in Discord „{form}“")
-                    _c_gelernt[name] = form
-                    break
-                for _ in range(len(form)):               # nicht gefunden -> wieder löschen
-                    winapi.taste_senden(r, 0x08)
-                    clock.schlafen(8)
-                clock.schlafen(200)
-            if k < 0 and not fest:
-                m, k = _c_kern_suchen(h, r, name)
-                if k >= 0:                               # eindeutig: wie ein fester Name behandeln und merken
-                    protokoll(f"Crew-Commend: „{name}“ nicht gefunden, über den Namenskern: „{m[k]}“")
-                    fest = (name, "", "")
-            if k < 0:
-                fehlt.append(name)
-                if platz > 1:
-                    winapi.taste_senden(r, 0x08)         # leeres Zusatzfeld wieder entfernen
-                    clock.schlafen(300)
-                    if f"user{platz}\u200b" in _c_feld():
-                        c(ue("Leeres Feld user{1} ließ sich nicht entfernen – nichts gesendet", platz), "warn")
-                        return
-                continue
-            echt = _c_name(m[k], name)
-            if fest:
-                konto = _c_konto(m[k])
-                echt = (m[k].rsplit(None, 1)[0] if konto and len(m[k].split()) > 1 else m[k]).strip()
-                fest_neu = (fest[0], echt, konto or fest[2])
-            _c_waehlen(r, k)
-            if _c_feld().count("@") <= vorher_at:
-                c(ue("{1} ließ sich nicht auswählen – nichts gesendet", name), "warn")
-                return
-            gewaehlt.append(echt)
-            if fest and fest_neu != fest:                # neuer Anzeigename / Benutzername gelernt
-                try:
-                    crew.fester_name_setzen(*fest_neu)
-                    protokoll(f"Crew-Commend: „{fest[0]}“ ist in Discord fest „{fest_neu[1]}“ ({fest_neu[2] or '?'})")
-                except OSError as ex:
-                    protokoll(f"Crew-Commend: fester Name nicht gespeichert ({ex!r})")
-            if echt != name:
-                protokoll(f"Crew-Commend: „{name}“ gelesen, in Discord „{echt}“ gewählt")
-            if platz == 1:                               # Discord springt jetzt in „category“
-                kat = crew.COMMEND_KATEGORIE
-                m = _c_menue(h, lambda m: any(kat in x for x in m))
-                k = next((i for i, x in enumerate(m) if kat in x), -1)
-                if k < 0:
-                    c(ue("Kategorie {1} nicht gefunden – nichts gesendet", kat), "warn")
-                    return
-                _c_waehlen(r, k)
-                if kat.split()[-1] not in _c_feld():
-                    c(ue("Kategorie ließ sich nicht wählen – nichts gesendet"), "warn")
-                    return
-            platz += 1
-        if nachholen:                                    # die anderen, die noch fehlen, bleiben in der Liste
-            if not fehlt:
-                nachgeholt = [n for n in crew.commend_fehlt if any(crew._norm(n) == crew._norm(x) for x in namen)]
-        else:
-            crew.commend_fehlt, crew.commend_fehlt_um = list(fehlt), clock.jetzt()
-        if not gewaehlt:
-            c(ue("Niemand aus deiner CEO/MC in Discord gefunden – nichts gesendet"), "warn")
-            return
-        # 4. Abschicken und prüfen
-        winapi.taste_senden(r, 0x0D)
-        ende = clock.jetzt() + C_GESENDET_MAX
-        while _c_feld() and clock.jetzt() < ende:
-            clock.schlafen(100)
-        if _c_feld():
-            c(ue("Discord hat /commend nicht abgeschickt – nichts gesendet"), "warn")
-            return
-        getippt = False
-        if nachgeholt:
-            crew.commend_fehlt = [n for n in crew.commend_fehlt if n not in nachgeholt]
-        protokoll(f"Crew-Commend: /commend gesendet ({len(gewaehlt)} Spieler, unsichtbar)")
-        c(ue("✓ Commend gesendet: {1}", ", ".join(gewaehlt))
-          + (ue(" – nicht in Discord gefunden: {1}", ", ".join(fehlt)) if fehlt else ""), "ok",
-          ", ".join(gewaehlt) + (ue("  ·  nicht in Discord: {1}", ", ".join(fehlt)) if fehlt else ""))
+        lauf.senden(namen, nachholen)
+    except CommendHalt as ex:
+        crew.commend_ende(str(ex), "warn")
     except Exception as ex:
-        c(ue("Fehler: {1}", repr(ex)), "fehler")
+        crew.commend_ende(ue("Fehler: {1}", repr(ex)), "fehler")
     finally:
         try:
-            if getippt:
-                _c_leeren(r)                             # nie einen halben Befehl im Feld stehen lassen
+            if lauf.getippt:
+                _c_leeren(lauf.r)                        # nie einen halben Befehl im Feld stehen lassen
         except Exception:
             pass
         _commend, sendet, _runter = False, False, UNTEN_VERSUCHE
         _setzen_daten(hinweis="", art="info")
         _wecken.set()
+
+
+def _commend_hindernis(h) -> str:
+    if not webchannel.kanal_id(crew.link()):
+        return ue("Erst einen Crew-Kanal eintragen (Seite Crew)")
+    if not (an() and quelle() == "browser"):
+        return ue("/commend schickt der Hub über den Crew-Chat – erst „Spiegeln“ einschalten")
+    if not h or webchannel.gezeigt or sendet or _beitritt:
+        return ue("Der Chat ist gerade nicht bereit. Versuch es gleich noch einmal.")
+    return ""
+
+
+class CommendHalt(Exception):
+    """Hier geht es nicht weiter, es ist nichts gesendet. Der Text sagt warum."""
+
+
+class _Commend:
+    """Ein /commend im unsichtbaren Browser: Befehl wählen, je Spieler Name tippen und den Eintrag nehmen, abschicken."""
+
+    def __init__(self, h):
+        self.h, self.r = h, winapi.kind_fenster(h, "Chrome_RenderWidgetHostHWND") or h
+        self.getippt = False                             # im Discord-Feld steht etwas von uns
+        self.gewaehlt, self.fehlt = [], []
+
+    def senden(self, namen: list, nachholen: bool) -> None:
+        self._befehl()
+        for name in namen:
+            if len(self.gewaehlt) >= crew.COMMEND_MAX:
+                break
+            self._spieler(name, len(self.gewaehlt) + 1)
+        nachgeholt = []
+        if not nachholen:
+            crew.commend_fehlt, crew.commend_fehlt_um = list(self.fehlt), clock.jetzt()
+        elif not self.fehlt:                             # die anderen, die noch fehlen, bleiben in der Liste
+            nachgeholt = [n for n in crew.commend_fehlt if any(crew._norm(n) == crew._norm(x) for x in namen)]
+        if not self.gewaehlt:
+            raise CommendHalt(ue("Niemand aus deiner CEO/MC in Discord gefunden – nichts gesendet"))
+        self._abschicken()
+        if nachgeholt:
+            crew.commend_fehlt = [n for n in crew.commend_fehlt if n not in nachgeholt]
+        wer, wer_nicht = ", ".join(self.gewaehlt), ", ".join(self.fehlt)
+        protokoll(f"Crew-Commend: /commend gesendet ({len(self.gewaehlt)} Spieler, unsichtbar)")
+        crew.commend_ende(ue("✓ Commend gesendet: {1}", wer) + (ue(" – nicht in Discord gefunden: {1}", wer_nicht) if wer_nicht else ""),
+                          "ok", wer + (ue("  ·  nicht in Discord: {1}", wer_nicht) if wer_nicht else ""))
+
+    def _befehl(self) -> None:
+        """Der Spiegel steht schon im Crew-Kanal (nur prüfen); Feld anklicken, /commend wählen"""
+        with _leser_lock:
+            d = _leser.lesen(self.h, crew.KNOPF_ARTEN, _texte(), 3)
+        if not d or d["kanal_id"] != webchannel.kanal_id(crew.link()):
+            raise CommendHalt(ue("Der Spiegel steht gerade nicht im Crew-Kanal – nichts gesendet"))
+        if not d["feld_frei"]:
+            raise CommendHalt(ue("Im Discord-Eingabefeld steht schon Text – nichts gesendet"))
+        with _leser_lock:
+            p = _leser.feld_mitte()
+        if not p:
+            raise CommendHalt(ue("Eingabefeld nicht gefunden – nichts gesendet"))
+        winapi.klick_senden(self.r, *p)
+        clock.schlafen(250)
+        self.getippt = True
+        if self._waehlen("/commend", lambda x: x.startswith("/commend user1")) is None:
+            raise CommendHalt(ue("Discord zeigt /commend nicht an – nichts gesendet"))
+        if "user1" not in _c_feld():
+            raise CommendHalt(ue("/commend ließ sich nicht wählen – nichts gesendet"))
+
+    def _waehlen(self, text: str, passt):
+        """Text tippen ("" = das Menü ist schon offen) und den ersten passenden Eintrag nehmen -> Eintrag oder None"""
+        if text:
+            winapi.zeichen_senden(self.r, text)
+        m = _c_menue(self.h, lambda m: any(passt(x) for x in m))
+        k = next((i for i, x in enumerate(m or []) if passt(x)), -1)
+        if k < 0:
+            return None
+        _c_waehlen(self.r, k)
+        return m[k]
+
+    def _spieler(self, name: str, platz: int) -> None:
+        if platz > 1:
+            self._feld_oeffnen(platz)
+        vorher = _c_feld().count("@")
+        fest = crew.fester_name(name)
+        m, k, fest = self._suchen(name, fest)
+        if k < 0:
+            self.fehlt.append(name)
+            if platz > 1:
+                self._feld_schliessen(platz)
+            return
+        echt, fest_neu = _c_name(m[k], name), fest
+        if fest:
+            konto = _c_konto(m[k])
+            echt = (m[k].rsplit(None, 1)[0] if konto and len(m[k].split()) > 1 else m[k]).strip()
+            fest_neu = (fest[0], echt, konto or fest[2])
+        _c_waehlen(self.r, k)
+        if _c_feld().count("@") <= vorher:
+            raise CommendHalt(ue("{1} ließ sich nicht auswählen – nichts gesendet", name))
+        self.gewaehlt.append(echt)
+        if fest_neu != fest:                             # neuer Anzeigename / Benutzername gelernt
+            self._merken(fest, fest_neu)
+        if echt != name:
+            protokoll(f"Crew-Commend: „{name}“ gelesen, in Discord „{echt}“ gewählt")
+        if platz == 1:
+            self._kategorie()                            # Discord springt jetzt in „category“
+
+    def _feld_oeffnen(self, platz: int) -> None:
+        opt = f"user{platz}"
+        if self._waehlen(opt, lambda x: x.split()[:1] == [opt]) is None:
+            raise CommendHalt(ue("Feld {1} nicht gefunden – nichts gesendet", opt))
+        if opt not in _c_feld():
+            raise CommendHalt(ue("Feld {1} ließ sich nicht öffnen – nichts gesendet", opt))
+
+    def _feld_schliessen(self, platz: int) -> None:
+        """Leeres Zusatzfeld wieder entfernen"""
+        winapi.taste_senden(self.r, 0x08)
+        clock.schlafen(300)
+        if f"user{platz}\u200b" in _c_feld():
+            raise CommendHalt(ue("Leeres Feld user{1} ließ sich nicht entfernen – nichts gesendet", platz))
+
+    def _suchen(self, name: str, fest) -> tuple:
+        """Namen tippen, bis Discord den richtigen Eintrag zeigt (blau mit @) -> (Menü, Nummer oder -1, fester Name).
+        1.1.60: l/I und 0/O verwechselt die Texterkennung -> auch die anderen Schreibweisen suchen. Was einmal gefunden wurde,
+        kommt beim nächsten Mal zuerst dran."""
+        if fest:                                         # zugeordnet: Benutzername, sonst der eingetragene Name
+            formen, finden = [fest[2] or fest[1]], _c_fest
+        else:
+            formen, finden = crew.schreibweisen(name), _c_mitglied
+            if name in _c_gelernt:
+                formen = [_c_gelernt[name]] + [f for f in formen if f != _c_gelernt[name]]
+        for nr, form in enumerate(formen):
+            winapi.zeichen_senden(self.r, form)
+            m = _c_menue(self.h, lambda m, n=form: finden(m, n) >= 0, C_WEITERE_MAX if nr else C_MENUE_MAX)
+            if m and fest:                               # Liste füllt sich noch? Erst wenn sie steht, zählt „nur einer“
+                clock.schlafen(400)
+                m = _c_menue(self.h, lambda m, n=form: finden(m, n) >= 0, C_WEITERE_MAX)
+            k = finden(m, form) if m else -1
+            if k >= 0:
+                if not fest:
+                    if form != name:
+                        protokoll(f"Crew-Commend: „{name}“ heißt in Discord „{form}“")
+                    _c_gelernt[name] = form
+                return m, k, fest
+            for _ in range(len(form)):                   # nicht gefunden -> wieder löschen
+                winapi.taste_senden(self.r, 0x08)
+                clock.schlafen(8)
+            clock.schlafen(200)
+        if fest:
+            return None, -1, fest
+        m, k = _c_kern_suchen(self.h, self.r, name)
+        if k >= 0:                                       # eindeutig: wie ein fester Name behandeln und merken
+            protokoll(f"Crew-Commend: „{name}“ nicht gefunden, über den Namenskern: „{m[k]}“")
+            fest = (name, "", "")
+        return m, k, fest
+
+    @staticmethod
+    def _merken(fest: tuple, neu: tuple) -> None:
+        try:
+            crew.fester_name_setzen(*neu)
+            protokoll(f"Crew-Commend: „{fest[0]}“ ist in Discord fest „{neu[1]}“ ({neu[2] or '?'})")
+        except OSError as ex:
+            protokoll(f"Crew-Commend: fester Name nicht gespeichert ({ex!r})")
+
+    def _kategorie(self) -> None:
+        kat = crew.COMMEND_KATEGORIE
+        if self._waehlen("", lambda x: kat in x) is None:
+            raise CommendHalt(ue("Kategorie {1} nicht gefunden – nichts gesendet", kat))
+        if kat.split()[-1] not in _c_feld():
+            raise CommendHalt(ue("Kategorie ließ sich nicht wählen – nichts gesendet"))
+
+    def _abschicken(self) -> None:
+        winapi.taste_senden(self.r, 0x0D)
+        ende = clock.jetzt() + C_GESENDET_MAX
+        while _c_feld() and clock.jetzt() < ende:
+            clock.schlafen(100)
+        if _c_feld():
+            raise CommendHalt(ue("Discord hat /commend nicht abgeschickt – nichts gesendet"))
+        self.getippt = False
 
 
 crew.commend_absenden = commend_senden

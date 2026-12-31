@@ -486,6 +486,314 @@ class _Zeiger:
         return super().nativeEvent(art, nachricht)
 
 
+class _Block:
+    """Eine Nachricht -> ihre gezeichneten Teile mit Lage, von oben nach unten gesetzt (y = Unterkante des bisher Gesetzten).
+    folge = hängt an der Nachricht davor (gleicher Name: kein Kopf, Schiene geht oben weiter); weiter = die nächste hängt
+    hier dran (Schiene geht unten weiter); kurz = Chat ist zu: lange Nachrichten und Bilder kleiner."""
+
+    def __init__(self, ov: "ChatOverlay", n: dict, links: float, breite: float, folge: bool, weiter: bool, kurz: bool):
+        self.ov, self.n, self.links, self.breite = ov, n, links, breite
+        self.folge, self.weiter, self.kurz = folge, weiter, kurz
+        self.s, self.f = ov._s, ov._f
+        self.autor = channel.anzeige_name(n)               # 1.1.39: genau wie im Kanal (auch eigene)
+        self.wer = n.get("farbe_autor") or (n.get("autor") or "").strip() or self.autor
+        self.farbe = autor_farbe(self.wer)
+        self.teile, self.y = [], 0.0
+        self.zeilen_n = 0
+        self.letzte = None                                 # (x hinter dem letzten Wort, Grundlinie) – für „(bearbeitet)“
+        self.laedt = None                                  # Platz der Ladeschnecke hinter „Bild“
+
+    def bauen(self) -> dict:
+        n = self.n
+        if nur_einladung(n):
+            return self._einladung()
+        s, abstand = self.s, (2 if self.folge else 9) * self.s
+        self.dich = bool(n.get("antwort") and channel.antwort_an_mich(n))
+        self.gesuch = channel.sucht_hilfe(n)
+        # 1.3.8 (Wunsch 26.12.: Aussehen getauscht, Farben gleich): „Sucht Hilfe“ hat die Karte mit Rahmen, eine Antwort
+        # an dich nur Schimmer und feinen Rahmen. Beides zugleich: die Antwort an dich geht vor.
+        self.karte = bool(self.gesuch and not self.dich)
+        gerahmt = self.karte or self.dich
+        rand_links, self.y = self.links, abstand
+        luecke = 4 * s if self.folge and gerahmt else 0.0  # Rahmen nicht an die Zeile darüber kleben
+        if gerahmt:                                        # 1.3.11 (Wunsch 26.12.): eingerückt, davor ein Zeichen
+            self.links, self.breite = self.links + self.ov.EINZUG * s, self.breite - self.ov.EINZUG * s
+            self.y += luecke + self.ov.KARTE_LUFT * s
+        if self.dich:
+            self._antwort_an_dich()
+        elif n.get("antwort"):
+            self._zitat()
+        if self.autor and not self.folge:
+            self._kopf()
+        self._inhalt()
+        if n.get("bearbeitet"):
+            self._bearbeitet()
+        if gerahmt:
+            self.y += self.ov.KARTE_LUFT * s
+        return self._fertig(rand_links, luecke if self.folge else abstand + 1 * s)
+
+    def _t(self, x: float, y: float, text: str, schrift_: str, farbe: str, **k) -> _T:
+        t = _T(x, y, text, self.f[schrift_], farbe, **k)
+        self.teile.append(("t", t))
+        return t
+
+    # --- Einladung: eine Zeile mit Chip
+    def _einladung(self) -> dict:
+        s, f, n, links = self.s, self.f, self.n, self.links
+        voll = n["text"][-1]
+        z = voll.lstrip("🎮").strip()
+        status = z.split("–", 1)[1].strip() if "–" in z else z
+        tx = channel._texte()
+        # Wunsch 20.12.: „beigetreten“ violett statt blau – Blau gehört jetzt den @Erwähnungen
+        farbe = GRUEN if voll.startswith(tx["beitreten"]) else ("B69CFF" if voll.startswith(tx["drin"]) else GRAU)
+        fm, fk = QFontMetricsF(f["chip"]), QFontMetricsF(f["klein"])
+        chip_t = ue("EINLADUNG")
+        ch_b, ch_h = fm.horizontalAdvance(chip_t) + 14 * s, fm.height() + 4 * s
+        y0 = 9 * s * 0.6
+        rest = fk.elidedText((self.autor + " · " if self.autor else "") + status, Qt.TextElideMode.ElideRight, self.breite - ch_b - 8 * s)
+        self.teile.append(("chip", QRectF(links, y0, ch_b, ch_h), farbe,
+                           _T(links + 7 * s, y0 + (ch_h + fm.ascent() - fm.descent()) / 2, chip_t, f["chip"], "0B1220")))
+        t = self._t(links + ch_b + 8 * s, y0 + (ch_h + fk.ascent() - fk.descent()) / 2, rest, "klein", GRAU)
+        return {"key": schluessel(n), "n": n, "h": math.ceil(y0 + ch_h + 2 * s), "teile": self.teile, "farbe": farbe,
+                "waehlbar": False, "y": 0, "einladung": True, "folge": False, "inhalt": t.x + t.breite + 4 * s}
+
+    # --- über dem Text: worauf geantwortet wird, Name, Rang, Uhrzeit
+    def _antwort_an_dich(self) -> None:
+        """Titel im Verlauf, dahinter leise, was von dir zitiert wird."""
+        s, f, links = self.s, self.f, self.links
+        fk, fm_c = QFontMetricsF(f["klein"]), QFontMetricsF(f["kopf"])
+        zeile_h = max(fk.height(), fm_c.height())
+        mitte = self.y + zeile_h / 2
+        kopf = self._t(links, mitte + (fm_c.ascent() - fm_c.descent()) / 2, ue("ANTWORT AN DICH"), "kopf", KARTE_DICH[0],
+                       verlauf=KARTE_DICH[1])
+        zitat = (self.n["antwort"].split(" ", 1) + [""])[1].strip()
+        if zitat:
+            xs = links + kopf.breite + 9 * s
+            self.teile.append(("strich", QRectF(xs, mitte - fk.height() * 0.32, max(1.0, 1.2 * s), fk.height() * 0.64)))
+            self.teile += zitat_teile(zitat, xs + 9 * s, mitte + (fk.ascent() - fk.descent()) / 2, f["klein"], "AFBACB",
+                                      max(20 * s, self.breite * self.ov.ZITAT_BREITE - (xs - links) - 9 * s), self.n.get("antwort_id", ""))
+        self.y += zeile_h + 4 * s
+
+    def _zitat(self) -> None:
+        fk = QFontMetricsF(self.f["klein"])
+        # Wunsch 18.12.: Zitat nicht bis zum Rand – rechts bleibt Platz (dort sitzt beim Auswählen „↩ ANTWORTEN“)
+        self.y += fk.ascent()
+        self.teile += zitat_teile("↪ " + self.n["antwort"], self.links, self.y, self.f["klein"], "C3CBD6",
+                                  self.breite * self.ov.ZITAT_BREITE, self.n.get("antwort_id", ""))
+        self.y += fk.descent() + 2 * self.s
+
+    def _kopf(self) -> None:
+        s, f, n, wer = self.s, self.f, self.n, self.wer
+        fn = QFontMetricsF(f["name"])
+        self.y += fn.ascent()
+        # Rang: Verlauf fast nur in der eigenen Farbe – sie sagt ja, welcher es ist
+        name = self._t(self.links, self.y, fn.elidedText(self.autor, Qt.TextElideMode.ElideRight, self.breite * self.ov.ZITAT_BREITE), "name",
+                       self.farbe, verlauf=namensverlauf(wer) or (
+                           "FF" + hell(self.farbe, 0.15).name()[1:] if channel.farb_rang(wer) else self.farbe))
+        x, mitte = self.links + name.breite + 8 * s, self.y - (fn.ascent() - fn.descent()) / 2
+        rg = channel.rang(wer)
+        if rg:
+            x = self._rang(rg, x, mitte)
+        if n.get("zeit"):
+            x += self._t(x, self.y, n["zeit"], "zeit", "AEB6C2").breite + 8 * s
+        if self.gesuch:
+            self._gesuch_chip(x, mitte)
+        self.y += fn.descent() + 1 * s
+
+    def _rang(self, rg, x: float, mitte: float) -> float:
+        """Abzeichen hinter dem Namen -> x dahinter. Wird es eng, haben Uhrzeit und „SUCHT HILFE“ Vorrang: erst nur noch das
+        Level, dann gar kein Abzeichen."""
+        s, sr = self.s, self.s * ranks.groesse(rg)
+        fr, fl = gta_schrift(11.5 * sr, "kopf"), gta_schrift(11 * sr, "kopf")
+        fm_r, fm_c = QFontMetricsF(fr), QFontMetricsF(self.f["chip"])
+        hoch = fm_r.height() + 2 * sr
+        rest = QFontMetricsF(self.f["zeit"]).horizontalAdvance(self.n.get("zeit") or "") + 16 * s \
+            + (fm_c.horizontalAdvance(ue("SUCHT HILFE")) + 12 * s if self.gesuch else 0)
+        lv, farbe = f"LV {rg.lv}", ranks.schrift_farbe(rg)
+        name = ue("NEULING") if rg is ranks.NEULING else rg.name
+        for stuecke in (((name, fr, farbe), (lv, fl, ranks.level_farbe(rg))), ((lv, fr, farbe),)):
+            weiten = [QFontMetricsF(x_[1]).horizontalAdvance(x_[0]) for x_ in stuecke]
+            breit = sum(weiten) + 5 * sr * (len(weiten) - 1) + 2 * ranks.seite(rg) * sr
+            if x + breit + rest > self.links + self.breite:
+                continue
+            r = QRectF(x, mitte - hoch / 2, breit, hoch)
+            tx, texte = r.left() + ranks.seite(rg) * sr, []
+            for (t, schrift_, farbe_), w in zip(stuecke, weiten):
+                texte.append(_T(tx, mitte + (fm_r.ascent() - fm_r.descent()) / 2, t, schrift_, farbe_))
+                tx += w + 5 * sr
+            self.teile.append(("rang", r, rg, texte))
+            return r.right() + 8 * s
+        return x
+
+    def _gesuch_chip(self, x: float, mitte: float) -> None:
+        """Wunsch 20.12.: Helfer-Gesuch dezent markieren – kleiner bernsteinfarbener Chip „SUCHT HILFE“"""
+        s, fm = self.s, QFontMetricsF(self.f["chip"])
+        t = ue("SUCHT HILFE")
+        b, h = fm.horizontalAdvance(t) + 12 * s, fm.height() + 2 * s
+        if x + b <= self.links + self.breite:
+            r = QRectF(x, mitte - h / 2, b, h)
+            self.teile.append(("chip", r, GESUCH, _T(r.left() + 6 * s, mitte + (fm.ascent() - fm.descent()) / 2, t, self.f["chip"], "1A1206")))
+
+    # --- Text, Bilder, GIF
+    def _inhalt(self) -> None:
+        n, anhang = self.n, channel._texte()["anhang"]
+        nid = str(n.get("id", ""))
+        fotos = emojis.anhang_pfade(n.get("id", ""), bool(n.get("karte")), True) if n.get("bilder") and emojis.bilder_an() else []
+        foto = fotos[0] if fotos else ""
+        gif = gifs.masse(nid) if n.get("art") == "gif" and gifs.an() else None
+        texte = list(n.get("text") or [])
+        if foto or gif:                                    # Bild da bzw. 1.3.8 das GIF selbst: der Platzhalter entfällt
+            texte = [z for z in texte if z != anhang]
+        elif n.get("bilder") and emojis.bilder_an() and anhang not in texte:
+            texte.append(anhang)                           # 1.1.105: Text schon da, Bild kommt noch
+        platzhalter = channel.anhang_text(n)               # 1.2.0: „🖼 Bild“, „🎬 GIF“ … statt „📎 Anhang“
+        ft = QFontMetricsF(self.f["text"])
+        for z in (platzhalter if z == anhang else z for z in texte):
+            if self._voll():
+                break
+            if ist_einladung(z):
+                self._einladung_zeile(z)
+                continue
+            self._absatz(z, nid, ft)
+            if z == platzhalter and self.letzte and not foto:
+                self.laedt = (self.letzte[0] + 15 * self.s, self.letzte[1] - (ft.ascent() - ft.descent()) / 2)
+        if gif:                                            # Wunsch 26.12.: so groß wie Smileys – allein geschickt wie die großen
+            hoch = ft.height() * (1.45 if texte else 2.4)
+            self.teile.append(("gif", QRectF(self.links, self.y + 2 * self.s, gif[0] / gif[1] * hoch, hoch), nid))
+            self.y += hoch + 5 * self.s
+            self.letzte = None
+        self._fotos(fotos, ft)
+
+    def _voll(self, dazu: int = 0) -> bool:
+        """Chat ist zu und die Nachricht hat schon alle Zeilen, die ihr dort zustehen."""
+        m = self.ov.MAX_ZEILEN
+        return bool(self.kurz and m) and (self.zeilen_n + dazu > m if dazu else self.zeilen_n >= m)
+
+    def _einladung_zeile(self, z: str) -> None:
+        fk = QFontMetricsF(self.f["klein"])
+        self.y += fk.ascent()
+        self._t(self.links, self.y, fk.elidedText(z.lstrip("🎮").strip(), Qt.TextElideMode.ElideRight, self.breite), "klein", GRAU)
+        self.y += fk.descent()
+        self.zeilen_n += 1
+
+    def _absatz(self, z: str, nid: str, ft: QFontMetricsF) -> None:
+        """Eine Zeile aus Discord, umgebrochen."""
+        s = self.s
+        worte = [(emojis.fuer(nid, w) if f == BILD else w, f) for w, f in woerter(z)]
+        # Nur Smileys (wie Discords „Jumbo“): groß – sonst etwas größer als die Schrift
+        jumbo = bool(worte) and len(worte) <= 8 and all(f == BILD for _w, f in worte)
+        ek = ft.height() * (2.4 if jumbo else 1.45)        # Wunsch 20.12.: größer, damit man sie gut erkennt
+        fmc = QFontMetricsF(self.f["erw"])
+
+        def pille(w, f):                                   # Breite von Smiley oder @Erwähnung samt Abstand (wie beim Setzen)
+            leer = ft.horizontalAdvance(" ") if w.endswith(" ") else 0
+            if f == BILD:
+                return ek + 2 * s + leer
+            return 1 * s + fmc.horizontalAdvance(w.strip()) + 16 * s + leer if self._ist_erwaehnung(w, f) else None
+        zeilen = umbrechen(worte, ft, self.breite - 3 * s, pille)    # 3 px Rand: Kontur der Schrift
+        if self._voll(len(zeilen)):
+            zeilen = self._kuerzen(zeilen, ft, pille)
+        for zeile in zeilen:
+            self.zeilen_n += 1
+            # Zeile mit Server-Smiley: oben/unten etwas Luft, damit das größere Bild nicht in Nachbarzeilen ragt
+            luft = (ek - ft.height()) / 2 if not jumbo and any(f == BILD for _w, f in zeile) else 0.0
+            self.y += luft + ft.ascent()
+            self.letzte = (self._zeile(zeile, ft, fmc, ek, jumbo), self.y)
+            self.y += ft.descent() + 1 * s + luft
+            if jumbo:
+                self.y += ek - ft.height() + 3 * s
+
+    @staticmethod
+    def _ist_erwaehnung(wort: str, farbe: str) -> bool:
+        return bool(farbe == ERWAEHNUNG and wort.strip() and not any(e for _t, e in _teile(wort)))
+
+    def _kuerzen(self, zeilen: list, ft: QFontMetricsF, pille) -> list:
+        """Wunsch 18.12.: seltene lange Nachrichten nicht endlos – Rest mit „…“ (mit T steht alles da)"""
+        zeilen = zeilen[:max(1, self.ov.MAX_ZEILEN - self.zeilen_n)]
+        ende = list(zeilen[-1])
+        farbe = ende[-1][1] if ende and ende[-1][1] not in (BILD, ERWAEHNUNG) else WEISS
+        while ende and sum(pille(w, f) or ft.horizontalAdvance(w) for w, f in ende) + ft.horizontalAdvance(" …") > self.breite:
+            ende.pop()
+        return zeilen[:-1] + [ende + [("…", farbe)]]
+
+    def _zeile(self, zeile: list, ft: QFontMetricsF, fmc: QFontMetricsF, ek: float, jumbo: bool) -> float:
+        """Wörter, Smileys und @Erwähnungen nebeneinander -> x hinter dem letzten"""
+        s, x, y = self.s, self.links, self.y
+        mitte = y - (ft.ascent() - ft.descent()) / 2
+        for wort, farbe in zeile:
+            if farbe == BILD:                              # Server-Smiley als Bild, mittig auf der Zeile (Wunsch 20.12.)
+                r = QRectF(x + 1 * s, y - ft.ascent() + 2 * s if jumbo else mitte - ek / 2, ek, ek)
+                self.teile.append(("bild", r, wort.strip()))
+                x = r.right() + 1 * s + (ft.horizontalAdvance(" ") if wort.endswith(" ") else 0)
+            elif self._ist_erwaehnung(wort, farbe):        # Wunsch 20.12.: kompakte Pille in normaler Schreibweise
+                b, h = fmc.horizontalAdvance(wort.strip()) + 16 * s, fmc.height() + 2 * s
+                r = QRectF(x + 1 * s, mitte - h / 2, b, h)
+                self.teile.append(("erw", r, _T(r.left() + 8 * s, mitte + (fmc.ascent() - fmc.descent()) / 2, wort.strip(),
+                                                self.f["erw"], ERWAEHNUNG_TEXT)))
+                x = r.right() + ft.horizontalAdvance(" ")
+            else:
+                for stueck, emo in _teile(wort):
+                    t = _T(x, y, stueck, self.f["text"], farbe, emoji=emo)
+                    if stueck.strip():
+                        self.teile.append(("t", t))
+                    x += t.breite
+        return x
+
+    def _fotos(self, pfade: list, ft: QFontMetricsF) -> None:
+        """Wunsch 20.12.: Bild als Vorschau unter dem Text – zu: höchstens ~5 Zeilen hoch, mit T größer. Mehrere Bilder
+        (Discords Raster) nebeneinander in gleicher Höhe, zusammen nie breiter als der Chat."""
+        masse = [(p, m) for p in pfade for m in [self.ov._foto_masse(p)] if m]
+        if not masse:
+            return
+        s, luecke = self.s, 4 * self.s
+        hoch = min(ft.height() * (5.5 if self.kurz else 9.0), min(m[1] for _p, m in masse) * 1.6)
+        platz = self.breite - 3 * s - luecke * (len(masse) - 1)
+        hoch = min(hoch, platz / sum(m[0] / m[1] for _p, m in masse))
+        self.y += 3 * s
+        x = self.links
+        for p, m in masse:
+            b = m[0] / m[1] * hoch
+            self.teile.append(("foto", QRectF(x, self.y, b, hoch), p))
+            x += b + luecke
+        self.y += hoch + 3 * s
+        self.letzte = None
+
+    def _bearbeitet(self) -> None:
+        """Wunsch 20.12.: „(bearbeitet)“ abgesetzt – klein, kursiv, grau; hinter dem letzten Wort, sonst eigene Zeile"""
+        s, f = self.s, QFont(self.f["klein"])
+        f.setItalic(True)
+        fm, t = QFontMetricsF(f), ue("(bearbeitet)")
+        if self.letzte and self.letzte[0] + 6 * s + fm.horizontalAdvance(t) <= self.links + self.breite:
+            self.teile.append(("t", _T(self.letzte[0] + 6 * s, self.letzte[1], t, f, "9AA3AF")))
+            return
+        self.y += fm.ascent()
+        self.teile.append(("t", _T(self.links, self.y, t, f, "9AA3AF")))
+        self.y += fm.descent() + 1 * s
+
+    # --- Rahmen, Schiene, Zeichen davor
+    def _fertig(self, rand_links: float, oben: float) -> dict:
+        s, n, links, teile = self.s, self.n, self.links, self.teile
+        h = math.ceil(self.y + 2 * s)
+        inhalt = max([t[1].x + t[1].breite for t in teile if t[0] == "t"]
+                     + [t[1].right() for t in teile if t[0] in ("bild", "erw", "foto", "gif", "chip", "rang")], default=links) + 4 * s
+        # Karte bzw. Schimmer so breit wie ihr Inhalt, nie über den Chat hinaus
+        rechts = min(self.ov.width() - 2 * s, max(inhalt + 8 * s, links + 0.45 * self.breite))
+        if self.karte:
+            teile.insert(0, ("karte", QRectF(links - 12 * s, oben - 1 * s, rechts - links + 12 * s, h - oben)))
+        else:
+            unten = float(h) if self.weiter else h - 1 * s
+            teile.insert(0, ("schiene", QRectF(links - 11 * s, oben, 3 * s, max(4 * s, unten - oben)), self.farbe, self.folge, self.weiter))
+        if self.dich:                                      # die Schiene links bleibt
+            teile.insert(0, ("dich", QRectF(links - 8 * s, oben + 1 * s, rechts - links + 8 * s, max(6 * s, h - oben - 4 * s))))
+        if self.karte or self.dich:
+            inhalt, k = rechts, self.ov.ZEICHEN * s
+            mitte = oben + ((h - 1 * s if self.karte else h - 3 * s) - oben) / 2
+            teile.append(("zeichen", QRectF(rand_links - 11 * s, mitte - k / 2, k, k), "antwort" if self.dich else "hand"))
+        return {"key": schluessel(n), "n": n, "h": h, "teile": teile, "farbe": self.farbe,
+                "waehlbar": bool(self.autor and n.get("id")), "y": 0, "einladung": False, "folge": self.folge, "inhalt": inhalt,
+                "laedt": self.laedt, "gifs": [t for t in teile if t[0] == "gif"]}
+
+
 class ChatOverlay(_Zeiger, QWidget):
     """Crew-Kanal über GTA: rechts unter der Geld-Anzeige, klickt durch, nimmt nie den Fokus. Der Hub zeigt es nur,
     solange GTA (oder die T-Eingabe) vorne ist. Sichtbar über GTA in „Vollbild ohne Rand“ / Fenster."""
@@ -510,7 +818,6 @@ class ChatOverlay(_Zeiger, QWidget):
     EINZUG = 18                          # „Sucht Hilfe“ und Antworten an dich: so weit eingerückt …
     ZEICHEN = 16                         # … und so groß ist das Zeichen davor
     ZITAT_BREITE = 0.92          # Antwort-Zitat / Name höchstens so breit (Anteil)
-    KANTE_ZEIT = 200             # ms: breitere Nachricht kommt -> linke Kante schnellt in dieser Zeit hin und steht
     PUNKT_PULS = 4000            # eingeklappt (F7): so lange pulsiert der Punkt nach einer neuen Nachricht
     EINBLENDEN = 380
     MELDUNG = 5000               # „Gesendet …“ oben so lange
@@ -540,9 +847,6 @@ class ChatOverlay(_Zeiger, QWidget):
         self._dunkel_seit = 0.0                  # Eingabe offen: dunkle Fläche hinter dem Chat blendet ein
         self._zu_seit = 0.0                      # Eingabe gerade zu: alte Nachrichten schrumpfen zurück
         self._unten = 0.0                        # Unterkante der untersten Nachricht (Aufbau von unten)
-        self._x0 = None                          # gemeinsame linke Kante (gleitet, wenn eine breitere Nachricht kommt)
-        self._x0_ziel = 0.0
-        self._x0_von, self._x0_seit = 0.0, 0.0
         self._scroll_alt = None                  # Lage vor dem Blättern (key -> y) – daraus wird ein weiches Gleiten
         self._scroll_von, self._scroll_seit = 0.0, 0.0
         self._streifen = None                    # alles, was _nachbar zum Bauen eines Blocks braucht
@@ -599,7 +903,7 @@ class ChatOverlay(_Zeiger, QWidget):
         for b in reversed(self._bloecke):
             if b["key"] == l["key"]:
                 bild = b.get("bild") or self._block_bild(b)
-                ecke = self.mapToGlobal(QPoint(round(self._x0 or 0), round(unten - b["h"]) - b["rand"]))
+                ecke = self.mapToGlobal(QPoint(0, round(unten - b["h"]) - b["rand"]))
                 return bild, ecke, 0.5 if str(b["key"]).startswith("warte:") else 1.0, b.get("inhalt", self.width())
             f = self._zustand(b, clock.jetzt())[2]
             unten -= b["h"] * (self.ALT_GROESSE + (1 - self.ALT_GROESSE) * f)
@@ -1244,272 +1548,7 @@ class ChatOverlay(_Zeiger, QWidget):
 
     def _block(self, n: dict, links: float, breite: float, folge: bool = False, weiter: bool = False,
                kurz: bool = False) -> dict:
-        """folge = hängt an der Nachricht davor (gleicher Name: kein Kopf, Schiene geht oben weiter);
-        weiter = die nächste hängt hier dran (Schiene geht unten weiter)."""
-        s, f = self._s, self._f
-        autor = channel.anzeige_name(n)                    # 1.1.39: genau wie im Kanal (auch eigene)
-        farbe = autor_farbe(n.get("farbe_autor") or (n.get("autor") or "").strip() or autor)
-        teile = []
-        abstand = 9 * s
-        if nur_einladung(n):
-            voll = n["text"][-1]
-            z = voll.lstrip("🎮").strip()
-            status = z.split("–", 1)[1].strip() if "–" in z else z
-            tx = channel._texte()
-            # Wunsch 20.12.: „beigetreten“ violett statt blau – Blau gehört jetzt den @Erwähnungen
-            st_farbe = GRUEN if voll.startswith(tx["beitreten"]) else ("B69CFF" if voll.startswith(tx["drin"]) else GRAU)
-            fm = QFontMetricsF(f["chip"])
-            chip_t = ue("EINLADUNG")
-            ch_b = fm.horizontalAdvance(chip_t) + 14 * s
-            ch_h = fm.height() + 4 * s
-            y0 = abstand * 0.6
-            chip = QRectF(links, y0, ch_b, ch_h)
-            base = y0 + (ch_h + fm.ascent() - fm.descent()) / 2
-            rest = (autor + " · " if autor else "") + status
-            fk = QFontMetricsF(f["klein"])
-            base2 = y0 + (ch_h + fk.ascent() - fk.descent()) / 2
-            rest = fk.elidedText(rest, Qt.TextElideMode.ElideRight, breite - ch_b - 8 * s)
-            teile.append(("chip", chip, st_farbe, _T(links + 7 * s, base, chip_t, f["chip"], "0B1220")))
-            t_rest = _T(links + ch_b + 8 * s, base2, rest, f["klein"], GRAU)
-            teile.append(("t", t_rest))
-            return {"key": schluessel(n), "n": n, "h": math.ceil(y0 + ch_h + 2 * s), "teile": teile, "farbe": st_farbe,
-                    "waehlbar": False, "y": 0, "einladung": True, "folge": False,
-                    "inhalt": t_rest.x + t_rest.breite + 4 * s}
-        if folge:
-            abstand = 2 * s
-        y = abstand
-        an_dich = channel.antwort_an_mich(n)
-        dich = bool(n.get("antwort") and an_dich)
-        gesuch = channel.sucht_hilfe(n)
-        # 1.3.8 (Wunsch 26.12.: Aussehen getauscht, Farben gleich): „Sucht Hilfe“ hat die Karte mit Rahmen, eine Antwort
-        # an dich nur Schimmer und feinen Rahmen. Beides zugleich: die Antwort an dich geht vor.
-        karte = bool(gesuch and not dich)
-        rand_links = links
-        if karte or dich:                                # 1.3.11 (Wunsch 26.12.): eingerückt, davor ein Zeichen
-            links, breite = links + self.EINZUG * s, breite - self.EINZUG * s
-        luecke = 4 * s if folge and (karte or dich) else 0.0   # Rahmen nicht an die Zeile darüber kleben
-        if karte or dich:
-            y += luecke + self.KARTE_LUFT * s
-        if dich:                                         # Titel im Verlauf, dahinter leise, was von dir zitiert wird
-            fk, fm_c = QFontMetricsF(f["klein"]), QFontMetricsF(f["kopf"])
-            zeile_h = max(fk.height(), fm_c.height())
-            mitte_z = y + zeile_h / 2
-            kopf = _T(links, mitte_z + (fm_c.ascent() - fm_c.descent()) / 2, ue("ANTWORT AN DICH"), f["kopf"],
-                      KARTE_DICH[0], verlauf=KARTE_DICH[1])
-            teile.append(("t", kopf))
-            zitat = (n["antwort"].split(" ", 1) + [""])[1].strip()
-            if zitat:
-                xs = links + kopf.breite + 9 * s
-                teile.append(("strich", QRectF(xs, mitte_z - fk.height() * 0.32, max(1.0, 1.2 * s), fk.height() * 0.64)))
-                teile += zitat_teile(zitat, xs + 9 * s, mitte_z + (fk.ascent() - fk.descent()) / 2, f["klein"], "AFBACB",
-                                     max(20 * s, breite * self.ZITAT_BREITE - (xs - links) - 9 * s), n.get("antwort_id", ""))
-            y += zeile_h + 4 * s
-        elif n.get("antwort"):
-            fk = QFontMetricsF(f["klein"])
-            # Wunsch 18.12.: Zitat nicht bis zum Rand – rechts bleibt Platz (dort sitzt beim Auswählen „↩ ANTWORTEN“)
-            y += fk.ascent()
-            teile += zitat_teile("↪ " + n["antwort"], links, y, f["klein"], "C3CBD6", breite * self.ZITAT_BREITE,
-                                 n.get("antwort_id", ""))
-            y += fk.descent() + 2 * s
-        if autor and not folge:
-            fn, fz = QFontMetricsF(f["name"]), QFontMetricsF(f["zeit"])
-            y += fn.ascent()
-            name = fn.elidedText(autor, Qt.TextElideMode.ElideRight, breite * self.ZITAT_BREITE)
-            wer = n.get("farbe_autor") or (n.get("autor") or "").strip() or autor
-            rg = channel.rang(wer)
-            # Rang: Verlauf fast nur in der eigenen Farbe – sie sagt ja, welcher es ist
-            tn = _T(links, y, name, f["name"], farbe, verlauf=namensverlauf(wer) or (
-                "FF" + hell(farbe, 0.15).name()[1:] if channel.farb_rang(wer) else farbe))
-            teile.append(("t", tn))
-            xr = links + tn.breite + 8 * s
-            if rg:
-                sr = s * ranks.groesse(rg)
-                fr, fl = gta_schrift(11.5 * sr, "kopf"), gta_schrift(11 * sr, "kopf")
-                fm_r, fm_c = QFontMetricsF(fr), QFontMetricsF(f["chip"])
-                rh = fm_r.height() + 2 * sr
-                rest = QFontMetricsF(f["zeit"]).horizontalAdvance(n.get("zeit") or "") + 16 * s \
-                    + (fm_c.horizontalAdvance(ue("SUCHT HILFE")) + 12 * s if gesuch else 0)
-                # wird es eng, haben Uhrzeit und „SUCHT HILFE“ Vorrang: erst nur noch das Level, dann gar kein Abzeichen
-                lv, rf = f"LV {rg.lv}", ranks.schrift_farbe(rg)
-                for stuecke in (((ue("NEULING") if rg is ranks.NEULING else rg.name, fr, rf), (lv, fl, ranks.level_farbe(rg))), ((lv, fr, rf),)):
-                    weiten = [QFontMetricsF(x[1]).horizontalAdvance(x[0]) for x in stuecke]
-                    rb = sum(weiten) + 5 * sr * (len(weiten) - 1) + 2 * ranks.seite(rg) * sr
-                    if xr + rb + rest > links + breite:
-                        continue
-                    mitte_n = y - (fn.ascent() - fn.descent()) / 2
-                    rr = QRectF(xr, mitte_n - rh / 2, rb, rh)
-                    tx, texte = rr.left() + ranks.seite(rg) * sr, []
-                    for (rt, ft, rfarbe), w in zip(stuecke, weiten):
-                        texte.append(_T(tx, mitte_n + (fm_r.ascent() - fm_r.descent()) / 2, rt, ft, rfarbe))
-                        tx += w + 5 * sr
-                    teile.append(("rang", rr, rg, texte))
-                    xr = rr.right() + 8 * s
-                    break
-            if n.get("zeit"):
-                tz = _T(xr, y, n["zeit"], f["zeit"], "AEB6C2")
-                teile.append(("t", tz))
-                xr += tz.breite + 8 * s
-            if gesuch:
-                # Wunsch 20.12.: Helfer-Gesuch dezent markieren – kleiner bernsteinfarbener Chip „SUCHT HILFE“
-                fm_c = QFontMetricsF(f["chip"])
-                ct = ue("SUCHT HILFE")
-                cb, chh = fm_c.horizontalAdvance(ct) + 12 * s, fm_c.height() + 2 * s
-                if xr + cb <= links + breite:
-                    mitte_n = y - (fn.ascent() - fn.descent()) / 2
-                    cr = QRectF(xr, mitte_n - chh / 2, cb, chh)
-                    teile.append(("chip", cr, GESUCH, _T(cr.left() + 6 * s, mitte_n + (fm_c.ascent() - fm_c.descent()) / 2,
-                                                          ct, f["chip"], "1A1206")))
-            y += fn.descent() + 1 * s
-        ft = QFontMetricsF(f["text"])
-        zeilen_n = 0
-        letzte = None                                    # (x hinter dem letzten Wort, Grundlinie) – für „(bearbeitet)“
-        fotos = emojis.anhang_pfade(n.get("id", ""), bool(n.get("karte")), True) if n.get("bilder") and emojis.bilder_an() else []
-        foto = fotos[0] if fotos else ""
-        texte_n = list(n.get("text") or [])
-        if foto:                                         # Bild da: der Platzhalter „📎 Anhang“ entfällt
-            texte_n = [z for z in texte_n if z != channel._texte()["anhang"]]
-        elif n.get("bilder") and emojis.bilder_an() and channel._texte()["anhang"] not in texte_n:
-            texte_n.append(channel._texte()["anhang"])     # 1.1.105: Text schon da, Bild kommt noch
-        nid = str(n.get("id", ""))
-        gif = gifs.masse(nid) if n.get("art") == "gif" and gifs.an() else None
-        if gif:                                          # 1.3.8: das GIF selbst statt „🎬 GIF“
-            texte_n = [z for z in texte_n if z != channel._texte()["anhang"]]
-        platzhalter = channel.anhang_text(n)               # 1.2.0: „🖼 Bild“, „🎬 GIF“ … statt „📎 Anhang“
-        texte_n = [platzhalter if z == channel._texte()["anhang"] else z for z in texte_n]
-        laedt = None                                     # Platz der Ladeschnecke dahinter
-        for z in texte_n:
-            if kurz and self.MAX_ZEILEN and zeilen_n >= self.MAX_ZEILEN:
-                break
-            if ist_einladung(z):
-                fk = QFontMetricsF(f["klein"])
-                y += fk.ascent()
-                teile.append(("t", _T(links, y, fk.elidedText(z.lstrip("🎮").strip(), Qt.TextElideMode.ElideRight, breite),
-                                      f["klein"], GRAU)))
-                y += fk.descent()
-                zeilen_n += 1
-                continue
-            fmc = QFontMetricsF(f["erw"])
-
-            ww = [(emojis.fuer(nid, w_) if f_ == BILD else w_, f_) for w_, f_ in woerter(z)]
-            # Nur Smileys (wie Discords „Jumbo“): groß – sonst etwas größer als die Schrift
-            jumbo = bool(ww) and len(ww) <= 8 and all(fb_ == BILD for _w, fb_ in ww)
-            ek = ft.height() * (2.4 if jumbo else 1.45)    # Wunsch 20.12.: größer, damit man sie gut erkennt
-
-            def pille(w_, fb_):                          # Breite einer @Erwähnungs-Pille samt Abstand (wie unten)
-                if fb_ == BILD:
-                    return ek + 2 * s + (ft.horizontalAdvance(" ") if w_.endswith(" ") else 0)
-                if fb_ != ERWAEHNUNG or not w_.strip() or any(e for _t, e in _teile(w_)):
-                    return None
-                return 1 * s + fmc.horizontalAdvance(w_.strip()) + 16 * s + (ft.horizontalAdvance(" ") if w_.endswith(" ") else 0)
-            alle = umbrechen(ww, ft, breite - 3 * s, pille)   # 3 px Rand: Kontur der Schrift
-            if kurz and self.MAX_ZEILEN and zeilen_n + len(alle) > self.MAX_ZEILEN:
-                # Wunsch 18.12.: seltene lange Nachrichten nicht endlos – Rest mit „…“ (mit T steht alles da)
-                alle = alle[:max(1, self.MAX_ZEILEN - zeilen_n)]
-                letzte = list(alle[-1])
-                fb0 = letzte[-1][1] if letzte and letzte[-1][1] not in (BILD, ERWAEHNUNG) else WEISS
-                while letzte and sum(pille(w_, f_) or ft.horizontalAdvance(w_) for w_, f_ in letzte) \
-                        + ft.horizontalAdvance(" …") > breite:
-                    letzte.pop()
-                letzte.append(("…", fb0))
-                alle[-1] = letzte
-            for zeile in alle:
-                zeilen_n += 1
-                # Zeile mit Server-Smiley: oben/unten etwas Luft, damit das größere Bild nicht in Nachbarzeilen ragt
-                luft = (ek - ft.height()) / 2 if not jumbo and any(fb_ == BILD for _w, fb_ in zeile) else 0.0
-                y += luft + ft.ascent()
-                x = links
-                for wort, fb in zeile:
-                    if fb == BILD:                       # Server-Smiley als Bild, mittig auf der Zeile (Wunsch 20.12.)
-                        mitte = y - (ft.ascent() - ft.descent()) / 2
-                        oben_ = y - ft.ascent() + 2 * s if jumbo else mitte - ek / 2
-                        r = QRectF(x + 1 * s, oben_, ek, ek)
-                        teile.append(("bild", r, wort.strip()))
-                        x = r.right() + 1 * s + (ft.horizontalAdvance(" ") if wort.endswith(" ") else 0)
-                        continue
-                    erw = fb == ERWAEHNUNG and wort.strip() and not any(e for _t, e in _teile(wort))
-                    if erw:
-                        # Wunsch 20.12.: @Erwähnung genau wie der Einladungs-Chip – kompakt, schmale Bahnschrift
-                        # SemiBold in GROSSBUCHSTABEN, dunkel auf sattem Blau-Verlauf, mittig auf der Zeile
-                        fc = f["erw"]
-                        fmc = QFontMetricsF(fc)
-                        txt = wort.strip()               # Wunsch 20.12.: normale Schreibweise, keine GROSSBUCHSTABEN
-                        cb, ch = fmc.horizontalAdvance(txt) + 16 * s, fmc.height() + 2 * s
-                        mitte = y - (ft.ascent() - ft.descent()) / 2
-                        r = QRectF(x + 1 * s, mitte - ch / 2, cb, ch)
-                        base = mitte + (fmc.ascent() - fmc.descent()) / 2
-                        teile.append(("erw", r, _T(r.left() + 8 * s, base, txt, fc, ERWAEHNUNG_TEXT)))
-                        x = r.right() + ft.horizontalAdvance(" ")
-                        continue
-                    for stueck, emo in _teile(wort):
-                        t = _T(x, y, stueck, f["text"], fb, emoji=emo)
-                        if stueck.strip():
-                            teile.append(("t", t))
-                        x += t.breite
-                letzte = (x, y)
-                y += ft.descent() + 1 * s + luft
-                if jumbo:
-                    y += ek - ft.height() + 3 * s
-            if z == platzhalter and letzte and not foto:
-                laedt = (letzte[0] + 15 * s, letzte[1] - (ft.ascent() - ft.descent()) / 2)
-        if gif:                                          # Wunsch 26.12.: so groß wie Smileys – allein geschickt wie die großen
-            hoch = ft.height() * (1.45 if texte_n else 2.4)
-            r = QRectF(links, y + 2 * s, gif[0] / gif[1] * hoch, hoch)
-            teile.append(("gif", r, nid))
-            y += hoch + 5 * s
-            letzte = None
-        masse = [(p_, m_) for p_ in fotos for m_ in [self._foto_masse(p_)] if m_]
-        if masse:
-            # Wunsch 20.12.: Bild als Vorschau unter dem Text – zu: höchstens ~5 Zeilen hoch, mit T größer.
-            # Mehrere Bilder (Discords Raster) nebeneinander in gleicher Höhe, zusammen nie breiter als der Chat.
-            luecke_f = 4 * s
-            hoch = min(ft.height() * (5.5 if kurz else 9.0), min(m_[1] for _p, m_ in masse) * 1.6)
-            platz = breite - 3 * s - luecke_f * (len(masse) - 1)
-            summe = sum(m_[0] / m_[1] for _p, m_ in masse)
-            hoch = min(hoch, platz / summe)
-            y += 3 * s
-            xf = links
-            for p_, m_ in masse:
-                fb_ = m_[0] / m_[1] * hoch
-                teile.append(("foto", QRectF(xf, y, fb_, hoch), p_))
-                xf += fb_ + luecke_f
-            y += hoch + 3 * s
-            letzte = None
-        if n.get("bearbeitet"):
-            # Wunsch 20.12.: „(bearbeitet)“ abgesetzt – klein, kursiv, grau; hinter dem letzten Wort, sonst eigene Zeile
-            fe = QFont(f["klein"])
-            fe.setItalic(True)
-            fme = QFontMetricsF(fe)
-            tb = ue("(bearbeitet)")
-            if letzte and letzte[0] + 6 * s + fme.horizontalAdvance(tb) <= links + breite:
-                teile.append(("t", _T(letzte[0] + 6 * s, letzte[1], tb, fe, "9AA3AF")))
-            else:
-                y += fme.ascent()
-                teile.append(("t", _T(links, y, tb, fe, "9AA3AF")))
-                y += fme.descent() + 1 * s
-        if karte or dich:
-            y += self.KARTE_LUFT * s
-        h = math.ceil(y + 2 * s)
-        inhalt = max([t[1].x + t[1].breite for t in teile if t[0] == "t"]
-                     + [t[1].right() for t in teile if t[0] in ("bild", "erw", "foto", "gif", "chip", "rang")], default=links) + 4 * s
-        oben = luecke if folge else abstand + 1 * s
-        unten = float(h) if weiter else h - 1 * s
-        if karte:                                        # Karte so breit wie ihr Inhalt, nie über den Chat hinaus
-            rechts = min(self.width() - 2 * s, max(inhalt + 8 * s, links + 0.45 * breite))
-            teile.insert(0, ("karte", QRectF(links - 12 * s, oben - 1 * s, rechts - links + 12 * s, h - oben)))
-            inhalt = rechts
-        else:
-            teile.insert(0, ("schiene", QRectF(links - 11 * s, oben, 3 * s, max(4 * s, unten - oben)), farbe, folge, weiter))
-        if dich:                                         # so breit wie der Inhalt, die Schiene links bleibt
-            rechts = min(self.width() - 2 * s, max(inhalt + 8 * s, links + 0.45 * breite))
-            teile.insert(0, ("dich", QRectF(links - 8 * s, oben + 1 * s, rechts - links + 8 * s, max(6 * s, h - oben - 4 * s))))
-            inhalt = rechts
-        if karte or dich:
-            k = self.ZEICHEN * s
-            mitte = oben + ((h - 1 * s if karte else h - 3 * s) - oben) / 2
-            teile.append(("zeichen", QRectF(rand_links - 11 * s, mitte - k / 2, k, k), "antwort" if dich else "hand"))
-        return {"key": schluessel(n), "n": n, "h": h, "teile": teile, "farbe": farbe,
-                "waehlbar": bool(autor and n.get("id")), "y": 0, "einladung": False, "folge": folge, "inhalt": inhalt, "laedt": laedt,
-                "gifs": [t for t in teile if t[0] == "gif"]}
+        return _Block(self, n, links, breite, folge, weiter, kurz).bauen()
 
     # --- Zeit / Ausblenden --------------------------------------------------------------------------------------
     def _alpha(self, b: dict, jetzt: float) -> tuple:
@@ -1659,10 +1698,10 @@ class ChatOverlay(_Zeiger, QWidget):
         if zu:                                   # eingeklappt: nur der Punkt zählt
             werte, bewegt = (round(jetzt / 16) if puls else self._neu_anzahl(),), bool(puls)
         oa = 0.0 if zu else self._offen_anteil(jetzt)          # T auf/zu: Größe/Farbe gleiten (Wunsch 18.12.)
-        bewegt = bewegt or 0 < oa < 1 or (not zu and self._offen_laeuft(jetzt)) or bool(self._x0_seit) \
+        bewegt = bewegt or 0 < oa < 1 or (not zu and self._offen_laeuft(jetzt)) \
             or bool(self._scroll_seit) or bool(self._schub)
         sig = (werte, self.offen, self.auswahl, meld, info, bool(self._lade_bis), self._neuere, channel.sendet,
-               round(self._dunkel(jetzt) * 255), round(oa * 2000), self.ausblenden, round(self._x0 or 0, 1),
+               round(self._dunkel(jetzt) * 255), round(oa * 2000), self.ausblenden,
                round(self._scroll_rest(jetzt), 1), self._scroll_alt is not None, self._pfeil_hover,
                channel.daten["kanal"], channel.daten["hinweis"])
         arbeit = () if zu else channel.rang_arbeit()       # 1.3.7: liest gerade Ränge nach
@@ -1711,15 +1750,47 @@ class ChatOverlay(_Zeiger, QWidget):
             self._punkt_malen(p, jetzt)
             p.end()
             return
-        # von unten nach oben: alte Nachrichten sind kleiner (weich, über die Ausblendzeit) – die Lage ergibt sich
-        # jedes Bild neu, so rutscht beim Schrumpfen nichts, und neue unten fallen auf
         rand = self._oben_rand(jetzt)
-        unten, oben_min = self._unten, rand + self._kopf_hoehe() - 2 * self._s
-        rechts = self.width() - 6 * self._s
-        lagen = []
+        oben_min = rand + self._kopf_hoehe() - 2 * self._s
+        lagen = self._lagen(jetzt, oben_min)
+        if self._scroll_alt is not None:                 # T zu nach dem Blättern: direkt unten, nur sanft nachrutschen
+            self._scroll_alt = None                      # (von etwas weiter oben herein: unten nie angeschnitten)
+            self._zu_sprung = False
+            self._scroll_von, self._scroll_seit = -18 * self._s, jetzt
+            if self._uhr.isActive() and self._uhr.interval() != 16:
+                self._uhr.setInterval(16)
+        versatz, raus = self._scroll_rest(jetzt), []
+        if versatz:
+            lagen = [(b, a, dy, f, sk, y + versatz) for b, a, dy, f, sk, y in lagen]
+            for b, *_r, y in lagen:
+                b["y"] = y
+            if self.offen and lagen and self._streifen:
+                raus = self._durchlaufende(lagen, versatz, rand, jetzt)
+        if self.offen:                                   # unsichtbare Fläche: Klicks zwischen den Zeilen landen hier
+            p.fillRect(self.rect(), QColor(0, 0, 0, 1))
+            self._dunkel_malen(p, self._dunkel(jetzt), 0.0, rand)
+        alle = list(reversed(lagen)) + raus
+        if self.offen or versatz or raus or any(y < oben_min for *_r, y in lagen):
+            self._weich_malen(p, alle, oben_min, bool(versatz or raus or self._neuere), jetzt)
+        else:
+            self._nachrichten_malen(p, alle, jetzt)
+        if self._neuere:
+            self._neuere_malen(p)
+        p.translate(0, rand)
+        self._kopf_malen(p, 1.0, jetzt)
+        p.end()
+
+    def _groesse(self, f: float) -> float:
+        """Alte Nachrichten sind kleiner (f: 1 = frisch, 0 = alt)."""
+        return self.ALT_GROESSE + (1 - self.ALT_GROESSE) * f
+
+    def _lagen(self, jetzt: float, oben_min: float) -> list:
+        """[(Block, Deckung, Versatz, Frische, Größe, y)] von unten nach oben. Alte Nachrichten schrumpfen weich über die
+        Ausblendzeit – die Lage ergibt sich jedes Bild neu, so rutscht dabei nichts, und neue unten fallen auf."""
+        unten, lagen = self._unten, []
         for b in reversed(self._bloecke):
             a, dy, f = self._zustand(b, jetzt)
-            sk = self.ALT_GROESSE + (1 - self.ALT_GROESSE) * f
+            sk = self._groesse(f)
             hs = b["h"] * sk if sk < 0.999 else b["h"]   # beim Gleiten nicht auf ganze Pixel runden (sonst ruckelt es)
             hs *= self._landung_platz(b["key"], jetzt)
             y = unten - hs
@@ -1730,73 +1801,54 @@ class ChatOverlay(_Zeiger, QWidget):
                 b["hs"] = 0                              # ganz oben raus
                 continue
             lagen.append((b, a, dy, f, sk, y))
-        if self._scroll_alt is not None:                 # T zu nach dem Blättern: direkt unten, nur sanft nachrutschen
-            self._scroll_alt = None                      # (von etwas weiter oben herein: unten nie angeschnitten)
-            self._zu_sprung = False
-            self._scroll_von, self._scroll_seit = -18 * self._s, jetzt
-            if self._uhr.isActive() and self._uhr.interval() != 16:
-                self._uhr.setInterval(16)
-        versatz = self._scroll_rest(jetzt)
-        raus = []
-        if versatz:
-            lagen = [(b, a, dy, f, sk, y + versatz) for b, a, dy, f, sk, y in lagen]
-            for b, *_r, y in lagen:
-                b["y"] = y
-            if self.offen and lagen and self._streifen:  # 1.1.74: was gerade durchläuft, füllt das Bild – nie leer
-                keys = self._streifen[1]
+        return lagen
 
-                def dazu(i, y, hoch):
-                    b = self._nachbar(i)
-                    a, _dy, f = self._zustand(b, jetzt)
-                    sk = self.ALT_GROESSE + (1 - self.ALT_GROESSE) * f
-                    hs = b["h"] * sk
-                    raus.append((b, a, 0.0, f, sk, y - hs if hoch else y))
-                    return y - hs if hoch else y + hs
-                i, y = self._ende_index() + 1, self._unten + versatz
-                while i < len(keys) and y < self.height():
-                    y = dazu(i, y, False)
-                    i += 1
-                i, y = keys.index(lagen[-1][0]["key"]) - 1, lagen[-1][5]
-                while i >= 0 and y > rand:
-                    y = dazu(i, y, True)
-                    i -= 1
-        # Wunsch 18.12.: linksbündig mit EINER gemeinsamen Kante – so weit rechts, wie die breiteste Nachricht erlaubt
-        # (kein leerer Streifen rechts, kein Zickzack). Kommt eine breitere, gleitet die Kante weich nach links.
-        sichtbar = [(b, sk) for b, a, _dy, _f, sk, _y in lagen if a > 0.01]
-        ziel = max(0.0, min((rechts - b.get("inhalt", self.width()) * sk for b, sk in sichtbar), default=0.0))
-        waechst = any(0.001 < sk < 0.999 for _b, sk in sichtbar)
-        ziel = 0.0                                       # Wunsch 18.12.: schlicht linksbündig, feste Breite
-        if self._x0 is None or waechst or getattr(self, "_x0_offen", None) != self.offen:
-            self._x0_offen = self.offen                  # T auf/zu: Kante springt mit (nie über den Rand hinaus)
-            # Größen gleiten gerade (T auf/zu, Ausgrauen) – die sind schon weich: Kante folgt direkt, ohne Nachlauf
-            self._x0 = self._x0_ziel = ziel
-            self._x0_seit = 0.0
-        else:
-            if abs(ziel - self._x0_ziel) >= 0.5:         # Sprung (neue breitere Nachricht): weich, aber zügig hin
-                self._x0_von, self._x0_ziel, self._x0_seit = self._x0, ziel, jetzt
-            if self._x0_seit:
-                a = min(1.0, (jetzt - self._x0_seit) / self.KANTE_ZEIT)
-                self._x0 = self._x0_von + (self._x0_ziel - self._x0_von) * (1 - (1 - a) ** 3)
-                if a >= 1:
-                    self._x0, self._x0_seit = self._x0_ziel, 0.0
-            else:
-                self._x0 = self._x0_ziel
-        x0 = self._x0
-        if self.offen:                                   # unsichtbare Fläche: Klicks zwischen den Zeilen landen hier
-            p.fillRect(self.rect(), QColor(0, 0, 0, 1))
-            self._dunkel_malen(p, self._dunkel(jetzt), x0, rand)
-        # Wunsch 20.12.: Nachrichten auf eine eigene Ebene – oben (und unten beim Blättern) weich ausblenden
-        hart = p
-        weich = bool(self.offen or versatz or raus or any(y < oben_min for *_r, y in lagen))
-        if weich:
-            dpr = self.devicePixelRatioF()
-            ebene = QPixmap(math.ceil(self.width() * dpr), math.ceil(self.height() * dpr))
-            ebene.setDevicePixelRatio(dpr)
-            ebene.fill(Qt.GlobalColor.transparent)
-            p = QPainter(ebene)
-            p.setRenderHint(QPainter.RenderHint.Antialiasing)
-            p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
-        for b, a, dy, f, sk, y in list(reversed(lagen)) + raus:
+    def _durchlaufende(self, lagen: list, versatz: float, rand: float, jetzt: float) -> list:
+        """1.1.74: was beim Blättern gerade durchläuft, füllt das Bild – nie leer."""
+        keys, erg = self._streifen[1], []
+
+        def dazu(i: int, y: float, hoch: bool) -> float:
+            b = self._nachbar(i)
+            a, _dy, f = self._zustand(b, jetzt)
+            sk = self._groesse(f)
+            hs = b["h"] * sk
+            erg.append((b, a, 0.0, f, sk, y - hs if hoch else y))
+            return y - hs if hoch else y + hs
+        i, y = self._ende_index() + 1, self._unten + versatz
+        while i < len(keys) and y < self.height():
+            y = dazu(i, y, False)
+            i += 1
+        i, y = keys.index(lagen[-1][0]["key"]) - 1, lagen[-1][5]
+        while i >= 0 and y > rand:
+            y = dazu(i, y, True)
+            i -= 1
+        return erg
+
+    def _weich_malen(self, p: QPainter, lagen: list, oben_min: float, unten_weich: bool, jetzt: float) -> None:
+        """Wunsch 20.12.: Nachrichten auf eine eigene Ebene – oben (und unten beim Blättern) weich ausblenden"""
+        dpr = self.devicePixelRatioF()
+        ebene = QPixmap(math.ceil(self.width() * dpr), math.ceil(self.height() * dpr))
+        ebene.setDevicePixelRatio(dpr)
+        ebene.fill(Qt.GlobalColor.transparent)
+        pe = QPainter(ebene)
+        pe.setRenderHint(QPainter.RenderHint.Antialiasing)
+        pe.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+        self._nachrichten_malen(pe, lagen, jetzt)
+        kw, hh = self.KANTE_WEICH * self._s, float(self.height())
+        o0, o1 = max(0.0, oben_min - 4 * self._s), oben_min + kw
+        u1 = float(self._unten)
+        u0 = u1 - (kw * 0.6 if unten_weich else 0.0)
+        m = QLinearGradient(0, 0, 0, hh)
+        for ort, deckt in ((0, 0), (min(1.0, o0 / hh), 0), (min(1.0, o1 / hh), 255), (max(o1 / hh, min(1.0, u0 / hh)), 255),
+                           (max(o1 / hh, min(1.0, (u1 + (2 * self._s if u0 < u1 else kw * 0.5)) / hh)), 0), (1, 0)):
+            m.setColorAt(ort, QColor(0, 0, 0, deckt))
+        pe.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationIn)
+        pe.fillRect(QRectF(0, 0, self.width(), hh), QBrush(m))
+        pe.end()
+        p.drawPixmap(0, 0, ebene)
+
+    def _nachrichten_malen(self, p: QPainter, lagen: list, jetzt: float) -> None:
+        for b, a, dy, f, sk, y in lagen:
             if a <= 0.01:
                 continue
             y += round(dy)
@@ -1809,58 +1861,32 @@ class ChatOverlay(_Zeiger, QWidget):
             elif self.offen and b["key"] == self._hover:
                 p.setOpacity(a)
                 self._hover_malen(p, b, y)
-            bild = b.get("bild") or self._block_bild(b)
-            if f < 0.999:
-                grau = b.get("grau") or self._grau_bild(b)
-            if sk >= 0.999:
-                ziele = [(round(x0), round(y) - b["rand"])]
-            else:
-                ziele = None
             wartet = str(b["key"]).startswith("warte:")
-            for pm, deck in ((bild, a * f), (grau if f < 0.999 else None, a * (1 - f))):
-                if pm is None or deck <= 0.01:
-                    continue
-                if wartet:
-                    deck *= 0.5                          # noch nicht im Kanal: blass
-                p.setOpacity(deck)
-                if ziele:
-                    p.drawPixmap(ziele[0][0], ziele[0][1], pm)
-                else:
-                    w0 = pm.width() / pm.devicePixelRatio()
-                    h0 = pm.height() / pm.devicePixelRatio()
-                    p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-                    p.drawPixmap(QRectF(x0, y - b["rand"] * sk, w0 * sk, h0 * sk), pm, QRectF(pm.rect()))
+            blass = 0.5 if wartet else 1.0               # noch nicht im Kanal
+            self._bild_malen(p, b.get("bild") or self._block_bild(b), a * f, blass, y, b["rand"], sk)
+            if f < 0.999:
+                self._bild_malen(p, b.get("grau") or self._grau_bild(b), a * (1 - f), blass, y, b["rand"], sk)
             if b.get("laedt") and self._laedt(b["n"]):
-                self._schnecke(p, QPointF(x0 + b["laedt"][0] * sk, y + b["laedt"][1] * sk), a, jetzt)
+                self._schnecke(p, QPointF(b["laedt"][0] * sk, y + b["laedt"][1] * sk), a, jetzt)
             for t in b.get("gifs", ()):
-                self._gif_malen(p, t, b, a * (0.5 if wartet else 1.0), f, jetzt, x0, y, sk)
+                self._gif_malen(p, t, b, a * blass, f, jetzt, 0.0, y, sk)
             if wartet:
-                self._schnecke(p, QPointF(x0 + min(b.get("inhalt", 0) * sk, self.width() - 30 * self._s) + 14 * self._s,
+                self._schnecke(p, QPointF(min(b.get("inhalt", 0) * sk, self.width() - 30 * self._s) + 14 * self._s,
                                           y + b["hs"] - 13 * self._s), a, jetzt)
         p.setOpacity(1.0)
-        if weich:
-            kw = self.KANTE_WEICH * self._s
-            hh = float(self.height())
-            o0, o1 = max(0.0, oben_min - 4 * self._s), oben_min + kw
-            u1 = float(self._unten)
-            u0 = u1 - (kw * 0.6 if (versatz or raus or self._neuere) else 0.0)
-            m = QLinearGradient(0, 0, 0, hh)
-            m.setColorAt(0, QColor(0, 0, 0, 0))
-            m.setColorAt(min(1.0, o0 / hh), QColor(0, 0, 0, 0))
-            m.setColorAt(min(1.0, o1 / hh), QColor(0, 0, 0, 255))
-            m.setColorAt(max(o1 / hh, min(1.0, u0 / hh)), QColor(0, 0, 0, 255))
-            m.setColorAt(max(o1 / hh, min(1.0, (u1 + (2 * self._s if u0 < u1 else kw * 0.5)) / hh)), QColor(0, 0, 0, 0))
-            m.setColorAt(1, QColor(0, 0, 0, 0))
-            p.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationIn)
-            p.fillRect(QRectF(0, 0, self.width(), hh), QBrush(m))
-            p.end()
-            p = hart
-            p.drawPixmap(0, 0, ebene)
-        if self._neuere:
-            self._neuere_malen(p)
-        p.translate(0, rand)
-        self._kopf_malen(p, 1.0, jetzt)
-        p.end()
+
+    @staticmethod
+    def _bild_malen(p: QPainter, pm: QPixmap, deckt: float, blass: float, y: float, rand: float, sk: float) -> None:
+        """Fertig gezeichnete Nachricht hinmalen: in voller Größe auf ganze Pixel (scharf), sonst verkleinert."""
+        if deckt <= 0.01:
+            return
+        p.setOpacity(deckt * blass)
+        if sk >= 0.999:
+            p.drawPixmap(0, round(y) - rand, pm)
+            return
+        dpr = pm.devicePixelRatio()
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        p.drawPixmap(QRectF(0.0, y - rand * sk, pm.width() / dpr * sk, pm.height() / dpr * sk), pm, QRectF(pm.rect()))
 
     # --- 1.3.8 (Wunsch 26.12.): GIFs, klein und bewegt ---------------------------------------------------------------
     _gif_sig = ()
@@ -2078,7 +2104,7 @@ class ChatOverlay(_Zeiger, QWidget):
     def _hover_malen(self, p: QPainter, b: dict, y: float) -> None:
         s = self._s
         o = 1 * s if b.get("folge") else 4 * s
-        lx = max(2 * s, (self._x0 or 0.0) + 2 * s)
+        lx = 2 * s
         r = QRectF(lx, y + o, self.width() - lx - 2 * s, b["h"] - o + 1 * s)
         g = QLinearGradient(r.left(), 0, r.right(), 0)
         g.setColorAt(0, QColor(255, 255, 255, 34))
@@ -2117,7 +2143,7 @@ class ChatOverlay(_Zeiger, QWidget):
     def _auswahl_malen(self, p: QPainter, b: dict) -> None:
         s = self._s
         o = 1 * s if b.get("folge") else 4 * s
-        lx = max(2 * s, (self._x0 or 0.0) + 2 * s)
+        lx = 2 * s
         r = QRectF(lx, o, self.width() - lx - 2 * s, b["h"] - o + 1 * s)
         g = QLinearGradient(r.left(), 0, r.right(), 0)
         g.setColorAt(0, farbe_a(b["farbe"], 120))
@@ -2921,17 +2947,31 @@ class ChatEingabe(_Zeiger, QWidget):
 
     # --- Malen --------------------------------------------------------------------------------------------------
     def paintEvent(self, e) -> None:
-        s = self._s
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        w = self.width()
-        # Feld: getöntes Glas mit Verlaufsrand (kein schwarzer Kasten)
-        r = QRectF(1.5 * s, self._kz + 1.5 * s, w - 3 * s, self._fh - 3 * s)
-        g = QLinearGradient(r.left(), 0, r.right(), 0)
+        self._feld_malen(p)
+        if self.bild is not None:
+            self._vorschau_malen(p)
+        self._smiley_chips = []
+        tafel = self.tafel.isVisible()
+        if self._smiley_vor and not tafel:
+            self._zeile_smileys(p)
+        elif self._vorschlaege:
+            self._zeile_namen(p)
+        elif self.antwort and not tafel:
+            self._zeile_antwort(p)
+        else:
+            self._zeile_tasten(p, tafel)
+        p.end()
+
+    def _feld_malen(self, p: QPainter) -> None:
+        """Getöntes Glas mit Verlaufsrand (kein schwarzer Kasten)"""
+        s = self._s
+        r = QRectF(1.5 * s, self._kz + 1.5 * s, self.width() - 3 * s, self._fh - 3 * s)
+        g, rand = QLinearGradient(r.left(), 0, r.right(), 0), QLinearGradient(r.left(), 0, r.right(), 0)
         g.setColorAt(0, QColor(17, 19, 28, 232))
         g.setColorAt(0.6, QColor(24, 20, 36, 226))
         g.setColorAt(1, QColor(34, 20, 40, 220))
-        rand = QLinearGradient(r.left(), 0, r.right(), 0)
         rand.setColorAt(0, QColor("#" + TUERKIS))
         rand.setColorAt(0.5, QColor("#9D86F0"))
         rand.setColorAt(1, QColor("#E0559F"))
@@ -2942,128 +2982,133 @@ class ChatEingabe(_Zeiger, QWidget):
         p.setPen(QPen(QColor(255, 255, 255, 16), 1.0))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawRoundedRect(innen, innen.height() / 2, innen.height() / 2)
-        if self.bild is not None:
-            f = self._bild_feld
-            weg = QPainterPath()
-            weg.addRoundedRect(f, 4 * s, 4 * s)
-            p.save()
-            p.setClipPath(weg)
-            p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-            hoch = f.width() * self.bild.height() / max(1, self.bild.width())
-            p.drawImage(QRectF(f.left(), f.center().y() - hoch / 2, f.width(), hoch) if hoch > f.height() else f, self.bild)
-            p.restore()
-            p.setPen(QPen(QColor("#" + TUERKIS), 1.2 * s))
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            p.drawPath(weg)
-            d = 5.5 * s                                        # ✕ in der Ecke: Klick nimmt es weg
-            m = QPointF(f.right() - d * 0.6, f.top() + d * 0.6)
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(14, 17, 24, 240))
-            p.drawEllipse(m, d, d)
-            p.setPen(QPen(QColor("#F1F4F8"), 1.4 * s, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-            k = d * 0.42
-            p.drawLine(QPointF(m.x() - k, m.y() - k), QPointF(m.x() + k, m.y() + k))
-            p.drawLine(QPointF(m.x() - k, m.y() + k), QPointF(m.x() + k, m.y() - k))
-        # Zeile darüber
-        fk, fc = gta_schrift(13.5 * s), gta_schrift(11.5 * s, "kopf")
-        fmk, fmc = QFontMetricsF(fk), QFontMetricsF(fc)
-        mitte = self._kz / 2
-        base_k = mitte + (fmk.ascent() - fmk.descent()) / 2
-        x = 6 * s
-        self._smiley_chips = []
-        if self._smiley_vor and not self.tafel.isVisible():
-            p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-            dpr, k = self.devicePixelRatioF(), round(20 * s)
-            for i, name in enumerate(self._smiley_vor):
-                img = self._smiley_bild(name, round(k * dpr))
-                t = fmk.elidedText(name.strip(":"), Qt.TextElideMode.ElideRight, 110 * s)
-                b = k + fmk.horizontalAdvance(t) + 17 * s
-                if img is None or x + b > w - 34 * s:
-                    break
-                ch = QRectF(x, mitte - fmk.height() / 2 - 3 * s, b, fmk.height() + 6 * s)
-                if i == 0:
-                    pille_malen(p, ch, TUERKIS, "9D86F0", 235)
-                else:
-                    pille_malen(p, ch, "14181F", "221A2C", 235, rand="9D86F0")
-                bb, bh = img.width() / dpr, img.height() / dpr
-                p.drawImage(QRectF(round(ch.left() + 6 * s + (k - bb) / 2), round(mitte - bh / 2), bb, bh), img)
-                if i == 0:
-                    schrift(p, ch.left() + k + 10 * s, base_k, t, fk, "0B1220")
-                else:
-                    text_malen(p, _T(ch.left() + k + 10 * s, base_k, t, fk, WEISS), s, 0.7)
-                self._smiley_chips.append((ch, name))
-                x += b + 6 * s
-            text_malen(p, _T(x + 2 * s, base_k, ue("Tab"), fk, "DCE2EA"), s, 0.7)
-        elif self._vorschlaege:
-            for i, name in enumerate(self._vorschlaege):
-                t = "@" + name
-                b = fmk.horizontalAdvance(t) + 16 * s
-                ch = QRectF(x, mitte - fmk.height() / 2 - 2 * s, b, fmk.height() + 4 * s)
-                farbe = autor_farbe(name)
-                gewaehlt = i == (self._zyklus[1] % len(self._vorschlaege) if self._zyklus else 0)
-                if gewaehlt:
-                    pille_malen(p, ch, farbe, hell(farbe, 0.4).name()[1:], 235)
-                    schrift(p, ch.left() + 8 * s, base_k, t, fk, "0B1220")
-                else:
-                    pille_malen(p, ch, farbe, farbe, 40, rand=farbe)
-                    text_malen(p, _T(ch.left() + 8 * s, base_k, t, fk, WEISS), s, 0.7)
-                x += b + 6 * s
-                if x > w - 60 * s:
-                    break
-            text_malen(p, _T(x + 2 * s, base_k, ue("Tab"), fk, "DCE2EA"), s, 0.7)
-        elif self.antwort and not self.tafel.isVisible():
-            farbe = autor_farbe(self.antwort.get("autor", ""))
-            t = "↩ " + ue("ANTWORT AN")
-            b = fmc.horizontalAdvance(t) + 14 * s
-            ch = QRectF(x, mitte - fmc.height() / 2 - 2 * s, b, fmc.height() + 4 * s)
-            pille_malen(p, ch, farbe, hell(farbe, 0.4).name()[1:], 235)
-            schrift(p, ch.left() + 7 * s, mitte + (fmc.ascent() - fmc.descent()) / 2, t, fc, "0B1220")
-            x = ch.right() + 8 * s
-            fn = gta_schrift(14 * s, "fett")
-            name = _T(x, base_k, self.antwort.get("autor", ""), fn, farbe,
-                      verlauf=namensverlauf(self.antwort.get("autor", "")) or farbe)
-            text_malen(p, name, s, 0.8)
-            x += name.breite + 8 * s
-            schnipsel = " ".join(z for z in (self.antwort.get("text") or []) if not ist_einladung(z))
-            if schnipsel and x < w - 30 * s:
-                for t in zitat_teile("„" + schnipsel + "“", x, base_k, fk, "C3CBD6", w - x - 6 * s,
-                                     self.antwort.get("id", "")):
-                    if t[0] == "t":
-                        text_malen(p, t[1], s, 0.7)
-                        continue
-                    img = self._smiley_bild(t[2], round(t[1].width() * self.devicePixelRatioF()))
-                    if img is not None:
-                        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-                        p.drawImage(t[1], img)
-        else:
-            # Wunsch 20.12.: nur was wirklich geht, als kleine Tasten-Chips + Wort – mittig, nie abgeschnitten
-            # (passt es nicht, fällt der letzte Hinweis weg statt mit „…“ zu enden)
-            teile_ = [("↑ ↓", ue("antworten")), ("@ + Tab", ue("erwähnen")), (ue("Mausrad"), ue("scrollen"))]
-            if self.tafel.isVisible():
-                teile_ = [(ue("Klick"), ue("einfügen")), ("Enter", ue("senden")), ("Esc", ue("schließen"))]
-            fkey = gta_schrift(12 * s, "fett")
-            fmkey = QFontMetricsF(fkey)
-            luecke, innen_, nach = 14 * s, 7 * s, 5 * s
 
-            def breite_(tt):
-                return sum(fmkey.horizontalAdvance(k) + 2 * innen_ + nach + fmk.horizontalAdvance(wt) for k, wt in tt) \
-                    + luecke * (len(tt) - 1)
-            while len(teile_) > 1 and breite_(teile_) > w - 20 * s:
-                teile_.pop()
-            x = max(10 * s, (w - breite_(teile_)) / 2)
-            kh = fmkey.height() + 3 * s
-            for i, (k, wt) in enumerate(teile_):
-                kb = fmkey.horizontalAdvance(k) + 2 * innen_
-                kr = QRectF(x, mitte - kh / 2, kb, kh)
-                p.setPen(QPen(QColor(255, 255, 255, 70), 1.0 * s))
-                p.setBrush(QColor(14, 17, 24, 200))
-                p.drawRoundedRect(kr, 5 * s, 5 * s)
-                schrift(p, kr.left() + innen_, mitte + (fmkey.ascent() - fmkey.descent()) / 2, k, fkey, "F1F4F8")
-                x = kr.right() + nach
-                tw = _T(x, base_k, wt, fk, "DCE2EA")
-                text_malen(p, tw, s, 0.7)
-                x += tw.breite + luecke
-        p.end()
+    def _vorschau_malen(self, p: QPainter) -> None:
+        """Angehängter Screenshot, mit ✕ in der Ecke: Klick nimmt ihn weg"""
+        s, f = self._s, self._bild_feld
+        weg = QPainterPath()
+        weg.addRoundedRect(f, 4 * s, 4 * s)
+        p.save()
+        p.setClipPath(weg)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        hoch = f.width() * self.bild.height() / max(1, self.bild.width())
+        p.drawImage(QRectF(f.left(), f.center().y() - hoch / 2, f.width(), hoch) if hoch > f.height() else f, self.bild)
+        p.restore()
+        p.setPen(QPen(QColor("#" + TUERKIS), 1.2 * s))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawPath(weg)
+        d = 5.5 * s
+        m, k = QPointF(f.right() - d * 0.6, f.top() + d * 0.6), d * 0.42
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(14, 17, 24, 240))
+        p.drawEllipse(m, d, d)
+        p.setPen(QPen(QColor("#F1F4F8"), 1.4 * s, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        p.drawLine(QPointF(m.x() - k, m.y() - k), QPointF(m.x() + k, m.y() + k))
+        p.drawLine(QPointF(m.x() - k, m.y() + k), QPointF(m.x() + k, m.y() - k))
+
+    # --- die Zeile über dem Feld: Smiley-Chips, Namen, worauf geantwortet wird oder die Tasten
+    def _zeilenschrift(self) -> tuple:
+        """-> (Schrift, Maße, Mitte der Zeile, Grundlinie)"""
+        f = gta_schrift(13.5 * self._s)
+        fm, mitte = QFontMetricsF(f), self._kz / 2
+        return f, fm, mitte, mitte + (fm.ascent() - fm.descent()) / 2
+
+    def _zeile_smileys(self, p: QPainter) -> None:
+        s, w = self._s, self.width()
+        f, fm, mitte, base = self._zeilenschrift()
+        x, dpr, k = 6 * s, self.devicePixelRatioF(), round(20 * s)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        for i, name in enumerate(self._smiley_vor):
+            img = self._smiley_bild(name, round(k * dpr))
+            t = fm.elidedText(name.strip(":"), Qt.TextElideMode.ElideRight, 110 * s)
+            b = k + fm.horizontalAdvance(t) + 17 * s
+            if img is None or x + b > w - 34 * s:
+                break
+            chip = QRectF(x, mitte - fm.height() / 2 - 3 * s, b, fm.height() + 6 * s)
+            if i == 0:
+                pille_malen(p, chip, TUERKIS, "9D86F0", 235)
+            else:
+                pille_malen(p, chip, "14181F", "221A2C", 235, rand="9D86F0")
+            bb, bh = img.width() / dpr, img.height() / dpr
+            p.drawImage(QRectF(round(chip.left() + 6 * s + (k - bb) / 2), round(mitte - bh / 2), bb, bh), img)
+            if i == 0:
+                schrift(p, chip.left() + k + 10 * s, base, t, f, "0B1220")
+            else:
+                text_malen(p, _T(chip.left() + k + 10 * s, base, t, f, WEISS), s, 0.7)
+            self._smiley_chips.append((chip, name))
+            x += b + 6 * s
+        text_malen(p, _T(x + 2 * s, base, ue("Tab"), f, "DCE2EA"), s, 0.7)
+
+    def _zeile_namen(self, p: QPainter) -> None:
+        s = self._s
+        f, fm, mitte, base = self._zeilenschrift()
+        x, gewaehlt = 6 * s, self._zyklus[1] % len(self._vorschlaege) if self._zyklus else 0
+        for i, name in enumerate(self._vorschlaege):
+            t, farbe = "@" + name, autor_farbe(name)
+            b = fm.horizontalAdvance(t) + 16 * s
+            chip = QRectF(x, mitte - fm.height() / 2 - 2 * s, b, fm.height() + 4 * s)
+            if i == gewaehlt:
+                pille_malen(p, chip, farbe, hell(farbe, 0.4).name()[1:], 235)
+                schrift(p, chip.left() + 8 * s, base, t, f, "0B1220")
+            else:
+                pille_malen(p, chip, farbe, farbe, 40, rand=farbe)
+                text_malen(p, _T(chip.left() + 8 * s, base, t, f, WEISS), s, 0.7)
+            x += b + 6 * s
+            if x > self.width() - 60 * s:
+                break
+        text_malen(p, _T(x + 2 * s, base, ue("Tab"), f, "DCE2EA"), s, 0.7)
+
+    def _zeile_antwort(self, p: QPainter) -> None:
+        s, w, autor = self._s, self.width(), self.antwort.get("autor", "")
+        f, _fm, mitte, base = self._zeilenschrift()
+        fc, farbe = gta_schrift(11.5 * s, "kopf"), autor_farbe(autor)
+        fmc, t = QFontMetricsF(fc), "↩ " + ue("ANTWORT AN")
+        chip = QRectF(6 * s, mitte - fmc.height() / 2 - 2 * s, fmc.horizontalAdvance(t) + 14 * s, fmc.height() + 4 * s)
+        pille_malen(p, chip, farbe, hell(farbe, 0.4).name()[1:], 235)
+        schrift(p, chip.left() + 7 * s, mitte + (fmc.ascent() - fmc.descent()) / 2, t, fc, "0B1220")
+        x = chip.right() + 8 * s
+        name = _T(x, base, autor, gta_schrift(14 * s, "fett"), farbe, verlauf=namensverlauf(autor) or farbe)
+        text_malen(p, name, s, 0.8)
+        x += name.breite + 8 * s
+        schnipsel = " ".join(z for z in (self.antwort.get("text") or []) if not ist_einladung(z))
+        if not schnipsel or x >= w - 30 * s:
+            return
+        for t in zitat_teile("„" + schnipsel + "“", x, base, f, "C3CBD6", w - x - 6 * s, self.antwort.get("id", "")):
+            if t[0] == "t":
+                text_malen(p, t[1], s, 0.7)
+                continue
+            img = self._smiley_bild(t[2], round(t[1].width() * self.devicePixelRatioF()))
+            if img is not None:
+                p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+                p.drawImage(t[1], img)
+
+    def _zeile_tasten(self, p: QPainter, tafel: bool) -> None:
+        """Wunsch 20.12.: nur was wirklich geht, als kleine Tasten-Chips + Wort – mittig, nie abgeschnitten (passt es nicht,
+        fällt der letzte Hinweis weg statt mit „…“ zu enden)"""
+        s, w = self._s, self.width()
+        f, fm, mitte, base = self._zeilenschrift()
+        fk = gta_schrift(12 * s, "fett")
+        fmk = QFontMetricsF(fk)
+        luecke, innen, nach = 14 * s, 7 * s, 5 * s
+        teile = [(ue("Klick"), ue("einfügen")), ("Enter", ue("senden")), ("Esc", ue("schließen"))] if tafel else \
+            [("↑ ↓", ue("antworten")), ("@ + Tab", ue("erwähnen")), (ue("Mausrad"), ue("scrollen"))]
+
+        def breite() -> float:
+            return sum(fmk.horizontalAdvance(k) + 2 * innen + nach + fm.horizontalAdvance(wort) for k, wort in teile) \
+                + luecke * (len(teile) - 1)
+        while len(teile) > 1 and breite() > w - 20 * s:
+            teile.pop()
+        x, hoch = max(10 * s, (w - breite()) / 2), fmk.height() + 3 * s
+        for k, wort in teile:
+            r = QRectF(x, mitte - hoch / 2, fmk.horizontalAdvance(k) + 2 * innen, hoch)
+            p.setPen(QPen(QColor(255, 255, 255, 70), 1.0 * s))
+            p.setBrush(QColor(14, 17, 24, 200))
+            p.drawRoundedRect(r, 5 * s, 5 * s)
+            schrift(p, r.left() + innen, mitte + (fmk.ascent() - fmk.descent()) / 2, k, fk, "F1F4F8")
+            x = r.right() + nach
+            t = _T(x, base, wort, f, "DCE2EA")
+            text_malen(p, t, s, 0.7)
+            x += t.breite + luecke
 
 
 # --- Karte bei T (Wunsch 18.12.) -----------------------------------------------------------------------------------
@@ -3576,104 +3621,28 @@ class CommendMeldung(QWidget):
         t = clock.jetzt() - self._seit
         heben = (1 - min(1.0, t / self.EIN)) ** 3 * 10 * s   # gleitet beim Einblenden ein Stück von oben herein
         r = QRectF(3 * s, 3 * s - heben, self.width() - 6 * s, self.height() - 6 * s)
-        rund = 16 * s
         laedt = self.ok is None
         if laedt and self._quelle is not None:
             try:
-                neu = self._quelle()
-                if neu:
-                    self.text = neu
+                self.text = self._quelle() or self.text
             except Exception:
                 pass
         # Blau: laden Türkis -> Blau, Erfolg Grün -> Türkis, sonst grau. 1.1.36 Nachtgrün genauso aufgebaut:
         # Rahmen immer der Hub-Verlauf Mint -> Türkis, Erfolg zeigt ein grünes Abzeichen und einen Schein.
         if KARTE_NACHT:
-            f1, f2 = (PETROL, PETROL2) if laedt or self.ok else KARTE_GRAU
-            e1, e2 = (PETROL, PETROL2) if laedt else (OK1, OK2) if self.ok else (f1, f2)
+            rahmen = (PETROL, PETROL2) if laedt or self.ok else KARTE_GRAU
+            zeichen = (PETROL, PETROL2) if laedt else (OK1, OK2) if self.ok else rahmen
         else:
-            f1, f2 = (TUERKIS, BLAU) if laedt else (GRUEN, TUERKIS) if self.ok else KARTE_GRAU
-            e1, e2 = f1, f2
-
-        # Glas-Karte: dunkles Petrol, leicht durchscheinend, oben ein Hauch heller
-        g = QLinearGradient(0, r.top(), 0, r.bottom())
-        g.setColorAt(0, QColor(*KARTE_GLAS[0]))
-        g.setColorAt(1, QColor(*KARTE_GLAS[1]))
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QBrush(g))
-        p.drawRoundedRect(r, rund, rund)
-        # sanfter Farbschein von links (nur bei Erfolg)
-        if self.ok:
-            schein = QLinearGradient(r.left(), 0, r.left() + r.width() * 0.6, 0)
-            schein.setColorAt(0, farbe_a(e1, 46 if self.ok else 34))
-            schein.setColorAt(1, farbe_a(e1, 0))
-            p.setBrush(QBrush(schein))
-            p.drawRoundedRect(r, rund, rund)
-        # Rahmen mit Farbverlauf
-        rg = QLinearGradient(r.left(), 0, r.right(), 0)
-        rg.setColorAt(0, farbe_a(f1, 235))
-        rg.setColorAt(1, farbe_a(f2, 200 if self.ok else 150))
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        p.setPen(QPen(QBrush(rg), max(1.5, 2.0 * s)))
-        p.drawRoundedRect(r, rund, rund)
-
-        # Abzeichen links: Kreis mit ✓ bzw. –
+            rahmen = zeichen = (TUERKIS, BLAU) if laedt else (GRUEN, TUERKIS) if self.ok else KARTE_GRAU
+        self._glas(p, r, rahmen, zeichen[0])
         d = 46 * s
         kreis = QRectF(r.left() + 20 * s, r.center().y() - d / 2, d, d)
-        kg = QLinearGradient(kreis.topLeft(), kreis.bottomRight())
-        kg.setColorAt(0, farbe_a(e1, 255))
-        kg.setColorAt(1, farbe_a(e2, 255))
-        p.setPen(Qt.PenStyle.NoPen)
-        if laedt:                                         # Schnecke: dunkler Kreis, Bogen im Verlauf dreht sich
-            p.setBrush(QColor(255, 255, 255, 18))
-            p.drawEllipse(kreis)
-            w = -(clock.jetzt() * 0.36) % 360
-            g2 = QConicalGradient(kreis.center(), w)
-            g2.setColorAt(0, farbe_a(PETROL, 255))
-            g2.setColorAt(0.65, farbe_a(PETROL2, 140))
-            g2.setColorAt(1, farbe_a(PETROL2, 0))
-            st = QPen(QBrush(g2), max(2.5, 4.4 * s))
-            st.setCapStyle(Qt.PenCapStyle.RoundCap)
-            p.setPen(st)
-            ib = kreis.adjusted(5 * s, 5 * s, -5 * s, -5 * s)
-            p.drawArc(ib, int(w * 16), 270 * 16)
-        elif self._frist:                                 # 1.1.44: Angebot mit Frist – Ring läuft herunter
-            rest = max(0.0, self._frist - max(0.0, t - self.EIN))
-            anteil = rest / self._frist
-            p.setBrush(QColor(255, 255, 255, 16))
-            p.drawEllipse(kreis)
-            ib = kreis.adjusted(4 * s, 4 * s, -4 * s, -4 * s)
-            p.setPen(QPen(QColor(255, 255, 255, 30), max(2.0, 3.6 * s)))
-            p.drawEllipse(ib)
-            rg2 = QLinearGradient(ib.topLeft(), ib.bottomRight())
-            rg2.setColorAt(0, farbe_a(PETROL, 255))
-            rg2.setColorAt(1, farbe_a(PETROL2, 255))
-            st = QPen(QBrush(rg2), max(2.5, 4.0 * s))
-            st.setCapStyle(Qt.PenCapStyle.RoundCap)
-            p.setPen(st)
-            if anteil > 0.004:
-                p.drawArc(ib, 90 * 16, int(anteil * 360 * 16))   # von 12 Uhr aus, schrumpft im Uhrzeigersinn
-            fz = gta_schrift(17 * s, "kopf")
-            zahl = str(int(rest / 1000) + (1 if rest % 1000 else 0)) if rest > 0 else "0"
-            fm = QFontMetricsF(fz)
-            schrift(p, kreis.center().x() - fm.horizontalAdvance(zahl) / 2,
-                    kreis.center().y() + (fm.ascent() - fm.descent()) / 2, zahl, fz, "FFFFFF")
+        if laedt:
+            self._laden(p, kreis)
+        elif self._frist:
+            self._ring(p, kreis, max(0.0, self._frist - max(0.0, t - self.EIN)))
         else:
-            p.setBrush(QBrush(kg))
-            p.drawEllipse(kreis)
-        stift = QPen(QColor("#FFFFFF"), max(2.5, 4.2 * s))
-        stift.setCapStyle(Qt.PenCapStyle.RoundCap)
-        stift.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-        p.setPen(stift)
-        cx, cy = kreis.center().x(), kreis.center().y()
-        if laedt or self._frist:
-            pass
-        elif self.ok:
-            haken = QPainterPath(QPointF(cx - 10 * s, cy + 1 * s))
-            haken.lineTo(cx - 3 * s, cy + 8 * s)
-            haken.lineTo(cx + 11 * s, cy - 8 * s)
-            p.drawPath(haken)
-        else:
-            p.drawLine(QPointF(cx - 9 * s, cy), QPointF(cx + 9 * s, cy))
+            self._abzeichen(p, kreis, zeichen)
 
         # Text: Titel groß in Großbuchstaben, darunter Namen bzw. Grund
         x = kreis.right() + 18 * s
@@ -3681,9 +3650,81 @@ class CommendMeldung(QWidget):
         fk, ft = gta_schrift(25 * s, "kopf"), gta_schrift(17 * s, "fett")
         titel = QFontMetricsF(fk).elidedText(self.titel.upper(), Qt.TextElideMode.ElideRight, platz)
         text = QFontMetricsF(ft).elidedText(self.text, Qt.TextElideMode.ElideRight, platz)
-        tk = _T(x, r.center().y() - 3 * s, titel, fk, WEISS,
-                verlauf=e1 if self.ok or laedt else None)
-        text_malen(p, tk, s, 0.8)
-        schrift(p, x, r.center().y() + 21 * s, text, ft,
-                KARTE_TEXT if self.ok or laedt else GRAU)
+        text_malen(p, _T(x, r.center().y() - 3 * s, titel, fk, WEISS, verlauf=zeichen[0] if self.ok or laedt else None), s, 0.8)
+        schrift(p, x, r.center().y() + 21 * s, text, ft, KARTE_TEXT if self.ok or laedt else GRAU)
         p.end()
+
+    def _glas(self, p: QPainter, r: QRectF, rahmen: tuple, schein_farbe: str) -> None:
+        """Glas: dunkles Petrol, leicht durchscheinend, oben ein Hauch heller; Rahmen im Verlauf, bei Erfolg ein sanfter
+        Farbschein von links."""
+        s, rund = self._s, 16 * self._s
+        g = QLinearGradient(0, r.top(), 0, r.bottom())
+        g.setColorAt(0, QColor(*KARTE_GLAS[0]))
+        g.setColorAt(1, QColor(*KARTE_GLAS[1]))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QBrush(g))
+        p.drawRoundedRect(r, rund, rund)
+        if self.ok:
+            schein = QLinearGradient(r.left(), 0, r.left() + r.width() * 0.6, 0)
+            schein.setColorAt(0, farbe_a(schein_farbe, 46))
+            schein.setColorAt(1, farbe_a(schein_farbe, 0))
+            p.setBrush(QBrush(schein))
+            p.drawRoundedRect(r, rund, rund)
+        g = QLinearGradient(r.left(), 0, r.right(), 0)
+        g.setColorAt(0, farbe_a(rahmen[0], 235))
+        g.setColorAt(1, farbe_a(rahmen[1], 200 if self.ok else 150))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(QBrush(g), max(1.5, 2.0 * s)))
+        p.drawRoundedRect(r, rund, rund)
+
+    def _laden(self, p: QPainter, kreis: QRectF) -> None:
+        """Schnecke: dunkler Kreis, ein Bogen im Verlauf dreht sich"""
+        s = self._s
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(255, 255, 255, 18))
+        p.drawEllipse(kreis)
+        w = -(clock.jetzt() * 0.36) % 360
+        g = QConicalGradient(kreis.center(), w)
+        g.setColorAt(0, farbe_a(PETROL, 255))
+        g.setColorAt(0.65, farbe_a(PETROL2, 140))
+        g.setColorAt(1, farbe_a(PETROL2, 0))
+        p.setPen(QPen(QBrush(g), max(2.5, 4.4 * s), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        p.drawArc(kreis.adjusted(5 * s, 5 * s, -5 * s, -5 * s), int(w * 16), 270 * 16)
+
+    def _ring(self, p: QPainter, kreis: QRectF, rest: float) -> None:
+        """1.1.44: Angebot mit Frist – der Ring läuft herunter, in der Mitte die Sekunden"""
+        s, anteil = self._s, rest / self._frist
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(255, 255, 255, 16))
+        p.drawEllipse(kreis)
+        ib = kreis.adjusted(4 * s, 4 * s, -4 * s, -4 * s)
+        p.setPen(QPen(QColor(255, 255, 255, 30), max(2.0, 3.6 * s)))
+        p.drawEllipse(ib)
+        g = QLinearGradient(ib.topLeft(), ib.bottomRight())
+        g.setColorAt(0, farbe_a(PETROL, 255))
+        g.setColorAt(1, farbe_a(PETROL2, 255))
+        p.setPen(QPen(QBrush(g), max(2.5, 4.0 * s), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        if anteil > 0.004:
+            p.drawArc(ib, 90 * 16, int(anteil * 360 * 16))   # von 12 Uhr aus, schrumpft im Uhrzeigersinn
+        f = gta_schrift(17 * s, "kopf")
+        fm, zahl = QFontMetricsF(f), str(math.ceil(rest / 1000))
+        schrift(p, kreis.center().x() - fm.horizontalAdvance(zahl) / 2,
+                kreis.center().y() + (fm.ascent() - fm.descent()) / 2, zahl, f, "FFFFFF")
+
+    def _abzeichen(self, p: QPainter, kreis: QRectF, farben: tuple) -> None:
+        """Kreis mit ✓ (geklappt) oder –"""
+        s, m = self._s, kreis.center()
+        g = QLinearGradient(kreis.topLeft(), kreis.bottomRight())
+        g.setColorAt(0, farbe_a(farben[0], 255))
+        g.setColorAt(1, farbe_a(farben[1], 255))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QBrush(g))
+        p.drawEllipse(kreis)
+        p.setPen(QPen(QColor("#FFFFFF"), max(2.5, 4.2 * s), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        if self.ok:
+            haken = QPainterPath(QPointF(m.x() - 10 * s, m.y() + 1 * s))
+            haken.lineTo(m.x() - 3 * s, m.y() + 8 * s)
+            haken.lineTo(m.x() + 11 * s, m.y() - 8 * s)
+            p.drawPath(haken)
+        else:
+            p.drawLine(QPointF(m.x() - 9 * s, m.y()), QPointF(m.x() + 9 * s, m.y()))

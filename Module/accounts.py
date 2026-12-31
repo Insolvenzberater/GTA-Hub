@@ -719,39 +719,8 @@ def gta_einstellungen_abgleichen() -> list:
         return _abgleichen()
 
 
-def _abgleichen() -> list:
-    """GTA zu: was du in irgendeinem GTA-Profil an Menü-Einstellungen oder Tasten geändert hast, gilt
-    danach für alle Profile. Der Hub merkt sich den gemeinsamen Stand (data\\gta-settings.json);
-    ein Profil, das schon abgeglichen war und jetzt anders ist, hat der Spieler geändert -> neuer Stand.
-    Neue Profile und frisch von GTA angelegte Dateien (Standardwerte) bekommen nur den Stand, ändern ihn
-    nie. Haben mehrere Profile geändert (Hub war aus), gewinnt je Wert die neueste Datei.
-    -> Liste der Profile, in die geschrieben wurde."""
-    if gta.gta_da():                                   # nie unter laufendem GTA
-        return []
-    wurzel = _profile_ordner()
-    pfad = lambda n, d: os.path.join(wurzel, n, d)     # noqa: E731
-    zeit = lambda n, d: os.path.getmtime(pfad(n, d)) if os.path.exists(pfad(n, d)) else 0.0   # noqa: E731
-    ordner = [n for n in sorted(os.listdir(wurzel))
-              if any(os.path.isfile(pfad(n, d)) for d in ("cfg.dat", "pc_settings.bin"))]
-    werte_jetzt = {n: _werte(pfad(n, "pc_settings.bin")) for n in ordner}
-    tasten_jetzt = {n: _tasten(pfad(n, TASTEN_DATEI)) for n in ordner}
-    alt = _stand_lesen()
-    if alt:
-        werte = {int(k): v for k, v in alt["werte"].items()}
-        tasten = base64.b64decode(alt["tasten"]) if alt.get("tasten") else None
-        bek_w, bek_t = set(alt.get("bekannt_werte", [])), set(alt.get("bekannt_tasten", []))
-        frisch = dict(alt.get("frisch") or {})
-    else:                                              # erstes Mal: Stand vom ★ Hauptkonto, sonst zuletzt gespielt
-        h = haupt()
-        start = ini.lesen(_ini(), _abschnitt(h), "Profilordner", "") if h else ""
-        if werte_jetzt.get(start) is None:
-            mit = [n for n in ordner if werte_jetzt[n] is not None]
-            if not mit:
-                return []
-            start = max(mit, key=lambda n: zeit(n, "pc_settings.bin"))
-        werte, tasten, bek_w, bek_t = dict(werte_jetzt[start]), tasten_jetzt[start], {start}, {start}
-        frisch = {}
-        protokoll(f"Konten: GTA-Einstellungen – Ausgangsstand aus Profil {start}")
+def _aenderungen_sammeln(zeit, ordner, werte_jetzt, tasten_jetzt, werte, tasten, bek_w, bek_t, frisch):
+    """1) Änderungen des Spielers: abgeglichene Profile, die vom ALTEN Stand abweichen (älteste zuerst -> neueste gewinnt je Wert)"""
     # 1) Änderungen des Spielers: abgeglichene Profile, die vom ALTEN Stand abweichen (älteste zuerst ->
     #    neueste gewinnt je Wert; verglichen wird immer mit dem alten Stand, nicht mit dem schon geänderten)
     alt_werte, alt_tasten = dict(werte), tasten
@@ -787,6 +756,11 @@ def _abgleichen() -> list:
             f.write(alt_tasten)
     if quellen:
         protokoll(f"Konten: GTA-Einstellungen in Profil {', '.join(dict.fromkeys(quellen))} geändert -> gelten jetzt für alle")
+    return tasten, gtakeys, wunsch
+
+
+def _verteilen(pfad, zeit, ordner, werte_jetzt, tasten_jetzt, werte, tasten, bek_w, bek_t, frisch):
+    """2) Stand in alle Profile"""
     # 2) Stand in alle Profile
     geaendert = []
     for n in ordner:
@@ -812,6 +786,44 @@ def _abgleichen() -> list:
             del frisch[n]                              # GTA hat darin geschrieben -> ab jetzt normal
         if neu:
             geaendert.append(n)
+    return geaendert
+
+
+def _abgleichen() -> list:
+    """GTA zu: was du in irgendeinem GTA-Profil an Menü-Einstellungen oder Tasten geändert hast, gilt
+    danach für alle Profile. Der Hub merkt sich den gemeinsamen Stand (data\\gta-settings.json);
+    ein Profil, das schon abgeglichen war und jetzt anders ist, hat der Spieler geändert -> neuer Stand.
+    Neue Profile und frisch von GTA angelegte Dateien (Standardwerte) bekommen nur den Stand, ändern ihn
+    nie. Haben mehrere Profile geändert (Hub war aus), gewinnt je Wert die neueste Datei.
+    -> Liste der Profile, in die geschrieben wurde."""
+    if gta.gta_da():                                   # nie unter laufendem GTA
+        return []
+    wurzel = _profile_ordner()
+    pfad = lambda n, d: os.path.join(wurzel, n, d)     # noqa: E731
+    zeit = lambda n, d: os.path.getmtime(pfad(n, d)) if os.path.exists(pfad(n, d)) else 0.0   # noqa: E731
+    ordner = [n for n in sorted(os.listdir(wurzel))
+              if any(os.path.isfile(pfad(n, d)) for d in ("cfg.dat", "pc_settings.bin"))]
+    werte_jetzt = {n: _werte(pfad(n, "pc_settings.bin")) for n in ordner}
+    tasten_jetzt = {n: _tasten(pfad(n, TASTEN_DATEI)) for n in ordner}
+    alt = _stand_lesen()
+    if alt:
+        werte = {int(k): v for k, v in alt["werte"].items()}
+        tasten = base64.b64decode(alt["tasten"]) if alt.get("tasten") else None
+        bek_w, bek_t = set(alt.get("bekannt_werte", [])), set(alt.get("bekannt_tasten", []))
+        frisch = dict(alt.get("frisch") or {})
+    else:                                              # erstes Mal: Stand vom ★ Hauptkonto, sonst zuletzt gespielt
+        h = haupt()
+        start = ini.lesen(_ini(), _abschnitt(h), "Profilordner", "") if h else ""
+        if werte_jetzt.get(start) is None:
+            mit = [n for n in ordner if werte_jetzt[n] is not None]
+            if not mit:
+                return []
+            start = max(mit, key=lambda n: zeit(n, "pc_settings.bin"))
+        werte, tasten, bek_w, bek_t = dict(werte_jetzt[start]), tasten_jetzt[start], {start}, {start}
+        frisch = {}
+        protokoll(f"Konten: GTA-Einstellungen – Ausgangsstand aus Profil {start}")
+    tasten, gtakeys, wunsch = _aenderungen_sammeln(zeit, ordner, werte_jetzt, tasten_jetzt, werte, tasten, bek_w, bek_t, frisch)
+    geaendert = _verteilen(pfad, zeit, ordner, werte_jetzt, tasten_jetzt, werte, tasten, bek_w, bek_t, frisch)
     if geaendert:
         protokoll(f"Konten: GTA-Einstellungen -> {', '.join(geaendert)}")
     stand = {"werte": {str(k): v for k, v in werte.items()},

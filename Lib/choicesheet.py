@@ -776,6 +776,19 @@ class TonBlatt(_Blatt):
         hover = an and hv is not None and hv[0] in ("ton", "weg") and hv[1] in (art, schl) and \
             (hv[2] == schl if hv[0] == "ton" else hv[2] == art)
         rund = min(9 * s, zh / 2)
+        self._zeile_grund(p, zr, farbe, gew, plus, hover, rund)
+        kr = self._auswahl_punkt(p, zr, s, zh, farbe, x, gew, plus, hover)
+        pr, wr, auf = self._zeile_knoepfe(p, zr, s, zh, art, schl, farbe, an, auswahl, hv, gew, plus, hover)
+        self._zeile_name(p, zr, s, zh, art, schl, name, farbe, auswahl, x, gew, plus, hover, kr, pr, wr, auf)
+        self._ziel(sicht, zr, ("ton", art, schl, False))
+        if auf is not None:
+            self._ziel(sicht, auf.adjusted(-3, -3, 3, 3), ("std_auf", art))
+        if pr is not None:
+            self._ziel(sicht, pr.adjusted(-3, -3, 3, 3), ("ton", art, schl, True))
+        if wr is not None:
+            self._ziel(sicht, wr.adjusted(-3, -3, 3, 3), ("weg", schl, art))
+
+    def _zeile_grund(self, p, zr, farbe, gew, plus, hover, rund) -> None:
         if gew:
             g = QLinearGradient(zr.topLeft(), zr.topRight())
             g.setColorAt(0, _mit(farbe, 70))
@@ -792,6 +805,9 @@ class TonBlatt(_Blatt):
             p.setBrush(QColor(255, 255, 255, 5))
             p.setPen(Qt.PenStyle.NoPen)
         p.drawRoundedRect(zr.adjusted(0.5, 0.5, -0.5, -0.5), rund, rund)
+
+    def _auswahl_punkt(self, p, zr, s, zh, farbe, x, gew, plus, hover):
+        """Links: gewählt = voller Punkt mit Haken"""
         # Auswahl-Punkt links
         d = min(14 * s, zh - 8)
         kr = QRectF(x + 9 * s, zr.center().y() - d / 2, d, d)
@@ -810,6 +826,10 @@ class TonBlatt(_Blatt):
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.setPen(QPen(QColor(255, 255, 255, 70 if hover else 45), 1.3))
             p.drawEllipse(kr.adjusted(1, 1, -1, -1))
+        return kr
+
+    def _zeile_knoepfe(self, p, zr, s, zh, art, schl, farbe, an, auswahl, hv, gew, plus, hover):
+        """Rechts ▶ anhören, bei eigenen Tönen davor 🗑, beim Standard ▾ zum Aufklappen"""
         # ▶ anhören rechts, bei eigenen Tönen davor 🗑 zum Löschen
         pr = wr = None
         if schl.startswith(sounds.EIGEN_VOR):
@@ -851,6 +871,10 @@ class TonBlatt(_Blatt):
             tri.closeSubpath()
             p.setBrush(QColor("#FFFFFF") if ph else QColor(255, 255, 255, 170 if (hover or gew) else 90))
             p.drawPath(tri)
+        return pr, wr, auf
+
+    def _zeile_name(self, p, zr, s, zh, art, schl, name, farbe, auswahl, x, gew, plus, hover, kr, pr, wr, auf) -> None:
+        """Name, dahinter klein „Standard“, wenn Platz ist"""
         tl = (x + 12 * s) if plus else kr.right() + 9 * s
         tb = ((wr or auf or pr).left() if (wr or auf or pr) else zr.right()) - tl - 6 * s
         f = schrift(9 * s, 700 if gew else 400)
@@ -872,13 +896,6 @@ class TonBlatt(_Blatt):
                 p.setFont(fs)
                 p.setPen(QColor("#8C96A3"))
                 p.drawText(cr, int(Qt.AlignmentFlag.AlignCenter), ue("STANDARD"))
-        self._ziel(sicht, zr, ("ton", art, schl, False))
-        if auf is not None:
-            self._ziel(sicht, auf.adjusted(-3, -3, 3, 3), ("std_auf", art))
-        if pr is not None:
-            self._ziel(sicht, pr.adjusted(-3, -3, 3, 3), ("ton", art, schl, True))
-        if wr is not None:
-            self._ziel(sicht, wr.adjusted(-3, -3, 3, 3), ("weg", schl, art))
 
     def _eimer(self, p, r, farbe) -> None:
         """Kleiner Papierkorb (gezeichnet)."""

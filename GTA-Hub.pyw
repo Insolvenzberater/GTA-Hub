@@ -167,284 +167,224 @@ def pakete_da() -> bool:
         return False
 
 
-def main() -> int:
-    if not pakete_da():
-        return 1
-    admin_sicherstellen()
-    # Eigene Taskleisten-Kennung (vor dem ersten Fenster): sonst sortiert Windows den Hub unter
-    # pythonw.exe ein und zeigt das Python-Symbol. So nimmt die Taskleiste Titel + Logo des Hubs.
-    ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("GTAHub.Hub")
-
-    from PySide6.QtCore import QTimer
-    from PySide6.QtGui import QIcon
-    from PySide6.QtNetwork import QLocalServer, QLocalSocket
-    from PySide6.QtWidgets import QApplication
-
-    # 1.1.104: Rechnet ein anderer Thread (Discord lesen …), wartet die Oberfläche bei jedem kleinen Schritt höchstens
-    # 1 ms auf Python statt 5 ms (0,5 ms war schlechter: zu viel Hin und Her) – sonst summierte sich das beim Zeichnen auf 200–300 ms, bei vollem Prozessor auf 1 s.
-    sys.setswitchinterval(0.001)
-    app = QApplication(sys.argv)
-    app.setQuitOnLastWindowClosed(False)
-    app.setApplicationName("GTA Hub")
-    app.setWindowIcon(QIcon(os.path.join(HIER, "Lib", "GTA-Hub-Triangle.ico")))   # auch für Meldungsfenster
-
-    # --- nur eine Instanz: die laufende gibt ab, wenn sie gerade nichts tut -----------
-    war_vorne = False
+def andere_abloesen() -> tuple:
+    """Nur eine Instanz: Die laufende gibt ab, wenn sie gerade nichts tut. -> (weitermachen, war ihr Fenster vorne)"""
+    from PySide6.QtNetwork import QLocalSocket
     s = QLocalSocket()
     s.connectToServer(SERVER)
-    if s.waitForConnected(500):
-        s.write(b"uebernehmen still" if VERSTECKT else b"uebernehmen")
-        s.flush()
-        antwort = bytes(s.readAll()) if s.waitForReadyRead(3000) else b""
-        s.disconnectFromServer()
-        if not antwort.startswith(b"ok"):
-            return 0                                     # alte Instanz läuft weiter (zeigt sich)
+    if not s.waitForConnected(500):
+        return True, False
+    s.write(b"uebernehmen still" if VERSTECKT else b"uebernehmen")
+    s.flush()
+    antwort = bytes(s.readAll()) if s.waitForReadyRead(3000) else b""
+    s.disconnectFromServer()
+    if not antwort.startswith(b"ok"):
+        return False, False                              # alte Instanz läuft weiter (zeigt sich)
+    vorne = False
+    try:
+        alt_pid = int(antwort.split()[1])
+        vorne = b"vorne" in antwort
+        import psutil
+        p = psutil.Process(alt_pid)
         try:
-            alt_pid = int(antwort.split()[1])
-            war_vorne = b"vorne" in antwort
-            import psutil
-            p = psutil.Process(alt_pid)
-            try:
-                p.wait(3)
-            except psutil.TimeoutExpired:
-                p.kill()                                 # hängt -> hart beenden
-        except Exception:
-            pass
+            p.wait(3)
+        except psutil.TimeoutExpired:
+            p.kill()                                     # hängt -> hart beenden
+    except Exception:
+        pass
+    return True, vorne
 
-    from Lib import paths
-    umzug = paths.umziehen()                             # 1.4.10: Daten -> data, bevor irgendetwas eine Datei öffnet
 
-    if alter_ahk_hub():
-        from Lib.ui import hinweis, palette_dunkel
-        palette_dunkel(app)
-        hinweis(None, "GTA Hub", "Der alte GTA Hub (AutoHotkey) läuft noch.\nErst den beenden (Tray-Symbol -> "
-                                 "Rechtsklick -> Beenden), dann diesen starten.\n\n"
-                                 "The old GTA Hub (AutoHotkey) is still running.\nClose it first, then start this one.",
-                warnung=True)
-        return 0
+def alten_hub_melden(app) -> None:
+    from Lib.ui import hinweis, palette_dunkel
+    palette_dunkel(app)
+    hinweis(None, "GTA Hub", "Der alte GTA Hub (AutoHotkey) läuft noch.\nErst den beenden (Tray-Symbol -> "
+                             "Rechtsklick -> Beenden), dann diesen starten.\n\n"
+                             "The old GTA Hub (AutoHotkey) is still running.\nClose it first, then start this one.",
+            warnung=True)
 
-    sicherung_anbieten(app)
-    from Lib import unlock
-    neu = erster_start()                     # nach der Sicherung: mit zurückgeholten Daten ist es kein neuer Hub mehr
-    unlock.festlegen(neu)
-    standards_festschreiben(neu)
-    daten_uebernehmen()
-    fehler_protokollieren()
 
-    from Lib import gta, hidhide, paths, language, steamhold, hotkeys, hubkeys, winapi
-    from Lib.log import protokoll
-    from Lib.ui import palette_dunkel
-    import threading
-    if umzug:
-        protokoll("Umzug: " + umzug)
-    language.laden()
-    from Lib.window import Hub
-    from Module import (antisave, arenagrind, arenawar, cashflow, gtasettings, gtawindow, gtastart, gtasound,
-                        crew, channel, accounts, macros, nightmode)
-
-    # Ohne DLL bleibt nur der Tastatur-Weg (der Hauptweg: für Run/Anti-AFK GTA vorne, Eingaben gesperrt)
-    if not os.path.exists(paths.DLL):
+def altlasten_zurueckstellen() -> None:
+    """War der Hub mitten in einem Skript weg (Absturz, Stromausfall), steht noch etwas um: alles zurück, bevor es losgeht."""
+    from Lib import controller, hidhide, padbridge, paths, steamhold
+    from Module import antisave, arenagrind, cashflow, gtasettings, gtastart, nightmode
+    if not os.path.exists(paths.DLL):            # ohne DLL bleibt nur der Tastatur-Weg (GTA vorne, Eingaben gesperrt)
         cashflow.modus = "tastatur"
-    nightmode.aus_im_hintergrund()               # Hub war mitten im Skript weg -> Lüfter/Licht zurück
-    from Lib import controller
-    if controller.gemerkt():                      # Hub war weg, während er Controller abgeschaltet hatte -> wieder an
+    nightmode.aus_im_hintergrund()               # Lüfter/Licht zurück
+    if controller.gemerkt():                     # hatte Controller abgeschaltet -> wieder an
         controller.einschalten("Hub-Start")
-    from Lib import padbridge
-    cashflow.melden = lambda t: hub.bote.info.emit(t, 8000)
-    if padbridge.laeuft():                        # Neustart: der Controller vom Hub steckt noch in GTA
+    if padbridge.laeuft():                       # Neustart: der Controller vom Hub steckt noch in GTA
         hidhide.weiter()
     else:
-        hidhide.aufraeumen()                      # … und mit eingestecktem Controller -> nichts bleibt versteckt
-    steamhold.aufraeumen(steamhold.steam_da())    # Hub war mitten im Hintergrundmodus weg -> Steam zurückstellen
-    antisave.reste_weg()                     # Firewall-Regel vom letzten Mal -> weg (sonst speichert GTA nie)
-
-    gtastart.nach_gta_ende()                 # offenes Zurückschreiben erledigen, falls GTA schon zu ist
-    gtasettings.sicherstellen()         # deine GTA-Einstellungen im Hub (data\gta-graphics.xml)
+        hidhide.aufraeumen()                     # … und mit eingestecktem Controller -> nichts bleibt versteckt
+    steamhold.aufraeumen(steamhold.steam_da())   # Steam zurückstellen
+    antisave.reste_weg()                         # Firewall-Regel vom letzten Mal -> weg (sonst speichert GTA nie)
+    gtastart.nach_gta_ende()                     # offenes Zurückschreiben erledigen, falls GTA schon zu ist
+    gtasettings.sicherstellen()                  # deine GTA-Einstellungen im Hub (data\gta-graphics.xml)
     arenagrind.form_laden()
 
-    palette_dunkel(app)
-    hub = None
 
-    def neu_starten(versteckt: bool) -> str:
-        """Umschalt+F12: Code prüfen, dann neue Instanz starten – die bittet uns ums Abgeben."""
-        fehler = code_pruefen()
-        if fehler:
-            return fehler
-        args = [sys.executable, os.path.abspath(__file__)] + (["/hintergrund"] if versteckt else [])
-        subprocess.Popen(args, cwd=HIER, creationflags=0x00000008)          # DETACHED_PROCESS
-        return ""
+def neu_starten(versteckt: bool) -> str:
+    """Umschalt+F12: Code prüfen, dann neue Instanz starten – die bittet uns ums Abgeben."""
+    fehler = code_pruefen()
+    if fehler:
+        return fehler
+    args = [sys.executable, os.path.abspath(__file__)] + (["/hintergrund"] if versteckt else [])
+    subprocess.Popen(args, cwd=HIER, creationflags=0x00000008)          # DETACHED_PROCESS
+    return ""
 
-    hub = Hub(app, VERSTECKT, neu_starten, war_vorne)
 
-    def verknuepfung_pflegen() -> None:
-        """Wunsch 15.12.: Startmenü-Verknüpfung zeigt auf diesen Hub, mit Logo + Kennung (sonst weißes Blatt in der Taskleiste)."""
-        try:
-            from Lib import shortcut
-            was = shortcut.pflegen()
-            if was:
-                protokoll("Startmenü-Verknüpfung „GTA Hub“ " + was)
-        except Exception as ex:
-            protokoll(f"Startmenü-Verknüpfung: {ex!r}")
-    threading.Thread(target=verknuepfung_pflegen, daemon=True, name="Verknüpfung").start()
+def verknuepfung_pflegen() -> None:
+    """Wunsch 15.12.: Startmenü-Verknüpfung zeigt auf diesen Hub, mit Logo + Kennung (sonst weißes Blatt in der Taskleiste)."""
+    from Lib.log import protokoll
+    try:
+        from Lib import shortcut
+        was = shortcut.pflegen()
+        if was:
+            protokoll("Startmenü-Verknüpfung „GTA Hub“ " + was)
+    except Exception as ex:
+        protokoll(f"Startmenü-Verknüpfung: {ex!r}")
 
+
+def server_starten(hub):
+    """Hört auf eine neue Instanz, die uns ablösen will."""
+    from PySide6.QtNetwork import QLocalServer
+    from Lib import language, winapi
+    from Module import antisave, arenagrind, cashflow, gtasettings, gtastart, macros
     server = QLocalServer()
     QLocalServer.removeServer(SERVER)
     server.listen(SERVER)
+
+    def abgeben(c, text: str) -> None:
+        if (cashflow.aktiv() or gtastart.laeuft or macros.laeuft or arenagrind.laeuft()
+                or cashflow.hochfahren or gtasettings.geaendert or antisave.aktiv()):
+            c.write(b"bleibe")
+            c.flush()
+            if "still" not in text and not winapi.gta_aktiv():
+                hub.zeigen()
+                hub.info(language.ue("Der Hub läuft schon – nichts wurde unterbrochen"), 3000)
+            return
+        # 1.2.1: War das Hub-Fenster eben noch vorne, darf das neue auch dorthin – sonst nie vor ein laufendes Spiel
+        vorne = winapi.ist_aktiv(int(hub.fenster.winId()))
+        c.write(f"ok {os.getpid()}{' vorne' if vorne else ''}".encode())
+        c.flush()
+        c.waitForBytesWritten(1000)
+        hub.schliessen("neue Instanz")
 
     def anfrage() -> None:
         c = server.nextPendingConnection()
         if not c:
             return
-
-        def lesen():
-            text = bytes(c.readAll()).decode("utf-8", "replace")
-            still = "still" in text
-            beschaeftigt = (cashflow.aktiv() or gtastart.laeuft or macros.laeuft or arenagrind.laeuft()
-                            or cashflow.hochfahren or gtasettings.geaendert or antisave.aktiv())
-            if beschaeftigt:
-                c.write(b"bleibe")
-                c.flush()
-                if not still and not winapi.gta_aktiv():
-                    hub.zeigen()
-                    hub.info(language.ue("Der Hub läuft schon – nichts wurde unterbrochen"), 3000)
-                return
-            # 1.2.1: War das Hub-Fenster eben noch vorne, darf das neue auch dorthin – sonst nie vor ein laufendes Spiel
-            vorne = winapi.ist_aktiv(int(hub.fenster.winId()))
-            c.write(f"ok {os.getpid()}{' vorne' if vorne else ''}".encode())
-            c.flush()
-            c.waitForBytesWritten(1000)
-            hub.schliessen("neue Instanz")
         erledigt = []
 
         def einmal():
             if not erledigt and c.bytesAvailable():
                 erledigt.append(1)
-                lesen()
+                abgeben(c, bytes(c.readAll()).decode("utf-8", "replace"))
         c.readyRead.connect(einmal)
         einmal()                                         # Daten evtl. schon da
     server.newConnection.connect(anfrage)
+    return server
 
-    # --- Tastenkürzel ------------------------------------------------------------------
-    k = hotkeys.kuerzel
-    # Alles andere mit k.hub: auf welcher Taste es liegt, steht in Lib/hubkeys.py und lässt sich im Hotkeys-Tab ändern
+
+def tasten_anmelden(hub) -> None:
+    """Alle Kürzel. Auf welcher Taste sie liegen, steht in Lib/hubkeys.py und lässt sich im Hotkeys-Tab ändern. gta=True
+    (1.1.35): prüft der Eingabe-Helfer sofort selbst (GTA vorne?) – sonst bleiben die Tasten für andere Programme frei."""
+    from Lib import gta, hotkeys, hubkeys, unlock
+    from Module import antisave, channel, macros, webmap
+    k, bote = hotkeys.kuerzel, hub.bote
+
+    def f9() -> None:
+        """Anti-Save an; ist es an und GTA läuft: erst fragen, ob GTA zu soll (Hub, Oberflächen-Thread)."""
+        if antisave.aktiv() and gta.gta_da():
+            bote.antisave_frage.emit()
+        else:
+            antisave.umschalten()
     for nr, id_ in enumerate(hubkeys.MAKROS[:5], 1):
         k.hub(id_, lambda n=nr: macros.makro(n), macros.bereit_still, melden=macros.bereit)
     k.hub("m3", lambda: macros.makro(6), lambda: macros.aktiv and macros.m3_bereit(), gta=True)   # wenn er auf einer Taste liegt
     k.maus_m3(lambda: macros.makro(6), macros.m3_gehoert_uns, macros.m3_bereit)   # Maustaste 4 = Instant Stop (Wunsch 20.12.: war M3)
     macros.pad_starten()                                   # Controller: Home-Taste = Instant Stop (Wunsch 20.12.)
-    k.hub("zeigen", hub.bote.umschalten.emit)
-    k.hub("neustart", hub.bote.neu_laden.emit)
-    def f9() -> None:
-        """Anti-Save an; ist es an und GTA läuft: erst fragen, ob GTA zu soll (Hub, Oberflächen-Thread)."""
-        if antisave.aktiv() and gta.gta_da():
-            hub.bote.antisave_frage.emit()
-        else:
-            antisave.umschalten()
-    k.hub("antisave", f9, antisave.aktiv)          # 1.1.0: Anti-Save pausiert – F9 nur noch zum Ausschalten, an über „Skripte“
-    # 1.1.35: gta=True prüft der Eingabe-Helfer sofort selbst (GTA vorne?), der Rest kommt als Tabelle vom Hub
-    k.hub("chat", hub.bote.chat_eingabe.emit, channel.an, gta=True)                         # T = in den Crew-Kanal schreiben
-    # Wunsch 18.12.: nur in GTA – sonst bleiben F7/F10 für andere Programme frei
-    k.hub("overlay", hub.bote.overlay_taste.emit, gta=True)                                 # F7 = Chat-Overlay ein/aus
-    k.hub("beitreten", hub.bote.beitreten_taste.emit, gta=True)   # F10 = beitreten (1.1.36: ohne Link -> Hinweis über GTA)
-    k.hub("commend", hub.bote.commend_taste.emit, gta=True)                                # F11 = Crew commenden
-    k.hub("cashflow", hub.bote.cashflow_taste.emit, unlock.an, gta=True)            # Wunsch 20.12.: F8 = Cashflow einmal einsammeln
+    k.hub("zeigen", bote.umschalten.emit)
+    k.hub("neustart", bote.neu_laden.emit)
+    k.hub("antisave", f9, antisave.aktiv)                  # 1.1.0: F9 nur noch zum Ausschalten, an über „Skripte“
+    k.hub("chat", bote.chat_eingabe.emit, channel.an, gta=True)          # T = in den Crew-Kanal schreiben
+    k.hub("overlay", bote.overlay_taste.emit, gta=True)                  # F7 = Chat-Overlay ein/aus
+    k.hub("beitreten", bote.beitreten_taste.emit, gta=True)              # F10 = beitreten (1.1.36: ohne Link -> Hinweis über GTA)
+    k.hub("commend", bote.commend_taste.emit, gta=True)                  # F11 = Crew commenden
+    k.hub("cashflow", bote.cashflow_taste.emit, unlock.an, gta=True)     # F8 = Cashflow einmal einsammeln (Wunsch 20.12.)
     k.umlegen()
     macros.eigene_anmelden()                               # 1.5.0: selbst gebaute Makros
-    k.maus_rad(hub.bote.chat_rad.emit)                     # Mausrad, solange die T-Eingabe offen ist
+    k.maus_rad(bote.chat_rad.emit)                         # Mausrad, solange die T-Eingabe offen ist
     hub.chat_eingabe.rad = k.rad_setzen
-    from Module import webmap
-    k.rad_frei = webmap.unter_maus                          # Maus über der Karte (T): Rad geht an die Karte
+    k.rad_frei = webmap.unter_maus                         # Maus über der Karte (T): Rad geht an die Karte
     k.starten()
-    from Lib import focus
-    focus.gta_weg.append(lambda: steamhold.echt_takt(gta.gta_laeuft(), winapi.gta_aktiv()))    # Controller bleibt gleich bei GTA
-    focus.starten()                                        # 1.2.12: kein unsichtbarer Browser nimmt GTA den Fokus
 
-    # --- Taktgeber (wie im alten Hub) ---------------------------------------------------
-    def alle_5s():
-        gtastart.nach_gta_ende()             # nach GTA-Ende: Einstellungen zurück,
-        gtasettings.pause_aus()         # Pause aus,
-        gtawindow.aufraeumen()              # AFK-Fenster 1024x768 nach GTA-Ende nicht stehen lassen,
-        cashflow.pad_takt()                  # Controller vom Hub: rein, durchreichen, raus
+
+class Takte:
+    """Was der Hub regelmäßig tut (wie im alten Hub)."""
+
+    def __init__(self):
+        from Lib import hotkeys
+        self.k = hotkeys.kuerzel
+        self.war_aktiv = self.wach = False
+        self.gesperrt_seit = 0                   # Sekunden (Takte à 1 s) seit Beginn der Sperre
+
+    @staticmethod
+    def alle_5s() -> None:
+        from Lib import gta, steamhold, winapi
+        from Module import accounts, antisave, cashflow, gtasettings, gtastart, gtawindow
+        gtastart.nach_gta_ende()                 # nach GTA-Ende: Einstellungen zurück,
+        gtasettings.pause_aus()                  # Pause aus,
+        gtawindow.aufraeumen()                   # AFK-Fenster 1024x768 nach GTA-Ende nicht stehen lassen,
+        cashflow.pad_takt()                      # Controller vom Hub: rein, durchreichen, raus
         steamhold.echt_takt(gta.gta_laeuft(), winapi.gta_aktiv())    # dein Controller bleibt bei GTA
-        antisave.pruefen()                   # Anti-Save: GTA zu -> aus, lange an -> erinnern
-        accounts.pruefen()                     # Konten: Profilordner lernen / Hauptkonto-Einstellungen klonen
+        antisave.pruefen()                       # Anti-Save: GTA zu -> aus, lange an -> erinnern
+        accounts.pruefen()                       # Konten: Profilordner lernen / Hauptkonto-Einstellungen klonen
 
-    war_aktiv = [False]
-    wach = [False]
-    gesperrt_seit = [0]                      # Sekunden (Takte à 1 s) seit Beginn der Sperre
-
-    def wache():
+    def wache(self) -> None:
         """Hook neu einhängen, wenn GTA aktiv wird – und PC wach halten, solange ein Skript läuft."""
-        hook_wache()
+        from Lib import winapi
+        from Lib.log import protokoll
+        from Module import arenawar, cashflow
+        self._hook_wache()
         # Gesperrt: alle 5 s neu einhängen. Windows hängt einen Low-Level-Hook still aus, wenn er
         # einmal zu langsam antwortet (MS-Doku LowLevelKeyboardProc) – dann wäre die Sperre offen.
-        gesperrt_seit[0] = gesperrt_seit[0] + 1 if k.gesperrt else 0
-        if gesperrt_seit[0] and gesperrt_seit[0] % 5 == 0:
-            k.neu_einhaengen()
+        self.gesperrt_seit = self.gesperrt_seit + 1 if self.k.gesperrt else 0
+        if self.gesperrt_seit and self.gesperrt_seit % 5 == 0:
+            self.k.neu_einhaengen()
         cashflow.pad_durch()
         soll = cashflow.aktiv() or arenawar.laeuft()
-        if soll != wach[0]:
-            wach[0] = soll
+        if soll != self.wach:
+            self.wach = soll
             winapi.wach_halten(soll)
             protokoll("PC bleibt wach (Skript läuft)" if soll else "PC darf wieder schlafen")
 
-    def hook_wache():
+    def _hook_wache(self) -> None:
         """Makro-Tasten auch dann, wenn GTA nach dem Hub startet (GTAs Hook kommt sonst zuerst dran)."""
+        from Lib import winapi
+        from Lib.log import protokoll
+        from Module import macros
         aktiv = winapi.gta_aktiv()
-        k.gta_vorne_setzen(aktiv)                # Maus-Hook (M3) nur, solange GTA vorne ist (und kein Helfer läuft)
-        k.m3_an_setzen(macros.aktiv)             # 1.1.34: M3-Helfer (eigener Prozess) – Makros an/aus
-        if aktiv and not war_aktiv[0]:
-            k.neu_einhaengen()
-            if k.hook:                           # 1.1.35: sonst hängt der Eingabe-Helfer sich selbst neu ein
+        self.k.gta_vorne_setzen(aktiv)           # Maus-Hook (M3) nur, solange GTA vorne ist (und kein Helfer läuft)
+        self.k.m3_an_setzen(macros.aktiv)        # 1.1.34: M3-Helfer (eigener Prozess) – Makros an/aus
+        if aktiv and not self.war_aktiv:
+            self.k.neu_einhaengen()
+            if self.k.hook:                      # 1.1.35: sonst hängt der Eingabe-Helfer sich selbst neu ein
                 protokoll("Tastatur-Hook neu eingehängt (GTA ist aktiv geworden)")
-        war_aktiv[0] = aktiv
+        self.war_aktiv = aktiv
 
-    # 1.1.57: Wächter – hängt die Oberfläche (nichts kann gezeichnet werden), steht im Protokoll wann und wie lange.
-    # Für PCs, auf denen Animationen stocken, die hier flüssig laufen (alle 100 ms, höchstens alle 10 s eine Zeile).
-    # 1.1.104: dazu, woran: was die Oberfläche und die anderen Threads gerade taten und wie voll der Prozessor war.
-    haenger = {"zuletzt": time.perf_counter(), "gemeldet": 0.0, "grund": ""}
-    haupt_id = threading.get_ident()
 
-    def haenger_waechter():
-        def last():
-            z = [ctypes.c_ulonglong() for _ in range(3)]
-            ctypes.windll.kernel32.GetSystemTimes(*(ctypes.byref(x) for x in z))
-            return z[0].value, z[1].value + z[2].value           # Leerlauf, alles
-
-        def ort(f, tief):
-            erg = []
-            while f and len(erg) < tief:
-                erg.append(f"{os.path.basename(f.f_code.co_filename)}:{f.f_lineno} {f.f_code.co_name}")
-                f = f.f_back
-            return " < ".join(erg)
-        vor, gesehen = last(), 0.0
-        while True:
-            time.sleep(0.15)
-            seit, neu_ = haenger["zuletzt"], last()
-            if time.perf_counter() - seit > 0.4 and seit != gesehen:
-                gesehen = seit
-                voll = 100 - 100 * (neu_[0] - vor[0]) / max(1, neu_[1] - vor[1])
-                namen = {t.ident: t.name for t in threading.enumerate()}
-                bilder = sys._current_frames()
-                andere = [f"{namen.get(i, i)}: {ort(f, 1)}" for i, f in bilder.items()
-                          if i not in (haupt_id, threading.get_ident()) and f.f_code.co_name not in ("wait", "_wait_for_tstate_lock")]
-                haenger["grund"] = f"Prozessor {voll:.0f} % | {ort(bilder.get(haupt_id), 5)} | daneben: {'; '.join(andere[:8])}"
-            vor = neu_
-    threading.Thread(target=haenger_waechter, daemon=True, name="Wächter").start()
-
-    def haenger_pruefen():
-        jetzt_ = time.perf_counter()
-        luecke = (jetzt_ - haenger["zuletzt"]) * 1000 - 100
-        haenger["zuletzt"] = jetzt_
-        if luecke >= 300 and jetzt_ - haenger["gemeldet"] >= 10:
-            haenger["gemeldet"] = jetzt_
-            protokoll(f"Oberfläche hing {luecke:.0f} ms" + (f" – {haenger['grund']}" if haenger["grund"] else ""))
-        haenger["grund"] = ""
-
-    timer = []
+def takte_starten(app) -> list:
+    from PySide6.QtCore import QTimer
+    from Lib import hotkeys, watchdog
+    from Lib.log import protokoll
+    from Module import gtasound
+    takte, waechter, timer = Takte(), watchdog.Waechter(), []
+    waechter.starten()
     # 1.1.35: alle 400 ms die Kürzel-Tabelle für den Eingabe-Helfer (wird nur bei Änderungen geschickt, ~0,2 ms)
-    for ms, fn in ((5000, alle_5s), (300, gtasound.pruefen_anstossen), (1000, wache), (400, k.zustand_pruefen),
-                   (100, haenger_pruefen)):
+    for ms, fn in ((5000, takte.alle_5s), (300, gtasound.pruefen_anstossen), (1000, takte.wache),
+                   (400, hotkeys.kuerzel.zustand_pruefen), (watchdog.TAKT, waechter.takt)):
         t = QTimer(app)
 
         def lauf(f=fn):
@@ -455,81 +395,135 @@ def main() -> int:
         t.timeout.connect(lauf)
         t.start(ms)
         timer.append(t)
+    return timer
 
-    def aufraeumen():
-        protokoll(f"Hub beendet ({app.property('grund') or 'Windows'})")
-        for t in timer:
-            t.stop()
-        k.beenden()
-        try:
-            from Lib import backup
-            backup.sichern()              # Wunsch 19.12.: letzter Stand in den Drive-Ordner (nur Geändertes)
-        except Exception as e:
-            protokoll(f"Sicherung beim Beenden: Fehler {e!r}")
-        server.close()
-        try:
-            arenawar.beenden()               # Arena War läuft jetzt im Hub mit -> sauber anhalten
-        except Exception:
-            pass
-        winapi.eingaben_sperren(False)
-        winapi.wach_halten(False)
-        gtastart.einstellungen_zurueck()     # falls der Hub mitten im GTA-Start beendet wird
-        gtasound.laut()                        # ohne Hub schaltet niemand GTA wieder laut
-        try:
-            from Lib import ocr
-            ocr.stoppen()                    # Texterkennungs-Helfer (PowerShell) mit beenden
-        except Exception:
-            pass
-        if app.property("grund") != "neue Instanz":
-            channel.beenden()                  # unsichtbarer Kanal-Browser nie ohne Hub (beim Neustart übernimmt ihn der neue)
-            try:
-                from Module import webmap
-                webmap.beenden()              # Karten-Browser ebenso
-            except Exception:
-                pass
-        else:
-            try:
-                from Module import webmap
-                webmap.uebergeben()           # Neustart: Karte aus dem Halter holen, der neue Hub übernimmt sie
-            except Exception:
-                pass
-        try:
-            from Module import bot
-            bot.stoppen(merken=False)        # Einstellung bleibt: beim nächsten Start wieder an
-        except Exception:
-            pass
-        cashflow.pad_trennen(True)
-        padbridge.loslassen()                # läuft GTA noch, reicht der Helfer deinen Controller weiter durch
-        winapi.park_ende()                   # GTA nie ohne Hub neben dem Bildschirm stehen lassen
-        if controller.gemerkt():
-            controller.einschalten("Hub beendet")    # ohne Hub gäbe es den Knopf zum Einschalten nicht
-        steamhold.alles_los()                # Steam wählt den Controller wieder selbst
-        if antisave.aktiv():
-            antisave.aus("Hub beendet")     # sonst speichert GTA nie mehr
-        try:
-            nightmode.aus()                      # Lüfter/Licht zurück, falls umgestellt (sonst sofort fertig)
-        except Exception as e:
-            protokoll(f"Nacht zurück: Fehler {e!r}")
-    app.aboutToQuit.connect(aufraeumen)
-    winapi.park_start()                      # nach einem Absturz: GTA zurück an seinen Platz
+
+def _leise(was: str, fn) -> None:
+    """Beim Beenden: Ein Fehler darf den Rest nicht aufhalten. was = "" -> auch nicht ins Protokoll."""
+    from Lib.log import protokoll
     try:
-        from Module import bot
-        if unlock.an() and bot.gemerkt():                      # Zweit-PC: war der Bot an, geht er nach dem Neustart wieder an
-            bot.starten(merken=False)
+        fn()
     except Exception as e:
-        protokoll(f"Bot: Start ging nicht ({e!r})")
+        if was:
+            protokoll(f"{was}: Fehler {e!r}")
 
+
+def beim_beenden(app, timer: list, server) -> None:
+    """Der Hub geht zu: nichts läuft weiter, nichts bleibt umgestellt."""
+    from Lib import backup, controller, hotkeys, ocr, padbridge, steamhold, winapi
+    from Lib.log import protokoll
+    from Module import antisave, arenawar, bot, cashflow, channel, gtasound, gtastart, nightmode, webmap
+    grund = app.property("grund")
+    protokoll(f"Hub beendet ({grund or 'Windows'})")
+    for t in timer:
+        t.stop()
+    hotkeys.kuerzel.beenden()
+    _leise("Sicherung beim Beenden", backup.sichern)     # Wunsch 19.12.: letzter Stand in den Drive-Ordner (nur Geändertes)
+    server.close()
+    _leise("", arenawar.beenden)                         # läuft im Hub mit -> sauber anhalten
+    winapi.eingaben_sperren(False)
+    winapi.wach_halten(False)
+    gtastart.einstellungen_zurueck()                     # falls der Hub mitten im GTA-Start beendet wird
+    gtasound.laut()                                      # ohne Hub schaltet niemand GTA wieder laut
+    _leise("", ocr.stoppen)                              # Texterkennungs-Helfer (PowerShell) mit beenden
+    if grund == "neue Instanz":
+        _leise("", webmap.uebergeben)                    # Karte aus dem Halter holen, der neue Hub übernimmt sie
+    else:
+        channel.beenden()                                # unsichtbare Browser (Chat, Karte) nie ohne Hub
+        _leise("", webmap.beenden)
+    _leise("", lambda: bot.stoppen(merken=False))        # Einstellung bleibt: beim nächsten Start wieder an
+    cashflow.pad_trennen(True)
+    padbridge.loslassen()                                # läuft GTA noch, reicht der Helfer deinen Controller weiter durch
+    winapi.park_ende()                                   # GTA nie ohne Hub neben dem Bildschirm stehen lassen
+    if controller.gemerkt():
+        controller.einschalten("Hub beendet")            # ohne Hub gäbe es den Knopf zum Einschalten nicht
+    steamhold.alles_los()                                # Steam wählt den Controller wieder selbst
+    if antisave.aktiv():
+        antisave.aus("Hub beendet")                      # sonst speichert GTA nie mehr
+    _leise("Nacht zurück", nightmode.aus)                # Lüfter/Licht zurück, falls umgestellt (sonst sofort fertig)
+
+
+def weiterlaufen(hub) -> None:
+    """Der Hub steht: was vor dem Neustart lief, geht weiter, der Rest räumt im Hintergrund auf."""
+    import threading
+    from Lib import gta, language, rescue, unlock, update, winapi
+    from Lib.log import protokoll
+    from Module import bot
+    winapi.park_start()                                  # nach einem Absturz: GTA zurück an seinen Platz
+    if unlock.an() and bot.gemerkt():                    # Zweit-PC: war der Bot an, geht er nach dem Neustart wieder an
+        _leise("Bot: Start ging nicht", lambda: bot.starten(merken=False))
     protokoll(f"Hub gestartet{' im Hintergrund' if VERSTECKT else ''} (Python, PID {os.getpid()})")
-    try:
-        from Lib import update as _upd               # 1.1.58: Altlasten früherer Versionen weg (im Hintergrund)
-        threading.Thread(target=_upd.aufraeumen, name="Aufraeumen", daemon=True).start()
-    except Exception as e:
-        protokoll(f"Aufräumen: Fehler {e!r}")
+    threading.Thread(target=update.aufraeumen, name="Aufraeumen", daemon=True).start()      # Reste früherer Versionen (1.1.58)
     gta.frisch()
-    from Lib import rescue
-    if rescue.geschafft():                   # Fenster steht: ab hier ist es kein Startfehler mehr
+    if rescue.geschafft():                               # Fenster steht: ab hier ist es kein Startfehler mehr
         protokoll("Rettung: Hub läuft wieder")
         hub.info(language.ue("Der Hub hat sich nach einem Startfehler selbst repariert"), 6000)
+
+
+def app_anlegen():
+    from PySide6.QtGui import QIcon
+    from PySide6.QtWidgets import QApplication
+    # Eigene Taskleisten-Kennung (vor dem ersten Fenster): sonst sortiert Windows den Hub unter
+    # pythonw.exe ein und zeigt das Python-Symbol. So nimmt die Taskleiste Titel + Logo des Hubs.
+    ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("GTAHub.Hub")
+    # 1.1.104: Rechnet ein anderer Thread (Discord lesen …), wartet die Oberfläche bei jedem kleinen Schritt höchstens
+    # 1 ms auf Python statt 5 ms (0,5 ms war schlechter: zu viel Hin und Her) – sonst summierte sich das beim Zeichnen
+    # auf 200–300 ms, bei vollem Prozessor auf 1 s.
+    sys.setswitchinterval(0.001)
+    app = QApplication(sys.argv)
+    app.setQuitOnLastWindowClosed(False)
+    app.setApplicationName("GTA Hub")
+    app.setWindowIcon(QIcon(os.path.join(HIER, "Lib", "GTA-Hub-Triangle.ico")))   # auch für Meldungsfenster
+    return app
+
+
+def daten_vorbereiten(app) -> None:
+    """Der Ordner data: Sicherung anbieten, Standards festschreiben, Altes übernehmen."""
+    from Lib import unlock
+    sicherung_anbieten(app)
+    neu = erster_start()                                 # nach der Sicherung: mit zurückgeholten Daten ist es kein neuer Hub mehr
+    unlock.festlegen(neu)
+    standards_festschreiben(neu)
+    daten_uebernehmen()
+    fehler_protokollieren()
+
+
+def main() -> int:
+    if not pakete_da():
+        return 1
+    admin_sicherstellen()
+    app = app_anlegen()
+    weiter, war_vorne = andere_abloesen()
+    if not weiter:
+        return 0
+    from Lib import paths
+    umzug = paths.umziehen()                             # 1.4.10: Daten -> data, bevor irgendetwas eine Datei öffnet
+    if alter_ahk_hub():
+        alten_hub_melden(app)
+        return 0
+    daten_vorbereiten(app)
+
+    import threading
+    from Lib import focus, gta, language, steamhold, winapi
+    from Lib.log import protokoll
+    if umzug:
+        protokoll("Umzug: " + umzug)
+    language.laden()
+    from Lib.ui import palette_dunkel
+    from Lib.window import Hub
+    from Module import cashflow
+    altlasten_zurueckstellen()
+    palette_dunkel(app)
+    hub = Hub(app, VERSTECKT, neu_starten, war_vorne)
+    cashflow.melden = lambda t: hub.bote.info.emit(t, 8000)
+    threading.Thread(target=verknuepfung_pflegen, daemon=True, name="Verknüpfung").start()
+    server = server_starten(hub)
+    tasten_anmelden(hub)
+    focus.gta_weg.append(lambda: steamhold.echt_takt(gta.gta_laeuft(), winapi.gta_aktiv()))    # Controller bleibt gleich bei GTA
+    focus.starten()                                      # 1.2.12: kein unsichtbarer Browser nimmt GTA den Fokus
+    timer = takte_starten(app)
+    app.aboutToQuit.connect(lambda: beim_beenden(app, timer, server))
+    weiterlaufen(hub)
     return app.exec()
 
 
