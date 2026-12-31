@@ -2559,9 +2559,9 @@ class ChatEingabe(_Zeiger, QWidget):
         self._fh = round(36 * s)                 # Wunsch 18.12.: Feld schlanker, passt zur Chat-Schrift
         hoch = self._kz + self._fh + round(4 * s)
         self.setGeometry(x, min(y + h + round(4 * s), r[1] + r[3] - hoch - 4), w, hoch)
-        self.stil()
         text, self._bild_fertig = channel.nicht_raus[-1] if channel.nicht_raus else ("", None)     # ging nicht raus: gleich wieder da
         self.bild = self._bild_fertig and QImage.fromData(self._bild_fertig[0])
+        self.stil()                              # erst jetzt: neben einem Bild fängt das Feld weiter rechts an
         self.feld.setText(text)
         channel.nicht_raus.clear()
         self.antwort, self._vorschlaege, self._zyklus, self._smiley_vor = None, [], None, []
