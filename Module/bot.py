@@ -17,6 +17,7 @@ import threading
 import time
 
 import cv2
+import numpy as np
 
 from Lib import vision, sendkeys, gtascreen, ini, ocr, paths, steamhold, winapi, clock
 from Lib.log import protokoll
@@ -31,6 +32,7 @@ TOT_MAX = 15000               # ms: so lange höchstens am Stück klicken
 OVERLAY_WARTEN = 9000         # ms: so lange auf „Confirm“ / „Join Game“ im Rockstar-Overlay warten
 BEREIT_PAUSE = 4000           # ms: nach „Bereit“ so lange warten, bevor er es nochmal versucht
 BLIND_AB = 5                  # so oft hintereinander nichts gelesen -> er sagt es
+NOCHMAL = 3000                # ms: steht „Confirm“ dann noch da, kam der Klick nicht an
 OCR_HOEHE = 1080              # größere Bilder werden für die Texterkennung verkleinert
 
 EINLADUNG = re.compile(r"invited\s+you\s+to\s+play|hat\s+dich.{0,40}eingeladen|l[äa]dt\s+dich.{0,30}ein", re.I)
@@ -163,6 +165,41 @@ def _finden(zeilen, muster):
     return None
 
 
+def _pille(grau, ab: int, h_min: float, h_max: float):
+    """Mitte der größten Knopf-Pille (breiter als hoch, gefüllt), die heller als `ab` ist – oder None."""
+    maske = (grau >= ab).astype("uint8")
+    konturen, _ = cv2.findContours(maske, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)   # nur außen: Schrift zählt mit
+    beste = None
+    for k in konturen:
+        x, y, b, h = cv2.boundingRect(k)
+        if h_min <= h <= h_max and 1.8 <= b / h <= 6 and cv2.contourArea(k) >= 0.8 * b * h:
+            if beste is None or b * h > beste[2] * beste[3]:
+                beste = x, y, b, h
+    return beste and (beste[0] + beste[2] // 2, beste[1] + beste[3] // 2)
+
+
+def _knopf(zeilen, a, frage: bool):
+    """1.7.10: Knopf im Overlay an seiner Form finden – in kleinen Fenstern liest die Texterkennung „Confirm“ nicht.
+    frage: die helle Pille „Join Game“ unter der Rückfrage, sonst die graue „Confirm“ rechts in der Zeile der Einladung."""
+    z = next((z for z in zeilen if (RUECKFRAGE if frage else EINLADUNG).search(z[0])), None)
+    if not z:
+        return None
+    _t, x, y, b, h = z
+    x, y = x - a.x, y - a.y
+    if frage:
+        x0, y0, x1, y1 = x, y + h, x + 45 * h, y + 16 * h
+    else:
+        x0, y0, x1, y1 = x + b + h, y - 1.5 * h, a.bgra.shape[1], y + 3 * h
+    x0, y0 = max(0, int(x0)), max(0, int(y0))
+    feld = a.bgra[y0:max(0, int(y1)), x0:max(0, int(x1)), :3]
+    if min(feld.shape[:2]) < 10:
+        return None
+    grau = feld.max(axis=2)
+    grund = int(np.median(grau[grau.shape[0] // 2, : max(1, int(4 * h))]))
+    p = _pille(grau, 190 if frage else grund + 14, 1.2 * h, 4.5 * h)
+    return p and (int(a.x + x0 + p[0]), int(a.y + y0 + p[1]))
+
+
 def entscheiden(zeilen, nur=None) -> tuple:
     """Was zeigt GTA? -> (art, wert): einladung / join (Punkt) / gta_frage / tot / bereit (Zeile) / "".
     nur = Module, die an sind (None = alle). Ein ausgeschaltetes verdeckt die anderen nicht: Steht eine Einladung da und
@@ -225,26 +262,29 @@ def _einladung(g) -> None:
     if not (r and OVERLAY.search(" | ".join(t for t, *_ in r[0]))):   # Overlay noch zu -> Pos1
         _taste("home")
         protokoll("Bot: Einladung gesehen – Pos1 (Rockstar-Overlay)")
-    ende, schritt, letzte_zeilen = clock.jetzt() + OVERLAY_WARTEN, "confirm", []
+    ende, schritt, letzte_zeilen, geklickt = clock.jetzt() + OVERLAY_WARTEN, "confirm", [], 0.0
     while an and clock.jetzt() < ende:
         clock.schlafen(600)
         r = _lesen(g, gross=True)
         if not r:
             continue
-        zeilen, _a = r
+        zeilen, a = r
         letzte_zeilen = zeilen
-        p = _finden(zeilen, SPIEL_BEITRETEN)
+        p = _finden(zeilen, SPIEL_BEITRETEN) or _knopf(zeilen, a, True)
         if p:                                       # Rückfrage „Join …'s Game?“ -> „Join Game“
             _klick(*p)
             _merken(ue("Einladung angenommen („Join Game“)"), "einladungen")
             zustand = ue("Tritt bei …")
             return
-        if schritt == "confirm":
-            p = _finden(zeilen, BESTAETIGEN)
+        if clock.jetzt() - geklickt >= NOCHMAL:
+            gelesen = _finden(zeilen, BESTAETIGEN)
+            p = gelesen or _knopf(zeilen, a, False)
             if p:
                 _klick(*p)
-                protokoll("Bot: „Confirm“ geklickt – warte auf „Join Game“")
-                schritt, ende = "join", clock.jetzt() + OVERLAY_WARTEN
+                protokoll(f"Bot: „Confirm“ geklickt ({'gelesen' if gelesen else 'an der Form erkannt'}) – warte auf „Join Game“")
+                if schritt == "confirm":            # nur einmal verlängern, sonst liefe es endlos
+                    schritt, ende = "join", clock.jetzt() + OVERLAY_WARTEN
+                geklickt = clock.jetzt()
     # nicht geklappt: Bild + Text fürs Nachbessern, Overlay wieder zu
     try:
         a = vision.fenster(g)

@@ -35,7 +35,7 @@ def sprache() -> str:
 
 
 def installieren() -> bool:
-    """Eigener Thread, dauert meist ein bis zwei Minuten."""
+    """Eigener Thread, dauert je nach PC bis zu zehn Minuten und mehr (31.12. gemessen: über sieben)."""
     global laeuft, fehler
     if laeuft:
         return False
@@ -99,7 +99,7 @@ class TextDialog(QDialog):
 
     def _zeigen(self) -> None:
         if laeuft:
-            text, knopf, art = ue("Windows lädt das Paket. Das dauert meist ein bis zwei Minuten."), ue("Installiert …"), "warten"
+            text, knopf, art = ue("Windows lädt das Paket. Das kann zehn Minuten dauern, mach ruhig nebenbei weiter."), ue("Installiert …"), "warten"
         elif fehler:
             text, knopf, art = ue("Installation fehlgeschlagen: {1}", fehler), ue("Erneut versuchen"), "ok"
         elif da():

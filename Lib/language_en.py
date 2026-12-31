@@ -1933,7 +1933,7 @@ EN.update({
         'Your Windows has no text recognition. The hub uses it to read what GTA shows: invites for the bot, your garages and the menus on start.',
     'Das kleine Paket kommt direkt von Microsoft. Ein Neustart ist nicht nötig.': 'The small package comes straight from Microsoft. No restart needed.',
     'Installieren': 'Install',
-    'Windows lädt das Paket. Das dauert meist ein bis zwei Minuten.': 'Windows is downloading the package. This usually takes one to two minutes.',
+    'Windows lädt das Paket. Das kann zehn Minuten dauern, mach ruhig nebenbei weiter.': 'Windows is downloading the package. This can take ten minutes, feel free to carry on.',
     'Fertig, der Hub kann jetzt lesen.': 'Done, the hub can read now.',
     'Kann GTA nicht lesen: Texterkennung fehlt': "Can't read GTA: text recognition is missing",
     'Kann GTA gerade nicht lesen': "Can't read GTA right now",
