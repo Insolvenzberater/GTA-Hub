@@ -490,8 +490,11 @@ class _Block:
     """Eine Nachricht -> ihre gezeichneten Teile mit Lage, von oben nach unten gesetzt (y = Unterkante des bisher Gesetzten).
     folge = hängt an der Nachricht davor (gleicher Name: kein Kopf, Schiene geht oben weiter); weiter = die nächste hängt
     hier dran (Schiene geht unten weiter); kurz = Chat ist zu: lange Nachrichten und Bilder kleiner."""
+    SCHNECKE = 26                                          # so viel Platz braucht die Ladeschnecke hinter dem letzten Wort
 
-    def __init__(self, ov: "ChatOverlay", n: dict, links: float, breite: float, folge: bool, weiter: bool, kurz: bool):
+    def __init__(self, ov: "ChatOverlay", n: dict, links: float, breite: float, folge: bool, weiter: bool, kurz: bool,
+                 eng: bool = False):
+        self.eng = eng                                     # schon schmaler gesetzt, damit die Schnecke hinpasst
         self.ov, self.n, self.links, self.breite = ov, n, links, breite
         self.folge, self.weiter, self.kurz = folge, weiter, kurz
         self.s, self.f = ov._s, ov._f
@@ -526,6 +529,12 @@ class _Block:
         if self.autor and not self.folge:
             self._kopf()
         self._inhalt()
+        if str(n.get("id", "")).startswith("warte:") and self.letzte:
+            if self.letzte[0] + self.SCHNECKE * s > self.links + self.breite and not self.eng:
+                # 1.7.3: Zeile fast voll, die Ladeschnecke säße im Text -> etwas früher umbrechen
+                return _Block(self.ov, n, rand_links, self.breite - self.SCHNECKE * s, self.folge, self.weiter, self.kurz, True).bauen()
+            ft = QFontMetricsF(self.f["text"])
+            self.laedt = (self.letzte[0] + 14 * s, self.letzte[1] - (ft.ascent() - ft.descent()) / 2)
         if n.get("bearbeitet"):
             self._bearbeitet()
         if gerahmt:
@@ -801,6 +810,7 @@ class ChatOverlay(_Zeiger, QWidget):
     SICHTBAR = 60000             # so lange bleibt eine neue Nachricht voll sichtbar (Wunsch 19.12.: 1 min) …
     AUSBLENDEN = 2500            # … dann blendet sie so weich aus …
     RUHE = 0.42                  # … bis auf diese Deckkraft: alte Nachrichten bleiben grau lesbar (Wunsch 18.12.) …
+    ALT_EINZUG = 18              # alte rücken dabei so weit nach rechts – sonst klebt der Chat links, wenn nur graue dastehen
     ALT_GROESSE = 0.78           # … und werden so viel kleiner (neue fallen auf, alte nehmen weniger Platz)
     MAX_ZEILEN = 0               # ohne T kürzen nach so vielen Zeilen – 0 = nie (Wunsch 20.12.: Nachrichten immer ganz)
     OFFEN_AUF = 260              # ms: T auf -> alte Nachrichten wachsen so weich auf und werden bunt (19.12.: war 180)
@@ -1862,31 +1872,29 @@ class ChatOverlay(_Zeiger, QWidget):
                 p.setOpacity(a)
                 self._hover_malen(p, b, y)
             wartet = str(b["key"]).startswith("warte:")
+            x = self.ALT_EINZUG * self._s * (1 - sk) / (1 - self.ALT_GROESSE)
             blass = 0.5 if wartet else 1.0               # noch nicht im Kanal
-            self._bild_malen(p, b.get("bild") or self._block_bild(b), a * f, blass, y, b["rand"], sk)
+            self._bild_malen(p, b.get("bild") or self._block_bild(b), a * f, blass, x, y, b["rand"], sk)
             if f < 0.999:
-                self._bild_malen(p, b.get("grau") or self._grau_bild(b), a * (1 - f), blass, y, b["rand"], sk)
-            if b.get("laedt") and self._laedt(b["n"]):
-                self._schnecke(p, QPointF(b["laedt"][0] * sk, y + b["laedt"][1] * sk), a, jetzt)
+                self._bild_malen(p, b.get("grau") or self._grau_bild(b), a * (1 - f), blass, x, y, b["rand"], sk)
+            if b.get("laedt") and (wartet or self._laedt(b["n"])):
+                self._schnecke(p, QPointF(x + b["laedt"][0] * sk, y + b["laedt"][1] * sk), a, jetzt)
             for t in b.get("gifs", ()):
-                self._gif_malen(p, t, b, a * blass, f, jetzt, 0.0, y, sk)
-            if wartet:
-                self._schnecke(p, QPointF(min(b.get("inhalt", 0) * sk, self.width() - 30 * self._s) + 14 * self._s,
-                                          y + b["hs"] - 13 * self._s), a, jetzt)
+                self._gif_malen(p, t, b, a * blass, f, jetzt, x, y, sk)
         p.setOpacity(1.0)
 
     @staticmethod
-    def _bild_malen(p: QPainter, pm: QPixmap, deckt: float, blass: float, y: float, rand: float, sk: float) -> None:
+    def _bild_malen(p: QPainter, pm: QPixmap, deckt: float, blass: float, x: float, y: float, rand: float, sk: float) -> None:
         """Fertig gezeichnete Nachricht hinmalen: in voller Größe auf ganze Pixel (scharf), sonst verkleinert."""
         if deckt <= 0.01:
             return
         p.setOpacity(deckt * blass)
         if sk >= 0.999:
-            p.drawPixmap(0, round(y) - rand, pm)
+            p.drawPixmap(round(x), round(y) - rand, pm)
             return
         dpr = pm.devicePixelRatio()
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-        p.drawPixmap(QRectF(0.0, y - rand * sk, pm.width() / dpr * sk, pm.height() / dpr * sk), pm, QRectF(pm.rect()))
+        p.drawPixmap(QRectF(x, y - rand * sk, pm.width() / dpr * sk, pm.height() / dpr * sk), pm, QRectF(pm.rect()))
 
     # --- 1.3.8 (Wunsch 26.12.): GIFs, klein und bewegt ---------------------------------------------------------------
     _gif_sig = ()
@@ -2547,6 +2555,7 @@ class ChatEingabe(_Zeiger, QWidget):
         self._wache.timeout.connect(self._wache_pruefen)
 
     # --- öffnen / schließen -------------------------------------------------------------------------------------
+    TEXT_AB = 20                                 # so weit rechts vom Rand fängt der Text an (das Feld ist dort rund)
     ist_offen = False                            # 1.1.57: für den Ton-Thread (GTA gilt bei offener Eingabe als vorne)
 
     def oeffnen(self, gta: int, r) -> None:
@@ -2584,7 +2593,7 @@ class ChatEingabe(_Zeiger, QWidget):
         kn = self._fh - round(6 * s)
         self.knopf.setGeometry(self.width() - round(8 * s) - kn, self._kz + round(3 * s), kn, kn)
         self.kamera.setGeometry(self.knopf.x() - kn, self._kz + round(3 * s), kn, kn)
-        links, self._bild_feld = round(14 * s), QRectF()
+        links, self._bild_feld = round(self.TEXT_AB * s), QRectF()
         if self.bild is not None:                # Vorschau links im Feld
             bh = kn - 4 * s
             bb = min(120 * s, bh * self.bild.width() / max(1, self.bild.height()))
