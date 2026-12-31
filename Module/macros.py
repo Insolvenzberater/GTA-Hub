@@ -17,7 +17,7 @@ Pause = hoch bis zur nächsten Taste. (Die alten AutoHotkey-Werte 1/1 dauerten i
 import ctypes
 import threading
 
-from Lib import sendkeys, ini, paths, signals, timings, winapi, clock
+from Lib import phonecall, sendkeys, ini, paths, signals, timings, winapi, clock
 from Lib.log import protokoll
 from Lib.language import ue
 
@@ -212,6 +212,7 @@ def _makro(id_: str, reset_zuerst: bool) -> None:
         reset_all_keys()
     try:
         sendkeys.win_activate(h, timings.wert("makro.sys_aktivieren", timings.MAKRO_SATZ))
+        phonecall.wegdruecken(h, lambda: tap_key(timings.TASTEN["BackSpace"], 30, 0), lambda: not abbruch)
         for name, n, halten, pause in timings.folge("makro." + id_, timings.MAKRO_SATZ):
             for _ in range(n):
                 if name:

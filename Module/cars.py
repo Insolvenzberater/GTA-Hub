@@ -23,7 +23,7 @@ import os
 import re
 import threading
 
-from Lib import vision, files, sendkeys, gtascreen, ini, ocr, paths, timings, steamhold, winapi, clock
+from Lib import phonecall, vision, files, sendkeys, gtascreen, ini, ocr, paths, timings, steamhold, winapi, clock
 from Lib.log import protokoll
 from Lib.language import ue
 from Module import vehicles
@@ -518,17 +518,29 @@ def _gta_holen(g) -> bool:
     return True
 
 
+def _menues_zu(g) -> bool:
+    """Alles schließen, auch einen Anruf: Solange einer läuft, geht weder das Handy noch ein Menü auf."""
+    def weg():
+        phonecall.wegdruecken(g, lambda: _folge("autos.zurueck"), _weiter)
+    weg()
+    if not _folge("autos.anfang"):
+        return False
+    weg()                                        # kam genau in dem Moment
+    return _weiter()
+
+
 def standorte(g):
     """Menüs zu, Interaktionsmenü -> Fahrzeuge verwalten -> Fahrzeugstandorte -> „GARAGE AUSWÄHLEN“ oder None."""
-    for id_ in ("autos.anfang", "autos.interaktion"):
-        if not _folge(id_):
-            return None
+    if not _menues_zu(g) or not _folge("autos.interaktion"):
+        return None
     return _warte(g, ist_garagenliste, "autos.sys_menue")
 
 
 def anrufen(g):
     """Menüs zu, Handy, Kontakte, Mechaniker anrufen -> sein Menü (mit Zähler) oder None."""
-    for id_ in ("autos.anfang", "autos.handy", "autos.kontakt", "autos.anrufen"):
+    if not _menues_zu(g):
+        return None
+    for id_ in ("autos.handy", "autos.kontakt", "autos.anrufen"):
         if not _folge(id_):
             return None
     return _warte(g, ist_mechaniker, "autos.sys_anruf")

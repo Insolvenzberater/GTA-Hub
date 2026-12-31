@@ -26,7 +26,7 @@ import threading
 import time
 from datetime import datetime, timezone
 
-from Lib import language, vision, sendkeys, gta, gtascreen, ini, ocr, paths, steamhold, hidhide, hotkeys, timer, timings, winapi, clock
+from Lib import phonecall, language, vision, sendkeys, gta, gtascreen, ini, ocr, paths, steamhold, hidhide, hotkeys, timer, timings, winapi, clock
 from Lib import background, controller, padbridge
 from Lib.log import protokoll
 from Lib.language import ue
@@ -1509,12 +1509,24 @@ def _run_anfangen(tastatur: bool, anfang: list) -> bool:
     if not abbruch and not _bild_lebt():
         _blind = True
         protokoll("Cashflow: GTA liefert kein lebendes Bild (Monitore aus?) – Run ohne Texterkennung, volle Wartezeiten")
+    _anruf_weg()
     _abspielen(anfang, ue("Offene Menüs schließen"))
     if not _blind and not abbruch and (_rauswurf() if einmal else not _noch_online()):
         abbruch = True
         protokoll("Cashflow: GTA ist nicht mehr in GTA Online")
         return True
+    _anruf_weg()
     return False
+
+
+def _anruf_weg() -> None:
+    """Ruft in GTA gerade jemand an, geht das Handy für den Run nicht auf -> erst wegdrücken."""
+    global schritt_nr
+    if _blind or abbruch:
+        return
+    nr = schritt_nr
+    phonecall.wegdruecken(_gta(), lambda: taste("BackSpace", 30, 0), lambda: not abbruch)
+    schritt_nr = nr                          # zählt nicht zu den Schritten des Runs
 
 
 def _run_safes(dran: bool, safes: list) -> bool:
@@ -1523,6 +1535,7 @@ def _run_safes(dran: bool, safes: list) -> bool:
     (Safe-Liste -> App -> Handy -> zu), jedes Mal mit Ladezeit – bleibt ein Menü offen, hängt der nächste Run."""
     global zaehler, neustarts
     if not abbruch and dran:
+        _anruf_weg()
         _safes_abspielen(safes)
     if abbruch:
         return False

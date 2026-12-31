@@ -28,7 +28,7 @@ import re
 import time
 from ctypes import wintypes
 
-from Lib import sendkeys, gta, gtascreen, paths, timings, winapi, clock
+from Lib import phonecall, sendkeys, gta, gtascreen, paths, timings, winapi, clock
 from Lib.log import protokoll
 
 KEY = timings.TASTEN
@@ -371,6 +371,7 @@ def _zum_bildschirmtyp(satz: str, weiter) -> bool:
     PC, verschluckte Taste): raus und einmal mit doppelten Pausen. False = abgebrochen oder zweimal daneben."""
     from Lib import vision
     folge = timings.folge("fenster.anfang", satz)
+    phonecall.wegdruecken(winapi.gta_fenster(), lambda: _folge([["BackSpace", 1, HALTEN, 0]], weiter), weiter)
     for langsam in (1, 2):
         teil = [[n, m, h, p * langsam] for n, m, h, p in folge]
         bis = next((i for i, z in enumerate(teil) if z[0] == "Enter"), len(teil))
