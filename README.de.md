@@ -297,7 +297,7 @@ Im Code steht alles in [`Lib/steamhold.py`](Lib/steamhold.py).
    `.venv` an, installiert alle Pakete und legt die Verknüpfung **GTA Hub** mit Logo ins Startmenü (und auf Wunsch
    auf den Desktop). Mit „Mit Windows starten“ startet der Hub bei jeder Anmeldung unsichtbar im Tray – ohne
    Admin-Rückfrage.
-4. Ab jetzt startest du den Hub über die Verknüpfung **GTA Hub** – nicht über `GTA-Hub.pyw`.
+4. Ab jetzt startest du den Hub über **GTA Hub** mit dem grünen Logo: im Startmenü, auf dem Desktop oder direkt im Hub-Ordner.
 
 <img src="docs/de-setup.png" width="460" alt="Setup">
 

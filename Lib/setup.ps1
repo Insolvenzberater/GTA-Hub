@@ -540,6 +540,7 @@ function Installieren {
     if ((Ausfuehren $VPy @("-c", $code)) -ne 0) { throw "hub.ini" }
     Schritt (tx "Links") 88
     $start = Join-Path ([Environment]::GetFolderPath("Programs")) "GTA Hub.lnk"
+    Verknuepfung (Join-Path $Root "GTA Hub.lnk")                 # auch im Hub-Ordner, mit Logo
     if (-not $script:Test) {
         Verknuepfung $start
         if ($script:Desktop) { Verknuepfung (Join-Path ([Environment]::GetFolderPath("Desktop")) "GTA Hub.lnk") }

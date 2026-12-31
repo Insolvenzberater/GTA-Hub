@@ -288,7 +288,7 @@ In the code it's all in [`Lib/steamhold.py`](Lib/steamhold.py).
    environment, installs all packages and puts a **GTA Hub** shortcut with the logo into the Start menu (and on the
    desktop if you like). With “Start with Windows” the hub starts hidden in the tray at every sign-in – without an
    admin prompt.
-4. From now on start the hub with the **GTA Hub** shortcut – not with `GTA-Hub.pyw`.
+4. From now on start the hub with **GTA Hub** and its green logo: in the Start menu, on the desktop or right in the hub folder.
 
 <img src="docs/en-setup.png" width="460" alt="Setup">
 

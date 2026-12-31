@@ -142,8 +142,20 @@ def _melden() -> None:
     ctypes.windll.shell32.SHChangeNotify(0x08000000, 0x0000, None, None)       # SHCNE_ASSOCCHANGED: Symbole neu zeichnen
 
 
+def _im_ordner() -> None:
+    """1.7.9 (Wunsch 31.12.: „im Ordner gibt es keine ausführbare Datei“): „GTA Hub“ mit Logo liegt auch im Hub-Ordner."""
+    _exe, args, hier, _ico = _soll()
+    datei = os.path.join(hier, NAME)
+    try:
+        if not _stimmt(lesen(datei), args):
+            schreiben(datei)
+    except (OSError, comtypes.COMError):
+        pass                                     # Ordner schreibgeschützt: Startmenü und Desktop gibt es trotzdem
+
+
 def pflegen() -> str:
     """-> "" (alles in Ordnung) oder kurz, was repariert wurde (fürs Protokoll)."""
+    _im_ordner()
     lnk = os.path.normpath(_pfad())
     if not os.path.isdir(os.path.dirname(lnk)):
         return ""
