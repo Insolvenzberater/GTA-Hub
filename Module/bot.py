@@ -34,6 +34,8 @@ OVERLAY_WARTEN = 9000         # ms: so lange auf „Confirm“ / „Join Game“
 BEREIT_PAUSE = 2500           # ms: klappte es nicht, so lange warten, bevor er es nochmal versucht
 BEREIT_MAX = 12000            # ms: so lange höchstens am Stück
 BEREIT_WARTEN = 4000          # ms: so lange darf GTA nach Enter brauchen, bis man es sieht
+AUSWAHL_WARTEN = 1500         # ms: … und nach Pfeil runter, bis die neue Auswahl zu sehen ist
+AUSWAHL_RUHE = 250            # ms: erst handeln, wenn sich so lange nichts bewegt hat
 BLIND_AB = 5                  # so oft hintereinander nichts gelesen -> er sagt es
 NOCHMAL = 3000                # ms: steht „Confirm“ dann noch da, kam der Klick nicht an
 OCR_HOEHE = 1080              # größere Bilder werden für die Texterkennung verkleinert
@@ -331,26 +333,48 @@ def _wiederbeleben(g) -> None:
     _letzte_eingabe = clock.jetzt()
 
 
-def _dran(a, lobby) -> str:
-    """Muss man in der Job-Lobby noch etwas drücken? -> Text der farbigen Zeile, "" = nein oder nichts zu lesen. Wer bereit
-    ist, hat dort „Nicht bereit“: Enter würde ihn wieder abmelden."""
+def _zeile(a, lobby) -> str:
+    """Was in der farbigen Zeile steht ("" = nicht zu lesen). DRAN passt darauf, solange man noch etwas drücken muss. Wer
+    bereit ist, hat dort „Nicht bereit“: Enter würde ihn wieder abmelden."""
     x0, y0, x1, y1 = lobby.feld
     zeile = cv2.copyMakeBorder(a.bgra[y0:y1, x0:x1, :3], 12, 12, 12, 12, cv2.BORDER_REPLICATE)
     f = 80 / max(1, y1 - y0)                        # kleine Schrift groß genug für die Texterkennung
     zeilen = ocr.zeilen(cv2.resize(zeile, None, fx=f, fy=f, interpolation=cv2.INTER_CUBIC))
-    return next((z[0] for z in zeilen or [] if DRAN.search(z[0])), "")
+    return max((z[0].strip() for z in zeilen or []), key=len, default="")
+
+
+def _dran(a, lobby) -> bool:
+    return bool(DRAN.search(_zeile(a, lobby)))
 
 
 def _lobby(g):
-    """-> (Text der Zeile zum Weitermachen, gewählt?), solange man in der Job-Lobby noch dran ist, sonst None."""
+    """-> (Text der Zeile zum Weitermachen, gewählt?, wie viele Zeilen tiefer sie steht) oder None = keine Job-Lobby."""
     a = vision.fenster(g)
     lobby = joblobby.lesen(a.bgra) if a is not None else None
     if lobby:
-        text = _dran(a, lobby)
-        return (text, lobby.an) if text else None
+        return _zeile(a, lobby), lobby.an, lobby.tiefer
     r = _lesen(g)                                   # Menü sieht anders aus als bekannt: am Text versuchen
     z = next((z for z in r[0] if BEREIT.search(z[0])), None) if r else None
-    return (z[0], _leuchtet(r[1], z)) if z else None
+    return (z[0], _leuchtet(r[1], z), 1) if z else None
+
+
+def _lobby_ruhig(g):
+    """Wie _lobby, aber erst, wenn zweimal hintereinander dasselbe dasteht: Auf langsameren PCs zeigt GTA die Auswahl
+    verspätet, dann träfe das Enter eine andere Zeile (31.12.: „Schutzweste kaufen“ steht direkt darüber)."""
+    ende, lage = clock.jetzt() + AUSWAHL_WARTEN, _lobby(g)
+    while an and lage and clock.jetzt() < ende:
+        clock.schlafen(AUSWAHL_RUHE)
+        neu = _lobby(g)
+        if neu == lage:
+            break
+        lage = neu
+    return lage
+
+
+def _warte_anders(g, davor, ms: float) -> None:
+    ende = clock.jetzt() + ms
+    while an and clock.jetzt() < ende and _lobby(g) == davor:
+        clock.schlafen(100)
 
 
 def _leuchtet(a, zeile) -> bool:
@@ -374,25 +398,27 @@ def _bereit(g) -> None:
         protokoll("Bot: Lobby – GTA ließ sich nicht nach vorne holen")
         return
     ende, gedrueckt = clock.jetzt() + BEREIT_MAX, 0
-    lage = _lobby(g)
     while an and module["bereit"] and clock.jetzt() < ende:
-        if not lage:
+        lage = _lobby_ruhig(g)
+        if not lage or (lage[0] and not DRAN.search(lage[0])):
             if gedrueckt:
+                protokoll(f"Bot: Lobby – in der Zeile steht jetzt „{lage[0]}“" if lage else "Bot: Lobby – Seite ist weg")
                 _merken(ue("Lobby: bereit gemacht"), "bereit")
             return                                  # was danach kommt, sieht die Schleife beim nächsten Blick
-        if lage[1]:
+        text, gewaehlt, tiefer = lage
+        if not text:                                # gerade nicht zu lesen: nichts drücken
+            clock.schlafen(200)
+        elif gewaehlt:
             _taste("Enter", 80)
             gedrueckt += 1
-            protokoll(f"Bot: Lobby – Enter auf „{lage[0]}“")
-            # GTA zeigt es erst nach einem Moment. Nicht zu früh nochmal, das zweite Enter würde wieder abmelden.
-            bis, davor = clock.jetzt() + BEREIT_WARTEN, lage
-            while an and lage == davor and clock.jetzt() < bis:
-                clock.schlafen(200)
-                lage = _lobby(g)
-            continue
-        _taste("Down", 70)
-        clock.schlafen(250)
-        lage = _lobby(g)
+            protokoll(f"Bot: Lobby – Enter auf „{text}“")
+            _warte_anders(g, lage, BEREIT_WARTEN)   # nicht zu früh nochmal, das zweite Enter würde wieder abmelden
+        else:
+            protokoll(f"Bot: Lobby – „{text}“ steht {tiefer or '?'} tiefer")
+            for _ in range(tiefer or 1):
+                _taste("Down", 70)
+                clock.schlafen(120)
+            _warte_anders(g, lage, AUSWAHL_WARTEN)
     if not an or not module["bereit"]:
         return
     _bereit_um = clock.jetzt()
@@ -421,28 +447,37 @@ def _abstimmung(a):
 
 
 def _waehlen(g) -> None:
-    """Zur Kachel mit den meisten Stimmen und Enter. Vor jeder Taste neu nachsehen, wo der weiße Rahmen gerade steht."""
+    """Zur Kachel mit den meisten Stimmen und Enter. Gehandelt wird erst, wenn der weiße Rahmen zur Ruhe gekommen ist – sonst
+    träfe das Enter eine andere Kachel."""
     global zustand
     zustand = ue("Stimmt für den nächsten Job")
     if not _vorne(g):
         return
-    ende, gedrueckt = clock.jetzt() + 8000, 0
-    while an and module["wahl"] and clock.jetzt() < ende:
+
+    def lage():
         w = _abstimmung(vision.fenster(g))
+        return w, tuple(sorted(w.stimmen)) if w else None
+
+    ende, gedrueckt = clock.jetzt() + 12000, 0
+    while an and module["wahl"] and clock.jetzt() < ende:
+        w, wo = lage()
+        clock.schlafen(AUSWAHL_RUHE)
+        w, neu = lage()
+        if neu != wo:
+            continue
         if not w:
             if gedrueckt:
                 _merken(ue("Für den nächsten Job gestimmt"))
             return
         spalte, zeile = _meiste(w.stimmen)
-        if spalte or zeile:
-            _taste(("Right" if spalte > 0 else "Left") if spalte else ("Down" if zeile > 0 else "Up"), 70)
-            clock.schlafen(250)
-            continue
-        _taste("Enter", 80)
-        gedrueckt += 1
-        bis = clock.jetzt() + 2500
-        while an and clock.jetzt() < bis and _abstimmung(vision.fenster(g)):
-            clock.schlafen(200)
+        tasten = ["Right" if spalte > 0 else "Left"] * abs(spalte) + ["Down" if zeile > 0 else "Up"] * abs(zeile)
+        for name in tasten or ["Enter"]:
+            _taste(name, 80 if name == "Enter" else 70)
+            clock.schlafen(120)
+        gedrueckt += not tasten
+        bis = clock.jetzt() + (AUSWAHL_WARTEN if tasten else 2500)
+        while an and clock.jetzt() < bis and lage()[1] == wo:
+            clock.schlafen(100)
 
 
 def _im_hintergrund() -> bool:

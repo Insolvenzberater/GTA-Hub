@@ -14,7 +14,9 @@ HOCH = 720                       # auf diese Bildhöhe verkleinert, das reicht f
 GETOENT = 0.14                   # so viel von der Farbe der Kopfzeile hat die Zeile zum Weitermachen mindestens
 GEWAEHLT = 0.6                   # … und so viel, wenn sie gewählt ist (gemessen 0,92, sonst 0,2–0,3)
 
-Lobby = namedtuple("Lobby", "rot an feld")    # rotes Schild da? · Zeile zum Weitermachen gewählt? · wo sie steht (x0, y0, x1, y1)
+Lobby = namedtuple("Lobby", "rot an feld tiefer")
+# rotes Schild da? · Zeile zum Weitermachen gewählt? · wo sie steht (x0, y0, x1, y1) · so viele Zeilen unter der weißen
+# Auswahl (0 = gewählt oder keine Auswahl zu sehen)
 
 
 def _laeufe(maske):
@@ -79,7 +81,10 @@ def lesen(bgr):
         return None
     mitte = slice(a + int(hoch * .3), a + int(hoch * .7))
     an = float(np.median(anteil[mitte])) >= GEWAEHLT and float(zeile[mitte].mean()) > 1.2 * farbe.mean() + 4
-    return Lobby(_schild(b), an, tuple(int(v / f) for v in (x0, unten + a, x1, unten + a + hoch)))
+    rand = np.median(b[unten:unten + a, x0 + 2:x0 + max(5, int(br * .025))], axis=1)      # links vom Text
+    oben = [v for v, e in _laeufe(rand.min(axis=1) > 205) if e - v >= .6 * hoch] if not an and a else []
+    tiefer = max(1, round((a - oben[-1]) / (1.05 * hoch))) if oben else 0
+    return Lobby(_schild(b), an, tuple(int(v / f) for v in (x0, unten + a, x1, unten + a + hoch)), tiefer)
 
 
 # --- Abstimmung über den nächsten Job (31.12.) ---------------------------------------------------------------------
