@@ -116,7 +116,7 @@ _afk_seit = 0.0
 NEUSTART_PAUSE = 60000
 NACH_EINGABE_MAX = 600       # getippt -> so lange darauf warten, dass genau der Text im Eingabefeld steht
 ERWAEHNEN_MAX = 1200         # @Name getippt -> so lange auf Discords Liste warten, sonst bleibt es beim getippten Text
-ERWAEHNEN_NACH = 150         # Eintrag gewählt -> bis das Feld ihn zeigt
+ERWAEHNEN_NACH = 800         # Eintrag gewählt -> höchstens so lange, bis das Feld ihn zeigt
 BILD_MAX = 5000              # eingefügt -> so lange darauf warten, dass das Bild am Eingabefeld hängt
 ABGESCHICKT_MAX = 900        # Enter -> so lange darauf warten, dass das Eingabefeld wieder leer ist
 
@@ -2265,6 +2265,7 @@ def _senden(text: str, zurueck: int, antwort: dict | None = None, vorher=None, b
                 return
             # Wunsch 18.12.: ohne Fokus – Overlay bleibt stehen, GTA vorne. 1.3.5: auch als Antwort. Vorher kam der Browser
             # dafür kurz nach vorne: Musik weg, Maus und Tastatur gesperrt, ein gehaltenes W war weg (Bericht 25.12.)
+            zurueck = 0                              # nichts kam nach vorne: Am Ende GTA zu holen nähme dem Chat den Fokus (1.7.7)
             with _browser_hinten(h):
                 eil = bool(_senden_hintergrund(h, text, antwort, bild))
             return
@@ -2420,9 +2421,25 @@ def _tippen(h, r, text: str, waehlen: bool = True) -> None:
             winapi.zeichen_senden(r, davor, H_ZEICHEN)
         if name:
             winapi.zeichen_senden(r, "@" + name, H_ZEICHEN)
-            m = _c_menue(h, lambda m, n=name: _c_fest(m, n) >= 0, ERWAEHNEN_MAX)
-            if m:
-                _c_waehlen(r, _c_fest(m, name), ERWAEHNEN_NACH)
+            _erwaehnung_waehlen(h, r, name)
+
+
+def _erwaehnung_waehlen(h, r, name: str) -> None:
+    """Erst Enter, wenn der Name ganz im Feld steht und die Liste zweimal gleich ist: Sie sortiert sich beim Tippen noch
+    um, ein zu frühes Enter träfe den falschen Eintrag oder gar keinen (1.7.7)."""
+    vorher = []
+
+    def steht(m: list) -> bool:
+        gleich = m == vorher
+        vorher[:] = m
+        return gleich and _c_fest(m, name) >= 0 and _ohne_leer(_c_feld()).endswith(_ohne_leer("@" + name))
+    m = _c_menue(h, steht, ERWAEHNEN_MAX)
+    if not m:
+        return
+    offen, ende = _c_feld(), clock.jetzt() + ERWAEHNEN_NACH
+    _c_waehlen(r, _c_fest(m, name), C_NACH_TASTE)
+    while _c_feld() == offen and clock.jetzt() < ende:
+        clock.schlafen(30)
 
 
 def _bild_anhaengen(r, bild) -> None:

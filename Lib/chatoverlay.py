@@ -2739,8 +2739,16 @@ class ChatEingabe(_Zeiger, QWidget):
 
     def abbrechen(self) -> None:
         self._zu()
-        if self.gta and winapi.existiert(self.gta):      # 1.1.53: im Hintergrund – das Zugehen läuft sofort weich
-            threading.Thread(target=winapi.zurueckgeben, args=(self.gta,), daemon=True).start()
+        self._gta_vor()
+
+    def _gta_vor(self):
+        """GTA wieder nach vorne, im Hintergrund – das Zugehen läuft sofort weich (1.1.53). 1.7.7: gleich beim Zugehen statt
+        in der Sende-Reihe, und nie, wenn T schon wieder offen ist. Sonst verlor der Chat beim Tippen den Fokus."""
+        faden = threading.Thread(target=winapi.zurueckgeben, args=(self.gta,), kwargs={"gilt": lambda: not self.ist_offen}, daemon=True)
+        if self.gta and winapi.existiert(self.gta):
+            faden.start()
+            return faden
+        return None
 
     RUHE_ZU = 320                                # ms nach Enter: so lange gehört der Prozessor dem Zuklappen
     PULS = 40                                    # 1.3.15: … außer die Oberfläche ist flott – dann geht es gleich los.
@@ -2774,19 +2782,18 @@ class ChatEingabe(_Zeiger, QWidget):
         gta = self.gta if self.gta and winapi.existiert(self.gta) else 0
         self._puls_um = 0.0
         self._zu()
+        zurueck = self._gta_vor()                    # 1.3.5: GTA sofort zurück, auch bei einer Antwort
         QTimer.singleShot(self.PULS, self._puls)
         if (t or bild) and self.overlay:
             self.overlay.gesendet_um = clock.jetzt()
-        def vorher() -> None:                        # 1.3.5: GTA sofort zurück, auch bei einer Antwort
-            if gta:
-                winapi.zurueckgeben(gta)
+        def vorher() -> None:
+            if zurueck:
+                zurueck.join(1)
             emojis.benutzt_merken(t)                 # schreibt eine Datei
             self._ruhe_abwarten(um)
         geschickt = bool(t or bild) and channel.senden(t, gta, antwort, vorher=vorher, bild=bild)
         if gezeigt and not geschickt:
             self.overlay.ausstehend_weg()
-        if not geschickt and gta:
-            threading.Thread(target=winapi.zurueckgeben, args=(gta,), daemon=True).start()
 
     def changeEvent(self, e) -> None:
         from PySide6.QtCore import QEvent

@@ -288,12 +288,13 @@ def aktivieren(hwnd) -> bool:
     return vordergrund() == hwnd
 
 
-def zurueckgeben(hwnd, ms: int = 400) -> bool:
+def zurueckgeben(hwnd, ms: int = 400, gilt=lambda: True) -> bool:
     """1.1.104: Nach dem Chatten GTA wieder nach vorne. Der Hub war gerade selbst vorne und darf das direkt – ohne sich wie
-    in aktivieren() an die Eingabe von GTA zu koppeln: das dauerte 1,5–3 s, wenn GTA gerade träge antwortet."""
+    in aktivieren() an die Eingabe von GTA zu koppeln: das dauerte 1,5–3 s, wenn GTA gerade träge antwortet.
+    gilt() -> False: hat sich erledigt (Chat schon wieder offen), dann nichts mehr nach vorne holen."""
     import time as _t
     global gewollt
-    if not existiert(hwnd):
+    if not existiert(hwnd) or not gilt():
         return False
     gewollt = hwnd
     entparken(hwnd)
@@ -304,6 +305,8 @@ def zurueckgeben(hwnd, ms: int = 400) -> bool:
         while _t.monotonic() < ende:
             if vordergrund() == hwnd:
                 return True
+            if not gilt():
+                return False
             _t.sleep(0.005)
     return aktivieren(hwnd)
 
