@@ -810,7 +810,6 @@ class ChatOverlay(_Zeiger, QWidget):
     SICHTBAR = 60000             # so lange bleibt eine neue Nachricht voll sichtbar (Wunsch 19.12.: 1 min) …
     AUSBLENDEN = 2500            # … dann blendet sie so weich aus …
     RUHE = 0.42                  # … bis auf diese Deckkraft: alte Nachrichten bleiben grau lesbar (Wunsch 18.12.) …
-    ALT_EINZUG = 18              # alte rücken dabei so weit nach rechts – sonst klebt der Chat links, wenn nur graue dastehen
     ALT_GROESSE = 0.78           # … und werden so viel kleiner (neue fallen auf, alte nehmen weniger Platz)
     MAX_ZEILEN = 0               # ohne T kürzen nach so vielen Zeilen – 0 = nie (Wunsch 20.12.: Nachrichten immer ganz)
     OFFEN_AUF = 260              # ms: T auf -> alte Nachrichten wachsen so weich auf und werden bunt (19.12.: war 180)
@@ -1872,29 +1871,28 @@ class ChatOverlay(_Zeiger, QWidget):
                 p.setOpacity(a)
                 self._hover_malen(p, b, y)
             wartet = str(b["key"]).startswith("warte:")
-            x = self.ALT_EINZUG * self._s * (1 - sk) / (1 - self.ALT_GROESSE)
             blass = 0.5 if wartet else 1.0               # noch nicht im Kanal
-            self._bild_malen(p, b.get("bild") or self._block_bild(b), a * f, blass, x, y, b["rand"], sk)
+            self._bild_malen(p, b.get("bild") or self._block_bild(b), a * f, blass, y, b["rand"], sk)
             if f < 0.999:
-                self._bild_malen(p, b.get("grau") or self._grau_bild(b), a * (1 - f), blass, x, y, b["rand"], sk)
+                self._bild_malen(p, b.get("grau") or self._grau_bild(b), a * (1 - f), blass, y, b["rand"], sk)
             if b.get("laedt") and (wartet or self._laedt(b["n"])):
-                self._schnecke(p, QPointF(x + b["laedt"][0] * sk, y + b["laedt"][1] * sk), a, jetzt)
+                self._schnecke(p, QPointF(b["laedt"][0] * sk, y + b["laedt"][1] * sk), a, jetzt)
             for t in b.get("gifs", ()):
-                self._gif_malen(p, t, b, a * blass, f, jetzt, x, y, sk)
+                self._gif_malen(p, t, b, a * blass, f, jetzt, 0.0, y, sk)
         p.setOpacity(1.0)
 
     @staticmethod
-    def _bild_malen(p: QPainter, pm: QPixmap, deckt: float, blass: float, x: float, y: float, rand: float, sk: float) -> None:
+    def _bild_malen(p: QPainter, pm: QPixmap, deckt: float, blass: float, y: float, rand: float, sk: float) -> None:
         """Fertig gezeichnete Nachricht hinmalen: in voller Größe auf ganze Pixel (scharf), sonst verkleinert."""
         if deckt <= 0.01:
             return
         p.setOpacity(deckt * blass)
         if sk >= 0.999:
-            p.drawPixmap(round(x), round(y) - rand, pm)
+            p.drawPixmap(0, round(y) - rand, pm)
             return
         dpr = pm.devicePixelRatio()
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-        p.drawPixmap(QRectF(x, y - rand * sk, pm.width() / dpr * sk, pm.height() / dpr * sk), pm, QRectF(pm.rect()))
+        p.drawPixmap(QRectF(0.0, y - rand * sk, pm.width() / dpr * sk, pm.height() / dpr * sk), pm, QRectF(pm.rect()))
 
     # --- 1.3.8 (Wunsch 26.12.): GIFs, klein und bewegt ---------------------------------------------------------------
     _gif_sig = ()
