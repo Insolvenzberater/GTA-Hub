@@ -503,3 +503,15 @@ class MonitorAnsicht(QWidget):
             m = min(self.mons, key=lambda m: abs(m[0] + m[2] / 2 - x) + abs(m[1] + m[3] / 2 - y))
             x = max(m[0], min(x, m[0] + m[2] - 1)); y = max(m[1], min(y, m[1] + m[3] - 1))
         return x, y
+
+
+def sicherung_frage(eltern, ordner: str, text: str) -> str:
+    """Vor dem Zurückholen fragen -> Pfad der Sicherung, "" = nein. Liegen mehrere PCs im Ordner, wählt man einen aus."""
+    from Lib import backup
+    from Lib.language import ue
+    da = backup.quellen(ordner)
+    if len(da) < 2:
+        return (da[0][1] if da else ordner) if frage(eltern, "GTA Hub", text) else ""
+    n = auswahl(eltern, "GTA Hub", text + "\n\n" + ue("In dem Ordner liegen mehrere PCs. Von welchem?"),
+                [name or ue("Ältere Sicherung") for name, _d in da] + [ue("Abbrechen")])
+    return da[n][1] if n < len(da) else ""

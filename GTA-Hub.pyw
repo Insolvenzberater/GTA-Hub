@@ -76,12 +76,12 @@ def sicherung_anbieten(app) -> None:
     if not quelle:
         return
     from Lib import language
-    from Lib.ui import frage, palette_dunkel
+    from Lib.ui import palette_dunkel, sicherung_frage
     palette_dunkel(app)
-    ja = frage(None, "GTA Hub", language.ue("Sicherung deiner Hub-Daten gefunden:\n\n{1}\n\nJetzt zurückholen "
+    von = sicherung_frage(None, quelle, language.ue("Sicherung deiner Hub-Daten gefunden:\n\n{1}\n\nJetzt zurückholen "
                                           "(Konten, Einstellungen, Timings, Kanäle …)?", quelle))
-    if ja:
-        backup.wiederherstellen(quelle)
+    if von:
+        backup.wiederherstellen(quelle, von if von != quelle else "")
 
 
 def standards_festschreiben(neu: bool) -> None:

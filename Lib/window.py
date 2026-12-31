@@ -41,7 +41,7 @@ from .cards import (KONTO, CloudKachel, Griff, HubBanner, Karte, Kachel, Knopf, 
                      Titelleiste, beschriften, glyphe, symbol_schrift)
 from .startparts import Ablauf, Chip, Gruppe, Klein, NachtChip, StartKnopf, Wahl, WahlKarte, Fortschritt
 from .ui import A, MODERN
-from .ui import (F, AKZENT_WAHL, chat_hintergrund, nacht_stil, Balken, Feld, Liste, MonitorAnsicht, StringFeld, Text, auswahl, dunkel, frage, hinweis, schrift,
+from .ui import (F, AKZENT_WAHL, chat_hintergrund, nacht_stil, Balken, Feld, Liste, MonitorAnsicht, StringFeld, Text, auswahl, dunkel, hinweis, frage, schrift, sicherung_frage,
                  zeilenhoehe)
 
 # Fenstergröße (Einstellungen -> Hub, Wunsch 12.12.). "klein" = das Fenster bis 1.0.0. In den großen bleiben Schrift,
@@ -4476,7 +4476,7 @@ class HubFenster(QWidget):
 
         # --- Sicherung ---------------------------------------------------------------------------------------------------
         y = kopf("sicherung", ue("Cloud-Sicherung"),
-                 ue("Kopiert deine Einstellungen, Hotkeys, Autos und Zeiten in deinen Cloud-Ordner, z. B. Google Drive oder OneDrive"))
+                 ue("Kopiert deine Einstellungen, Hotkeys, Autos und das Protokoll in deinen Cloud-Ordner. Jeder PC hat darin seinen eigenen Platz."))
         gruppe("sicherung", y, "", 3)
         self.es_sich_an = Wahl(s, 0, 0, ch, [(True, ue("An")), (False, ue("Aus"))], gr, je(14, 18))
         self.es_sich_an.gewaehlt.connect(lambda an: an != backup.an() and self.hub.sicherung_an_klick())
@@ -5413,6 +5413,7 @@ class Hub(QObject):
             threading.Thread(target=webchannel.beenden, daemon=True).start()   # übrig gebliebenen Browser schließen
         groesse_laden()
         self.fenster = HubFenster(self)
+        backup.lage = self.lage
 
     def _tray_bauen(self) -> None:
         self.tray = QSystemTrayIcon(self.icon, self)
@@ -5448,6 +5449,15 @@ class Hub(QObject):
             winapi.park_ende()
 
     # --- Cloud-Sicherung (Wunsch 19.12.) --------------------------------------------
+    @staticmethod
+    def lage() -> dict:
+        """Was dieser Hub gerade macht – für status.json neben der Sicherung (Wunsch 31.12.: alle PCs auf einmal sehen)."""
+        k = accounts.aktiv() or {}
+        return {"version": VERSION, "konto": k.get("rockstar") or k.get("name") or "", "gta": bool(winapi.gta_fenster()),
+                "cashflow": cashflow.aktiv(), "autos": cars.laeuft,
+                "bot": {"an": bot.an, "zustand": bot.zustand, "letzte": bot.letzte, "gezaehlt": dict(bot.zaehler),
+                        "aufgaben": {m: bool(v) for m, v in bot.module.items()}}}
+
     def sicherung_zeigen(self) -> None:
         self.fenster.einstellungen_zeigen("sicherung")
         if backup.zustand() in ("offen", "fehler"):
@@ -5460,6 +5470,8 @@ class Hub(QObject):
         if not p:
             return
         p = os.path.normpath(p)
+        if os.path.basename(os.path.dirname(p)).lower() == "gta-hub":      # den Ordner eines PCs angeklickt
+            p = os.path.dirname(p)
         if os.path.basename(p).lower() != "gta-hub" and not any(os.path.isdir(os.path.join(p, n)) for n in (paths.ORDNER, paths.ORDNER_ALT)):
             p = os.path.join(p, "GTA-Hub")              # eigener Unterordner, damit nichts anderes drin landet
         backup.setzen(p, True)
@@ -5487,11 +5499,11 @@ class Hub(QObject):
         if not self.update_darf():
             self.info(ue("Zurückholen geht erst, wenn kein Skript mehr läuft"), 3000)
             return
-        if not frage(self.fenster, "GTA Hub", ue("Deine Daten aus der Sicherung zurückholen?\n\n{1}\n\nDer jetzige "
-                                                 "Stand wird vorher nach „data-before“ gelegt. Danach startet der Hub "
-                                                 "neu.", o)):
+        von = sicherung_frage(self.fenster, o, ue("Deine Daten aus der Sicherung zurückholen?\n\n{1}\n\nDer jetzige "
+                                                  "Stand wird vorher nach „data-before“ gelegt. Danach startet der Hub neu.", o))
+        if not von:
             return
-        n = backup.wiederherstellen(o)
+        n = backup.wiederherstellen(o, von if von != o else "")
         if n < 0:
             self.info(ue("Zurückholen fehlgeschlagen: {1}", ue(backup.fehler)), 4000)
             return
