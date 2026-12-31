@@ -347,8 +347,8 @@ So liegen sie von Haus aus. Ändern kannst du alle auf der Seite Hotkeys, außer
 |---|---|
 | ↑ / ↓ | Nachricht zum Antworten wählen, über die gezeigten hinaus in ältere blättern |
 | Bild↑ / Bild↓, Mausrad | 5 Nachrichten auf einmal blättern (egal wo der Mauszeiger steht) |
-| Rechtsklick auf eine Nachricht | antworten (nochmal = doch nicht) |
-| Klick auf eine Nachricht | @Name an der Schreibstelle einfügen |
+| Klick auf eine Nachricht | antworten (nochmal = doch nicht) |
+| Rechtsklick auf eine Nachricht | @Name an der Schreibstelle einfügen |
 | @ + Tab | Namen ergänzen, nochmal Tab = nächster Treffer |
 | Enter | senden – nur in den gemerkten Crew-Kanal, Slash-Befehle sind gesperrt |
 | Esc, Klick daneben, Alt+Tab | Eingabe schließen, zurück nach unten |

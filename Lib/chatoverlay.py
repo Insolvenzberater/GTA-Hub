@@ -6,7 +6,7 @@
 - Einladungen sind klein: nur die neueste, als schmale Zeile (man ist meistens eh schon in der Crew-Lobby).
 - T: ↑/↓ wählt eine Nachricht -> Enter schickt eine Discord-Antwort darauf; @ + Tab ergänzt Namen aus dem Chat.
   Über die neueste hinaus blättert ↑ in ältere (oben angekommen lädt Discord nach), unten steht dann „• • • N neuere ↓“.
-  Maus nur bei offener Eingabe: Rechtsklick = antworten, Klick = @Name, Rad / Bild↑↓ = blättern (das Rad fängt der
+  Maus nur bei offener Eingabe: Klick = antworten, Rechtsklick = @Name, Rad / Bild↑↓ = blättern (das Rad fängt der
   Maus-Hook ab – GTA hält den Zeiger in der Bildmitte, sonst bekäme GTA das Rad).
 - Schreibt jemand mehrmals hintereinander, hängen die Nachrichten an einer Schiene unter einem Namen (wie in Discord)
   und blenden gemeinsam aus. Namen in Discords Rollenfarbe (Browser), sonst eine feste GTA-Farbe je Name.
@@ -1383,9 +1383,9 @@ class ChatOverlay(_Zeiger, QWidget):
         b = self._block_bei(e.position().y())
         if b is None or not b["waehlbar"]:
             return
-        if e.button() == Qt.MouseButton.RightButton:
+        if e.button() == Qt.MouseButton.LeftButton:      # 1.7.6: Klick = antworten (vorher @Name, das wurde ungewollt ein Ping)
             self.eingabe.antworten_auf(b["n"])
-        elif e.button() == Qt.MouseButton.LeftButton:
+        elif e.button() == Qt.MouseButton.RightButton:
             self.eingabe.erwaehnen(b["n"])
 
     def mouseMoveEvent(self, e) -> None:
@@ -2513,7 +2513,7 @@ class ChatFlug(QWidget):
 class ChatEingabe(_Zeiger, QWidget):
     """T in GTA: Eingabe unter dem Overlay. ↑/↓ = Nachricht zum Antworten wählen (über die gezeigten hinaus: blättern,
     ganz oben: ältere nachladen), Bild↑/↓ = blättern, @ + Tab = Namen ergänzen, Enter = senden (gibt GTA den Fokus
-    zurück), Esc = Antwort verwerfen bzw. zu. Maus aufs Overlay: Rechtsklick = antworten, Klick = @Name."""
+    zurück), Esc = Antwort verwerfen bzw. zu. Maus aufs Overlay: Klick = antworten, Rechtsklick = @Name."""
 
     def __init__(self, overlay: ChatOverlay | None = None):
         super().__init__(None, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
@@ -2865,13 +2865,13 @@ class ChatEingabe(_Zeiger, QWidget):
         self.update()
 
     def antworten_auf(self, n) -> None:
-        """Rechtsklick auf eine Nachricht: darauf antworten (nochmal = doch nicht)."""
+        """Klick auf eine Nachricht: darauf antworten (nochmal = doch nicht)."""
         gleich = self.antwort is not None and schluessel(self.antwort) == schluessel(n)
         self._waehlen(None if gleich else n)
         self._fokus()
 
     def erwaehnen(self, n) -> None:
-        """Klick auf eine Nachricht: @Name an der Schreibstelle einfügen."""
+        """Rechtsklick auf eine Nachricht: @Name an der Schreibstelle einfügen."""
         name = (n.get("autor") or "").strip()
         if name:
             t, c = self.feld.text(), self._cursor()

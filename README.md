@@ -336,8 +336,8 @@ These are the defaults. You can change every key on the Hotkeys page, except the
 |---|---|
 | ↑ / ↓ | Pick a message to reply to, scroll past the shown ones into older messages |
 | Page↑ / Page↓, mouse wheel | Scroll 5 messages at a time (wherever the cursor is) |
-| Right-click a message | Reply (again = cancel) |
-| Click a message | Insert @name at the cursor |
+| Click a message | Reply (again = cancel) |
+| Right-click a message | Insert @name at the cursor |
 | @ + Tab | Complete a name, Tab again = next match |
 | Enter | Send – only to the remembered crew channel, slash commands are blocked |
 | Esc, click elsewhere, Alt+Tab | Close the input, back to the bottom |
