@@ -4,7 +4,8 @@
     „Confirm“ klicken, „Join Game“ klicken. Fragt danach GTA „Are you sure you want to join a different GTA Online
     session?“ -> Enter.
   - Tot („Wasted“, „Respawning“): Linksklick spammen, bis die Figur wieder steht – spawnt schneller.
-  - Lobby: Steht „UNREADY“ / „NICHT BEREIT“ da, mit ↓ auf „Ready to Play“ / „Bereit zum Spielen“ und Enter.
+  - Job-Lobby: Solange das rote Schild leuchtet, die farbige Zeile wählen und Enter, dazu „Fortfahren“. Kein fester Ablauf:
+    Was kommt und in welcher Reihenfolge, ist je nach Job und für Host und Mitspieler verschieden (31.12.).
   - Anti-AFK: spätestens alle 45 s eine Eingabe. Im freien Spiel kurz vor und zurück (W/S wie beim Cashflow),
     in Menüs/Lobbys nur die Maus ein Stück hin und her (W/S würde dort Einstellungen verstellen).
 
@@ -19,7 +20,7 @@ import time
 import cv2
 import numpy as np
 
-from Lib import vision, sendkeys, gtascreen, ini, ocr, paths, steamhold, winapi, clock
+from Lib import joblobby, vision, sendkeys, gtascreen, ini, ocr, paths, steamhold, winapi, clock
 from Lib.log import protokoll
 from Lib.language import ue
 from Module import crew, gtawindow
@@ -30,7 +31,9 @@ AFK_ABSTAND = 45000           # ms: spätestens so oft eine Eingabe (Wunsch 21.1
 TOT_KLICK = 140               # ms zwischen zwei Klicks beim Wiederbeleben
 TOT_MAX = 15000               # ms: so lange höchstens am Stück klicken
 OVERLAY_WARTEN = 9000         # ms: so lange auf „Confirm“ / „Join Game“ im Rockstar-Overlay warten
-BEREIT_PAUSE = 4000           # ms: nach „Bereit“ so lange warten, bevor er es nochmal versucht
+BEREIT_PAUSE = 2500           # ms: klappte es nicht, so lange warten, bevor er es nochmal versucht
+BEREIT_MAX = 12000            # ms: so lange höchstens am Stück
+BEREIT_WARTEN = 3000          # ms: so lange darf GTA nach Enter brauchen, bis man es sieht
 BLIND_AB = 5                  # so oft hintereinander nichts gelesen -> er sagt es
 NOCHMAL = 3000                # ms: steht „Confirm“ dann noch da, kam der Klick nicht an
 OCR_HOEHE = 1080              # größere Bilder werden für die Texterkennung verkleinert
@@ -48,6 +51,12 @@ RUECKFRAGE = re.compile(r"will\s+end\s+your\s+current\s+session|join\s+\S+\s*'?s
 # Lobby (Bilder vom 21.12.): Menüpunkt „Ready to Play“ / „Bereit zum Spielen“, dazu rot „UNREADY“ / „NICHT BEREIT“
 BEREIT = re.compile(r"^\s*(ready\s+to\s+play|bereit\s+zum\s+spielen)\s*$", re.I)
 UNBEREIT = re.compile(r"^\s*(un\s*read\w*|not\s+ready|nicht\s+bereit)\s*$", re.I)   # „UNREAD“: Rand abgeschnitten
+WEITER = re.compile(r"^\s*(continue|fortfahren)\s*$", re.I)
+WAHL_BEDENKEN = 2000          # ms: so lange muss die grüne Zahl stehen bleiben, falls sich noch jemand umentscheidet
+WEITER_ZEILE = re.compile(r"^\W*(contin|fortfa)", re.I)     # einzeln gelesene Zeile: Der Mauszeiger verdeckt manchmal das Ende
+# „Fortfahren“ nur, wenn es um den Job geht, und nie, wenn man damit rausgeht oder etwas kauft
+JOB_FRAGE = re.compile(r"\bjob\b|spieler|player|\bbereit|\bready|lobby|starten|launch|\bteam", re.I)
+NICHT_WEITER = re.compile(r"verlassen|\bleave|\bquit|beenden|\bexit|kaufen|\bbuy|purchase|l[öo]schen|delete|\d\s*[$€]|[$€]\s*\d", re.I)
 # Ergebnis nach dem Job (Bild 21.12.): unten „Like ↵  Dislike ␣  No Vote Esc“ – Enter = Like, Lobby geht schneller weiter
 LIKE = re.compile(r"\b(like|gef[äa]llt\s+mir)\b", re.I)
 DISLIKE = re.compile(r"\b(dislike|gef[äa]llt\s+mir\s+nicht|no\s+vote|keine\s+(stimme|wertung|bewertung))\b", re.I)
@@ -62,14 +71,15 @@ MENUE = re.compile(r"\b(ready|bereit|lobby|players|spieler|launch|starten|settin
 MODULE = {
     "einladung": ("Einladungen annehmen", "Nimmt Rockstar-Einladungen an und bestätigt die Rückfrage in GTA."),
     "tot": ("Wiederbeleben", "Klickt nach dem Tod, bis die Figur wieder steht."),
-    "bereit": ("Bereit machen", "Stellt in Job-Lobbys „Bereit zum Spielen“ ein."),
+    "bereit": ("Bereit machen", "Bestätigt in Job-Lobbys alles, was GTA verlangt, bis du bereit bist."),
     "like": ("Jobs liken", "Drückt nach einem Job Enter für „Gefällt mir“."),
+    "wahl": ("Job mitwählen", "Stimmt nach 2 Sekunden für den Job, den die anderen gewählt haben."),
     "afk": ("Anti-AFK", "Bewegt sich mindestens alle 45 s, in Menüs nur die Maus."),
     "zurueck": ("Zurück nach Rauswurf", "Drückt „Fortfahren“, wenn GTA dich wegen Untätigkeit rauswirft."),
 }
 module = {k: ini.lesen(INI, "Bot", "Modul_" + k, "1") != "0" for k in MODULE}
 _ART_MODUL = {"einladung": "einladung", "join": "einladung", "gta_frage": "einladung", "schlange": "einladung",
-              "tot": "tot", "bereit": "bereit", "like": "like"}
+              "tot": "tot", "bereit": "bereit", "weiter": "bereit", "like": "like"}
 
 
 def modul_setzen(k: str, wert: bool) -> None:
@@ -93,6 +103,7 @@ _letzte_eingabe = 0.0
 _blind = False                # bekommt gerade nichts zu lesen
 _bereit_um = 0.0
 _like_um = 0.0
+_wahl = (None, 0.0)           # (wo die grünen Zahlen stehen, seit wann)
 
 
 def blind() -> bool:
@@ -225,6 +236,9 @@ def entscheiden(zeilen, nur=None) -> tuple:
         return "like", None
     if darf("bereit") and z and any(UNBEREIT.search(x[0]) for x in zeilen):
         return "bereit", z
+    if darf("weiter") and any(WEITER.search(x[0]) for x in zeilen) and JOB_FRAGE.search(alles) \
+            and not NICHT_WEITER.search(alles):
+        return "weiter", None
     return "", None
 
 
@@ -324,61 +338,112 @@ def _markiert(a, zeile) -> bool:
     return feld.size > 0 and float(feld.mean()) > 150
 
 
+def _dran(a, lobby) -> bool:
+    """Muss man in der Job-Lobby noch etwas drücken? Bei grünem Schild nur, wenn wirklich „Fortfahren“ dasteht: Wer schon
+    bereit ist, hat dort „Nicht bereit“ und würde sich mit Enter wieder abmelden."""
+    if lobby.rot:
+        return True
+    if not lobby.an:
+        return False
+    x0, y0, x1, y1 = lobby.feld
+    zeile = cv2.copyMakeBorder(a.bgra[y0:y1, x0:x1, :3], 12, 12, 12, 12, cv2.BORDER_REPLICATE)
+    f = 80 / max(1, y1 - y0)                        # kleine Schrift groß genug für die Texterkennung
+    zeile = cv2.resize(zeile, None, fx=f, fy=f, interpolation=cv2.INTER_CUBIC)
+    return any(WEITER_ZEILE.search(z[0]) for z in ocr.zeilen(zeile) or [])
+
+
 def _lobby(g):
-    """-> (zeile „Bereit zum Spielen“, aufnahme) solange noch „UNREADY“ dasteht, sonst (None, aufnahme/None)."""
-    r = _lesen(g)
-    if not r:
-        return None, None
-    zeilen, a = r
-    z = next((z for z in zeilen if BEREIT.search(z[0])), None)
-    if not z or not any(UNBEREIT.search(x[0]) for x in zeilen):
-        return None, a
-    return z, a
+    """-> (Schild rot?, Zeile zum Weitermachen gewählt?), solange man in der Job-Lobby noch dran ist, sonst None."""
+    a = vision.fenster(g)
+    lobby = joblobby.lesen(a.bgra) if a is not None else None
+    if lobby:
+        return (lobby.rot, lobby.an) if _dran(a, lobby) else None
+    r = _lesen(g)                                   # Menü sieht anders aus als bekannt: am Text versuchen
+    z = next((z for z in r[0] if BEREIT.search(z[0])), None) if r else None
+    return (True, _markiert(r[1], z)) if z and any(UNBEREIT.search(x[0]) for x in r[0]) else None
 
 
-def _bereit(g, zeile) -> None:
-    """Lobby: „Ready to Play“ / „Bereit zum Spielen“ markieren und Enter. 1.1.51 (Test 21.12.: „macht sich noch nicht
-    bereit“): zuerst mit der Maus auf die Zeile zeigen (GTA markiert die Zeile unter dem Mauszeiger), dann mit ↓,
-    jeder Schritt steht im Protokoll; klappt es nicht, liegt ein Bild in data\\bot-lobby.png."""
+def _bereit(g) -> None:
+    """Job-Lobby: mit ↓ auf die Zeile zum Weitermachen und Enter, solange man noch dran ist. Klappt es nicht, liegt ein Bild
+    in data\\bot-lobby.png."""
     global _bereit_um, zustand
     if clock.jetzt() - _bereit_um < BEREIT_PAUSE:
         return
-    _bereit_um = clock.jetzt()
     zustand = ue("Lobby – macht sich bereit")
     if not _vorne(g):
+        _bereit_um = clock.jetzt()
         protokoll("Bot: Lobby – GTA ließ sich nicht nach vorne holen")
         return
-    protokoll("Bot: Lobby mit „UNREADY“ erkannt – mache mich bereit")
-    weg = "maus"
-    for versuch in range(10):
-        z, a = _lobby(g)
-        if not z:
-            if versuch:
+    ende, gedrueckt = clock.jetzt() + BEREIT_MAX, 0
+    lage = _lobby(g)
+    while an and module["bereit"] and clock.jetzt() < ende:
+        if not lage:
+            if gedrueckt:
                 _merken(ue("Lobby: bereit gemacht"), "bereit")
-            return                                  # bereit (oder Lobby weg)
-        if _markiert(a, z):
+            return                                  # was danach kommt, sieht die Schleife beim nächsten Blick
+        if lage[1]:
             _taste("Enter", 80)
-            protokoll(f"Bot: „{z[0]}“ markiert ({weg}) – Enter")
-            clock.schlafen(900)
-            continue                                # nachsehen, ob „UNREADY“ weg ist
-        if weg == "maus":                           # auf die Zeile zeigen: GTA markiert sie dann
-            _t, x, y, b, h = z
-            winapi.maus_bewegen(int(x + b / 2), int(y + h / 2))
-            clock.schlafen(120)
-            winapi.maus_ruck(2, 0)                  # kleine Bewegung, damit GTA die Maus bemerkt
-            clock.schlafen(300)
-            if versuch >= 1:
-                weg = "tasten"
+            gedrueckt += 1
+            protokoll("Bot: Lobby – Enter")
+            # GTA zeigt es erst nach einem Moment. Nicht zu früh nochmal, das zweite Enter würde wieder abmelden.
+            bis, davor = clock.jetzt() + BEREIT_WARTEN, lage
+            while an and lage == davor and clock.jetzt() < bis:
+                clock.schlafen(200)
+                lage = _lobby(g)
             continue
         _taste("Down", 70)
-        clock.schlafen(300)
+        clock.schlafen(250)
+        lage = _lobby(g)
+    if not an or not module["bereit"]:
+        return
+    _bereit_um = clock.jetzt()
     try:
         a = vision.fenster(g)
         if a is not None:
             a.speichern(paths.daten("bot-lobby.png"))
     except Exception:
         pass
-    protokoll("Bot: Lobby – „Bereit zum Spielen“ ließ sich nicht wählen (Bild in data\\bot-lobby.png)")
+    protokoll("Bot: Lobby – bereit machen hat nicht geklappt (Bild in data\\bot-lobby.png)")
+
+
+def _meiste(stimmen: dict) -> tuple:
+    """Kachel mit den meisten Stimmen. Bei nur einer muss die Zahl nicht gelesen werden."""
+    def zahl(bild):
+        z = ocr.zeilen(cv2.resize(bild, None, fx=5, fy=5, interpolation=cv2.INTER_CUBIC))
+        ziffern = re.sub(r"\D", "", "".join(x[0] for x in z or []))
+        return int(ziffern) if ziffern else 1
+    return next(iter(stimmen)) if len(stimmen) == 1 else max(sorted(stimmen), key=lambda k: zahl(stimmen[k]))
+
+
+def _abstimmung(a):
+    """Offene Abstimmung über den nächsten Job, bei der schon andere gestimmt haben und man selbst noch nicht."""
+    w = joblobby.abstimmung(a.bgra) if a is not None else None
+    return w if w and not w.selbst else None
+
+
+def _waehlen(g) -> None:
+    """Zur Kachel mit den meisten Stimmen und Enter. Vor jeder Taste neu nachsehen, wo der weiße Rahmen gerade steht."""
+    global zustand
+    zustand = ue("Stimmt für den nächsten Job")
+    if not _vorne(g):
+        return
+    ende, gedrueckt = clock.jetzt() + 8000, 0
+    while an and module["wahl"] and clock.jetzt() < ende:
+        w = _abstimmung(vision.fenster(g))
+        if not w:
+            if gedrueckt:
+                _merken(ue("Für den nächsten Job gestimmt"))
+            return
+        spalte, zeile = _meiste(w.stimmen)
+        if spalte or zeile:
+            _taste(("Right" if spalte > 0 else "Left") if spalte else ("Down" if zeile > 0 else "Up"), 70)
+            clock.schlafen(250)
+            continue
+        _taste("Enter", 80)
+        gedrueckt += 1
+        bis = clock.jetzt() + 2500
+        while an and clock.jetzt() < bis and _abstimmung(vision.fenster(g)):
+            clock.schlafen(200)
 
 
 def _im_hintergrund() -> bool:
@@ -444,7 +509,7 @@ def _anti_afk(g, menue: bool) -> None:
 
 
 def _lauf() -> None:
-    global zustand, _like_um, _letzte_eingabe, _blind
+    global zustand, _like_um, _letzte_eingabe, _blind, _bereit_um, _wahl
     platziert = blind = 0
     _blind = False
     while an:
@@ -479,6 +544,14 @@ def _lauf() -> None:
             zeilen, _a = r
             alles = " | ".join(t for t, *_ in zeilen)
             art, w = entscheiden(zeilen, module)
+            if module["bereit"] and art in ("", "bereit", "weiter"):
+                lobby = joblobby.lesen(_a.bgra)
+                if lobby:                             # das Schild kann die Texterkennung nicht lesen, das Aussehen zählt
+                    art = "bereit" if _dran(_a, lobby) else ""
+            w_offen = _abstimmung(_a) if not art and module["wahl"] else None
+            stand = tuple(sorted(w_offen.stimmen)) if w_offen else None
+            if stand != _wahl[0]:
+                _wahl = stand, clock.jetzt()
             raus = _untaetig(zeilen, _a)
             if raus and module["zurueck"]:
                 _zurueck_ins_spiel(g)
@@ -502,7 +575,16 @@ def _lauf() -> None:
             elif art == "tot":
                 _wiederbeleben(g)
             elif art == "bereit":
-                _bereit(g, w)
+                _bereit(g)
+            elif stand:
+                if clock.jetzt() - _wahl[1] >= WAHL_BEDENKEN:
+                    _waehlen(g)
+                    _wahl = None, 0.0
+            elif art == "weiter":
+                if clock.jetzt() - _bereit_um >= BEREIT_PAUSE and _vorne(g):
+                    _bereit_um = clock.jetzt()
+                    _taste("Enter", 80)
+                    _merken(ue("Lobby: Fortfahren gedrückt"))
             elif art == "like":                       # Ergebnis-Bildschirm: Enter = Like (Wunsch 21.12.)
                 if clock.jetzt() - _like_um >= LIKE_PAUSE and _vorne(g):
                     _like_um = clock.jetzt()
