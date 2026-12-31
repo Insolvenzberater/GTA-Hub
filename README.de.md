@@ -278,6 +278,8 @@ Im Code steht alles in [`Lib/steamhold.py`](Lib/steamhold.py).
   virtuelle Controller nicht im Spiel an
 - Nur für AFK im Hintergrund: **ViGEmBus** und **HidHide**, immer beide zusammen. Setup und Hub bieten sie an; ohne sie
   geht AFK „Im Vordergrund“
+- Die **Texterkennung von Windows** liest, was in GTA steht. Fehlt sie auf deinem PC, bietet der Hub sie an und installiert sie
+  auf Klick, direkt von Microsoft.
 - Texterkennung (Safes, Personal, Crew, Autos): die in Windows eingebaute OCR. Der Hub versteht GTA auf
   **Deutsch und Englisch**; für deutsches GTA braucht Windows die Sprache Deutsch (bei deutschem Windows schon da). Die
   englischen Texte von Safes, Personal und Garagen stammen aus den Spieltexten und liefen noch nicht in einem echten

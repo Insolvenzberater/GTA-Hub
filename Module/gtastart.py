@@ -477,8 +477,8 @@ def sicht() -> "gtabild.Sicht":
     s = gtascreen.Sicht(bild_jetzt())
     if s.bgr is not None and not s.gelesen:
         from Lib import ocr
-        if "OCR-Sprache" in ocr._kaputt:
-            raise Stopp("Windows-Texterkennung fehlt (Einstellungen → Zeit und Sprache → Sprache)")
+        if ocr.sprache_fehlt():
+            raise Stopp("Die Texterkennung von Windows fehlt. Klick unter Autos auf „Garagen scannen“, dann installiert der Hub sie.")
         ocr.nochmal()
     return s
 

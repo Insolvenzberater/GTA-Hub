@@ -270,6 +270,8 @@ In the code it's all in [`Lib/steamhold.py`](Lib/steamhold.py).
   controller doesn't reach the game
 - Only for AFK in the background: **ViGEmBus** and **HidHide**, always both together. The setup and the hub offer them; without them
   AFK works “In the foreground”
+- **Windows text recognition** reads what GTA shows. If your PC doesn't have it, the hub offers it and installs it with one click,
+  straight from Microsoft.
 - Text recognition (safes, staff, crew, cars) uses the OCR built into Windows. The hub
   understands GTA in **English and German**; for German GTA Windows needs the German language pack. The English wording of
   safes, staff and garages comes from the game's own texts and hasn't been tried in a running English GTA yet – if something

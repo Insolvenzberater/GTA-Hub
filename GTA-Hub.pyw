@@ -458,6 +458,19 @@ def weiterlaufen(hub) -> None:
     if rescue.geschafft():                               # Fenster steht: ab hier ist es kein Startfehler mehr
         protokoll("Rettung: Hub läuft wieder")
         hub.info(language.ue("Der Hub hat sich nach einem Startfehler selbst repariert"), 6000)
+    if not VERSTECKT:
+        from PySide6.QtCore import QTimer
+        QTimer.singleShot(1500, lambda: texterkennung_anbieten(hub))
+
+
+def texterkennung_anbieten(hub) -> None:
+    """Neuer PC ohne die Texterkennung von Windows: einmal anbieten, wenn der Hub von Hand gestartet wurde. Nie über GTA."""
+    from Lib import ini, ocrsetup, paths, winapi
+    h = paths.daten("hub.ini")
+    if ocrsetup.da() or not hub.fenster.isVisible() or winapi.gta_aktiv() or ini.lesen(h, "Hub", "TexterkennungGefragt", "0") == "1":
+        return
+    ini.schreiben(h, "Hub", "TexterkennungGefragt", "1")
+    hub.text_da()
 
 
 def app_anlegen():

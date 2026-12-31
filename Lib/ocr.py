@@ -49,6 +49,25 @@ def _endgueltig() -> bool:
     return "OCR-Sprache" in _kaputt
 
 
+def sprache_fehlt() -> bool:
+    """Windows hat kein Sprachpaket zum Lesen – das installiert Lib\\ocrsetup.py."""
+    return _endgueltig()
+
+
+def bereit() -> bool:
+    return bool(_proc and _proc.poll() is None and not _kaputt)
+
+
+def grund() -> str:
+    return _kaputt
+
+
+def neu_versuchen() -> None:
+    """Nach dem Installieren des Sprachpakets: alles wieder offen."""
+    global _kaputt
+    _kaputt = ""
+
+
 def nochmal() -> None:
     """Nach einem Fehlstart sofort wieder versuchen (statt NOCHMAL_NACH abzuwarten) – vor dem Beitreten."""
     global _kaputt

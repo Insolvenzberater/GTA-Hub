@@ -30,6 +30,7 @@ TOT_KLICK = 140               # ms zwischen zwei Klicks beim Wiederbeleben
 TOT_MAX = 15000               # ms: so lange höchstens am Stück klicken
 OVERLAY_WARTEN = 9000         # ms: so lange auf „Confirm“ / „Join Game“ im Rockstar-Overlay warten
 BEREIT_PAUSE = 4000           # ms: nach „Bereit“ so lange warten, bevor er es nochmal versucht
+BLIND_AB = 5                  # so oft hintereinander nichts gelesen -> er sagt es
 OCR_HOEHE = 1080              # größere Bilder werden für die Texterkennung verkleinert
 
 EINLADUNG = re.compile(r"invited\s+you\s+to\s+play|hat\s+dich.{0,40}eingeladen|l[äa]dt\s+dich.{0,30}ein", re.I)
@@ -87,8 +88,14 @@ zustand = ""                  # was gerade los ist (für die Seite)
 zaehler = {"einladungen": 0, "respawns": 0, "bereit": 0, "afk": 0}
 letzte = ""                   # letzte Aktion (Text)
 _letzte_eingabe = 0.0
+_blind = False                # bekommt gerade nichts zu lesen
 _bereit_um = 0.0
 _like_um = 0.0
+
+
+def blind() -> bool:
+    """An, aber er bekommt nichts zu lesen."""
+    return an and _blind
 
 
 def gemerkt() -> bool:
@@ -397,8 +404,9 @@ def _anti_afk(g, menue: bool) -> None:
 
 
 def _lauf() -> None:
-    global zustand, _like_um, _letzte_eingabe
-    platziert = 0
+    global zustand, _like_um, _letzte_eingabe, _blind
+    platziert = blind = 0
+    _blind = False
     while an:
         try:
             g = winapi.gta_fenster()
@@ -417,8 +425,17 @@ def _lauf() -> None:
                 clock.schlafen(1500)
             r = _lesen(g)
             if r is None:
+                blind += 1
+                if blind >= BLIND_AB or ocr.sprache_fehlt():
+                    _blind = True
+                    zustand = ue("Kann GTA nicht lesen: Texterkennung fehlt") if ocr.sprache_fehlt() else ue("Kann GTA gerade nicht lesen")
+                if blind == BLIND_AB:                  # 31.12.: Er stand auf „Aktiv“ und konnte nichts lesen
+                    protokoll("Bot: kann GTA nicht lesen – " + (ocr.grund() or "kein Bild vom Fenster"))
                 clock.schlafen(TAKT)
                 continue
+            if blind >= BLIND_AB:
+                protokoll("Bot: liest GTA wieder")
+            blind, _blind = 0, False
             zeilen, _a = r
             alles = " | ".join(t for t, *_ in zeilen)
             art, w = entscheiden(zeilen, module)

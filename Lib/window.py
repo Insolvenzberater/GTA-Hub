@@ -31,6 +31,7 @@ from .transition import Uebergang, aufnehmen
 from . import mechanic
 from .carpanel import AutoFeld
 from .mechanic import MechanikerDialog
+from . import ocrsetup
 from .hubkeys import mit_tasten
 from .steplist import SchrittListe
 from .log import protokoll
@@ -3675,7 +3676,7 @@ class HubFenster(QWidget):
         if cars.laeuft == "scan":
             cars.abbrechen()
             return
-        if cars.laeuft or self._autos_skript_laeuft():
+        if cars.laeuft or self._autos_skript_laeuft() or not self.hub.text_da():
             return
         cars.scannen()
         self.aktualisieren()
@@ -3691,7 +3692,7 @@ class HubFenster(QWidget):
                 self.hub.info(ue("Das Auto steht in keiner deiner Garagen") if it and it.isSelected() else
                               ue("Erst ein Auto in der Liste wählen"), 2500)
             return
-        if self._autos_skript_laeuft():
+        if self._autos_skript_laeuft() or not self.hub.text_da():
             return
         if not mechanic.gefragt() and not self.autos_mechaniker_klick(True):      # nur beim ersten Mal
             return
@@ -4380,7 +4381,7 @@ class HubFenster(QWidget):
     def _akt_bot(self) -> None:
         self._module_zeigen()
         if bot.an:
-            self.bot_status.farbe(F.TUERKIS)
+            self.bot_status.farbe(F.ORANGE if bot.blind() else F.TUERKIS)
             self.bot_status.setzen("●  " + (bot.zustand or ue("Aktiv")))
         else:
             self.bot_status.farbe(F.GEDIMMT)
@@ -7141,6 +7142,8 @@ class Hub(QObject):
 
     def bot_klick(self, an: bool) -> None:
         if an:
+            if not bot.an and not self.text_da():        # ohne Texterkennung sieht er keine Einladung
+                return
             if bot.starten():
                 cashflow.gta_weg()
                 n = sum(bot.module.values())
@@ -7209,6 +7212,13 @@ class Hub(QObject):
         HintergrundDialog(self).exec()
         self._paket = (0.0, False)
         return self.paket_da() and os.path.exists(paths.DLL)
+
+    def text_da(self) -> bool:
+        """Kann der Hub GTA lesen? Sonst geht das Fenster auf, das die Texterkennung installiert (1.7.8)."""
+        if ocrsetup.da():
+            return True
+        ocrsetup.TextDialog(self.fenster).exec()
+        return ocrsetup.da()
 
     def controller_hilfe(self) -> None:
         """Der virtuelle Controller ließ sich nicht einstecken."""
