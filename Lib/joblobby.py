@@ -3,8 +3,8 @@ Schrift, die liest die Windows-Texterkennung fast nie.
 
 Überall gleich, egal welcher Job und welche Sprache: eine farbige Kopfzeile über zwei Spalten, links darunter das Menü. Die
 Zeile zum Weitermachen („Bestätigen“, „Bereit zum Spielen“) ist in der Farbe der Kopfzeile getönt und leuchtet kräftig, wenn
-sie gewählt ist. Solange man noch dran ist, steht neben der Figur ein rotes Schild. Ist es grün, steht in derselben Zeile
-entweder „Fortfahren“ oder „Nicht bereit“ – das unterscheidet nur der Text (feld)."""
+sie gewählt ist. Was dort steht (feld), sagt, ob man noch dran ist: Danach heißt sie „Nicht bereit“. Das Schild neben der
+Figur taugt dafür nicht – in Team-Jobs gehört es dem Team und bleibt rot, bis alle bereit sind (31.12.)."""
 from collections import namedtuple
 
 import cv2
@@ -42,7 +42,8 @@ def _kopf(b):
     feld = b[oben:int(h * .36)].astype(np.int16)
     farbe = np.median(feld[:, int(w * .15):int(w * .6)], axis=1)
     gleich = np.abs(feld - farbe[:, None, :]).max(axis=2) <= 16
-    zeilen = (farbe.max(axis=1) - farbe.min(axis=1) > 45) & (gleich.mean(axis=1) > .4)
+    # Farbe im Verhältnis zur Helligkeit: Auf dunkel oder blass eingestellten Bildschirmen bleibt sonst nichts übrig
+    zeilen = (farbe.max(axis=1) - farbe.min(axis=1) > np.maximum(12, .2 * farbe.max(axis=1))) & (gleich.mean(axis=1) > .4)
     for y0, y1 in _laeufe(zeilen):
         if not .02 * h <= y1 - y0 <= .07 * h:
             continue
@@ -77,7 +78,7 @@ def lesen(bgr):
     if a is None:
         return None
     mitte = slice(a + int(hoch * .3), a + int(hoch * .7))
-    an = float(np.median(anteil[mitte])) >= GEWAEHLT and float(zeile[mitte].mean()) > farbe.mean() + 15
+    an = float(np.median(anteil[mitte])) >= GEWAEHLT and float(zeile[mitte].mean()) > 1.2 * farbe.mean() + 4
     return Lobby(_schild(b), an, tuple(int(v / f) for v in (x0, unten + a, x1, unten + a + hoch)))
 
 

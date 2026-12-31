@@ -33,7 +33,7 @@ TOT_MAX = 15000               # ms: so lange höchstens am Stück klicken
 OVERLAY_WARTEN = 9000         # ms: so lange auf „Confirm“ / „Join Game“ im Rockstar-Overlay warten
 BEREIT_PAUSE = 2500           # ms: klappte es nicht, so lange warten, bevor er es nochmal versucht
 BEREIT_MAX = 12000            # ms: so lange höchstens am Stück
-BEREIT_WARTEN = 3000          # ms: so lange darf GTA nach Enter brauchen, bis man es sieht
+BEREIT_WARTEN = 4000          # ms: so lange darf GTA nach Enter brauchen, bis man es sieht
 BLIND_AB = 5                  # so oft hintereinander nichts gelesen -> er sagt es
 NOCHMAL = 3000                # ms: steht „Confirm“ dann noch da, kam der Klick nicht an
 OCR_HOEHE = 1080              # größere Bilder werden für die Texterkennung verkleinert
@@ -48,12 +48,13 @@ OVERLAY = re.compile(r"game\s+invites|spieleinladungen|pending\s+invites|offene\
 # Rückfrage des Overlays: „Join …'s Game? Joining another session will end your current session.“
 RUECKFRAGE = re.compile(r"will\s+end\s+your\s+current\s+session|join\s+\S+\s*'?s\s+game|"
                         r"aktuelle\s+sitzung\s+beendet|dem\s+spiel\s+von\s+.{1,40}beitreten", re.I)   # DE: Bilder 21.12.
-# Lobby (Bilder vom 21.12.): Menüpunkt „Ready to Play“ / „Bereit zum Spielen“, dazu rot „UNREADY“ / „NICHT BEREIT“
+# Lobby (Bilder vom 21.12.): Menüpunkt „Ready to Play“ / „Bereit zum Spielen“. Wer bereit ist, sieht ihn nicht mehr.
 BEREIT = re.compile(r"^\s*(ready\s+to\s+play|bereit\s+zum\s+spielen)\s*$", re.I)
-UNBEREIT = re.compile(r"^\s*(un\s*read\w*|not\s+ready|nicht\s+bereit)\s*$", re.I)   # „UNREAD“: Rand abgeschnitten
 WEITER = re.compile(r"^\s*(continue|fortfahren)\s*$", re.I)
 WAHL_BEDENKEN = 2000          # ms: so lange muss die grüne Zahl stehen bleiben, falls sich noch jemand umentscheidet
-WEITER_ZEILE = re.compile(r"^\W*(contin|fortfa)", re.I)     # einzeln gelesene Zeile: Der Mauszeiger verdeckt manchmal das Ende
+# Was in der farbigen Zeile steht, solange man noch dran ist („Unready“ / „Nicht bereit“ gehört nicht dazu). Nur der Anfang:
+# Der Mauszeiger verdeckt manchmal das Ende.
+DRAN = re.compile(r"^\W*(ready|bereit\s*z|confirm|best[äa]tig|contin|fortfa)", re.I)
 # „Fortfahren“ nur, wenn es um den Job geht, und nie, wenn man damit rausgeht oder etwas kauft
 JOB_FRAGE = re.compile(r"\bjob\b|spieler|player|\bbereit|\bready|lobby|starten|launch|\bteam", re.I)
 NICHT_WEITER = re.compile(r"verlassen|\bleave|\bquit|beenden|\bexit|kaufen|\bbuy|purchase|l[öo]schen|delete|\d\s*[$€]|[$€]\s*\d", re.I)
@@ -234,7 +235,7 @@ def entscheiden(zeilen, nur=None) -> tuple:
     if darf("like") and (ERGEBNIS.search(alles) or (DISLIKE.search(alles) and any(LIKE.search(x[0]) and not DISLIKE.search(x[0])
                                                                for x in zeilen))):
         return "like", None
-    if darf("bereit") and z and any(UNBEREIT.search(x[0]) for x in zeilen):
+    if darf("bereit") and z:
         return "bereit", z
     if darf("weiter") and any(WEITER.search(x[0]) for x in zeilen) and JOB_FRAGE.search(alles) \
             and not NICHT_WEITER.search(alles):
@@ -330,37 +331,35 @@ def _wiederbeleben(g) -> None:
     _letzte_eingabe = clock.jetzt()
 
 
-def _markiert(a, zeile) -> bool:
-    """Ist die Menüzeile hell hinterlegt (GTA markiert die gewählte Zeile weiß)?"""
-    _t, x, y, b, h = zeile
-    x0, y0 = int(x - a.x) - 8, int(y - a.y)
-    feld = a.bgra[max(0, y0): max(0, y0) + max(1, int(h)), max(0, x0): max(0, x0) + 6, :3]
-    return feld.size > 0 and float(feld.mean()) > 150
-
-
-def _dran(a, lobby) -> bool:
-    """Muss man in der Job-Lobby noch etwas drücken? Bei grünem Schild nur, wenn wirklich „Fortfahren“ dasteht: Wer schon
-    bereit ist, hat dort „Nicht bereit“ und würde sich mit Enter wieder abmelden."""
-    if lobby.rot:
-        return True
-    if not lobby.an:
-        return False
+def _dran(a, lobby) -> str:
+    """Muss man in der Job-Lobby noch etwas drücken? -> Text der farbigen Zeile, "" = nein oder nichts zu lesen. Wer bereit
+    ist, hat dort „Nicht bereit“: Enter würde ihn wieder abmelden."""
     x0, y0, x1, y1 = lobby.feld
     zeile = cv2.copyMakeBorder(a.bgra[y0:y1, x0:x1, :3], 12, 12, 12, 12, cv2.BORDER_REPLICATE)
     f = 80 / max(1, y1 - y0)                        # kleine Schrift groß genug für die Texterkennung
-    zeile = cv2.resize(zeile, None, fx=f, fy=f, interpolation=cv2.INTER_CUBIC)
-    return any(WEITER_ZEILE.search(z[0]) for z in ocr.zeilen(zeile) or [])
+    zeilen = ocr.zeilen(cv2.resize(zeile, None, fx=f, fy=f, interpolation=cv2.INTER_CUBIC))
+    return next((z[0] for z in zeilen or [] if DRAN.search(z[0])), "")
 
 
 def _lobby(g):
-    """-> (Schild rot?, Zeile zum Weitermachen gewählt?), solange man in der Job-Lobby noch dran ist, sonst None."""
+    """-> (Text der Zeile zum Weitermachen, gewählt?), solange man in der Job-Lobby noch dran ist, sonst None."""
     a = vision.fenster(g)
     lobby = joblobby.lesen(a.bgra) if a is not None else None
     if lobby:
-        return (lobby.rot, lobby.an) if _dran(a, lobby) else None
+        text = _dran(a, lobby)
+        return (text, lobby.an) if text else None
     r = _lesen(g)                                   # Menü sieht anders aus als bekannt: am Text versuchen
     z = next((z for z in r[0] if BEREIT.search(z[0])), None) if r else None
-    return (True, _markiert(r[1], z)) if z and any(UNBEREIT.search(x[0]) for x in r[0]) else None
+    return (z[0], _leuchtet(r[1], z)) if z else None
+
+
+def _leuchtet(a, zeile) -> bool:
+    """Ist die Menüzeile viel heller hinterlegt als die darüber?"""
+    _t, x, y, b, h = zeile
+    x0, y0 = int(x - a.x), int(y - a.y)
+    feld = lambda oben: a.bgra[max(0, oben):max(0, oben) + max(1, int(h)), max(0, x0):x0 + int(b), :3]
+    hier, darueber = feld(y0), feld(int(y0 - 1.9 * h))
+    return hier.size > 0 and darueber.size > 0 and float(np.median(hier)) > 1.4 * float(np.median(darueber)) + 20
 
 
 def _bereit(g) -> None:
@@ -384,7 +383,7 @@ def _bereit(g) -> None:
         if lage[1]:
             _taste("Enter", 80)
             gedrueckt += 1
-            protokoll("Bot: Lobby – Enter")
+            protokoll(f"Bot: Lobby – Enter auf „{lage[0]}“")
             # GTA zeigt es erst nach einem Moment. Nicht zu früh nochmal, das zweite Enter würde wieder abmelden.
             bis, davor = clock.jetzt() + BEREIT_WARTEN, lage
             while an and lage == davor and clock.jetzt() < bis:
