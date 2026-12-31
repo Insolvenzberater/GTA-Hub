@@ -55,7 +55,6 @@ AFK_BEWEGUNG = 1000
 # Anti-AFK: 0,5 s vor, 0,5 s zurück (endet am Startpunkt) – Test vom 12.12.: reicht das? Dann ist GTA nur
 # kurz vorne. Vorher (Zeiten aus dem Skript deines Kollegen): 1 s vor, 1 s zurück, 2 s Pause, 1 s links,
 # 1 s rechts. Kickt GTA wieder, hierher zurück. Gilt für Controller (Stick) UND Tastatur (W/S).
-AFK_SCHRITT = 500
 AFK_SCHRITT_HINTEN = 1000
 NEUSTARTS_MAX = 3                # GTA weg -> so oft hintereinander neu starten, dann aufgeben
 # Alle Pausen der Runs/Safes/Anti-AFK stehen in Lib\timings.py (Seite Wartezeiten, je 60/120 FPS). Standard:
@@ -215,7 +214,7 @@ def start(nur_einmal: bool = False, nur: str = "", ohne_runs: bool = False) -> b
     nur ("personal" | "safes", Knöpfe von Hand): nur diesen Teil, SOFORT (ohne auf den Cooldown zu warten), dann frei.
     Personal merkt die Zeit nur, wenn der Cooldown wirklich um war (sonst lehnt GTA ab); Safes merken nie eine Zeit.
     ohne_runs: allgemeines AFK – nur bewegen, nichts einsammeln (braucht kein GTA+)."""
-    global mit_gta_start, status, neustarts, _nacht_offen, einmal, manuell, _manuell_faellig
+    global mit_gta_start, status, neustarts, _nacht_offen, einmal, manuell, _manuell_faellig, raeumt_auf
     global nur_afk, afk_seit, afk_ende, afk_bewegungen
     if aktiv():
         return True
@@ -240,12 +239,12 @@ def start(nur_einmal: bool = False, nur: str = "", ohne_runs: bool = False) -> b
     else:
         mit_gta_start = False
         if not einmal:
-            globals()["raeumt_auf"] = True   # bis „gestartet“ gilt, sonst holt der Hub GTA gleich wieder ins Bild
+            raeumt_auf = True   # bis „gestartet“ gilt, sonst holt der Hub GTA gleich wieder ins Bild
             gta_weg()                    # vor allem anderen: Der Controller braucht evtl. ein paar Sekunden
         try:
             ok = loslegen(1)             # erster Run, sobald der Cooldown um ist (unbekannt: sofort)
         finally:
-            globals()["raeumt_auf"] = False
+            raeumt_auf = False
     if ok:
         _nacht_offen = True
         if afk_ende:
@@ -422,7 +421,7 @@ def bis_cooldown_um() -> float:
 def loslegen(mindestens: float) -> bool:
     """Erster Run frühestens nach mindestens ms – und erst, wenn 50 min seit dem letzten Einsammeln um
     sind (UTC, je Konto; die Zeit läuft auch, wenn du nicht spielst). Nichts gemerkt: gleich (12.12.)."""
-    global skip_wartet, gestartet, status, naechster_lauf, warte_dauer
+    global skip_wartet, gestartet, status, naechster_lauf, warte_dauer, _los_um
     if modus == "controller":
         if not pad_verbinden():
             return False
@@ -437,7 +436,7 @@ def loslegen(mindestens: float) -> bool:
         protokoll(f"Cashflow: zuletzt eingesammelt {_utc_text(letzter_lauf)} -> "
                   + ("Cooldown schon um" if rest <= 1 else f"noch {round(rest / 60000)} min Cooldown"))
     skip_wartet = erster_run_in > mindestens
-    globals()["_los_um"] = clock.jetzt()
+    _los_um = clock.jetzt()
     gestartet = True
     status = "bereit"
     hotkeys.kuerzel.entsperren("cashflow")    # nach dem GTA-Start: bis zum ersten Run frei (12.12.)
@@ -692,7 +691,7 @@ def _zurueckstellen():
     """Cashflow gestoppt: GTA zurück an seinen Platz bzw. ins randlose Vollbild. Wartet, bis ein
     laufender Run/Anti-AFK/Fenster-Einrichten fertig ist. Eigene Sperre (Esc 1 s = abbrechen).
     -> True/False = Umstellen ins Vollbild hat geklappt oder nicht, None = es gab nichts umzustellen"""
-    global _vorher
+    global _vorher, stopp_seit
     from Module import gtawindow
     ende = clock.jetzt() + 60000
     while (sequenz_aktiv or afk_aktiv or fenster_aktiv) and clock.jetzt() < ende:
@@ -706,7 +705,7 @@ def _zurueckstellen():
         while not aktiv() and gtawindow.verschoben() and not gtawindow.haupt_da():
             clock.schlafen(2000)
         clock.schlafen(3000)                  # Windows ordnet die Fenster danach noch neu an
-        globals()["stopp_seit"] = clock.jetzt()       # die Wartezeit zählt nicht zur Dauer
+        stopp_seit = clock.jetzt()       # die Wartezeit zählt nicht zur Dauer
     if not aktiv() and gtawindow.verschoben():
         _stopp_anzeigen("chat" if voll else "")
         vor_rueckweg()                       # Chat startet zuerst, sonst nähme er GTA gleich danach den Fokus
@@ -841,7 +840,7 @@ def abbrechen() -> None:
 
 def stopp() -> None:
     """Alles anhalten."""
-    global hochfahren, status, gestartet, naechster_lauf, naechster_afk, abbruch, pausiert, einmal, manuell, stopp_ergebnis
+    global hochfahren, status, gestartet, naechster_lauf, naechster_afk, abbruch, pausiert, einmal, manuell, stopp_ergebnis, raeumt_auf
     from Module import gtastart
     stopp_ergebnis = ("", 0.0)
     pausiert = False
@@ -861,7 +860,7 @@ def stopp() -> None:
     from Module import gtawindow
     zurueck = fenster_aktiv or gtawindow.verschoben()
     if zurueck:                          # vor gestartet = False: sonst holt der Hub GTA schon vor dem Zurückstellen ins Bild
-        globals()["raeumt_auf"] = True
+        raeumt_auf = True
     voll = zurueck and (gtawindow.umgestellt or gtawindow.laeuft == "rein")      # nur dann dauert es und nur dann zeigt der Hub es
     _stopp_anzeigen("" if not voll else "taste" if sequenz_aktiv or afk_aktiv or fenster_aktiv else "chat")
     gestartet = False
@@ -1138,7 +1137,7 @@ def _pruef_abspielen(schritte: list, pruef_min: int, pruefen, ueberspringen, kur
     erledigt(bgra) -> True: vor dem Menü-Enter (dem letzten Enter vor dem ersten Prüf-Enter, also in „Personal
     verwalten“ bzw. „Einkünfte … abholen“) gelesen – steht dort „alles erledigt“, geht es gar nicht hinein:
     nur die letzten ZU_AUS_APP Rücktasten der Folge und fertig (Wunsch 13.12.)."""
-    global schritt_nr, lauf_gespart
+    global schritt_nr, lauf_gespart, schritt_hinweis
     kurz_bei = {}
     pruef_idx = [j for j, (n, h, pz) in enumerate(schritte) if n == "Enter" and pz >= pruef_min]
     menue_idx = max((j for j, (n, h, pz) in enumerate(schritte) if n == "Enter" and pruef_idx and j < pruef_idx[0]),
@@ -1177,7 +1176,7 @@ def _pruef_abspielen(schritte: list, pruef_min: int, pruefen, ueberspringen, kur
                 protokoll(f"Cashflow: {erledigt_text} – {was} übersprungen")
                 if titel:
                     _phase(f"{titel} · {ue(erledigt_text)} · " + ue("zurück, Menüs schließen"))
-                    globals()["schritt_hinweis"] = (f"↷ {ue(erledigt_text)}", clock.jetzt())
+                    schritt_hinweis = (f"↷ {ue(erledigt_text)}", clock.jetzt())
                 for n_, h_, p_ in zu:
                     taste(n_, h_, p_)
                 break
@@ -1216,7 +1215,7 @@ def _pruef_abspielen(schritte: list, pruef_min: int, pruefen, ueberspringen, kur
                 lauf_gespart += g
                 if titel:
                     _phase(f"{titel} · {eintrag(i)} · {weg}")
-                    globals()["schritt_hinweis"] = (f"↷ {eintrag(i)} · {weg}", clock.jetzt())
+                    schritt_hinweis = (f"↷ {eintrag(i)} · {weg}", clock.jetzt())
                 frei_ab = None
                 if kurz:
                     warte(kurz)
@@ -1388,7 +1387,7 @@ def _draussen_pruefen() -> bool:
 
 
 def durchgang() -> None:
-    global _blind, _fokus_fehl
+    global _blind, _fokus_fehl, schritt_hinweis
     global naechster_lauf, warte_dauer, skip_wartet, status, sequenz_aktiv, abbruch
     global schritt_nr, schritt_gesamt, zaehler, letzter_lauf, letzter_mit_safe, gesamt, neustarts
     global lauf_start, lauf_dauer, lauf_gespart, schritt_taste
@@ -1440,7 +1439,7 @@ def durchgang() -> None:
         + (timings.wert("cashflow.fokus_minimiert") if h and winapi.minimiert(h) else 0)
     lauf_dauer = max(1.0, holen + sum(hh + pz for _, hh, pz in anfang + schritte + safes))
     lauf_start, lauf_gespart, schritt_taste = clock.jetzt(), 0.0, None
-    globals()["schritt_hinweis"] = ("", 0.0)
+    schritt_hinweis = ("", 0.0)
     _phase(ue("GTA nach vorne holen") if tastatur else ue("Läuft im Hintergrund"))
     safe_geleert = rausgeflogen = False
     protokoll(f"Cashflow: Run startet{' (mit Safes)' if safe_dran else ''}  "
@@ -2012,13 +2011,14 @@ def schritt_info() -> tuple:
 
 
 def werte() -> dict:
+    global _letzter_geladen
     w = {}
     if not _letzter_geladen:
         try:
             letzter_laden()
         except Exception as e:
             protokoll(f"Cashflow: letzten Run nicht gelesen ({e!r})")
-            globals()["_letzter_geladen"] = True
+            _letzter_geladen = True
     if not letzter_lauf:
         w["letzter"] = "–"
     else:

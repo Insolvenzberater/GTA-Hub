@@ -549,7 +549,11 @@ ANTWORT_KNOPF = re.compile(r"^\s*(antworten|reply)\s*$", re.IGNORECASE)
 ANTWORT_LEISTE = re.compile(r"^\s*(antwort(en|est|et)?\s+(an|auf)\b|du\s+antwortest\b|replying\s+to\b)"
                             r"|^\s*(antwort(en)?\s+abbrechen|cancel\s+reply)\s*$", re.IGNORECASE)
 ANTWORT_KLASSE = re.compile(r"replyBar", re.IGNORECASE)   # Discords Leiste „Antwort an …“ über dem Feld
+ANHANG_KLASSE = re.compile(r"(?:^|\s)upload_")
+ANHANG_WEG = re.compile(r"^\s*(anhang entfernen|remove attachment)\s*$", re.IGNORECASE)
+BEANTWORTET = re.compile(r"(?:^|\s)replying")   # Klasse der Nachricht, auf die gerade geantwortet wird
 ANTWORT_MAX = 900                            # so lange darf Discord bis zur Antwort-Leiste brauchen
+ANTWORTEN_MAX = 2500                     # danach kein weiterer Versuch über das Menü
 STILL_TAKT, STILL_MAX = 60, 1500    # ms: Lage zweimal gleich = steht; länger warten wir nicht
 # „(Bearbeitet)“ / „(edited)“ am Ende, dahinter Discords versteckter Datums-Tooltip (enthält eine Ziffer)
 BEARBEITET = re.compile(r"\s*\((bearbeitet|edited)\)[ \t]*(?:[^\n]*\d[^\n]*)?\s*$", re.IGNORECASE)
@@ -957,6 +961,7 @@ class Leser:
         self.foto_fertig = {}                    # Nachricht -> (Zahl ihrer Bilder beim Foto, ganze Karte?)
         self.karte_seit = {}                     # Nachricht -> wann zuerst als Karte gelesen
         self.karte_ohne = set()                  # Karten, deren Foto entstand, bevor ihr Bild da war -> dann nochmal
+        self.letzte = ""                         # Kennung der untersten Nachricht beim letzten Lesen
         self.rollen_erlaubt = lambda: not gezeigt   # darf fürs Foto gerade gerollt werden? (channel.py setzt mehr)
 
     def _suchen(self, uia, root) -> None:
@@ -1000,6 +1005,28 @@ class Leser:
             pass
         return ""
 
+    def _letzte_kennung(self) -> str:
+        """Kennung der untersten Nachricht (~1 ms, das ganze Lesen dauert ~25 ms)."""
+        lauf, cr = _automation().RawViewWalker, _anfrage(_automation(), False)
+        e = lauf.GetLastChildElementBuildCache(self.liste, cr)
+        for _ in range(4):                               # unter der letzten Nachricht steht manchmal noch ein Abstand
+            if not e:
+                break
+            if NACHRICHT_ID.match(e.CachedAutomationId or ""):
+                return e.CachedAutomationId
+            e = lauf.GetPreviousSiblingElementBuildCache(e, cr)
+        return ""
+
+    def neues(self) -> bool:
+        """1.7.0: Steht unten eine andere Nachricht als beim letzten Lesen? Im Zweifel nein, dann kommt das normale Lesen."""
+        if self.liste is None:
+            return False
+        try:
+            k = self._letzte_kennung()
+        except (OSError, COMError, AttributeError, ValueError):
+            return False
+        return bool(k) and k != self.letzte
+
     def lesen(self, h, knopf_arten: dict, texte: dict, max_n: int = 40):
         """-> {"url","kanal","kanal_id","feld_frei","feld_text","nachrichten"} oder None (kein Baum / Fehler)."""
         uia = _automation()
@@ -1035,6 +1062,7 @@ class Leser:
                             if m["autor"] and not m.get("folge") and self._farbe_faellig(m["autor"]):
                                 ohne_farbe.append((el, m["autor"]))
                     erg["nachrichten"] = erg["nachrichten"][-max_n:]
+                    self.letzte = self._letzte_kennung()
                     botfilter.markieren(erg["nachrichten"])
                     if not self.eilig():                 # 1.3.15: Fotos halten den Browser fest, das Senden müsste warten
                         if ohne_farbe:
@@ -1759,6 +1787,30 @@ class Leser:
                 aus.append((el.CachedClassName or "", el.CachedName or ""))
         return aus
 
+    def anhaenge(self) -> int:
+        """So viele Dateien hängen gerade am Eingabefeld (noch nicht verschickt)."""
+        try:
+            return sum(1 for kl, _name in self._bereich_knoten() if ANHANG_KLASSE.search(kl))
+        except (OSError, COMError, AttributeError):
+            return 0
+
+    def anhaenge_weg(self) -> None:
+        """Hängende Dateien wieder abnehmen (ohne Klick, ohne Fokus)."""
+        from comtypes.gen import UIAutomationClient as U
+        uia = _automation()
+        for _ in range(10):
+            knopf = None
+            for b in self._bereiche():
+                alle = b.FindAll(4, uia.CreatePropertyCondition(TYP, T_KNOPF))
+                knopf = next((alle.GetElement(i) for i in range(alle.Length if alle else 0)
+                              if ANHANG_WEG.match(alle.GetElement(i).CurrentName or "")), None)
+                if knopf is not None:
+                    break
+            if knopf is None:
+                return
+            knopf.GetCurrentPattern(M_INVOKE).QueryInterface(U.IUIAutomationInvokePattern).Invoke()
+            clock.schlafen(120)
+
     def antwort_leiste(self) -> bool:
         """Steht über dem Eingabefeld „Antwort an …“? Erkannt an Discords Klasse „replyBar“ oder am Text."""
         try:
@@ -1846,59 +1898,78 @@ class Leser:
 
     def _antworten_menue(self, nid: str, r: int) -> bool:
         """1.3.5: Rechtsklick auf die Nachricht, „Antworten“ im Menü. Alles als Mausnachricht: SetFocus (der alte Weg)
-        holte den Browser nach vorne und nahm GTA den Fokus."""
-        from comtypes.gen import UIAutomationClient as U
-        uia, offen = _automation(), False
+        holte den Browser nach vorne und nahm GTA den Fokus. Rutscht der Chat dabei (ein GIF lädt), landet der Klick auf
+        einer anderen Nachricht. Bei offenem Menü verrät Discord keine Lagen mehr (seit 29.12.), darum zählt, welche
+        Nachricht es danach als beantwortet markiert."""
+        spaetestens = clock.jetzt() + ANTWORTEN_MAX
         try:
-            li = self._eintrag(nid)
-            if li is None or self.doc is None:
-                return False
-            q, lr = self._steht_still(li), self._sichtbar(uia)
-            if q is None:
-                return False
-            if q.top < lr.top or q.bottom > lr.bottom:   # nicht (ganz) im Bild
-                li.GetCurrentPattern(M_SCROLLITEM).QueryInterface(U.IUIAutomationScrollItemPattern).ScrollIntoView()
-                clock.schlafen(400)
             for anteil in (0.62, 0.35, 0.62):            # rechts vom Text ist meist frei; auf einem Namen käme ein anderes Menü
-                q = self._steht_still(li)
-                if q is None:
-                    return False
-                oben, unten = max(q.top, lr.top), min(q.bottom, lr.bottom)
-                if unten - oben < 6:
-                    return False
-                winapi.rechtsklick_senden(r, int(q.left + (q.right - q.left) * anteil), int(unten - min(10, (unten - oben) / 2)))
-                offen, ab, punkt = True, clock.jetzt(), None
-                ende = ab + ANTWORT_MAX
-                while punkt is None and clock.jetzt() < ende:
-                    clock.schlafen(40)
-                    punkt = self._menue_punkt("message-reply")
-                # 28.12.: Rutschte der Chat beim Rechtsklick (GIF lädt), gehört das Menü zu einer anderen Nachricht -> zu und
-                # neu. Der Browser meldet die Lage verspätet, also erst nachsehen, wenn sie den Rechtsklick sicher kennt.
-                if punkt is not None:
-                    clock.schlafen(max(0, ab + LAGE_NACHLAUF - clock.jetzt()))
-                p = self._steht_still(punkt) if punkt is not None else None
-                jetzt = li.CurrentBoundingRectangle
-                if p is None or (jetzt.top, jetzt.bottom) != (q.top, q.bottom):
-                    winapi.taste_senden(r, 0x1B)
-                    clock.schlafen(120)
-                    offen = False
-                    continue
-                winapi.klick_senden(r, (p.left + p.right) // 2, (p.top + p.bottom) // 2)
-                ende = clock.jetzt() + ANTWORT_MAX
-                while clock.jetzt() < ende:
-                    if self.antwort_leiste():
-                        offen = False
-                        return True
-                    clock.schlafen(50)
-                return False
+                if self._menue_antworten(nid, r, anteil) and self._beantwortet(nid):
+                    return True
+                winapi.taste_senden(r, 0x1B)             # Menü oder Antwort auf die falsche Nachricht verwerfen
+                clock.schlafen(120)
+                if clock.jetzt() > spaetestens:
+                    break
+            return False
         except (OSError, COMError, AttributeError, ValueError):
+            winapi.taste_senden(r, 0x1B)
+            clock.schlafen(80)
             return False
         finally:
-            if offen:
-                winapi.taste_senden(r, 0x1B)             # Menü nicht offen stehen lassen
-                clock.schlafen(80)
             self._feld_neu()
+
+    def _menue_antworten(self, nid: str, r: int, anteil: float) -> bool:
+        """Ein Versuch: Menü der Nachricht öffnen, „Antworten“ klicken. -> steht die Antwort-Leiste?"""
+        from comtypes.gen import UIAutomationClient as U
+        uia = _automation()
+        li = self._eintrag(nid)
+        if li is None:                                   # ein offenes Menü macht die gemerkte Liste ungültig
+            self._suchen(uia, uia.ElementFromHandle(self.h))
+            li = self._eintrag(nid)
+        q = self._steht_still(li) if li is not None else None
+        if q is None:
+            return False
+        lr = self._sichtbar(uia)
+        if q.top < lr.top or q.bottom > lr.bottom:       # nicht (ganz) im Bild
+            li.GetCurrentPattern(M_SCROLLITEM).QueryInterface(U.IUIAutomationScrollItemPattern).ScrollIntoView()
+            clock.schlafen(LAGE_NACHLAUF)
+            q = self._steht_still(li)
+            if q is None:
+                return False
+        oben, unten = max(q.top, lr.top), min(q.bottom, lr.bottom)
+        if unten - oben < 6:
+            return False
+        winapi.rechtsklick_senden(r, int(q.left + (q.right - q.left) * anteil), int(unten - min(10, (unten - oben) / 2)))
+        punkt, ende = None, clock.jetzt() + ANTWORT_MAX
+        while punkt is None and clock.jetzt() < ende:
+            clock.schlafen(30)
+            punkt = self._menue_punkt("message-reply")
+        p = self._steht_still(punkt) if punkt is not None else None
+        if p is None:
+            return False
+        winapi.klick_senden(r, (p.left + p.right) // 2, (p.top + p.bottom) // 2)
+        ende = clock.jetzt() + ANTWORT_MAX
+        while clock.jetzt() < ende:
+            if self.antwort_leiste():
+                return True
+            clock.schlafen(30)
         return False
+
+    def _markiert(self, li) -> bool:
+        """Hat Discord diese Nachricht als „darauf wird geantwortet“ markiert?"""
+        uia = _automation()
+        alle = li.FindAll(2, uia.RawViewCondition)
+        return any(BEANTWORTET.search(alle.GetElement(i).CurrentClassName or "") for i in range(alle.Length if alle else 0))
+
+    def _beantwortet(self, nid: str) -> bool:
+        """Gehört die offene Antwort-Leiste zu dieser Nachricht? Ja auch, wenn Discord gar keine Nachricht mehr markiert."""
+        uia = _automation()
+        self._suchen(uia, uia.ElementFromHandle(self.h))
+        li = self._eintrag(nid)
+        if li is not None and self._markiert(li):
+            return True
+        kids = self.liste.FindAll(2, uia.CreateTrueCondition()) if self.liste is not None else None
+        return not any(self._markiert(kids.GetElement(i)) for i in range(kids.Length if kids else 0))
 
     # --- Slash-Befehle im Hintergrund (Wunsch 18.12.: /commend unsichtbar) -------------------------------------
     def menue(self) -> list:

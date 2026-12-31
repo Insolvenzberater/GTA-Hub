@@ -406,7 +406,3 @@ def finde(auf: Aufnahme, text: str, v1: bool = False, err1: float = 0, err0: flo
             break
     return None
 
-
-def finde_bildschirm(text: str, v1: bool = False):
-    """FindText(&x, &y, 0, 0, 4000, 4000, 0, 0, text) – frische Aufnahme vom Bildschirm."""
-    return finde(bildschirm(0, 0, 4001, 4001), text, v1)

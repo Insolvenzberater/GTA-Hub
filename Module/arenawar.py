@@ -6,13 +6,11 @@ Läuft jetzt als Thread im Hub statt als eigener Prozess. Gleich geblieben:
     -> GTA neu starten (restartGTA) -> weiter mit "Resume" (früher: Reload des Skripts)
   - restartGTA hängt länger als 15 min -> neu laden
   - Start aus dem Hub: settings.xml (1920x1080, randlos, 30 FPS) und sofort GTA-Neustart
-  - F2 = Notaus: GTA + Rockstar zu, settings_backup.xml zurück, Arena War aus.
-    (Der Hub selbst läuft weiter.)
 Neu im Hub:
   - Lüfter (FanControl NACHTMODUS) und Licht (Wallpaper Engine zu, SignalRGB an) nur noch,
-    wenn auf der Arena-Seite angehakt (Module\\nightmode.py) – und beim Beenden wieder zurück, nicht nur bei F2.
+    wenn auf der Arena-Seite angehakt (Module\\nightmode.py) – und beim Beenden wieder zurück.
   - Solange Arena War läuft, sind Maus und Tastatur gesperrt (Lib\\hotkeys.py).
-    Esc 1 s halten = Arena War beenden, F2 = Notaus wie bisher.
+    Esc 1 s halten = Arena War beenden. Der F2-Notaus des alten Skripts ist weg (1.7.0).
   - GTA ist nur für die Eingaben vorne, dazwischen hat der Desktop den Fokus – wie Raustabben:
     GTA bleibt sichtbar (Bilderkennung), läuft weiter und ist im Hintergrund stumm (Wunsch 12.12.).
     Kommt GTA dafür erst nach vorne, wartet der Hub wie Cashflow, bis es vorne ist, + 500 ms.
@@ -26,12 +24,9 @@ Kleine Sicherheits-Änderungen gegenüber dem Original:
 """
 import os
 import random
-import shutil
 import subprocess
 import threading
 import time
-
-import psutil
 
 from Lib import vision, sendkeys, ini, paths, signals, hotkeys, winapi, clock
 from Lib.log import protokoll
@@ -39,7 +34,7 @@ from Module import arenawar_patterns as M
 
 
 class _Stopp(Exception):
-    """Hub-Stopp oder F2"""
+    """Hub-Stopp"""
 
 
 class _Neustart(Exception):
@@ -53,7 +48,6 @@ class _NeuLaden(Exception):
 PC = os.environ.get("COMPUTERNAME", "")
 INI = paths.daten(f"ARENA_AFK_{PC}.ini")
 SETTINGS = paths.SETTINGS
-SETTINGS_BACKUP = os.path.join(paths.GTA_ORDNER, "settings_backup.xml")
 
 STANDARD_STRING_1 = ("|<Your Rockstar FindText String>*122$40.y09U00300a000AAzwtuzkn9YqBbvAaFMWQAmNxW9kn9Y68b3Aa"
                      "HMWQAmNBW9kTAna8a")
@@ -67,7 +61,6 @@ SPACE, W, CTRL, HOME, ESC = "vk20sc39", "vk57sc11", "vkA2sc1D", "vk24sc147", "vk
 # --- Zustand ---
 _thread = None
 _stopp = False
-_panik = False
 seit = 0.0                       # time.time() des Starts (Anzeige im Hub)
 
 # "Skript"-Variablen (bei jedem Neu-Laden frisch aus der INI)
@@ -102,10 +95,10 @@ def laeuft() -> bool:
 
 def starten() -> bool:
     """Wie "/hubstart": INI-Werte übernehmen und direkt loslegen."""
-    global _thread, _stopp, _panik, seit
+    global _thread, _stopp, seit
     if laeuft():
         return True
-    _stopp = _panik = False
+    _stopp = False
     seit = time.time()
     hotkeys.kuerzel.sperren("arena", beenden)
     _thread = threading.Thread(target=_prozess, name="Arena War", daemon=True)
@@ -126,31 +119,6 @@ def beenden_im_hintergrund() -> None:
     """Esc 1 s, während der GTA-Start Tasten drückt: nur Bescheid geben – der eigene Thread räumt auf."""
     global _stopp
     _stopp = True
-
-
-def panik() -> None:
-    """$F2:: – Notaus (läuft im Thread des Tastenkürzels)."""
-    global _stopp, _panik
-    if not laeuft() or _panik:
-        return
-    _panik = True
-    _stopp = True                    # Arena-War-Thread schickt ab jetzt nichts mehr
-    _thread.join(2)
-    protokoll("Arena War: F2 Notaus")
-    winapi.eingaben_sperren(False)
-    sendkeys.reset_all_keys(mit_win=True)
-    _prozess_schliessen("GTA5_Enhanced.exe")
-    _prozess_schliessen("PlayGTAV.exe")
-    _fenster_schliessen("Rockstar Games Launcher")
-    for n in ("LauncherLauncher.exe", "Launcher.exe", "RockstarService.exe", "RockstarErrorHandler.exe",
-              "SocialClubHelper.exe"):
-        _prozess_schliessen(n)
-    clock.schlafen(clock.zufall(2000))
-    restore_original_gta_settings()
-    hotkeys.kuerzel.entsperren("arena")                # falls der Thread noch hängt
-    from Module import nightmode
-    nightmode.aus("arena")                                # Lüfter/Licht zurück (falls umgestellt)
-    signals.meldung("Skript beendet", "F2 wurde gepressed. GTA und das Skript wurden geschlossen.")
 
 
 # ==============================================================================
@@ -230,10 +198,9 @@ def _prozess() -> None:
     finally:
         _wd_an = _rc_an = False
         winapi.eingaben_sperren(False)               # nur dieser Thread kann es wieder freigeben
-        if not _panik:
-            sendkeys.reset_all_keys(mit_win=True)
-            from Module import nightmode
-            nightmode.aus_im_hintergrund("arena")         # F2 macht das selbst
+        sendkeys.reset_all_keys(mit_win=True)
+        from Module import nightmode
+        nightmode.aus_im_hintergrund("arena")
         hotkeys.kuerzel.entsperren("arena")
         protokoll("Arena War: beendet")
         signals.aktualisieren()
@@ -554,32 +521,10 @@ def _starte_ablauf() -> None:
     _wd_starten(500)
 
 
-def ensure_settings_backup() -> None:
-    if not os.path.exists(SETTINGS_BACKUP) and os.path.exists(SETTINGS):
-        shutil.copyfile(SETTINGS, SETTINGS_BACKUP)
-
-
 def apply_required_gta_settings() -> None:
     from Module import gtastart
-    try:
-        ensure_settings_backup()
-    except OSError:
-        pass
     for tag, wert in (("ScreenWidth", "1920"), ("ScreenHeight", "1080"), ("Windowed", "2"), ("FrameLimit", "30")):
         gtastart.xml_wert(tag, wert, SETTINGS)
-
-
-def restore_original_gta_settings() -> bool:
-    """Deine Einstellungen zurück: die Kopie im Hub (immer aktuell), sonst die alte settings_backup.xml."""
-    from Module import gtasettings, gtawindow
-    for quelle in (gtasettings.DATEI, SETTINGS_BACKUP):
-        if os.path.exists(quelle) and not gtawindow.hub_werte(gtawindow.xml_werte(quelle)):
-            try:
-                shutil.copyfile(quelle, SETTINGS)
-                return True
-            except OSError:
-                pass
-    return False
 
 
 # ==============================================================================
@@ -694,34 +639,6 @@ def type_human(text: str) -> None:
         _pruefen()
         sendkeys.send_event_zeichen(ch, 10, 10)
         _sleep(random.randint(50, 110))
-
-
-def _prozess_schliessen(name: str) -> None:
-    """Wie "Process, Close": den ersten Prozess dieses Namens beenden."""
-    low = name.lower()
-    for p in psutil.process_iter(["name"]):
-        if (p.info.get("name") or "").lower() != low:
-            continue
-        if low == "launcher.exe":
-            try:
-                if "\\rockstar games\\" not in (p.exe() or "").lower():
-                    continue
-            except (psutil.Error, OSError):
-                continue
-        try:
-            p.kill()
-        except (psutil.Error, OSError):
-            pass
-        return
-
-
-def _fenster_schliessen(klasse: str, exe: str = "") -> None:
-    """WinClose ahk_class …  (danach SetWinDelay wie bei AutoHotkey)"""
-    for h in winapi.fenster_liste():
-        if winapi.fenster_klasse(h) == klasse and (not exe or winapi.prozess_name(winapi.fenster_pid(h)) == exe.lower()):
-            winapi.schliessen(h)
-            clock.schlafen(sendkeys.WIN_DELAY)
-            return
 
 
 def _starten(pfad: str, ordner, anzeige: int) -> None:

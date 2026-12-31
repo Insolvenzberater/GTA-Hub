@@ -334,13 +334,6 @@ def zuruecksetzen(id_: str, satz: str) -> None:
         _speichern()
 
 
-def alle_zuruecksetzen(satz: str) -> None:
-    d = _laden()
-    with _lock:
-        d[satz] = {}
-        _speichern()
-
-
 def dauer(f: list) -> int:
     """Ungefähre Dauer einer Folge in ms (ohne Tastenpausen der Senderoutine)."""
     return sum(n * (h + p) for _, n, h, p in f)

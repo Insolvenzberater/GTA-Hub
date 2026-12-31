@@ -149,6 +149,7 @@ class Bote(QObject):
     aktualisieren = Signal()
     umschalten = Signal()
     neu_laden = Signal()
+    chat_neu = Signal()              # Kanal-Spiegel: neue Nachricht, das Overlay zeigt sie sofort
     chat_eingabe = Signal()          # T in GTA: Eingabe für den Crew-Kanal
     chat_rad = Signal(int)           # Mausrad bei offener Eingabe (vom Maus-Hook)
     antisave_frage = Signal()        # F9 bei Anti-Save an: GTA schließen?
@@ -908,11 +909,6 @@ class StatusKarte(QWidget):
         self.text.setStyleSheet(f"color: #{farbe};")
         self.unter.setText(unter)
         self.balken.setVisible(laeuft)
-
-
-def html_text(t: str) -> str:
-    import html
-    return html.escape(t or "")
 
 
 # ==============================================================================
@@ -3018,7 +3014,8 @@ class HubFenster(QWidget):
         kopf.setCursor(Qt.CursorShape.PointingHandCursor)
         kopf.sectionClicked.connect(self.au_sortieren)
         self.au_klassen.itemSelectionChanged.connect(self._au_klasse_gewaehlt)
-        self.au_tabelle.itemSelectionChanged.connect(self.aktualisieren)
+        self.au_tabelle.setExpandsOnDoubleClick(False)   # Doppelklick fordert an
+        self.au_tabelle.itemSelectionChanged.connect(self._au_auto_gewaehlt)
         self.au_tabelle.itemDoubleClicked.connect(lambda *_: self.autos_anfordern_klick())
         self.au_teile = {"garagen": garagen_teile,
                          "klassen": (l1, self.au_titel, quelle, self.au_klassen, self.au_tabelle)}
@@ -3129,6 +3126,19 @@ class HubFenster(QWidget):
             self.au_klasse = it.data(0, Qt.ItemDataRole.UserRole)
             self.aktualisieren()
 
+    def _au_auto_gewaehlt(self) -> None:
+        """Mehrere vom selben Modell: darunter klappt auf, wo jedes steht. Das erste ist gewählt, bis man ein anderes anklickt."""
+        it = self.au_tabelle.currentItem()
+        oben = it and it.isSelected() and (it.parent() or it)
+        if oben and not oben.isExpanded():
+            for i in range(self.au_tabelle.topLevelItemCount()):
+                self.au_tabelle.topLevelItem(i).setExpanded(False)
+            if oben.childCount():
+                oben.setExpanded(True)
+                self.au_tabelle.scrollToItem(oben.child(oben.childCount() - 1))
+                self.au_tabelle.scrollToItem(it)
+        self.aktualisieren()
+
     def au_klassen_fuellen(self) -> None:
         """Klassen links, Autos rechts – neu nur, wenn sich Autos, Klasse oder Sortierung geändert haben."""
         ab = cars.laden()
@@ -3158,8 +3168,11 @@ class HubFenster(QWidget):
                     self.au_klassen.setCurrentItem(it)
             self.au_klassen.blockSignals(False)
         self.au_klassen_stand = stand[:5] + (self.au_klasse,) + stand[6:]
+        def kennung(it):                                 # Modell und, bei mehreren, welches davon
+            oben = it.parent() or it
+            return oben.text(0), it.data(0, rolle) if it.parent() else None
         gewaehlt = self.au_tabelle.currentItem()
-        gewaehlt = gewaehlt.text(0) if gewaehlt and gewaehlt.isSelected() else None
+        gewaehlt = kennung(gewaehlt) if gewaehlt and gewaehlt.isSelected() else None
         koepfe = {"n": ue("Auto"), "ort": ue("Steht in"), "z": ue("Zu haben"), **{k: ue(v[0]) for k, v in vehicles.WERTE.items()}}
         self.au_tabelle.setHeaderLabels([koepfe[k] + ("" if k != self.au_sort else "  ▲" if self.au_sort_um else "  ▼")
                                          for k in self.au_spalten])
@@ -3196,12 +3209,22 @@ class HubFenster(QWidget):
                 if k == self.au_sort and e and k in e and k in vehicles.WERTE and k not in WertBalken.OHNE:
                     a = (e[k] - lo) / (hi - lo) if hi > lo else 1.0
                     it.setData(i, wert, 0.12 + 0.88 * (a if vehicles.WERTE[k][1] else 1 - a))
-            if gewaehlt is not None and it.text(0) == gewaehlt:
-                wahl = it
+            for stelle, ort in orte if len(orte) > 1 else ():
+                platz = QTreeWidgetItem(it, [ort])       # 1.7.0: darunter jedes einzeln, zum Anfordern genau dieses
+                platz.setData(0, rolle, stelle)
+                platz.setData(1, rolle, it.data(1, rolle))
+                platz.setData(2, rolle, [ort])
+                platz.setForeground(0, grau)
+            if gewaehlt is not None and it.text(0) == gewaehlt[0]:
+                wahl = next((it.child(i) for i in range(it.childCount()) if it.child(i).data(0, rolle) == gewaehlt[1]), it)
             items.append(it)
         self.au_tabelle.addTopLevelItems(items)
+        for it in items:
+            for i in range(it.childCount()):
+                it.child(i).setFirstColumnSpanned(True)
         if wahl:
             self.au_tabelle.setCurrentItem(wahl)
+            (wahl.parent() or wahl).setExpanded(True)
         else:
             self.au_tabelle.scrollToTop()
         self.au_tabelle.setUpdatesEnabled(True)
@@ -3345,7 +3368,7 @@ class HubFenster(QWidget):
             n = it.data(1, Qt.ItemDataRole.UserRole)
             orte = it.data(2, Qt.ItemDataRole.UserRole) or []
             e = next((x for x in vehicles.alle() if x["n"] == n), None)
-            return e, it.text(0), orte[0] + (ue("  +{1} weitere", len(orte) - 1) if len(orte) > 1 else "") if orte else ""
+            return e, (it.parent() or it).text(0), orte[0] + (ue("  +{1} weitere", len(orte) - 1) if len(orte) > 1 else "") if orte else ""
         d = self.au_gewaehlt()
         for x in vehicles.meine(cars.laden()) if d else ():
             for stelle, text in x["orte"]:
@@ -3753,9 +3776,9 @@ class HubFenster(QWidget):
             (ue("Einmal einrichten"), ue("Rolle wählen und die Spieler eintragen")),
             (ue("GTA startet"), ue("Der Hub öffnet es und geht in die Arena")),
             (ue("Runde um Runde"), ue("Läuft, bis du es beendest")),
-            (ue("F2 beendet alles"), ue("GTA und Skript gehen sofort zu"))), 3 if al else 0)
+            (ue("Esc beendet"), ue("Eine Sekunde halten, GTA bleibt offen"))), 3 if al else 0)
         self._sk_starter("arena", ue("Stoppen") if al else ue("Arena-Grind starten"), "stopp" if al else "start",
-                         ue("Läuft. F2 schließt GTA und das Skript sofort.") if al else ue("Maus und Tastatur bitte nicht benutzen."))
+                         ue("Läuft. Halte Esc eine Sekunde, dann hört es auf.") if al else ue("Maus und Tastatur bitte nicht benutzen."))
 
         # Bot
         self._module_zeigen()
@@ -3956,7 +3979,7 @@ class HubFenster(QWidget):
         lk1 = s.text(CX, y, 100, None, ue("FindText öffnen"), groesse=8, gewicht=600, fg=F.VIOLETT)
         lk2 = s.text(CX + 118, y, 100, None, ue("Voraussetzungen"), groesse=8, gewicht=600, fg=F.VIOLETT)
         lk3 = s.text(CX + 236, y, 90, None, ue("Ordner öffnen"), groesse=8, gewicht=600, fg=F.VIOLETT)
-        s.text(CX + CW - 176, y, 176, None, ue("F2 = Notaus"), groesse=8, fg=F.LEISE,
+        s.text(CX + CW - 176, y, 176, None, ue("Esc 1 s halten = beenden"), groesse=8, fg=F.LEISE,
                ausrichtung="rechts")
         lk1.geklickt.connect(self.hub.findtext_oeffnen)
         lk2.geklickt.connect(lambda: VoraussetzungenDialog(self.hub).exec())
@@ -5191,6 +5214,8 @@ class Hub(QObject):
         self.bote.umschalten.connect(self.umschalten)
         self.bote.neu_laden.connect(self.neu_laden)
         self.bote.chat_eingabe.connect(self.chat_eingabe_oeffnen)
+        self.bote.chat_neu.connect(self.kanal_overlay)
+        channel.neu_da = self.bote.chat_neu.emit
         self.bote.antisave_frage.connect(self.antisave_frage)
         self.bote.overlay_taste.connect(self.overlay_taste)
         self.bote.beitreten_taste.connect(self.beitreten_taste)
@@ -5504,7 +5529,7 @@ class Hub(QObject):
     def chat_eingabe_oeffnen(self) -> None:
         """T in GTA (Kanal-Spiegel an): Eingabefeld über GTA."""
         g = winapi.vordergrund()
-        if not winapi.gta_aktiv() or channel.sendet:
+        if not winapi.gta_aktiv():
             return
         r = winapi.innen_rechteck(g)
         if r and r[2] >= 400:
@@ -6034,13 +6059,6 @@ class Hub(QObject):
             self.commend_karte.zeigen(r, ok, titel, text, frist)
         self.fenster.aktualisieren()
 
-    def overlay_umschalten(self) -> None:
-        if self.overlay.isVisible():
-            self.overlay.hide()
-        else:
-            self.overlay.zeigen()
-        self.fenster.aktualisieren()
-
     def sprache_wechseln(self, s: str) -> None:
         """Fenster sofort neu aufbauen – Cashflow & Co. laufen weiter."""
         if s == language.aktiv:
@@ -6322,11 +6340,6 @@ class Hub(QObject):
             self.info(ue("GTA lädt gerade noch – warte, bis das GTA-Fenster da ist"))
             return
         self.cashflow_starten(ohne_runs=True)
-
-    def afk_stopp_klick(self) -> None:
-        if cashflow.aktiv() and cashflow.nur_afk:
-            cashflow.stopp()
-            self.fenster.aktualisieren()
 
     def afk_dauer_klick(self, stunden: int) -> None:
         if cashflow.aktiv() and cashflow.nur_afk:
@@ -6749,33 +6762,6 @@ class Hub(QObject):
             self.konto_waehlen(login, umschalten=True)
             return
         self.fenster.aktualisieren()
-
-    def konto_menue(self) -> None:
-        """Klick aufs Konto-Feld oben links: Konten wie ein Dropdown + Übersicht. Zweiter Klick schließt."""
-        if dropdown_zu_gerade("konto"):
-            return
-        f = self.fenster
-        alle = accounts.konten()
-        a = accounts.aktiv(alle) if accounts.steam_laeuft() else None
-        n = accounts.naechstes()
-        m = QMenu(f)
-        m.setMinimumWidth(f.ko_box.width() + 60)
-        for k in alle:
-            if a and a["login"] == k["login"]:
-                zeichen, zusatz = "●", ue("angemeldet")
-            elif n == k["login"]:
-                zeichen, zusatz = "→", ue("nächster Start")
-            elif not k["gemerkt"]:
-                zeichen, zusatz = "✕", ue("erst in Steam anmelden")
-            else:
-                zeichen, zusatz = "○", ""
-            text = f"{zeichen}   {k['name']}" + ("  ★" if k["haupt"] else "") + (f"   –  {zusatz}" if zusatz else "")
-            m.addAction(text).triggered.connect(lambda _=False, l=k["login"]: self.konto_waehlen(l))
-        m.addSeparator()
-        if n:
-            m.addAction(ue("Vormerkung zurücknehmen")).triggered.connect(self.konto_zuruecknehmen)
-        m.addAction(ue("Alle Konten ansehen …")).triggered.connect(lambda: f.seite_zeigen("konten"))
-        dropdown_zeigen("konto", m, f.ko_box)
 
     def konto_zuruecknehmen(self) -> None:
         accounts.zuruecknehmen()

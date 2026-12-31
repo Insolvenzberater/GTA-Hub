@@ -21,9 +21,9 @@ import unicodedata
 import zlib
 
 from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, QTimer
-from PySide6.QtGui import (QBrush, QColor, QConicalGradient, QCursor, QFont, QFontDatabase, QFontMetricsF, QImage, QLinearGradient, QPainter, QPainterPath, QPen,
+from PySide6.QtGui import (QBrush, QColor, QConicalGradient, QCursor, QFont, QFontDatabase, QFontMetricsF, QImage, QKeySequence, QLinearGradient, QPainter, QPainterPath, QPen,
                            QPixmap, QTextLayout)
-from PySide6.QtWidgets import QLineEdit, QWidget
+from PySide6.QtWidgets import QApplication, QLineEdit, QWidget
 
 from Module import channel
 from . import chaticons, emojis, gifs, ranks, smileys, winapi, clock
@@ -53,9 +53,7 @@ KARTE_GRAU = ("8A94A3", "5B6472")                # nicht geklappt: ruhiger graue
 WEISS = "F5F7FA"
 GESUCH = "F5B642"                                # Wunsch 20.12.: Helfer-Gesuche (LF3 coke …) bernsteinfarben
 ERWAEHNUNG = "7FB2FF"                            # @Erwähnungen hellblau (Wunsch 13.12.) – Rand der Pille
-ERWAEHNUNG_GRUND = "4F8DFF"                      # Wunsch 20.12.: Pille – zartes Blau, Rand in ERWAEHNUNG
 ERWAEHNUNG_TEXT = "FFFFFF"                       # weiße Schrift mit Kontur – auf hellem und dunklem Grund lesbar
-ERWAEHNUNG_DECKUNG = 150                         # Füllung der Pille (0–255): durchscheinend, nicht „Superhelden-Blau“
 ERWAEHNUNG_STIL = "glas"                         # Wunsch 20.12.: wie die Commend-Karte – "glas", "glas_at" oder "voll"
 
 
@@ -783,10 +781,11 @@ class ChatOverlay(_Zeiger, QWidget):
 
     WARTE_MAX = 25000                            # ms: spätestens dann weg (Senden hat nicht geklappt)
 
-    def ausstehend(self, text: str) -> None:
+    def ausstehend(self, text: str, bild: bool = False) -> None:
         """Wunsch 21.12.: abgeschickte Nachricht sofort unten zeigen – blass, mit kleiner Ladeschnecke –, bis sie
         wirklich im Kanal steht. Dann tritt die echte an ihre Stelle (gleiche Einblendzeit, kein zweites Aufblitzen)."""
-        text = " ".join((text or "").split())
+        roh = " ".join((text or "").split())
+        text = roh or (ue("🖼 Bild") if bild else "")
         if not text:
             return
         self._warte_nr += 1
@@ -795,7 +794,7 @@ class ChatOverlay(_Zeiger, QWidget):
         zuletzt = next((x.get("autor", "") for x in reversed(self._n) if channel.von_mir(x)), "")
         autor = zuletzt or channel.rockstar_name() or channel.ich or ue("Du")
         w = {"id": f"warte:{self._warte_nr}", "autor": autor, "text": [text], "zeit": "", "seit": clock.jetzt(),
-             "farbe_autor": zuletzt}
+             "farbe_autor": zuletzt, "roh": roh, "bild": bild}
         self._warte.append(w)
         # 1.1.66: fliegt sie noch, erst bei der Ankunft einblenden (ihr Platz entsteht schon vorher)
         # 1.1.104: sonst gleich im ersten Bild ganz da, ohne Einblenden – hängt der PC danach kurz, sieht man sie trotzdem
@@ -823,6 +822,8 @@ class ChatOverlay(_Zeiger, QWidget):
 
         def gleich(x, w):
             """Dieselbe Nachricht? Discord macht aus „:D“ ein 😄 -> ohne Smileys vergleichen (1.1.75)."""
+            if w["bild"] and not w["roh"]:
+                return channel.von_mir(x) and (bool(x.get("bilder")) or x.get("text") == [channel._texte()["anhang"]])      # lädt noch
             if norm(x) == norm(w) or (norm(w) and norm(w) in norm(x)):
                 return True
             kx, kw = (emojis.kern(" ".join(m.get("text") or [])) for m in (x, w))
@@ -850,8 +851,8 @@ class ChatOverlay(_Zeiger, QWidget):
                 if not channel.von_mir(treffer) and len(passend) == 1 and len(norm(w)) >= 4 \
                         and norm(w) in norm(treffer):
                     channel.ich_lernen(treffer.get("autor", ""))
-            elif jetzt - w["seit"] > self.WARTE_MAX or (not channel.sendet and channel.meldung_art in ("fehler", "warn")
-                                                        and jetzt - w["seit"] > 1500):
+            elif jetzt - w["seit"] > self.WARTE_MAX or any(w["roh"] == t for t, _b in channel.nicht_raus) or (
+                    not channel.sendet and channel.meldung_art in ("fehler", "warn") and jetzt - w["seit"] > 1500):
                 self._erst.pop(w["id"], None)
                 geaendert = True
             else:
@@ -1542,16 +1543,6 @@ class ChatOverlay(_Zeiger, QWidget):
             a = 1 - (t - self.SICHTBAR) / self.AUSBLENDEN
             return a * a * (3 - 2 * a)
         return 0.0
-
-    def _alpha_t(self, t: float) -> tuple:
-        """(für Tests/alte Aufrufer) Deckkraft einer Nachricht nach t ms."""
-        if t < self.EINBLENDEN:
-            a = 1 - (1 - max(0.0, t / self.EINBLENDEN)) ** 3
-            return a, (1 - a) * 10 * self._s
-        if self.offen:
-            return 1.0, 0.0
-        rest = 0.0 if self.ausblenden else self.RUHE
-        return rest + (1 - rest) * self._frische_t(t), 0.0
 
     def _offen_anteil(self, jetzt: float) -> float:
         """T offen: 0 -> 1 in OFFEN_AUF ms; T gerade zu: 1 -> 0 in OFFEN_ZU ms (kein Springen).
@@ -2244,6 +2235,7 @@ class _EingabeFeld(QLineEdit):
                 i, x = i + len(w), x + t.breite
         return erg
 
+    bild_einfuegen = staticmethod(lambda: False)         # setzt ChatEingabe: Strg + V mit einem Bild
     bild = None                                          # (Name, Kante) -> QImage | None, setzt ChatEingabe
 
     def _smiley(self, teil: str):
@@ -2379,7 +2371,7 @@ class _EingabeFeld(QLineEdit):
         if k:
             self._tasten(k, e.isAutoRepeat())
             return
-        if self._smiley_taste(e):
+        if self._smiley_taste(e) or e.matches(QKeySequence.StandardKey.Paste) and self.bild_einfuegen():
             return
         super().keyPressEvent(e)
 
@@ -2507,6 +2499,13 @@ class ChatEingabe(_Zeiger, QWidget):
         self.feld.bild = self._smiley_bild
         self.tafel = SmileyTafel(self._smiley_bild, self.smiley_einfuegen)
         self.knopf = SmileyKnopf(self, self.tafel_umschalten)
+        from .snapshot import KameraKnopf
+        self.kamera = KameraKnopf(self, self.foto_machen)
+        self.kamera.setToolTip(ue("Screenshot aus GTA mitschicken"))
+        self.bild = self._bild_fertig = None     # angehängter Screenshot: QImage, (PNG, DIB)
+        self._bild_feld = QRectF()               # Vorschau im Feld, Klick nimmt das Bild wieder weg
+        self._foto = None                        # solange der Bereich aufgezogen wird
+        self.feld.bild_einfuegen = self._einfuegen
         self.feld.pfeile = self.tafel.isVisible
         self._smiley_vor = []                    # „:kek“ getippt: passende Smileys als Chips über dem Feld
         self._smiley_chips = []                  # [(QRectF, Name)] fürs Anklicken
@@ -2535,7 +2534,10 @@ class ChatEingabe(_Zeiger, QWidget):
         hoch = self._kz + self._fh + round(4 * s)
         self.setGeometry(x, min(y + h + round(4 * s), r[1] + r[3] - hoch - 4), w, hoch)
         self.stil()
-        self.feld.clear()
+        text, self._bild_fertig = channel.nicht_raus[-1] if channel.nicht_raus else ("", None)     # ging nicht raus: gleich wieder da
+        self.bild = self._bild_fertig and QImage.fromData(self._bild_fertig[0])
+        self.feld.setText(text)
+        channel.nicht_raus.clear()
         self.antwort, self._vorschlaege, self._zyklus, self._smiley_vor = None, [], None, []
         self.tafel_zu()
         if self.overlay:
@@ -2555,7 +2557,14 @@ class ChatEingabe(_Zeiger, QWidget):
         s = self._s
         kn = self._fh - round(6 * s)
         self.knopf.setGeometry(self.width() - round(8 * s) - kn, self._kz + round(3 * s), kn, kn)
-        self.feld.setGeometry(round(14 * s), self._kz + round(3 * s), self.knopf.x() - round(16 * s), kn)
+        self.kamera.setGeometry(self.knopf.x() - kn, self._kz + round(3 * s), kn, kn)
+        links, self._bild_feld = round(14 * s), QRectF()
+        if self.bild is not None:                # Vorschau links im Feld
+            bh = kn - 4 * s
+            bb = min(120 * s, bh * self.bild.width() / max(1, self.bild.height()))
+            self._bild_feld = QRectF(links, self._kz + 5 * s, bb, bh)
+            links += round(bb + 6 * s)
+        self.feld.setGeometry(links, self._kz + round(3 * s), self.kamera.x() - links - round(2 * s), kn)
         self.feld._s = s
         self.feld.setFont(gta_schrift(17 * s))
         self.feld.setStyleSheet("QLineEdit { background: transparent; border: none; padding: 0; }")
@@ -2581,7 +2590,9 @@ class ChatEingabe(_Zeiger, QWidget):
             return
         if self.tafel.isVisible():
             self.tafel.auffrischen()             # Ladebild fertig?
-        if channel.sendet:
+        if self._foto is not None:
+            return
+        if channel.sendet:                       # der Browser zuckt beim Senden kurz nach vorne: offen bleiben
             return
         vorne = winapi.vordergrund()
         if vorne == int(self.winId()):
@@ -2601,6 +2612,39 @@ class ChatEingabe(_Zeiger, QWidget):
     def wheelEvent(self, e) -> None:
         if self.overlay is not None:
             self.overlay.rad(e.angleDelta().y())
+
+    # --- Screenshot (1.7.0) ------------------------------------------------------------------------------------
+    def foto_machen(self) -> None:
+        from .snapshot import Ausschnitt, aufnehmen
+        img = aufnehmen(self.gta)
+        if img is None or self._foto is not None:
+            return
+        self.tafel_zu()
+        self._foto = Ausschnitt(img, self.gta_rechteck, self._s, self._foto_fertig)
+        self._foto.auf()
+
+    def _foto_fertig(self, bild) -> None:
+        self._foto = None
+        if bild is not None:
+            self.bild_setzen(bild)
+        self._offen_seit = clock.jetzt()
+        self._fokus()
+
+    def bild_setzen(self, bild) -> None:
+        """Bild anhängen (None = wieder weg)."""
+        from .snapshot import verpacken
+        self.bild = bild if bild is not None and not bild.isNull() else None
+        self._bild_fertig = verpacken(self.bild) if self.bild is not None else None
+        self.stil()
+        self.update()
+
+    def _einfuegen(self) -> bool:
+        """Strg + V mit einem Bild in der Zwischenablage (z. B. aus dem Snipping Tool)."""
+        q = QApplication.clipboard()
+        if q.mimeData().hasText() or not q.mimeData().hasImage():
+            return False
+        self.bild_setzen(q.image())
+        return True
 
     # --- Smileys (1.1.84) ---------------------------------------------------------------------------------------
     def _smiley_bild(self, name: str, kante: int = 0):
@@ -2646,6 +2690,9 @@ class ChatEingabe(_Zeiger, QWidget):
         self._fokus()
 
     def mousePressEvent(self, e) -> None:
+        if self._bild_feld.contains(e.position()):
+            self.bild_setzen(None)
+            return
         for r, name in self._smiley_chips:
             if r.contains(e.position()):
                 self.smiley_einfuegen(name)
@@ -2680,23 +2727,24 @@ class ChatEingabe(_Zeiger, QWidget):
         Rechenzeit für die Oberfläche – GTA nach vorne holen und Discord lesen liefen genau dann. Beides macht der
         Sende-Thread, das Lesen erst, wenn der Chat fertig zugeklappt ist."""
         um, t = clock.jetzt(), self.feld.text().strip()
-        gezeigt = bool(self.overlay) and channel.kann_senden(t)
+        bild = self._bild_fertig
+        gezeigt = bool(self.overlay) and channel.kann_senden(t, bild)
         if gezeigt:
-            self.overlay.ausstehend(t)
+            self.overlay.ausstehend(t, bool(bild))
             self.overlay.repaint()                   # gleich jetzt zeichnen, nicht erst im nächsten Takt
         antwort = {"id": self.antwort.get("id", ""), "autor": self.antwort.get("autor", "")} if self.antwort else None
         gta = self.gta if self.gta and winapi.existiert(self.gta) else 0
         self._puls_um = 0.0
         self._zu()
         QTimer.singleShot(self.PULS, self._puls)
-        if t and self.overlay:
+        if (t or bild) and self.overlay:
             self.overlay.gesendet_um = clock.jetzt()
         def vorher() -> None:                        # 1.3.5: GTA sofort zurück, auch bei einer Antwort
             if gta:
                 winapi.zurueckgeben(gta)
             emojis.benutzt_merken(t)                 # schreibt eine Datei
             self._ruhe_abwarten(um)
-        geschickt = bool(t) and channel.senden(t, gta, antwort, vorher=vorher)
+        geschickt = bool(t or bild) and channel.senden(t, gta, antwort, vorher=vorher, bild=bild)
         if gezeigt and not geschickt:
             self.overlay.ausstehend_weg()
         if not geschickt and gta:
@@ -2710,7 +2758,7 @@ class ChatEingabe(_Zeiger, QWidget):
 
     def _noch_vorne(self) -> None:
         """Fokus weg: aufs Overlay geklickt -> Fokus zurück; woanders hingeklickt -> zu, ohne zu senden."""
-        if not self.isVisible() or self.isActiveWindow():
+        if not self.isVisible() or self.isActiveWindow() or self._foto is not None:
             return
         ov = self.overlay
         if ov is not None and ov.isVisible() and winapi.vordergrund() == int(ov.winId()):
@@ -2894,6 +2942,28 @@ class ChatEingabe(_Zeiger, QWidget):
         p.setPen(QPen(QColor(255, 255, 255, 16), 1.0))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawRoundedRect(innen, innen.height() / 2, innen.height() / 2)
+        if self.bild is not None:
+            f = self._bild_feld
+            weg = QPainterPath()
+            weg.addRoundedRect(f, 4 * s, 4 * s)
+            p.save()
+            p.setClipPath(weg)
+            p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+            hoch = f.width() * self.bild.height() / max(1, self.bild.width())
+            p.drawImage(QRectF(f.left(), f.center().y() - hoch / 2, f.width(), hoch) if hoch > f.height() else f, self.bild)
+            p.restore()
+            p.setPen(QPen(QColor("#" + TUERKIS), 1.2 * s))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawPath(weg)
+            d = 5.5 * s                                        # ✕ in der Ecke: Klick nimmt es weg
+            m = QPointF(f.right() - d * 0.6, f.top() + d * 0.6)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(14, 17, 24, 240))
+            p.drawEllipse(m, d, d)
+            p.setPen(QPen(QColor("#F1F4F8"), 1.4 * s, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            k = d * 0.42
+            p.drawLine(QPointF(m.x() - k, m.y() - k), QPointF(m.x() + k, m.y() + k))
+            p.drawLine(QPointF(m.x() - k, m.y() + k), QPointF(m.x() + k, m.y() - k))
         # Zeile darüber
         fk, fc = gta_schrift(13.5 * s), gta_schrift(11.5 * s, "kopf")
         fmk, fmc = QFontMetricsF(fk), QFontMetricsF(fc)

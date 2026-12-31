@@ -77,7 +77,6 @@ STORY = r"story|histoire|hist[oó]ria|storia|fabul"      # nicht „Store“ (Re
 ONLINE = r"^\W*online\W*$"
 GTA_ONLINE = r"gta online|neue sitzung|new session|nouvelle session|nueva sesi|nuova sessione|nova sess"
 EINLADUNG = r"einladung|invit|zaprosz"
-SICHER = r"fortschritt|progres|sicher|\bsure\b|avanza"
 UEBERSPRINGEN = r"^\W*(überspringen|uberspringen|skip|passer|omitir|salta|pular|pomiń)\b"
 
 

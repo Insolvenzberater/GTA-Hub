@@ -12,7 +12,6 @@ Eingabe-Sperre (solange Cashflow im Tastatur-Modus, ein GTA-Start oder Arena-Gri
 - Jede echte Taste und jede Mausbewegung/-taste wird geschluckt – nichts kommt irgendwo an.
   Nur was der Hub selbst schickt (markiert mit winapi.MARKE), geht durch.
 - Esc 1 Sekunde gedrückt halten = Abbruch (ruft die Abbruch-Funktion des Skripts auf).
-- Kürzel mit auch_gesperrt=True gehen trotzdem (F2-Notaus bei Arena-Grind).
 - Der Maus-Hook hängt nur während der Sperre und solange GTA vorne ist (für M3, die mittlere Maustaste;
   1.0.26–1.1.6 war es Maustaste 4) – sonst läuft die Maus nie über Python. Außerhalb von GTA bleibt M3
   ein normaler Klick; in GTA gehört M3 dem Hub.
@@ -90,7 +89,7 @@ def _modifikatoren() -> frozenset:
 
 class Kuerzel:
     def __init__(self):
-        self.liste = []            # [(vk, mods, aktion, bedingung, auch_gesperrt, gta, melden)]
+        self.liste = []            # [(vk, mods, aktion, bedingung, gta, melden)]
         self.geschluckt = set()    # vk, deren Loslassen auch geschluckt wird
         self.hook = None
         self.maus_hook = None
@@ -128,7 +127,7 @@ class Kuerzel:
         """Eigene Makros [(vk, mods, aktion)] – nur mit GTA vorne. Gilt sofort, auch im laufenden Betrieb: die Liste wird
         in einem Rutsch getauscht, die mitgebrachten Kürzel davor behalten ihre Nummern."""
         fest = self.liste[:len(self.liste) - self._eigene]
-        self.liste, self._eigene = fest + [(vk, frozenset(mods), aktion, bedingung, False, True, None)
+        self.liste, self._eigene = fest + [(vk, frozenset(mods), aktion, bedingung, True, None)
                                            for vk, mods, aktion in eintraege], len(eintraege)
         self.zustand_pruefen()
 
@@ -137,18 +136,18 @@ class Kuerzel:
         self.pausiert = an
         self.zustand_pruefen()
 
-    def neu(self, taste: str, aktion, bedingung=None, mods=(), auch_gesperrt=False, gta=False, melden=None) -> None:
+    def neu(self, taste: str, aktion, bedingung=None, mods=(), gta=False, melden=None) -> None:
         """taste z. B. "F1" oder "T", mods z. B. ("shift",). aktion läuft in einem eigenen Thread.
         Nur genau diese Modifikatoren: „T“ ohne Umschalt/Strg/Alt (Umschalt+T geht normal durch).
         gta=True: nur, solange GTA vorne ist (prüft der Helfer selbst, sofort). bedingung: alles andere – der Hub
         rechnet sie laufend aus (zustand_pruefen) und prüft beim Auslösen nochmal; sie darf nichts protokollieren.
         melden: wird aufgerufen, wenn das Kürzel gedrückt wurde, aber gerade nicht frei war (z. B. Protokoll)."""
-        self.liste.append((VK[taste], frozenset(mods), aktion, bedingung, auch_gesperrt, gta, melden))
+        self.liste.append((VK[taste], frozenset(mods), aktion, bedingung, gta, melden))
 
     def hub(self, id_: str, aktion, bedingung=None, gta=False, melden=None) -> None:
         """Wie neu(), die Taste steht aber in Lib/hubkeys.py und lässt sich im Hub ändern."""
         self._ids[id_] = len(self.liste), gta
-        self.liste.append((0, frozenset(), aktion, bedingung, False, gta, melden))
+        self.liste.append((0, frozenset(), aktion, bedingung, gta, melden))
 
     def umlegen(self) -> None:
         """Tasten aus Lib/hubkeys.py übernehmen: beim Start und nach jeder Änderung, gilt sofort."""
@@ -156,7 +155,7 @@ class Kuerzel:
         l = list(self.liste)
         for id_, (nr, gta) in self._ids.items():
             vk, mods, nur_gta = hubkeys.griff(id_)
-            l[nr] = (vk, frozenset(mods), *l[nr][2:5], gta or nur_gta, l[nr][6])
+            l[nr] = (vk, frozenset(mods), *l[nr][2:4], gta or nur_gta, l[nr][5])
         self.liste = l
         maus = hubkeys.taste("m3")[0] == hubkeys.M3
         if maus != self.m3_maus:
@@ -274,7 +273,7 @@ class Kuerzel:
         if not self._helfer_bereit:
             return
         werte, teile = {}, []
-        for nr, (vk, mods, _a, bedingung, _ag, gta, melden) in enumerate(self.liste):
+        for nr, (vk, mods, _a, bedingung, gta, melden) in enumerate(self.liste):
             if self.pausiert:
                 frei, melden = False, None
             elif bedingung is None:
@@ -300,10 +299,10 @@ class Kuerzel:
     def _taste_gemeldet(self, nr_text: str) -> None:
         """Der Helfer hat ein Kürzel geschluckt: Bedingung nochmal prüfen (die Tabelle kann ~0,4 s alt sein)."""
         try:
-            vk, _m, aktion, bedingung, auch_gesperrt, _g, _me = self.liste[int(nr_text)]
+            vk, _m, aktion, bedingung, _g, _me = self.liste[int(nr_text)]
         except (ValueError, IndexError):
             return
-        if self.gesperrt and not auch_gesperrt:
+        if self.gesperrt:
             return
         try:
             frei = bedingung is None or bedingung()
@@ -317,7 +316,7 @@ class Kuerzel:
 
     def _vorbei_gemeldet(self, nr_text: str) -> None:
         try:
-            melden = self.liste[int(nr_text)][6]
+            melden = self.liste[int(nr_text)][5]
         except (ValueError, IndexError):
             return
         if melden is not None:
@@ -464,7 +463,7 @@ class Kuerzel:
                             return 1
                     elif not self.pausiert:
                         mods = None
-                        for t_vk, t_mods, aktion, bedingung, _ag, gta, melden in self.liste:
+                        for t_vk, t_mods, aktion, bedingung, gta, melden in self.liste:
                             if t_vk != vk:
                                 continue
                             if mods is None:
@@ -496,11 +495,6 @@ class Kuerzel:
                     self._abbruch_ausloesen()
                 self._esc_seit = 0.0
             return 1
-        if unten:
-            for t_vk, _m, aktion, bedingung, auch_gesperrt, _g, _me in self.liste:
-                if auch_gesperrt and t_vk == vk and (bedingung is None or bedingung()):
-                    threading.Thread(target=self._ausfuehren, args=(aktion,), daemon=True).start()
-                    break
         return 1
 
     def _maus_rueckruf(self, code, wparam, lparam):

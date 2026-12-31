@@ -266,35 +266,6 @@ _VERLAUF_CACHE = {}
 _HG_CACHE = {}
 
 
-def hintergrund_bild(w: int, h: int):
-    """1.1.19: Hintergrund des Hubs – tiefes Nachtgrün, ultra glatt: zwei sehr weiche Lichtflecken (oben links
-    grünlich, unten rechts tief petrol) auf fast schwarzem Grund, mit unsichtbarem Rauschen gegen Stufen."""
-    w, h = max(1, int(w)), max(1, int(h))
-    img = _HG_CACHE.get((w, h))
-    if img is not None:
-        return img
-    import numpy as np
-    from PySide6.QtGui import QImage
-    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
-    m = float(max(w, h))
-    basis = np.array((2.0, 5.0, 4.0), np.float32)
-    d1 = np.hypot((xx - w * 0.18) / m, (yy - h * 0.0) / m) / 0.75
-    d2 = np.hypot((xx - w * 0.95) / m, (yy - h * 1.05) / m) / 0.65
-    k1 = np.exp(-(d1 ** 2) * 2.2)
-    k2 = np.exp(-(d2 ** 2) * 2.6)
-    farbe = basis + np.array((7.0, 22.0, 15.0), np.float32) * k1[..., None] \
-        + np.array((2.0, 13.0, 13.0), np.float32) * k2[..., None]
-    rng = np.random.default_rng(w * 13 + h * 7)
-    farbe += rng.random((h, w, 1), dtype=np.float32) + rng.random((h, w, 1), dtype=np.float32) - 1.0
-    roh = np.empty((h, w, 4), np.uint8)
-    roh[..., :3] = np.clip(np.rint(farbe), 0, 255).astype(np.uint8)
-    roh[..., 3] = 255
-    img = QImage(roh.data, w, h, w * 4, QImage.Format.Format_RGBA8888).copy()
-    _HG_CACHE.clear()
-    _HG_CACHE[(w, h)] = img
-    return img
-
-
 def verlauf_bild(w: int, h: int, c1, c2, senkrecht: float = 0.0):
     """Schräger Verlauf (oben links -> unten rechts; senkrecht=1 -> oben -> unten) in Gleitkomma gerechnet und mit
     unsichtbarem Rauschen auf 8 Bit gerundet: dunkle Verläufe ohne Stufen/Schlieren. Je Größe einmal gerechnet."""
@@ -432,20 +403,6 @@ def glanz_malen(p: QPainter, r: QRectF, rund: float, name=None) -> None:
     p.setBrush(Qt.BrushStyle.NoBrush)
     p.setPen(QPen(QBrush(lg), 1))
     p.drawLine(QPointF(r.left() + rund, r.top() + 1.2), QPointF(r.right() - rund, r.top() + 1.2))
-
-
-def tafel_glas(p: QPainter, r: QRectF, rund: float = 16, rahmen: float = 1.6, feld=None) -> None:
-    """Die große Glas-Tafel der Töne-Karte: dunkles Glas mit Verlaufsrahmen (1.1.34: aus dem Fenster-Farbfeld)."""
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(glas_flaeche(r, flach=True))
-    p.drawRoundedRect(r, rund, rund)
-    p.setBrush(Qt.BrushStyle.NoBrush)
-    if feld is not None and MODERN:
-        p.setPen(QPen(feld_rahmen(feld[0], feld[1], 215), rahmen))
-    else:
-        p.setPen(QPen(verlauf_rahmen(r, 200, 140, einfarbig=True), rahmen))
-    p.drawRoundedRect(r, rund, rund)
-    glanz_malen(p, r, rund)
 
 
 def zeile_malen(p: QPainter, r: QRectF, rund: float, hover: bool = False, gewaehlt=None) -> None:
@@ -728,9 +685,6 @@ class Karte(QWidget):
             self.setCursor(Qt.CursorShape.PointingHandCursor)
             self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
 
-    def kopf_hoehe(self) -> int:
-        return 44 if self.titel else 0
-
     def setzen(self, titel=None, rechts=None, rechts_farbe=None, aktiv=None) -> None:
         neu = False
         for name, wert in (("titel", titel), ("rechts", rechts), ("rechts_farbe", rechts_farbe), ("aktiv", aktiv)):
@@ -825,11 +779,6 @@ class MenueKachel(Karte):
         super().__init__(eltern, x, y, w, h, titel, symbol, akzent, klickbar=True, rund=13)
         self.stand = ()                                    # ((Farbe, Text), …)
         self.pfeil = True                                  # 1.3.5: False = kein Menü dahinter (rechts sitzt ein Schalter)
-
-    def stand_setzen(self, stand, rechts: str = "") -> None:
-        if (tuple(stand), rechts) != (self.stand, self.rechts):
-            self.stand, self.rechts = tuple(stand), rechts
-            self.update()
 
     def malen_kopf(self, p: QPainter) -> float:
         w, h = float(self.width()), float(self.height())
@@ -1471,72 +1420,6 @@ def beschriften(karte: QWidget, x, y, w, h, text="", **k) -> Text:
     return t
 
 
-class _Tafel(QWidget):
-    """1.1.1: große Glas-Tafel wie die Karte „Töne & Bilder“ – Kopf mit rundem Abzeichen, Titel, Untertitel.
-    Unterklassen malen den Inhalt und melden Klickziele über self._ziele = [(QRectF, ziel)]."""
-    PAD = 22
-
-    def __init__(self, eltern, x, y, w, h, titel: str, unter: str, symbol: str, kompakt: bool = False):
-        super().__init__(eltern)
-        self.setGeometry(int(x), int(y), int(w), int(h))
-        self.titel, self.unter, self.symbol, self.kompakt = titel, unter, symbol, kompakt
-        self._ziele, self._hover = [], None
-        self.setMouseTracking(True)
-
-    def _treffer(self, pos):
-        for r, ziel in self._ziele:
-            if r.contains(pos):
-                return ziel
-        return None
-
-    def mouseMoveEvent(self, e) -> None:
-        h = self._treffer(e.position())
-        if h != self._hover:
-            self._hover = h
-            self.setCursor(Qt.CursorShape.PointingHandCursor if h is not None else Qt.CursorShape.ArrowCursor)
-            self.update()
-
-    def leaveEvent(self, e) -> None:
-        if self._hover is not None:
-            self._hover = None
-            self.update()
-
-    def mousePressEvent(self, e) -> None:
-        z = self._treffer(e.position())
-        if z is not None and e.button() == Qt.MouseButton.LeftButton:
-            self.klick(z)
-
-    def klick(self, ziel) -> None:
-        pass
-
-    def _kopf(self, p: QPainter) -> float:
-        r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
-        tafel_glas(p, r, feld=fenster_lage(self))
-        x0, y = r.left() + self.PAD, r.top() + self.PAD
-        if not self.titel:
-            return y
-        d = 34.0
-        k = QRectF(x0, y, d, d)
-        kg = QLinearGradient(k.topLeft(), k.bottomRight())
-        kg.setColorAt(0, qf(thema()["r1"]))
-        kg.setColorAt(1, qf(thema()["r2"]))
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QBrush(kg))
-        p.drawEllipse(k)
-        symbol_malen(p, k, self.symbol, 17, QColor("#FFFFFF"), 13)
-        tx = x0 + d + 12
-        tb = r.right() - self.PAD - tx
-        p.setFont(schrift(13, 800))
-        p.setPen(QColor("#F4F7FA"))
-        p.drawText(QRectF(tx, y - 2, tb, 22), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), self.titel)
-        f = schrift(9)
-        p.setFont(f)
-        p.setPen(QColor("#8C97A6"))
-        p.drawText(QRectF(tx, y + 18, tb, 18), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
-                   QFontMetricsF(f).elidedText(self.unter, Qt.TextElideMode.ElideRight, tb))
-        return y + 50
-
-
 class Titelleiste(QWidget):
     """1.1.1: eigene Titelleiste statt der von Windows – — ▢ ✕ rechts (Logo und Name: HubBanner).
     Ziehen verschiebt das Fenster (mit Andocken von Windows), Doppelklick = maximieren / zurück."""
@@ -1751,112 +1634,7 @@ class Griff(QWidget):
 KLEIN_RAND, KLEIN_RB, KLEIN_S = 0.06, 40, 0.085
 
 
-def _pol(o, r: float, a: float):
-    return QPointF(o.x() + r * math.cos(a), o.y() + r * math.sin(a))
-
-
 WIRBEL = {}                                           # zum Ausprobieren: Werte überschreiben
-
-
-def _wirbel(p, c, w: float, n: int) -> None:
-    """Das Zeichen im Logo (Mitte c, Kachelbreite w, Bildgröße n): drei Locken um je einen Kern, mit Widerhaken."""
-    klein, winzig = n < 72, n < 32
-    # 1.1.46 (Wunsch 21.12.: „zu filigran, simpler“): kräftige Locken, kein Dreieck, kein Schein – nur je ein
-    # kleiner Haken als Akzent und ein heller Kern in dunkler Fassung
-    d, r1, bogen, enger = 0.2, 0.15, 260, 0.35
-    dick = 0.095 if winzig else 0.085
-    tri, tri_dick, kern = 0.125, 0.022, (0.04 if klein else 0.03)
-    haken, haken_t, haken_b, haken_zurueck = 0.1, 0.42, 0.2, 0.18
-    dreieck_an, deko = False, False
-    v = WIRBEL
-    d, r1, bogen, enger = v.get("d", d), v.get("r1", r1), v.get("bogen", bogen), v.get("enger", enger)
-    dick, kern = v.get("dick", dick), v.get("kern", kern)
-    haken = 0.0 if winzig else v.get("haken", haken)
-    haken_t, haken_b, haken_zurueck = v.get("haken_t", haken_t), v.get("haken_b", haken_b), v.get("haken_zurueck", haken_zurueck)
-    dreieck_an, deko = v.get("dreieck", dreieck_an), v.get("deko", deko)
-
-    def kante(t):                                     # Radius der Locke und Klingenbreite bei t (0..1)
-        rho = w * r1 * (1 - enger * t ** 1.4)
-        tau = w * dick * (math.sin(math.pi * min(1.0, t ** 0.55)) ** 0.8) + w * 0.006 * (1 - t)
-        return rho, tau
-
-    arme = QPainterPath()
-    arme.setFillRule(Qt.FillRule.WindingFill)
-    kerne = []
-    for i in range(3):
-        th = math.radians(-90 + 120 * i)
-        o = _pol(c, w * d, th)
-        kerne.append(o)
-        e = _pol(c, w * tri, th - math.radians(60))     # aus dieser Dreiecksecke wächst die Locke
-        phi0 = math.atan2(e.y() - o.y(), e.x() - o.x())
-        aus, inn = [], []
-        for j in range(81):
-            t = j / 80
-            phi = phi0 + math.radians(bogen) * t
-            rho, tau = kante(t)
-            aus.append(_pol(o, rho + tau * 0.65, phi))
-            inn.append(_pol(o, rho - tau * 0.35, phi))
-        pf = QPainterPath(aus[0])
-        for q in aus[1:]:
-            pf.lineTo(q)
-        for q in reversed(inn):
-            pf.lineTo(q)
-        pf.closeSubpath()
-        arme.addPath(pf)
-        if haken:                                     # Widerhaken: massiv, breite Basis, Spitze nach hinten
-            pa = phi0 + math.radians(bogen) * haken_t
-            pb = phi0 + math.radians(bogen) * (haken_t + haken_b)
-            ra, _ta = kante(haken_t)
-            rb, _tb = kante(haken_t + haken_b)
-            ps = pa - (pb - pa) * haken_zurueck
-            spitze = _pol(o, ra + w * haken, ps)
-            hk = QPainterPath(_pol(o, ra, pa))                 # Basis auf der Mittellinie -> verwächst mit der Klinge
-            hk.quadTo(_pol(o, ra + w * haken * 0.55, pa - (pa - ps) * 0.15), spitze)        # Vorderkante, leicht gewölbt
-            hk.quadTo(_pol(o, (ra + rb) / 2 + w * haken * 0.28, (pa + pb) / 2 - (pb - pa) * 0.05),
-                      _pol(o, rb, pb))                                                      # Rücken hohl geschwungen
-            hk.closeSubpath()
-            arme.addPath(hk)
-    arme = arme.simplified()
-    ecken = [_pol(c, w * tri, math.radians(-150 + 120 * i)) for i in range(3)]
-    dreieck = QPainterPath(ecken[0])
-    for i in range(3):
-        a, b = ecken[i], ecken[(i + 1) % 3]
-        m = QPointF((a.x() + b.x()) / 2, (a.y() + b.y()) / 2)
-        dreieck.quadTo(QPointF(m.x() + (c.x() - m.x()) * 0.25, m.y() + (c.y() - m.y()) * 0.25), b)
-    g = QLinearGradient(QPointF(c.x() - w * 0.3, c.y() - w * 0.3), QPointF(c.x() + w * 0.3, c.y() + w * 0.3))
-    g.setColorAt(0, QColor("#E8FFF3"))
-    g.setColorAt(0.45, QColor("#6EE7A0"))
-    g.setColorAt(1, QColor("#1FB5A3"))
-    if dreieck_an:
-        st = QPen(QBrush(g), w * tri_dick)
-        st.setJoinStyle(Qt.PenJoinStyle.MiterJoin)
-        p.setPen(st)
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawPath(dreieck)
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QBrush(g))
-    p.drawPath(arme)
-    if deko:                                          # feine Lichtkante auf den Klingen
-        p.setPen(QPen(QColor(255, 255, 255, 60), max(1.0, w / 260)))
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawPath(arme)
-    for o in kerne:
-        rk = w * kern
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(6, 14, 12, 235))           # dunkle Fassung
-        p.drawEllipse(o, rk * (1.6 if klein else 2.1), rk * (1.6 if klein else 2.1))
-        if deko:
-            glow = QRadialGradient(o, rk * 3.2)
-            glow.setColorAt(0, QColor(110, 231, 160, 120))
-            glow.setColorAt(1, QColor(34, 211, 238, 0))
-            p.setBrush(QBrush(glow))
-            p.drawEllipse(o, rk * 3.2, rk * 3.2)
-        kg = QRadialGradient(QPointF(o.x() - rk * 0.3, o.y() - rk * 0.3), rk * 1.2)
-        kg.setColorAt(0, QColor("#FFFFFF"))
-        kg.setColorAt(0.45, QColor("#B9FFDD"))
-        kg.setColorAt(1, QColor("#2BD4B0"))
-        p.setBrush(QBrush(kg))
-        p.drawEllipse(o, rk, rk)
 
 
 PENROSE = {}                                          # zum Ausprobieren: Werte überschreiben

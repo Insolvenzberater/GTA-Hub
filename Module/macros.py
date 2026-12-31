@@ -11,7 +11,7 @@ Die Zeiten stehen in Lib\\timings.py, in echten Millisekunden: Halten = Taste ru
 Pause = hoch bis zur nächsten Taste. (Die alten AutoHotkey-Werte 1/1 dauerten in Wahrheit je ~31 ms
 – so stehen sie jetzt auch da.)
 
-- pausiert automatisch, solange Arena War läuft (das hat eigene F2-Taste)
+- pausiert automatisch, solange Arena War läuft (es drückt selbst Tasten)
 - wird übersprungen, solange Cashflow gerade kassiert
 """
 import ctypes

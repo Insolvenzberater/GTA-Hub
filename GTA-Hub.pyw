@@ -326,7 +326,6 @@ def main() -> int:
 
     # --- Tastenkürzel ------------------------------------------------------------------
     k = hotkeys.kuerzel
-    k.neu("F2", arenawar.panik, arenawar.laeuft, auch_gesperrt=True)    # Arena War: $F2:: Notaus
     # Alles andere mit k.hub: auf welcher Taste es liegt, steht in Lib/hubkeys.py und lässt sich im Hotkeys-Tab ändern
     for nr, id_ in enumerate(hubkeys.MAKROS[:5], 1):
         k.hub(id_, lambda n=nr: macros.makro(n), macros.bereit_still, melden=macros.bereit)

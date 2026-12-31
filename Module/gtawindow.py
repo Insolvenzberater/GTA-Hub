@@ -116,10 +116,6 @@ def monitore() -> list:
     return liste
 
 
-def zweiter_monitor():
-    return next((m for m in monitore() if not m[4]), None)
-
-
 def haupt_monitor():
     return next((m for m in monitore() if m[4]), None)
 

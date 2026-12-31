@@ -7,7 +7,7 @@ Hub Discord wie du – seit 19.12. nur noch unsichtbar:
    in der Discord-App, über die Bedienungshilfe direkt am Knopf (_in_der_app) – ohne Bilderkennung und Maus. Zeigt die
    App den Crew-Kanal schon, rührt sich kein Fenster; sonst wechselt sie kurz (unsichtbar) dorthin und zurück.
    Die alte Bilderkennung (_gezielt) ist nur noch der Rückfall.
-2. Der Weg über den versteckten Browser (_im_browser_beitreten) ruht: Discord gibt den Knopf dort nur manchmal frei.
+2. Den Weg über den versteckten Browser gibt es nicht mehr (1.7.0): Discord gibt den Knopf dort nur manchmal frei.
 3. Danach bestätigt er die Beitrittsfrage in GTA. Findet er keinen Knopf, klickt er nichts.
 """
 import os
@@ -31,17 +31,12 @@ GTA_WARTEN = 15000        # 1.1.33/1.1.102: so lange nach dem Klick auf Frage / 
 # verbunden. Höchstens 10 s später kommt in GTA die Frage (in einer Sitzung) oder „GTA Online wird betreten“
 # (Hauptmenü); ist GTA zu, kommt gar nichts. Darum zählt der Knopf im Browser: weg = angenommen.
 GTA_WARTEN_BROWSER = 20000   # so lange auf Frage / Ladeanzeige warten, danach zählt „angenommen“
-KNOPF_WARTEN = 30000         # 1.1.66: Einladung da, aber noch kein „Beitreten“ -> so lange in Sicht halten (gemessen: 10–35 s)
-KNOPF_WARTEN_ZU = 15000      # … wenn alle „abgelaufen“ zeigen (stimmt meistens, manchmal kennt Discord den Stand nur noch nicht)
-KNOPF_TAKT = 700             # so oft nachsehen, ob der Knopf weg ist (zweimal hintereinander = angenommen)
-KNOPF_NEU_AB = 4000          # Knopf so lange nach dem Klick noch da -> einmal neu drücken (Mausklick)
 GTA_TAKT = 350            # so oft liest er GTA (ein Lesen dauert selbst ~0,1–0,3 s)
 GTA_NACHSEHEN = 240000    # 1.1.33: nach „lädt“ so lange im Hintergrund auf eine GTA-Fehlermeldung achten
                           # 1.1.37: und darauf, dass die Ladeanzeige weg ist (dann „angekommen“ statt „betritt …“)
 GTA_NACHSEHEN_TAKT = 1500
 GTA_NACH_ANKUNFT = 45000  # 1.1.102: „Sitzung voll – Warteschlange?“ kommt erst, wenn die Ladeanzeige schon weg ist
 GTA_NACHSEHEN_START = 480000   # 1.1.65: GTA war zu – Start bis in die Lobby dauert Minuten
-WARTEN_MAX = 3            # 1.1.66: bei so vielen Einladungen (neueste zuerst) auf den Knopf warten
 VERSUCHE_MAX = 5          # 1.1.28: so viele Einladungen (neueste zuerst) probiert er in der App
 UNVERAENDERT_MS = 5000    # 1.1.33: zeigt GTA so lange nach dem Klick nichts davon, wird einmal neu geklickt
 GTA_VOR_ENTER = 400       # GTA nach vorne bis Enter
@@ -355,10 +350,6 @@ APP_NACH_KLICK = 1500           # ms: so lange schaut er nach dem Druck, ob der 
 sucht_im_chat = False           # GTA ist zu: der Chat wacht gerade auf und wird durchsucht
 bekannte_einladungen = lambda: []   # vom Kanal-Spiegel gesetzt: Nummern aller Einladungen im gemerkten Chat-Verlauf
 einladung_alt = lambda nid: False   # vom Kanal-Spiegel gesetzt: so alt, dass sie sicher abgelaufen ist
-browser_beitreten = None        # vom Kanal-Spiegel gesetzt: (nachricht_id) -> "geklickt"/"drin"/… (1.1.44)
-beitreten_stand = None          # vom Kanal-Spiegel gesetzt: (nachricht_id) -> steht der Knopf noch da? (1.1.65)
-knopf_warten = None             # vom Kanal-Spiegel gesetzt: ([nachricht_id], ms) -> nachricht_id mit Knopf oder "" (1.1.66)
-browser_frisch = lambda: 0.0    # vom Kanal-Spiegel gesetzt: ms, in denen „abgelaufen“ nach dem Start noch falsch sein kann
 # 1.1.103 (Wunsch 23.12.: „bei Warteschlange einfach Nein drücken und solange Ladeschnecke, bis weniger als 30 Personen in
 # der Lobby sind … dann wieder beitreten versuchen … F10 nochmal zum Abbrechen“)
 PLATZ_UNTER = 30                # ab weniger Spielern an der Einladung wird es neu versucht (Discord zählt bis 32)
@@ -402,11 +393,6 @@ def frage_ablaufen(marke: float) -> None:
     frage_bis = 0.0
     protokoll("Crew: F10 kam nicht nochmal – Lobby-Beitritt abgebrochen")
     _setzen(ue("Lobby-Beitritt abgebrochen – keine Einladung im Kanal"), "warn")
-
-
-def fragen_moeglich() -> bool:
-    """1.1.44: Jetzt im Chat fragen ginge (vor der Animation prüfen, damit sie nie umsonst läuft)."""
-    return not schon_gefragt() and chat_senden is not None and not laeuft and (chat_frei is None or chat_frei())
 
 
 def frage_waehlen() -> str:
@@ -632,89 +618,6 @@ def _aufnahme(h):
     return (a.bgra[:, :, :3].copy() if a is not None else None), r
 
 
-def _im_browser_beitreten(vorher) -> str:
-    """RUHT seit 1.1.67 (Wunsch 22.12.: „Browser-Beitritt erstmal auf Eis“) – niemand ruft das auf. Beitritt komplett
-    im versteckten Browser; Discord gibt den Knopf dort nur manchmal frei. -> "gta"/"hub"/"" = Fragen anbieten."""
-    fragen = ""
-    if not browser_einladung:
-        _setzen(ue("Kanal-Spiegel fehlt – Crew-Lobby beitreten geht nur über den Spiegel"), "fehler",
-                (ue("Nicht beigetreten"), ue("Kanal-Spiegel fehlt")))
-        return ""
-    _setzen(ue("Suche die neueste Einladung im Chat …"))
-    b = browser_einladung()
-    if _abbruch:
-        _setzen(ue("Abgebrochen"), "warn", (ue("Abgebrochen"), ue("Beitreten abgebrochen")))
-        return ""
-    if b is None:
-        _setzen(ue("Kanal-Spiegel ist nicht bereit – „Spiegeln“ mit Quelle Browser einschalten (ggf. anmelden) "
-                   "und nochmal versuchen"), "warn", (ue("Nicht beigetreten"), ue("Kanal-Spiegel ist nicht bereit")))
-        return ""
-    art, nid, kid, liste = b
-    if not art and not _abbruch:
-        # 1.1.44 (Wunsch 21.12.: „zuverlässig finden“): vor „keine Einladung“ einmal nachlesen – frisch geladene
-        # Karten sind manchmal erst beim zweiten Blick fertig
-        protokoll("Crew: keine Einladung gefunden – lese zur Sicherheit noch einmal")
-        b2 = browser_einladung()
-        if b2 and b2[0]:
-            art, nid, kid, liste = b2
-    if not art:
-        if schon_gefragt():
-            _setzen(ue("Keine Einladung im Kanal – schon im Chat gefragt, warte auf eine"), "warn",
-                    (ue("Noch keine Einladung"), ue("Schon im Chat gefragt – kommt eine, meldet sich der Hub")))
-        elif _aus_gta:
-            fragen = "gta"
-            _setzen(ue("Keine Einladung im Kanal – warte, bis jemand eine postet"), "warn",
-                    (ue("Keine Einladung im Kanal"), mit_tasten(ue("F10 nochmal: im Chat nach einer Einladung fragen"))))
-        else:
-            fragen = "hub" if chat_senden is not None else ""
-            _setzen(ue("Keine Einladung im Kanal – warte, bis jemand eine postet"), "warn",
-                    (ue("Nicht beigetreten"), ue("Keine Einladung im Kanal")))
-    else:
-        # 1.1.28 (Wunsch 21.12.): Ist die neueste kaputt/beendet, die nächstältere probieren – bis eine offen ist.
-        # 1.1.61: nur noch im Browser. Hat keine einen offenen Knopf, zählt das wie „keine Einladung“ -> fragen.
-        r = ""
-        # 1.1.65: Frisch gestartet zeigt der Browser offene Einladungen noch als „abgelaufen“ -> kurz warten
-        if browser_frisch() > 0 and liste and liste[0][0] == "abgelaufen":
-            protokoll("Crew: Browser ist gerade erst gestartet – warte, bis Discord den Stand der Einladung kennt")
-            _setzen(ue("Einladung gefunden – warte, bis Discord ihren Stand kennt …"))
-            while browser_frisch() > 0 and beitreten_stand is not None and _warte(1000):
-                if beitreten_stand(liste[0][1]) == "beitreten":
-                    break
-        for i, (_a, nid, _kid_) in enumerate([] if _abbruch else liste[:VERSUCHE_MAX]):
-            if i:
-                protokoll(f"Crew: probiere die {i + 1}. neueste Einladung")
-                _setzen(ue("Neueste Einladung ist zu – probiere eine ältere …"))
-            r = _im_browser(nid, vorher)
-            if r or _abbruch:
-                break
-        if not r and not _abbruch and knopf_warten is not None:
-            # 1.1.66: Karte ist da, nur der Knopf noch nicht – Discord braucht dafür ein paar Sekunden
-            protokoll("Crew: noch kein Knopf – halte die Einladung in Sicht und warte")
-            _setzen(ue("Einladung gefunden – warte auf den „Beitreten“-Knopf …"))
-            nid = knopf_warten([x[1] for x in liste[:WARTEN_MAX] if x[0] != "beendet"],
-                               KNOPF_WARTEN if any(x[0] == "beitreten" for x in liste[:WARTEN_MAX]) else KNOPF_WARTEN_ZU)
-            if nid and not _abbruch:
-                r = _im_browser(nid, vorher)
-        if _abbruch and not r:
-            _setzen(ue("Abgebrochen"), "warn", (ue("Abgebrochen"), ue("Beitreten abgebrochen")))
-        elif not r and any(x[0] == "beitreten" for x in liste[:WARTEN_MAX]):
-            # 1.1.66: Die Lobby läuft, nur gibt Discord im Browser keinen Knopf frei – das ist nicht „keine Einladung“
-            titel = ue("Einladung da, aber ohne „Beitreten“")
-            grund = (ue("Discord gibt den Knopf gerade nicht frei") if gta.gta_da()
-                     else ue("GTA ist zu – der Knopf kommt erst, wenn GTA und die Discord-App laufen"))
-            protokoll(f"Crew: Einladung erkannt, aber kein Knopf (GTA läuft: {'ja' if gta.gta_da() else 'nein'})")
-            _setzen(f"{titel} – {grund}", "warn", (titel, grund))
-            if gta.gta_da() and not schon_gefragt():
-                fragen = _fragen_anbieten(titel)
-        elif not r:
-            _setzen(ue("Keine offene Einladung im Kanal – warte, bis jemand eine postet"), "warn",
-                    (ue("Keine offene Einladung"), ue("Schon im Chat gefragt – kommt eine, meldet sich der Hub")
-                     if schon_gefragt() else ue("Warte, bis jemand eine postet")))
-            if not schon_gefragt():
-                fragen = _fragen_anbieten(ue("Keine offene Einladung"))
-    return fragen
-
-
 def _im_chat_suchen():
     """Wunsch 25.12.: GTA ist zu -> der Chat ruht. Erst ihn aufwecken, dann darin suchen. Der Browser sagt nur, WO
     Einladungen stehen – ob eine offen ist, weiß allein die Discord-App (er zeigt oft „abgelaufen“, wo sie „Beitreten“
@@ -934,68 +837,6 @@ class _Waechter:
         if self._standbild:
             clock.schlafen(STANDBILD_NACH)        # erst weg, wenn Windows das echte Fenster wieder zeichnet
             standbild_weg()
-
-
-def _im_browser(nid: str, vorher, versuch: int = 1) -> str:
-    """1.1.44 (Wunsch 21.12.: „warum nicht im versteckten Browser annehmen? Discord aufploppen ist doof, gerade wenn
-    man auf einem anderen Server Voice hat“): „Beitreten“ direkt im unsichtbaren Browser drücken – über die
-    Bedienungshilfe, ohne Fokus, ohne Maus, die Discord-App bleibt in Ruhe.
-    -> "geklickt" / "drin" / "" (kein offener Knopf -> nächste Einladung bzw. im Chat fragen)."""
-    if browser_beitreten is None:
-        return ""
-    _setzen(ue("Einladung gefunden – „Beitreten“ im versteckten Browser …"))
-    try:
-        r = browser_beitreten(nid, versuch)   # Versuch 2: als Mausklick an den Knopf statt Bedienungshilfe
-    except Exception as e:
-        protokoll(f"Crew: Beitreten im Browser ging nicht ({e!r})")
-        return ""
-    if r == "drin":
-        _setzen(ue("Du bist schon in dieser Lobby („Beigetreten“)"), "ok",
-                (ue("Schon in der Lobby"), ue("„Beigetreten“ – du bist schon drin")))
-        return "drin"
-    if r != "geklickt":
-        protokoll(f"Crew: im Browser kein offenes „Beitreten“ ({r or 'kein Knopf'})")
-        return ""
-    protokoll(f"Crew: „Beitreten“ im versteckten Browser gedrückt (Versuch {versuch})")
-    _setzen(ue("„Beitreten“ geklickt – warte auf GTA …"), "ok")
-    _gta_bestaetigen(vorher, None, annahme=_Annahme(nid))
-    return "geklickt"
-
-
-class _Annahme:
-    """1.1.65: Hat Discord den Klick im versteckten Browser angenommen? Der Knopf an der Einladung ist dann weg."""
-
-    def __init__(self, nid: str):
-        self.nid, self.ok, self.neu = nid, False, False
-        self.unklar = True                       # Knopf gerade nicht zu sehen (Nachricht nicht geladen)
-        self._start = self._zuletzt = clock.jetzt()
-        self._weg = 0
-
-    def sehen(self) -> bool:
-        jetzt = clock.jetzt()
-        if self.ok or jetzt - self._zuletzt < KNOPF_TAKT or beitreten_stand is None:
-            return self.ok
-        self._zuletzt = jetzt
-        try:
-            r = beitreten_stand(self.nid)
-        except Exception:
-            r = "fehler"
-        self.unklar = r in ("weg", "fehler")
-        if self.unklar:
-            return False
-        self._weg = 0 if r == "beitreten" else self._weg + 1
-        if self._weg >= 2:
-            self.ok = True
-            protokoll("Crew: Knopf im Browser ist weg – Discord hat die Einladung angenommen")
-            _setzen(ue("Einladung angenommen – warte auf GTA …"), "ok")
-        elif r == "beitreten" and not self.neu and jetzt - self._start > KNOPF_NEU_AB:
-            self.neu = True
-            protokoll("Crew: Knopf ist noch da – drücke ihn noch einmal")
-            try:
-                browser_beitreten(self.nid, 2)
-            except Exception as e:
-                protokoll(f"Crew: zweiter Klick ging nicht ({e!r})")
-        return self.ok
 
 
 class _AppAnnahme:
@@ -1632,6 +1473,7 @@ AFK_ZURUECK_MAX = 150000      # ms: so lange darf GTA nach dem AFK-Bildschirm la
 _nachsehen_nr = 0
 _laedt_nr = 0                   # Nummer des Nachsehens, solange GTA noch in die Lobby vom letzten F10 lädt
 SPAETE_ENTER_MAX = 3
+GTA_WEITER = 6000                # ms nach der Ankunft: lädt GTA dann nochmal, gehst du selbst woandershin
 _spaete_enter = 0
 
 
@@ -1653,7 +1495,7 @@ def _nachsehen_starten(laedt: bool = False, gta_zu: bool = False) -> None:
         global _spaete_enter, _laedt_nr
         ganz = ende = clock.jetzt() + (GTA_NACHSEHEN_START if gta_zu else GTA_NACHSEHEN)
         n, lud, ohne = 0, laedt, 0
-        frage, voll_n, da = 0, 0, False
+        frage, voll_n, da, da_um = 0, 0, False, 0.0
         gesehen = not gta_zu                     # GTA war zu: erst warten, bis sein Fenster kommt
         # 1.1.103: Der Beitreten-Lauf ist hier meist noch nicht ganz zu Ende (laeuft) – ohne das Warten hörte das Nachsehen
         # sofort wieder auf und sah die späte Warteschlangen-Frage nie
@@ -1691,6 +1533,9 @@ def _nachsehen_starten(laedt: bool = False, gta_zu: bool = False) -> None:
                         beitreten_rueckmeldung(False, ue("Sitzung ist voll"), ue("Warteschlange bitte selbst mit Esc ablehnen"))
                     return
                 continue
+            if da and clock.jetzt() - da_um > GTA_WEITER and (gta_laedt(ecke) or gta_laedt(t)):
+                protokoll("Crew: GTA lädt nach der Ankunft wieder – das ist eine andere Sitzung, nicht die Crew-Lobby")
+                return
             if gta_laedt(ecke) or gta_laedt(t):
                 lud, ohne, da, ende = True, 0, False, ganz
                 _laedt_nr = nr if nr == _nachsehen_nr else _laedt_nr
@@ -1700,7 +1545,7 @@ def _nachsehen_starten(laedt: bool = False, gta_zu: bool = False) -> None:
                     protokoll("Crew: Ladeanzeige ist weg – in der Lobby angekommen")
                     angekommen(ue("In der Crew-Lobby angekommen"))
                     _laedt_nr = 0 if _laedt_nr == nr else _laedt_nr
-                    lud, da = False, True                    # noch kurz auf die Warteschlangen-Frage achten
+                    lud, da, da_um = False, True, clock.jetzt()      # noch kurz auf die Warteschlangen-Frage achten
                     ende = min(ende, clock.jetzt() + GTA_NACH_ANKUNFT)
             n = n + 1 if gta_fehler(t) and not da else 0     # angekommen: „fehlgeschlagen“ gehört dann zum Spiel
             if n >= 2 and nr == _nachsehen_nr and not laeuft:

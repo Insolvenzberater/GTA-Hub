@@ -47,11 +47,6 @@ def win_activate(hwnd, nach: int = None) -> bool:
     return ok
 
 
-def win_minimize(hwnd) -> None:
-    winapi.minimieren(hwnd)
-    clock.schlafen(WIN_DELAY)
-
-
 def win_wait_active(hwnd, sekunden: float, nach: int = None) -> bool:
     """nach = Wartezeit danach (Systemzeit „Fokus“ von der Seite Wartezeiten), sonst WIN_DELAY."""
     ok = winapi.warte_aktiv(hwnd, sekunden)

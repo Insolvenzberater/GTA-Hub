@@ -21,10 +21,11 @@ BILDER_MAX = 96                          # so viele Bilder je Streifen …
 TAKT_MIN, TAKT_MAX = 80, 160             # ms je Bild: … dafür laufen lange GIFs etwas gröber, sehr lange nur am Anfang
 BEHALTEN = 80
 VERSUCHE = (1500, 3000, 6000, 15000, 40000)   # ms Pause nach dem 1., 2. … Fehlversuch; danach bleibt es bei „🎬 GIF“
-FOTO_AB = 2                              # ab diesem Versuch darf fotografiert werden (jedes Foto bremst GTA kurz) …
-FOTO_MAX = 2                             # … höchstens so oft
+FOTO_AB = 1                              # ab diesem Versuch darf fotografiert werden (jedes Foto bremst GTA kurz) …
+FOTO_MAX = 3                             # … höchstens so oft
 ZEIT_VOR, ZEIT_NACH = 3.0, 20.0          # s: so nah an der Nachricht geladen = gehört dazu
 FORM = 0.04                              # so viel darf das Seitenverhältnis abweichen
+VERGLEICHE = 40                          # so viele Bilder je Video zum Vergleichen (10 fanden 87 %, 40 finden 97 %)
 GUT, ABSTAND = 16.0, 6.0                 # Fotovergleich: so ähnlich – und so viel besser als der zweite
 SPEICHER = 48_000_000                    # Byte: so viel dürfen fertige Bildchen belegen
 
@@ -234,7 +235,7 @@ def _vergleich(url: bytes, holen) -> tuple:
             return 0.0, []
         if len(_gemerkt) > 200:
             _gemerkt.clear()
-        b, _ms = _zerlegen(roh, 72, 9999, 10)
+        b, _ms = _zerlegen(roh, 72, 9999, VERGLEICHE)
         _gemerkt[url] = (b[0].shape[1] / b[0].shape[0], [cv2.resize(x, (32, 18), interpolation=cv2.INTER_AREA)
                                                           .astype(np.float32) for x in b]) if b else (0.0, [])
     return _gemerkt[url]

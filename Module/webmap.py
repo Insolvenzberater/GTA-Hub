@@ -163,10 +163,6 @@ def loesen(h) -> None:
     _u.SetWindowPos(h, None, 0, 0, 0, 0, 0x0027)     # NOSIZE|NOMOVE|NOZORDER|FRAMECHANGED
 
 
-def _region(h, rechteck_im_fenster) -> None:
-    """Rest der alten Lösung: nichts mehr zu tun (Brave ignoriert Regionen)."""
-
-
 def ausschnitt() -> tuple:
     """Teil der Karte für die Minimap (Wunsch 18.12.): (x, y, b, h) als Anteil der Webseite, Standard = alles."""
     try:

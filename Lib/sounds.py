@@ -169,62 +169,6 @@ def _kristall_samples() -> tuple:
     return _fertig(buf, 0.52, nass=0.26)
 
 
-def _ping_samples() -> tuple:
-    """Ping: ein ruhiger, sauberer Ton mit langem Raum – wie ein edles Sonar."""
-    buf = _leer(1.5)
-    _fm(buf, 0.0, 987.8, 2.0, 0.9, 3.0, 6.0, 1.0, einsatz=0.008)
-    _ton(buf, 0.0, 987.8, [(1.0, 0.6, 2.6)], einsatz=0.008)
-    return _fertig(buf, 0.45, nass=0.38, hoehen=7500)
-
-
-def _akkord_samples() -> tuple:
-    """Akkord: drei Kalimba-Töne schnell nacheinander (Dur-Septakkord) – freundlich und hochwertig."""
-    buf = _leer(1.3)
-    kalimba = [(1.0, 1.0, 7.0), (2.01, 0.18, 14.0), (5.8, 0.08, 30.0)]
-    for i, f in enumerate((783.99, 987.77, 1174.66, 1479.98)):
-        _ton(buf, i * 0.065, f, kalimba, 0.85 + 0.05 * i, einsatz=0.002)
-    return _fertig(buf, 0.48, nass=0.25)
-
-
-def _muenze_samples() -> tuple:
-    """Münze: zwei helle, metallische Klänge (FM), kurz und edel statt piepsig."""
-    buf = _leer(0.9)
-    _fm(buf, 0.0, 1975.5, 1.41, 2.2, 9.0, 18.0, 0.8, einsatz=0.002)
-    _fm(buf, 0.075, 2637.0, 1.41, 2.0, 8.0, 16.0, 1.0, einsatz=0.002)
-    return _fertig(buf, 0.42, nass=0.22, hoehen=11000)
-
-
-def _harfe_samples() -> tuple:
-    """Harfe: kurzes, weiches Aufwärts-Glissando – fällt auf, ohne zu stören."""
-    buf = _leer(1.3)
-    harfe = [(1.0, 1.0, 4.5), (2.0, 0.35, 7.0), (3.0, 0.12, 11.0)]
-    for i, f in enumerate((523.25, 659.25, 783.99, 1046.5, 1318.5)):
-        _ton(buf, i * 0.045, f, harfe, 0.7 + 0.06 * i, einsatz=0.003)
-    return _fertig(buf, 0.48, nass=0.28, hoehen=8000)
-
-
-def _blase(buf: list, beginn: float, f0: float, f1: float, dauer: float, laut: float) -> None:
-    """Eine Luftblase im Wasser: Sinus, dessen Tonhöhe schnell ansteigt (so klingt eine platzende Blase), weich."""
-    s0, n, phase = int(beginn * RATE), int(dauer * RATE), 0.0
-    for k in range(min(n, len(buf) - s0)):
-        x = k / n
-        f = f0 + (f1 - f0) * (1 - math.exp(-x * 4.5))
-        phase += 2 * math.pi * f / RATE
-        h = (0.5 - 0.5 * math.cos(math.pi * min(1.0, k / 90))) * math.exp(-x * 5.5)
-        buf[s0 + k] += math.sin(phase) * h * laut
-
-
-def _wasser_samples() -> tuple:
-    """Wasser (Wunsch 20.12.: „wässrig“): drei kleine Blasen steigen auf – blubb, blubb-blubb –, darunter ein leises,
-    tiefes Glucksen. Weich und dezent, viel Raum."""
-    buf = _leer(0.8)
-    _blase(buf, 0.00, 420, 980, 0.11, 0.9)
-    _blase(buf, 0.085, 560, 1260, 0.09, 0.7)
-    _blase(buf, 0.15, 700, 1520, 0.08, 0.55)
-    _blase(buf, 0.0, 190, 300, 0.16, 0.35)                           # tiefes Glucksen
-    return _fertig(buf, 0.26, nass=0.30, hoehen=6000)
-
-
 def _ruf_samples() -> tuple:
     """Helfer-Gesuch (Wunsch 20.12.): warmer Vibraphon-Ruf – zwei weiche Töne eine Quarte aufwärts (D5 -> G5) mit
     leisem Schweben, dazu ein dritter, leiserer Ton oben. Freundlich „da braucht wer Hilfe“, deutlich anders als

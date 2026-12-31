@@ -59,6 +59,8 @@ text that stays readable on any background.
   replies to you get a soft shimmer. Both are indented with their own icon on the left.
 - **Pictures, server emojis and GIFs** show right in the chat, GIFs small and animated. Each can be switched off on its
   own under “Sounds & pictures”.
+- **Send a screenshot:** click the camera in the input field, drag an area in GTA, press Enter. The chat is never in the
+  picture. Ctrl + V with a picture in the clipboard works too.
 - **Send server emojis:** click the smiley in the input field, or type `:kek` and press Tab. The panel offers
   every emoji your account may send on the server.
 - **Crew ranks (HeistTeams):** a badge next to the name shows the rank; anyone without one yet is a “Rookie”. For names with a special colour, the hub opens the
@@ -105,7 +107,7 @@ text that stays readable on any background.
 
 <p align="center"><img src="docs/en-classes.png" width="760" alt="Cars by class with top speeds"></p>
 
-- **Request:** pick a car and double-click – the hub calls the mechanic on the phone, goes to the right garage
+- **Request:** pick a car and double-click (if you own a model several times, each one unfolds below it) – the hub calls the mechanic on the phone, goes to the right garage
   and orders exactly that car. It checks first that garage and car really match. The first time, it asks where the mechanic
   is in your phone contacts; you can change that later with the “Mechanic” button.
 
@@ -266,7 +268,7 @@ In the code it's all in [`Lib/steamhold.py`](Lib/steamhold.py).
 - Python 3.12 – the setup installs it if it's missing
 - **Steam Input must stay ON for GTA** (Steam → GTA V Enhanced → Properties → Controller), otherwise the virtual
   controller doesn't reach the game
-- Only for AFK in the background: **ViGEmBus** and **HidHide**, always both together. The hub offers them on your first AFK; without them
+- Only for AFK in the background: **ViGEmBus** and **HidHide**, always both together. The setup and the hub offer them; without them
   AFK works “In the foreground”
 - Text recognition (safes, staff, crew, cars) uses the OCR built into Windows. The hub
   understands GTA in **English and German**; for German GTA Windows needs the German language pack. The English wording of
@@ -309,7 +311,7 @@ py -3.12 -m venv .venv
 
 ## Hotkeys
 
-These are the defaults. You can change every key on the Hotkeys page, except the Home button, F2 during Arena Grind and Esc.
+These are the defaults. You can change every key on the Hotkeys page, except the Home button and Esc.
 
 | Key | Action |
 |---|---|
@@ -323,7 +325,6 @@ These are the defaults. You can change every key on the Hotkeys page, except the
 | F9 | Anti-Save off – only while Anti-Save is on (falling tone = off, low = error) |
 | F10 | Join the crew lobby (only while GTA is in front) |
 | F11 | Commend your crew (only while GTA is in front) |
-| F2 | Panic while Arena Grind runs: closes GTA + script |
 | Hold Esc for 1 s | Abort the running script – while mouse and keyboard are locked |
 | Shift+F11 | Open the hub, or hide it and go back to GTA |
 | Shift+F12 | Restart the hub (not while something runs) |

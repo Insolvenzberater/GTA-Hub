@@ -61,6 +61,8 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
   Beides ist eingerückt und hat links ein eigenes Symbol.
 - **Bilder, Server-Smileys und GIFs** erscheinen direkt im Chat, GIFs klein und bewegt. Jedes davon lässt sich unter
   „Töne & Bilder“ einzeln ausschalten.
+- **Screenshot mitschicken:** Kamera im Eingabefeld anklicken, Bereich in GTA aufziehen, Enter. Der Chat ist nie mit auf
+  dem Bild. Strg + V mit einem Bild in der Zwischenablage geht auch.
 - **Server-Smileys verschicken:** auf das Gesicht im Eingabefeld klicken oder `:kek` tippen und Tab drücken. Zur Auswahl
   stehen alle, die dein Konto auf dem Server verschicken darf.
 - **Crew-Ränge (HeistTeams):** Ein Abzeichen neben dem Namen zeigt den Rang, wer noch keinen hat, ist „Neuling“. Bei Namen mit Sonderfarbe öffnet der Hub
@@ -107,7 +109,7 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 
 <p align="center"><img src="docs/de-classes.png" width="760" alt="Autos nach Klassen mit Höchstgeschwindigkeit"></p>
 
-- **Anfordern:** Auto wählen, Doppelklick – der Hub ruft über das Handy den Mechaniker an, geht zur richtigen
+- **Anfordern:** Auto wählen, Doppelklick (steht ein Modell mehrmals in deinen Garagen, klappt darunter jedes einzeln auf) – der Hub ruft über das Handy den Mechaniker an, geht zur richtigen
   Garage und bestellt genau dieses Auto. Vorher prüft er, dass wirklich Garage und Auto stimmen. Beim ersten Mal fragt er,
   wo der Mechaniker in deinen Handy-Kontakten steht; ändern kannst du das später mit dem Knopf „Mechaniker“.
 
@@ -274,7 +276,7 @@ Im Code steht alles in [`Lib/steamhold.py`](Lib/steamhold.py).
 - Python 3.12 – installiert das Setup selbst, wenn es fehlt
 - **Steam Input muss für GTA an bleiben** (Steam → GTA V Enhanced → Eigenschaften → Controller), sonst kommt der
   virtuelle Controller nicht im Spiel an
-- Nur für AFK im Hintergrund: **ViGEmBus** und **HidHide**, immer beide zusammen. Der Hub bietet sie beim ersten AFK an; ohne sie
+- Nur für AFK im Hintergrund: **ViGEmBus** und **HidHide**, immer beide zusammen. Setup und Hub bieten sie an; ohne sie
   geht AFK „Im Vordergrund“
 - Texterkennung (Safes, Personal, Crew, Autos): die in Windows eingebaute OCR. Der Hub versteht GTA auf
   **Deutsch und Englisch**; für deutsches GTA braucht Windows die Sprache Deutsch (bei deutschem Windows schon da). Die
@@ -320,7 +322,7 @@ py -3.12 -m venv .venv
 
 ## Tasten
 
-So liegen sie von Haus aus. Ändern kannst du alle auf der Seite Hotkeys, außer der Home-Taste, F2 beim Arena-Grind und Esc.
+So liegen sie von Haus aus. Ändern kannst du alle auf der Seite Hotkeys, außer der Home-Taste und Esc.
 
 | Taste | Wirkung |
 |---|---|
@@ -334,7 +336,6 @@ So liegen sie von Haus aus. Ändern kannst du alle auf der Seite Hotkeys, außer
 | F9 | Anti-Save aus – nur solange Anti-Save an ist (Ton runter = aus, tief = Fehler) |
 | F10 | Crew-Lobby beitreten (nur mit GTA vorne) |
 | F11 | Crew commenden (nur mit GTA vorne) |
-| F2 | Panik, solange Arena-Grind läuft: GTA + Skript zu |
 | Esc 1 s halten | Laufendes Skript abbrechen – solange Maus und Tastatur gesperrt sind |
 | Umschalt+F11 | Hub öffnen bzw. wieder weg und zurück zu GTA |
 | Umschalt+F12 | Hub neu starten (nicht, während etwas läuft) |

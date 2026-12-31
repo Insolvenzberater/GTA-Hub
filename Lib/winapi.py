@@ -183,11 +183,6 @@ def minimiert(hwnd) -> bool:
     return bool(user32.IsIconic(hwnd))
 
 
-def besitzer(hwnd) -> int:
-    """Fenster, dem dieses gehört (GW_OWNER) – 0 = keins."""
-    return int(user32.GetWindow(HWND(hwnd), 4) or 0)
-
-
 def hat_besitzer(hwnd) -> bool:
     """Gehört zu einem anderen Fenster (Menü, Popup) – kein eigenständiges Hauptfenster."""
     return bool(user32.GetWindow(HWND(hwnd), 4))                    # GW_OWNER
@@ -974,6 +969,30 @@ def taste_senden(hwnd, vk: int, alt: bool = False, erweitert: bool = False) -> N
     lp = 1 | (sc << 16) | (0x01000000 if erweitert else 0) | (0x20000000 if alt else 0)
     user32.PostMessageW(hwnd, 0x0104 if alt else 0x0100, vk, lp)                     # (SYS)KEYDOWN
     user32.PostMessageW(hwnd, 0x0105 if alt else 0x0101, vk, lp | 0xC0000000)        # (SYS)KEYUP
+
+
+def strg_v_senden(hwnd) -> None:
+    """Strg + V an ein Fenster, das nicht vorne ist: Ob Strg gedrückt ist, liest es nicht aus der Nachricht, sondern aus dem
+    Tastenzustand seines Threads. Der wird dafür kurz gesetzt – die echte Tastatur bleibt unberührt."""
+    faden, ich = user32.GetWindowThreadProcessId(hwnd, None), ctypes.windll.kernel32.GetCurrentThreadId()
+    msg = wintypes.MSG()
+    user32.PeekMessageW(ctypes.byref(msg), None, 0, 0, 0)          # legt die Warteschlange dieses Threads an
+    if not user32.AttachThreadInput(ich, faden, True):
+        raise OSError("Strg + V ging nicht")
+    try:
+        z = (ctypes.c_ubyte * 256)()
+        user32.GetKeyboardState(z)
+        vorher = (ctypes.c_ubyte * 256)(*z)
+        z[0x11] = z[0xA2] = 0x80
+        user32.SetKeyboardState(z)
+        user32.PostMessageW(hwnd, 0x0100, 0x11, 1 | (0x1D << 16))
+        user32.PostMessageW(hwnd, 0x0100, 0x56, 1 | (0x2F << 16))
+        user32.PostMessageW(hwnd, 0x0101, 0x56, 1 | (0x2F << 16) | 0xC0000000)
+        time.sleep(0.12)
+        user32.PostMessageW(hwnd, 0x0101, 0x11, 1 | (0x1D << 16) | 0xC0000000)
+        user32.SetKeyboardState(vorher)
+    finally:
+        user32.AttachThreadInput(ich, faden, False)
 
 
 def vollbild_exklusiv() -> bool:

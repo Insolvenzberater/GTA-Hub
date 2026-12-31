@@ -76,8 +76,11 @@ class SmileyKnopf(QWidget):
         r = QRectF((self.width() - k) / 2, (self.height() - k) / 2, k, k)
         an = self.offen or self._drauf
         pinsel = verlauf(r.left(), r.right()) if an else QBrush(QColor(205, 212, 224, 215))
-        gesicht_malen(p, r, QPen(pinsel, max(1.4, b * 0.062), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        self._form(p, r, QPen(pinsel, max(1.4, b * 0.062), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
         p.end()
+
+    def _form(self, p: QPainter, r: QRectF, stift: QPen) -> None:
+        gesicht_malen(p, r, stift)
 
 
 class SmileyTafel(_Zeiger, QWidget):

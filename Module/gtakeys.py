@@ -449,13 +449,6 @@ def stufen(n: int, jetzt: int = 0):
     return 0, max(abs(art), jetzt), None
 
 
-def wert_text(n: int, v) -> str:
-    if v is None:
-        return "–"
-    _, _, namen = stufen(n)
-    return namen[v] if namen and v < len(namen) else str(v)
-
-
 def werte() -> dict:
     """{nummer: wert} aus dem zuletzt benutzten Profil, Wünsche schon drin."""
     from Module import accounts

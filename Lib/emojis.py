@@ -54,10 +54,6 @@ def bilder_an() -> bool:
     return schalter("Bilder")
 
 
-def bilder_setzen(wert: bool) -> None:
-    schalter_setzen("Bilder", wert)
-
-
 def _datei(name: str) -> str:
     roh = name.strip(":")
     return os.path.join(ORDNER, re.sub(r"[^A-Za-z0-9_~\-]", "_", roh) + ".png")
@@ -880,11 +876,6 @@ def _anhang_datei(nid: str, nr: int = 1, karte: bool = False) -> str:
     if karte:                            # 1.1.81: eigener Name – kommt das Bild der Karte noch, ersetzt es das Kartenfoto
         return os.path.join(ANHAENGE, f"{nid}-karte.png")
     return os.path.join(ANHAENGE, f"{nid}.png" if nr <= 1 else f"{nid}-{nr}.png")
-
-
-def anhang_pfad(nid: str) -> str:
-    p = _anhang_datei(nid) if nid and str(nid).isdigit() else ""
-    return p if p and os.path.isfile(p) else ""
 
 
 def anhang_pfade(nid: str, karte: bool = False, ersatz: bool = False) -> list:

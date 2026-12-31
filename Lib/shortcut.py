@@ -3,11 +3,15 @@
 Windows nimmt das Taskleisten-Symbol über die Kennung „GTAHub.Hub“ (siehe GTA-Hub.pyw) aus der passenden
 Startmenü-Verknüpfung. Zeigt die ins Leere (z. B. ein gelöschter Testordner), kommt ein weißes Blatt.
 Darum prüft der Hub bei jedem Start: Verknüpfung da, zeigt auf DIESEN Hub, hat Logo + Kennung – sonst neu schreiben.
-"""
+1.7.0: Auch das Setup legt seine Verknüpfungen hierüber an (Aufruf: python -m Lib.shortcut <Datei> [Zusatz])."""
 import ctypes
 import os
 import sys
 from ctypes import wintypes
+
+import comtypes
+from comtypes import COMMETHOD, GUID, HRESULT, IUnknown
+from comtypes.persist import IPersistFile
 
 KENNUNG = "GTAHub.Hub"
 NAME = "GTA Hub.lnk"
@@ -25,9 +29,9 @@ def _soll():
     return exe, f'"{os.path.join(hier, "GTA-Hub.pyw")}"', hier, os.path.join(hier, "Lib", "GTA-Hub-Triangle.ico")
 
 
-# --- Kennung (System.AppUserModel.ID) in die Verknüpfung schreiben -------------------------------------------------
+# --- Verknüpfung lesen und schreiben (IShellLinkW: jeder Benutzername im Pfad geht) ---------------------------------
 class _PROPERTYKEY(ctypes.Structure):
-    _fields_ = [("fmtid", ctypes.c_byte * 16), ("pid", wintypes.DWORD)]
+    _fields_ = [("fmtid", GUID), ("pid", wintypes.DWORD)]
 
 
 class _PROPVARIANT(ctypes.Structure):
@@ -35,86 +39,131 @@ class _PROPVARIANT(ctypes.Structure):
                 ("pwsz", ctypes.c_wchar_p), ("pad", ctypes.c_void_p)]
 
 
-def _guid(text: str) -> bytes:
-    import uuid
-    return uuid.UUID(text).bytes_le
+class _Link(IUnknown):
+    _iid_ = GUID("{000214F9-0000-0000-C000-000000000046}")
+    _methods_ = [
+        COMMETHOD([], HRESULT, "GetPath", (["in"], wintypes.LPWSTR), (["in"], ctypes.c_int), (["in"], ctypes.c_void_p), (["in"], wintypes.DWORD)),
+        COMMETHOD([], HRESULT, "GetIDList", (["in"], ctypes.c_void_p)),
+        COMMETHOD([], HRESULT, "SetIDList", (["in"], ctypes.c_void_p)),
+        COMMETHOD([], HRESULT, "GetDescription", (["in"], wintypes.LPWSTR), (["in"], ctypes.c_int)),
+        COMMETHOD([], HRESULT, "SetDescription", (["in"], wintypes.LPCWSTR)),
+        COMMETHOD([], HRESULT, "GetWorkingDirectory", (["in"], wintypes.LPWSTR), (["in"], ctypes.c_int)),
+        COMMETHOD([], HRESULT, "SetWorkingDirectory", (["in"], wintypes.LPCWSTR)),
+        COMMETHOD([], HRESULT, "GetArguments", (["in"], wintypes.LPWSTR), (["in"], ctypes.c_int)),
+        COMMETHOD([], HRESULT, "SetArguments", (["in"], wintypes.LPCWSTR)),
+        COMMETHOD([], HRESULT, "GetHotkey", (["in"], ctypes.c_void_p)),
+        COMMETHOD([], HRESULT, "SetHotkey", (["in"], wintypes.WORD)),
+        COMMETHOD([], HRESULT, "GetShowCmd", (["in"], ctypes.c_void_p)),
+        COMMETHOD([], HRESULT, "SetShowCmd", (["in"], ctypes.c_int)),
+        COMMETHOD([], HRESULT, "GetIconLocation", (["in"], wintypes.LPWSTR), (["in"], ctypes.c_int), (["in"], ctypes.POINTER(ctypes.c_int))),
+        COMMETHOD([], HRESULT, "SetIconLocation", (["in"], wintypes.LPCWSTR), (["in"], ctypes.c_int)),
+        COMMETHOD([], HRESULT, "SetRelativePath", (["in"], wintypes.LPCWSTR), (["in"], wintypes.DWORD)),
+        COMMETHOD([], HRESULT, "Resolve", (["in"], wintypes.HWND), (["in"], wintypes.DWORD)),
+        COMMETHOD([], HRESULT, "SetPath", (["in"], wintypes.LPCWSTR))]
 
 
-def _kennung_setzen(lnk: str) -> bool:
-    ole32, shell32 = ctypes.windll.ole32, ctypes.windll.shell32
-    ole32.CoInitialize(None)
-    iid = (ctypes.c_byte * 16).from_buffer_copy(_guid("886d8eeb-8cf2-4446-8d02-cdba1dbdcf99"))   # IID_IPropertyStore
-    ps = ctypes.c_void_p()
-    shell32.SHGetPropertyStoreFromParsingName.argtypes = [ctypes.c_wchar_p, ctypes.c_void_p, ctypes.c_int,
-                                                          ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)]
-    lnk = os.path.normpath(lnk)
-    if shell32.SHGetPropertyStoreFromParsingName(lnk, None, 2, ctypes.byref(iid), ctypes.byref(ps)) != 0 or not ps:
-        return False                                          # GPS_READWRITE
-    vtbl = ctypes.cast(ctypes.cast(ps, ctypes.POINTER(ctypes.c_void_p))[0], ctypes.POINTER(ctypes.c_void_p))
-    proto = ctypes.WINFUNCTYPE
-    release = proto(ctypes.c_ulong, ctypes.c_void_p)(vtbl[2])
-    set_value = proto(ctypes.c_long, ctypes.c_void_p, ctypes.POINTER(_PROPERTYKEY), ctypes.POINTER(_PROPVARIANT))(vtbl[6])
-    commit = proto(ctypes.c_long, ctypes.c_void_p)(vtbl[7])
+class _Eigenschaften(IUnknown):
+    _iid_ = GUID("{886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99}")
+    _methods_ = [
+        COMMETHOD([], HRESULT, "GetCount", (["in"], ctypes.c_void_p)),
+        COMMETHOD([], HRESULT, "GetAt", (["in"], wintypes.DWORD), (["in"], ctypes.c_void_p)),
+        COMMETHOD([], HRESULT, "GetValue", (["in"], ctypes.POINTER(_PROPERTYKEY)), (["in"], ctypes.POINTER(_PROPVARIANT))),
+        COMMETHOD([], HRESULT, "SetValue", (["in"], ctypes.POINTER(_PROPERTYKEY)), (["in"], ctypes.POINTER(_PROPVARIANT))),
+        COMMETHOD([], HRESULT, "Commit")]
+
+
+_SCHLUESSEL = _PROPERTYKEY(GUID("{9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3}"), 5)       # System.AppUserModel.ID
+
+
+def _neu():
+    comtypes.CoInitialize()
+    return comtypes.CoCreateInstance(GUID("{00021401-0000-0000-C000-000000000046}"), interface=_Link)
+
+
+def lesen(datei: str) -> dict:
+    """-> {"ziel", "zusatz", "symbol", "kennung"} oder {} (gibt es nicht)"""
+    if not os.path.exists(datei):
+        return {}
+    l = _neu()
+    l.QueryInterface(IPersistFile).Load(datei, 0)
+
+    def text(hole) -> str:
+        p = ctypes.create_unicode_buffer(2048)
+        hole(p)
+        return p.value
+    nr, wert = ctypes.c_int(), _PROPVARIANT()
+    symbol = text(lambda p: l.GetIconLocation(p, 2048, ctypes.byref(nr)))
+    l.QueryInterface(_Eigenschaften).GetValue(ctypes.byref(_SCHLUESSEL), ctypes.byref(wert))
+    kennung = wert.pwsz if wert.vt == 31 else ""
+    ctypes.windll.ole32.PropVariantClear(ctypes.byref(wert))
+    return {"ziel": text(lambda p: l.GetPath(p, 2048, None, 4)), "zusatz": text(lambda p: l.GetArguments(p, 2048)),
+            "symbol": symbol, "kennung": kennung or ""}
+
+
+def schreiben(datei: str, zusatz: str = "") -> bool:
+    """Verknüpfung auf diesen Hub anlegen oder ersetzen. zusatz = Startoption, z. B. /hintergrund. -> steht sie richtig da?"""
+    exe, args, hier, ico = _soll()
+    args = f"{args} {zusatz}".strip()
+    l = _neu()
+    l.SetPath(exe)
+    l.SetArguments(args)
+    l.SetWorkingDirectory(hier)
+    l.SetIconLocation(ico, 0)
+    l.SetDescription("GTA Hub")
+    e = l.QueryInterface(_Eigenschaften)
+    e.SetValue(ctypes.byref(_SCHLUESSEL), ctypes.byref(_PROPVARIANT(31, 0, 0, 0, KENNUNG, None)))      # VT_LPWSTR
+    e.Commit()
+    os.makedirs(os.path.dirname(datei), exist_ok=True)
+    l.QueryInterface(IPersistFile).Save(datei, True)
+    return _stimmt(lesen(datei), args)
+
+
+def _stimmt(da: dict, args: str) -> bool:
+    exe, _args, _hier, ico = _soll()
+    n = os.path.normcase
+    return bool(da) and n(da["ziel"]) == n(exe) and da["zusatz"] == args and n(da["symbol"]) == n(ico) and da["kennung"] == KENNUNG
+
+
+def _angeheftet() -> list:
+    ordner = os.path.join(os.environ.get("APPDATA", ""), r"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar")
     try:
-        key = _PROPERTYKEY((ctypes.c_byte * 16).from_buffer_copy(_guid("9f4c2855-9f79-4b39-a8d0-e1d42de1d5f3")), 5)
-        wert = _PROPVARIANT(31, 0, 0, 0, KENNUNG, None)       # VT_LPWSTR
-        return set_value(ps, ctypes.byref(key), ctypes.byref(wert)) == 0 and commit(ps) == 0
-    finally:
-        release(ps)
+        return [os.path.join(ordner, x) for x in os.listdir(ordner) if x.lower().endswith(".lnk")]
+    except OSError:
+        return []
 
 
-def _kennung_lesen(lnk: str) -> str:
-    try:
-        import comtypes.client
-        sh = comtypes.client.CreateObject("Shell.Application", dynamic=True)
-        ordner = sh.NameSpace(os.path.dirname(lnk))
-        item = ordner.ParseName(os.path.basename(lnk))
-        return str(item.ExtendedProperty("System.AppUserModel.ID") or "")
-    except Exception:
-        return ""
+def _schreibtisch() -> str:
+    """Der echte Desktop, auch wenn OneDrive ihn verlegt hat."""
+    p = ctypes.create_unicode_buffer(300)
+    return p.value if ctypes.windll.shell32.SHGetFolderPathW(None, 0x10, None, 0, p) == 0 else os.path.join(os.path.expanduser("~"), "Desktop")
+
+
+def _melden() -> None:
+    ctypes.windll.shell32.SHChangeNotify(0x08000000, 0x0000, None, None)       # SHCNE_ASSOCCHANGED: Symbole neu zeichnen
 
 
 def pflegen() -> str:
     """-> "" (alles in Ordnung) oder kurz, was repariert wurde (fürs Protokoll)."""
-    import comtypes.client
     lnk = os.path.normpath(_pfad())
     if not os.path.isdir(os.path.dirname(lnk)):
         return ""
-    exe, args, hier, ico = _soll()
-    sh = comtypes.client.CreateObject("WScript.Shell", dynamic=True)
-    l = sh.CreateShortcut(lnk)
-    da = os.path.exists(lnk)
-    stimmt = da and os.path.normcase(l.TargetPath) == os.path.normcase(exe) and l.Arguments == args \
-        and os.path.normcase(l.IconLocation) == os.path.normcase(ico + ",0")
-    # 1.1.8: Desktop-Verknüpfung bekommt das neue Logo. 1.1.43: auch die an die Taskleiste angeheftete – dort holt
-    # Windows das Symbol her, solange der Hub angeheftet ist
-    angeheftet = os.path.join(os.environ.get("APPDATA", ""), r"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar")
-    andere = [os.path.join(os.path.expanduser("~"), "Desktop", NAME)]
-    try:
-        andere += [os.path.join(angeheftet, x) for x in os.listdir(angeheftet) if x.lower().endswith(".lnk")]
-    except OSError:
-        pass
-    for pfad in andere:
-        if not os.path.exists(pfad):
-            continue
+    _exe, args, _hier, ico = _soll()
+    # 1.1.8 / 1.1.43: Desktop und Taskleiste bekommen das neue Logo – dort holt Windows das Symbol her
+    for pfad in [os.path.join(_schreibtisch(), NAME)] + _angeheftet():
         try:
-            d = sh.CreateShortcut(pfad)
-            if "gta-hub.pyw" not in (d.Arguments or "").lower() and os.path.basename(pfad) != NAME:
-                continue                                  # fremdes Programm
-            if os.path.normcase(d.IconLocation) != os.path.normcase(ico + ",0"):
-                d.IconLocation = ico + ",0"
-                d.Save()
-                ctypes.windll.shell32.SHChangeNotify(0x08000000, 0x0000, None, None)
-        except Exception:
+            d = lesen(pfad)
+            if d and "gta-hub.pyw" in d["zusatz"].lower() and os.path.normcase(d["symbol"]) != os.path.normcase(ico):
+                schreiben(pfad, "/hintergrund" if "/hintergrund" in d["zusatz"] else "")
+                _melden()
+        except (OSError, comtypes.COMError):
             pass
-    if stimmt and _kennung_lesen(lnk) == KENNUNG:
+    da = lesen(lnk)
+    if _stimmt(da, args):
         return ""
-    l.TargetPath, l.Arguments, l.WorkingDirectory = exe, args, hier
-    l.IconLocation, l.Description = ico + ",0", "GTA Hub"
-    l.Save()
-    ok = _kennung_lesen(lnk) == KENNUNG or _kennung_setzen(lnk)
-    try:                                          # Taskleiste/Explorer: neues Symbol sofort übernehmen
-        ctypes.windll.shell32.SHChangeNotify(0x08000000, 0x0000, None, None)    # SHCNE_ASSOCCHANGED
-    except Exception:
-        pass
-    return ("repariert" if da else "angelegt") + ("" if ok else " (ohne Kennung)")
+    ok = schreiben(lnk)
+    _melden()
+    return ("repariert" if da else "angelegt") + ("" if ok else " (stimmt danach noch nicht)")
+
+
+if __name__ == "__main__":
+    sys.exit(0 if schreiben(sys.argv[1], *sys.argv[2:3]) else 1)

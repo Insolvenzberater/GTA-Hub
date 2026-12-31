@@ -24,13 +24,14 @@ import re
 import threading
 import time
 
-from Lib import vision, emojis, gta, ini, ocr, paths, profileranks, ranks, winapi, clock
+from Lib import clipboard, vision, emojis, gta, ini, ocr, paths, profileranks, ranks, winapi, clock
 from Lib.files import tauschen
 from Lib.log import protokoll
 from Lib.language import ue
 from Module import crew, webchannel
 
 TAKT = 2000                 # so oft liest der Hub das Discord-Fenster
+BLICK_TAKT = 120            # im Browser dazwischen: so oft nachsehen, ob unten etwas Neues steht (1.7.0, Blick ~1 ms)
 NACH_SENDEN = 700           # nach dem Senden über die Discord-App: so lange bis zum nächsten Lesen
 # 1.3.15 (26.12. gemessen: fest im Kanal nach 0,3–0,6 s, manchmal über 0,8 s – und dann kam das nächste Lesen erst 2 s später)
 EIL_TAKT = 100              # nach dem Abschicken im Browser: so oft nachsehen, bis die Nachricht im Kanal steht
@@ -70,8 +71,12 @@ ANTWORT_AB = 10             # Antwort-Vorschau über einer Kopfzeile steht ~20 p
 # Zustand für die Oberfläche
 daten = {"kanal": "", "nachrichten": [], "hinweis": "", "art": "info", "stand": 0, "gelesen": 0.0, "anmelden": False}
 sendet = False
+REIHE_MAX = 5                # so viele Nachrichten dürfen aufs Abschicken warten
+_reihe, _reihe_lock = [], threading.Lock()
+nicht_raus = []              # (Text, Bild), die nicht abgeschickt werden konnten: das Chatfeld bietet den letzten wieder an
 meldung = ""
 meldung_art = "info"
+neu_da = lambda: None        # vom Hub gesetzt: es gibt Neues zu zeigen
 pause_wenn = lambda: False   # vom Hub gesetzt: solange ein Skript Tasten schickt / OCR braucht, nicht lesen
 
 _lock = threading.Lock()
@@ -110,7 +115,8 @@ _afk_ruht = False            # Browser zu, weil ein AFK-Skript läuft
 _afk_seit = 0.0
 NEUSTART_PAUSE = 60000
 NACH_EINGABE_MAX = 600       # getippt -> so lange darauf warten, dass genau der Text im Eingabefeld steht
-ABGESCHICKT_MAX = 1500       # Enter -> so lange darauf warten, dass das Eingabefeld wieder leer ist
+BILD_MAX = 5000              # eingefügt -> so lange darauf warten, dass das Bild am Eingabefeld hängt
+ABGESCHICKT_MAX = 900        # Enter -> so lange darauf warten, dass das Eingabefeld wieder leer ist
 
 
 # --- Einstellungen ------------------------------------------------------------------------------------------------
@@ -165,23 +171,6 @@ def overlay_groesse() -> dict:
     return dict(GROESSE_STANDARD)
 
 
-def _overlay_groesse_alt() -> dict:
-    global _groesse
-    if _groesse is not None:
-        return dict(_groesse)
-    g = {}
-    for k, std in GROESSE_STANDARD.items():
-        try:
-            w = int(ini.lesen(crew.INI, "Crew", _INI_GROESSE[k], str(std)))
-        except ValueError:
-            w = std
-        lo, hi = GROESSE_GRENZEN[k]
-        g[k] = max(lo, min(hi, w))
-    g["oben"] = min(g["oben"], 98 - g["hoehe"])
-    _groesse = g
-    return dict(g)
-
-
 def alte_ausblenden() -> bool:
     """Wunsch 18.12.: alte Nachrichten ganz ausblenden statt grau/klein stehen lassen."""
     return False                                         # fest: alte klein und grau (keine Einstellung mehr)
@@ -219,11 +208,6 @@ def ton_an() -> bool:
 def ton_setzen(wert: bool) -> None:
     paths.daten_anlegen()
     ini.schreiben(crew.INI, "Crew", "Ton", "1" if wert else "0")
-
-
-def overlay_setzen(wert: bool) -> None:
-    paths.daten_anlegen()
-    ini.schreiben(crew.INI, "Crew", "Overlay", "1" if wert else "0")
 
 
 def kanal_gewechselt(name: str) -> None:
@@ -390,6 +374,9 @@ def _setzen_daten(**k) -> None:
         daten.update(k)
         if (daten["kanal"], daten["nachrichten"], daten["hinweis"]) != alt:
             daten["stand"] += 1
+        else:
+            return
+    neu_da()
 
 
 def starten() -> None:
@@ -400,8 +387,24 @@ def starten() -> None:
     threading.Thread(target=_schleife, name="Kanal-Spiegel", daemon=True).start()
 
 
-def jetzt_lesen() -> None:
-    _wecken.set()
+def _abwarten() -> None:
+    """Bis zum nächsten Lesen: normal nach TAKT, geweckt oder bei einer neuen Nachricht sofort."""
+    ende = clock.jetzt() + (EIL_TAKT if clock.jetzt() < _eil_bis else TAKT)
+    while (rest := ende - clock.jetzt()) > 0:
+        if _wecken.wait(min(rest, BLICK_TAKT) / 1000) or _neues():
+            break
+    _wecken.clear()
+
+
+def _neues() -> bool:
+    if not an() or sendet or quelle() != "browser" or _beitritt or _commend or _ruht or _afk_ruht or pause_wenn():
+        return False
+    if not _leser_lock.acquire(blocking=False):
+        return False
+    try:
+        return _leser.neues()
+    finally:
+        _leser_lock.release()
 
 
 def _schleife() -> None:
@@ -413,8 +416,7 @@ def _schleife() -> None:
     except Exception as e:
         protokoll(f"Kanal-Spiegel: Fehler beim Aufräumen {e!r}")
     while True:
-        _wecken.wait((EIL_TAKT if clock.jetzt() < _eil_bis else TAKT) / 1000)
-        _wecken.clear()
+        _abwarten()
         if not an() or sendet:
             continue
         try:
@@ -924,14 +926,12 @@ def _haengt(link: str) -> bool:
     return True
 
 
-FRISCH_ZEIT = 25000          # ms: 1.1.65: so lange nach dem Browser-Start steht an offenen Einladungen evtl. noch „abgelaufen“
-_frisch_bis = 0.0
 KANAL_TAKT = 10000           # ms zwischen zwei Versuchen, im Spiel in den Crew-Kanal zurückzuwechseln
 _kanal_um = -10 ** 9
 
 
 def _lesen_browser() -> dict:
-    global _anmelde_modus, _neustart_bis, _letzter_link, _uia_aktiv, _start_erlaubt, _war_login, _laedt_seit, _frisch_bis, _kanal_um
+    global _anmelde_modus, _neustart_bis, _letzter_link, _uia_aktiv, _start_erlaubt, _war_login, _laedt_seit, _kanal_um
     if _beitritt or _commend:                                  # Crew-Lobby beitreten sucht gerade im Browser -> Spiegel steht
         return {}
     if _ruhen():
@@ -957,7 +957,6 @@ def _lesen_browser() -> dict:
         _setzen_daten(hinweis=ue("Chat startet …"), art="info")
         _start_erlaubt = False
         h = webchannel.starten(link)
-        _frisch_bis = clock.jetzt() + FRISCH_ZEIT
         if not h:
             _setzen_daten(hinweis=ue("Der Chat startet nicht – Hub neu starten"), art="fehler")
             return {}
@@ -1146,7 +1145,6 @@ BEITRITT_RUHIG = 3           # so viele Seiten hintereinander nichts Neues -> An
 BEITRITT_GENUG = 5           # 1.1.28: so viele Einladungen gesammelt -> genug Kandidaten, nicht weiter hoch
 BEITRITT_KARTEN = 4000       # ms: unten so lange warten, bis Discord leere Karten („📎 Anhang“/„lädt“) gefüllt hat
 BEITRITT_ZEIT = 7000         # 1.1.33 (Wunsch 21.12.: schneller): so lange höchstens nach oben blättern
-DRUECKEN_SEITEN = 6          # 1.1.61: so weit hochblättern, falls die Einladung zum Drücken nicht mehr geladen ist
 BEITRITT_NACH_FUND = 1       # 1.1.33: nach der ersten gefundenen Einladung nur noch so viele Seiten weiter
 _beitritt = False            # sucht gerade -> Spiegel pausiert (Nachrichten bleiben stehen, Hinweis oben)
 
@@ -1808,58 +1806,53 @@ def mit_erwaehnung(text: str, autor: str) -> str:
     return f"@{autor} {text}"
 
 
-def kann_senden(text: str) -> bool:
+def kann_senden(text: str, bild=None) -> bool:
     """Würde senden() die Nachricht annehmen? (dann zeigt der Chat sie schon vorher)"""
     text = (text or "").strip()
-    return bool(text) and not sendet and not crew.laeuft and not text.startswith("/")
+    return bool(text or bild) and len(_reihe) < REIHE_MAX and not crew.laeuft and not text.startswith("/")
 
 
-def senden(text: str, zurueck: int = 0, antwort: dict | None = None, vorher=None) -> bool:
+def senden(text: str, zurueck: int = 0, antwort: dict | None = None, vorher=None, bild=None) -> bool:
     """Text in den Crew-Kanal schicken (im Hintergrund). zurueck: dieses Fenster danach wieder nach vorne
     (0 = das, was beim Aufruf vorne war). antwort: {"id", "autor"} = als Discord-Antwort auf diese Nachricht
     (geht das nicht, mit @Erwähnung). vorher: läuft zuerst im Sende-Thread (1.1.53: GTA nach vorne holen, ohne
-    dass die Oberfläche darauf wartet). False = gar nicht erst versucht."""
+    dass die Oberfläche darauf wartet). bild: (PNG, DIB) von Lib/snapshot.py, text darf dann leer sein.
+    False = gar nicht erst versucht."""
     global sendet
     text = re.sub(r"\s+", " ", text or "").strip()[:MAX_ZEICHEN]
-    if not text or sendet or crew.laeuft:
+    if not (text or bild) or crew.laeuft:
+        return False
+    if bild and quelle() != "browser":
+        _meldung(ue("Bilder gehen nur mit dem Chat im Hub, nicht über die Discord-App"), "warn")
         return False
     if text.startswith("/"):
         _meldung(ue("Slash-Befehle (z. B. /commend) gehen so nicht – Discord braucht dafür die Auswahl im Menü"), "warn")
         return False
-    sendet = True
-    threading.Thread(target=_senden, args=(text, zurueck or winapi.vordergrund(), antwort, vorher), daemon=True).start()
+    with _reihe_lock:                                # 1.7.0: läuft schon eine, kommt diese gleich danach dran
+        if len(_reihe) >= REIHE_MAX:
+            return False
+        _reihe.append((text, zurueck or winapi.vordergrund(), antwort, vorher, bild))
+        if sendet:
+            return True
+        sendet = True
+    threading.Thread(target=_reihe_senden, daemon=True, name="Senden").start()
     return True
+
+
+def _reihe_senden() -> None:
+    """Alles, was abgeschickt wurde, der Reihe nach."""
+    global sendet
+    while True:
+        with _reihe_lock:
+            if not _reihe:
+                sendet = False
+                return
+            dran = _reihe.pop(0)
+        _senden(*dran)
 
 
 crew.chat_senden = senden                         # 1.1.36: „Keine Einladung“ -> im Chat höflich fragen
 crew.chat_frei = lambda: not sendet and an() and bool(webchannel.fenster() if quelle() == "browser" else crew.discord_fenster())
-
-
-def browser_beitreten(nid: str, versuch: int = 1) -> str:
-    """1.1.44: „Beitreten“ im versteckten Browser drücken (Discord-App bleibt in Ruhe). "" = dort nicht möglich."""
-    if quelle() != "browser":
-        return ""
-    global _beitritt, _runter
-    h = webchannel.fenster()
-    if not h:
-        return ""
-    _beitritt = True                               # Spiegel solange still, sonst holt er die Liste wieder nach unten
-    try:
-        for seite in range(DRUECKEN_SEITEN + 1):   # 1.1.61: ältere Einladung evtl. nicht mehr geladen -> hochblättern
-            with _leser_lock:
-                r = _leser.einladung_druecken(h, nid, crew.KNOPF_ARTEN, klick=versuch > 1)
-            if r != "weg" or seite == DRUECKEN_SEITEN or crew._abbruch:
-                return r
-            with _leser_lock:
-                _leser.nach_oben()
-            clock.schlafen(BEITRITT_TAKT * 2)
-        return "weg"
-    finally:
-        _runter, _beitritt = UNTEN_VERSUCHE, False
-        _wecken.set()
-
-
-crew.browser_beitreten = browser_beitreten
 
 
 # 1.1.67: „Crew-Lobby beitreten“ drückt wieder in der Discord-App – eigener Leser, ohne Fotos von Smileys/Bildern/Farben
@@ -1884,64 +1877,8 @@ crew.app_texte = lambda: _texte()
 crew.app_art = lambda zeile: einladung_art(zeile, _texte())
 
 
-def beitreten_stand(nid: str) -> str:
-    """1.1.65: Steht der Knopf an der Einladung noch da ("beitreten")? "" / "drin" / … = nicht mehr: Klick kam an.
-    "weg" / "fehler" = gerade nicht zu sagen."""
-    h = webchannel.fenster()
-    if not h:
-        return "fehler"
-    with _leser_lock:
-        return _leser.einladung_druecken(h, nid, crew.KNOPF_ARTEN, nur_sehen=True)
-
-
-crew.beitreten_stand = beitreten_stand
-
-
-KNOPF_JE_KARTE = 2500        # ms: so lange bleibt eine Einladung in Sicht, bevor die nächste drankommt
 EINLADUNG_ALT = 2 * 3600000  # ms: danach zeigt Discord jede Einladung als abgelaufen
 DISCORD_ANFANG = 1420070400000
-
-
-def knopf_warten(nummern: list, ms: int) -> str:
-    """1.1.66 (22.12.: im Chrome kam „Beitreten“ erst nach ~10 s, der Hub gab nach einem Blick auf): Discord holt den
-    Stand von Lobby und eigenem GTA erst, wenn die Karte zu sehen ist. Also die Einladungen (neueste zuerst) in Sicht
-    halten, bis eine den Knopf hat. -> deren Nummer oder ""."""
-    global _beitritt, _runter
-    from datetime import datetime
-    jetzt_ms = datetime.now().timestamp() * 1000
-    nummern = [n for n in nummern if n.isdigit() and jetzt_ms - ((int(n) >> 22) + DISCORD_ANFANG) < EINLADUNG_ALT]
-    h = webchannel.fenster()
-    if not h or not nummern or quelle() != "browser":
-        return ""
-    _beitritt = True                               # Spiegel solange still – sonst holt er die Liste wieder nach unten
-    try:
-        start = clock.jetzt()
-        while clock.jetzt() - start < ms:
-            for nid in nummern:
-                bis = min(start + ms, clock.jetzt() + KNOPF_JE_KARTE)
-                while not crew._abbruch:
-                    with _leser_lock:
-                        r = _leser.einladung_druecken(h, nid, crew.KNOPF_ARTEN, nur_sehen=True)
-                    if r in ("beitreten", "drin"):
-                        protokoll(f"Crew: Knopf im Browser ist da nach {(clock.jetzt() - start) / 1000:.1f} s ({r})")
-                        return nid
-                    if r == "weg":                 # Seite evtl. neu geladen (Liste ausgetauscht) -> neu lesen, dann hoch
-                        with _leser_lock:
-                            _leser.lesen(h, crew.KNOPF_ARTEN, _texte(), LESEN_MAX)
-                            _leser.nach_oben()
-                    clock.schlafen(BEITRITT_TAKT)
-                    if clock.jetzt() >= bis:
-                        break
-                if crew._abbruch or clock.jetzt() - start >= ms:
-                    return ""
-        return ""
-    finally:
-        _runter, _beitritt = UNTEN_VERSUCHE, False
-        _wecken.set()
-
-
-crew.knopf_warten = knopf_warten
-crew.browser_frisch = lambda: max(0.0, _frisch_bis - clock.jetzt())
 
 
 def letzte_nr() -> int:
@@ -2252,7 +2189,7 @@ def _smileys_pruefen_los() -> None:
         _smileys_liest = False
 
 
-def _senden(text: str, zurueck: int, antwort: dict | None = None, vorher=None) -> None:
+def _senden(text: str, zurueck: int, antwort: dict | None = None, vorher=None, bild=None) -> None:
     global sendet, _gesperrt
     _gesperrt = eil = False
     _probe_beenden()
@@ -2265,12 +2202,13 @@ def _senden(text: str, zurueck: int, antwort: dict | None = None, vorher=None) -
         if quelle() == "browser":
             h = webchannel.fenster()
             if not h:
+                nicht_raus.append((text, bild))
                 _meldung(ue("Der Browser läuft nicht – nichts gesendet"), "fehler")
                 return
             # Wunsch 18.12.: ohne Fokus – Overlay bleibt stehen, GTA vorne. 1.3.5: auch als Antwort. Vorher kam der Browser
             # dafür kurz nach vorne: Musik weg, Maus und Tastatur gesperrt, ein gehaltenes W war weg (Bericht 25.12.)
             with _browser_hinten(h):
-                eil = bool(_senden_hintergrund(h, text, antwort))
+                eil = bool(_senden_hintergrund(h, text, antwort, bild))
             return
         h = crew.discord_fenster()
         if not h:
@@ -2282,7 +2220,7 @@ def _senden(text: str, zurueck: int, antwort: dict | None = None, vorher=None) -
             if winapi.minimiert(h):
                 _meldung(ue("Discord ist minimiert – nichts gesendet"), "warn")
                 return
-            _senden_ocr(h, mit_erwaehnung(text, antwort["autor"]) if antwort else text)
+            _senden_ocr(h, mit_erwaehnung(text, antwort["autor"]) if antwort and not von_mir(antwort) else text)
         else:
             _senden_uia(h, text, antwort)
     except Exception as ex:
@@ -2292,7 +2230,8 @@ def _senden(text: str, zurueck: int, antwort: dict | None = None, vorher=None) -
         if _gesperrt:
             winapi.eingaben_sperren(False)
             _gesperrt = False
-        sendet = False
+        with _reihe_lock:
+            sendet = bool(_reihe)
         if zurueck and winapi.existiert(zurueck) and winapi.vordergrund() != zurueck:
             winapi.aktivieren(zurueck)
         if eil:
@@ -2313,14 +2252,14 @@ class NichtGesendet(Exception):
         self.nochmal = nochmal
 
 
-def _senden_hintergrund(h, text: str, antwort: dict | None = None) -> bool:
+def _senden_hintergrund(h, text: str, antwort: dict | None = None, bild=None) -> bool:
     """Nachricht im unsichtbaren Browser schicken, ohne ihn nach vorne zu holen: Feld per Nachricht anklicken,
     Zeichen als Nachrichten tippen, prüfen, Enter, prüfen. GTA behält den Fokus, das Overlay bleibt einfach stehen.
     Bricht es nach „Antworten“ ab, wird die Antwort verworfen (Esc) – sonst ginge die nächste Nachricht als Antwort raus."""
     r = winapi.kind_fenster(h, "Chrome_RenderWidgetHostHWND") or h
     for versuch in (1, 2):
         try:
-            _senden_hinten_los(h, r, text, antwort)
+            _senden_hinten_los(h, r, text, antwort, versuch == 2, bild)
             return True
         except NichtGesendet as e:                   # sicher nicht abgeschickt: einmal neu, erst dann aufgeben (28.12.)
             grund, nochmal = str(e), e.nochmal
@@ -2332,12 +2271,14 @@ def _senden_hintergrund(h, text: str, antwort: dict | None = None) -> bool:
         if versuch == 1:
             webchannel.aufraeumen(h)                 # ein Fenster, das beim Klicken aufging, stünde sonst im Weg
             clock.schlafen(NEUER_VERSUCH)
+    nicht_raus.append((text, bild))
     _meldung(grund, "fehler")
     return False
 
 
-def _senden_hinten_los(h, r, text: str, antwort: dict | None) -> None:
-    """Kommt zurück, wenn abgeschickt – sonst NichtGesendet."""
+def _senden_hinten_los(h, r, text: str, antwort: dict | None, letzter: bool = True, bild=None) -> None:
+    """Kommt zurück, wenn abgeschickt – sonst NichtGesendet. letzter: Geht das Antworten auch jetzt nicht, dann eben ohne –
+    mit @Name davor, außer es ist deine eigene Nachricht (1.7.0: „@ich selbst“ ist albern)."""
     global _leiste_log
     with _leser_lock:
         d = _leser.lesen(h, crew.KNOPF_ARTEN, _texte(), 5)
@@ -2367,33 +2308,83 @@ def _senden_hinten_los(h, r, text: str, antwort: dict | None) -> None:
         else:
             winapi.taste_senden(r, 0x1B)             # vielleicht ist die Leiste offen, nur unerkannt
             clock.schlafen(80)
-            text, art = mit_erwaehnung(text, antwort.get("autor", "")), ", mit @Erwähnung"
+            if not letzter:
+                raise NichtGesendet(ue("Discord hat die Antwort nicht geöffnet"))
+            if von_mir(antwort):
+                art = ", nicht als Antwort"
+            else:
+                text, art = mit_erwaehnung(text, antwort.get("autor", "")), ", mit @Erwähnung"
         _feld_klick(h, r, p, H_NACH_KLICK)
     if voll or _c_feld():
         _c_leeren(r, p)
         if _c_feld():
             raise NichtGesendet(ue("Alter Text im Discord-Feld ließ sich nicht löschen – nichts gesendet"))
         protokoll("Kanal-Spiegel: alten Text im Discord-Eingabefeld gelöscht")
-    winapi.zeichen_senden(r, text, H_ZEICHEN)
-    if not _warte_feld(text):
-        _c_leeren(r)
-        raise NichtGesendet(ue("Text kam nicht richtig an – nicht abgeschickt"))
-    clock.schlafen(VOR_ENTER)
-    winapi.taste_senden(r, 0x0D)
-    ende = clock.jetzt() + ABGESCHICKT_MAX
-    while _c_feld() and clock.jetzt() < ende:
-        clock.schlafen(50)
-    if _c_feld():
-        winapi.taste_senden(r, 0x0D)                 # z. B. Vorschlagsliste (@Name, :Emoji:) offen: erst übernehmen
-        ende = clock.jetzt() + ABGESCHICKT_MAX
-        while _c_feld() and clock.jetzt() < ende:
-            clock.schlafen(50)
-        if _c_feld():
+    if text:
+        winapi.zeichen_senden(r, text, H_ZEICHEN)
+        if not _warte_feld(text):
             _c_leeren(r)
-            raise NichtGesendet(ue("Discord hat nicht abgeschickt – nichts gesendet"), nochmal=False)
-    protokoll(f"Kanal-Spiegel: Nachricht gesendet ({len(text)} Zeichen, {webchannel.browser()[0]}, im Hintergrund{art})")
+            raise NichtGesendet(ue("Text kam nicht richtig an – nicht abgeschickt"))
+    if bild:
+        _bild_anhaengen(r, bild)
+    clock.schlafen(VOR_ENTER)
+    if not _abschicken(h, r, p, bool(bild)):
+        _c_leeren(r)
+        if bild:
+            with _leser_lock:
+                _leser.anhaenge_weg()
+        raise NichtGesendet(ue("Discord hat nicht abgeschickt – nichts gesendet"), nochmal=False)
+    protokoll(f"Kanal-Spiegel: Nachricht gesendet ({len(text)} Zeichen{' + Bild' if bild else ''}, {webchannel.browser()[0]}, im Hintergrund{art})")
     _meldung(ue("Gesendet") if not art else ue("Gesendet – als Antwort an {1}", antwort.get("autor", ""))
-             if art == ", als Antwort" else ue("Gesendet – nicht als Antwort, sondern mit @Erwähnung"), "ok")
+             if art == ", als Antwort" else ue("Gesendet, aber nicht als Antwort"), "ok")
+
+
+def _bild_anhaengen(r, bild) -> None:
+    """Bild ans Eingabefeld hängen: über die Zwischenablage, die danach wieder ihren alten Inhalt hat."""
+    with _leser_lock:
+        if _leser.anhaenge():
+            _leser.anhaenge_weg()                    # Rest von einem früheren Versuch
+    try:
+        with clipboard.mit_bild(*bild):
+            winapi.strg_v_senden(r)
+            ende = clock.jetzt() + BILD_MAX
+            while clock.jetzt() < ende:
+                with _leser_lock:
+                    if _leser.anhaenge():
+                        return
+                clock.schlafen(60)
+    except OSError as e:
+        protokoll(f"Kanal-Spiegel: Bild einfügen ging nicht ({e})")
+    _c_leeren(r)
+    raise NichtGesendet(ue("Discord hat das Bild nicht angenommen"))
+
+
+def _abschicken(h, r, p, bild: bool = False) -> bool:
+    """Enter, bis das Feld leer ist. Zweimal gleich (offene Vorschlagsliste: das erste Enter übernimmt nur), danach nach einem
+    neuen Klick ins Feld: Bekommt GTA zwischendurch den Fokus zurück, nimmt Discord Enter nicht an (29.12., drei Nachrichten
+    weg). Solange der Text dasteht, ist er nicht raus – doppelt gesendet wird dabei nichts."""
+    def raus() -> bool:
+        if _c_feld():
+            return False
+        if not bild:
+            return True
+        with _leser_lock:
+            return not _leser.anhaenge()
+    for versuch in range(4):
+        if versuch >= 2:
+            webchannel.aufraeumen(h)
+            with _leser_lock:
+                p = _leser.feld_mitte() or p         # ein Bild am Feld verschiebt es
+            _feld_klick(h, r, p, H_NACH_KLICK)
+            if raus():
+                return True
+        winapi.taste_senden(r, 0x0D)
+        ende = clock.jetzt() + ABGESCHICKT_MAX
+        while clock.jetzt() < ende:
+            if raus():
+                return True
+            clock.schlafen(30)
+    return False
 
 
 def _gleich(a, b) -> bool:
@@ -2500,7 +2491,7 @@ def _senden_uia_los(h, text: str, antwort: dict | None) -> str:
                     _leser.feld_fokus()
                     _feld_leeren()
                     _warte_leer(400)
-                text = mit_erwaehnung(text, antwort.get("autor", ""))
+                text = text if von_mir(antwort) else mit_erwaehnung(text, antwort.get("autor", ""))
                 art = "erwaehnung"
             if winapi.vordergrund() != h:
                 _meldung(ue("Discord hat den Fokus verloren – nicht abgeschickt"), "warn")
@@ -2540,7 +2531,7 @@ def _senden_uia_los(h, text: str, antwort: dict | None) -> str:
         if art == "antwort-offen":
             _meldung(ue("Gesendet – als Antwort an {1}", antwort.get("autor", "")), "ok")
         elif art == "erwaehnung":
-            _meldung(ue("Gesendet – nicht als Antwort, sondern mit @Erwähnung"), "ok")
+            _meldung(ue("Gesendet, aber nicht als Antwort"), "ok")
         else:
             _meldung(ue("Gesendet"), "ok")
         return "gesendet"
