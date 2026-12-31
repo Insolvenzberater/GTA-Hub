@@ -1146,10 +1146,15 @@ class ChatOverlay(_Zeiger, QWidget):
         # (Anzeigename), fand der Hub die eigene Nachricht nicht und die blasse blieb 25 s neben der echten stehen
         neu = [x for x in n if schluessel(x) not in alt and not nur_einladung(x)]
         neu.sort(key=lambda x: not channel.von_mir(x))             # eigene zuerst
+        # 1.7.5: Macht Discord aus dem Text etwas anderes (Erwähnung, Link), passt er nicht mehr – dann zählt: neu, von dir und
+        # zu keiner wartenden gehörig. Sonst drehte sich die Schnecke neben der echten Nachricht weiter
+        juengste = max((channel._nr(x) for x in self._n), default=0)
+        eigene = [x for x in neu if juengste and channel._nr(x) > juengste and channel.von_mir(x)
+                  and not any(gleich(x, w) for w in self._warte)]
         bleibt, geaendert = [], False
         for w in self._warte:
             passend = [x for x in neu if gleich(x, w)]
-            treffer = passend[0] if passend else None
+            treffer = passend[0] if passend else eigene.pop(0) if eigene else None
             if treffer is not None:
                 neu.remove(treffer)
                 self._erst[schluessel(treffer)] = self._erst.pop(w["id"], jetzt)

@@ -115,6 +115,8 @@ _afk_ruht = False            # Browser zu, weil ein AFK-Skript läuft
 _afk_seit = 0.0
 NEUSTART_PAUSE = 60000
 NACH_EINGABE_MAX = 600       # getippt -> so lange darauf warten, dass genau der Text im Eingabefeld steht
+ERWAEHNEN_MAX = 1200         # @Name getippt -> so lange auf Discords Liste warten, sonst bleibt es beim getippten Text
+ERWAEHNEN_NACH = 150         # Eintrag gewählt -> bis das Feld ihn zeigt
 BILD_MAX = 5000              # eingefügt -> so lange darauf warten, dass das Bild am Eingabefeld hängt
 ABGESCHICKT_MAX = 900        # Enter -> so lange darauf warten, dass das Eingabefeld wieder leer ist
 
@@ -1351,12 +1353,12 @@ def _c_feld() -> str:
         return _leser.feld_text() or ""
 
 
-def _c_waehlen(r, index: int) -> None:
+def _c_waehlen(r, index: int, danach: int = 0) -> None:
     for _ in range(index):
         winapi.taste_senden(r, 0x28)                 # Pfeil runter
         clock.schlafen(C_NACH_TASTE)
     winapi.taste_senden(r, 0x0D)                     # Enter = Eintrag übernehmen (im Menü schickt Enter nichts ab)
-    clock.schlafen(C_NACH_WAHL)
+    clock.schlafen(danach or C_NACH_WAHL)
 
 
 def _c_leeren(r, feld=None) -> None:
@@ -2377,7 +2379,7 @@ def _senden_hinten_los(h, r, text: str, antwort: dict | None, letzter: bool = Tr
             raise NichtGesendet(ue("Alter Text im Discord-Feld ließ sich nicht löschen – nichts gesendet"))
         protokoll("Kanal-Spiegel: alten Text im Discord-Eingabefeld gelöscht")
     if text:
-        winapi.zeichen_senden(r, text, H_ZEICHEN)
+        _tippen(h, r, text, waehlen=not letzter)
         if not _warte_feld(text):
             _c_leeren(r)
             raise NichtGesendet(ue("Text kam nicht richtig an – nicht abgeschickt"))
@@ -2393,6 +2395,34 @@ def _senden_hinten_los(h, r, text: str, antwort: dict | None, letzter: bool = Tr
     protokoll(f"Kanal-Spiegel: Nachricht gesendet ({len(text)} Zeichen{' + Bild' if bild else ''}, {webchannel.browser()[0]}, im Hintergrund{art})")
     _meldung(ue("Gesendet") if not art else ue("Gesendet – als Antwort an {1}", antwort.get("autor", ""))
              if art == ", als Antwort" else ue("Gesendet, aber nicht als Antwort"), "ok")
+
+
+def _erwaehnungen(text: str) -> list:
+    """[(Text davor, Name oder "")] – @Namen, die im Kanal schreiben, der längste passende zuerst"""
+    with _lock:
+        namen = {(n.get("autor") or "").strip() for n in (*_archiv.values(), *daten["nachrichten"])} - {""}
+    if not namen or "@" not in text:
+        return [(text, "")]
+    muster = "|".join(re.escape(x) for x in sorted(namen, key=len, reverse=True))
+    erg, ab = [], 0
+    for m in re.finditer(rf"(?<!\S)@({muster})(?!\w)", text, re.IGNORECASE):
+        erg.append((text[ab:m.start()], m.group(1)))
+        ab = m.end()
+    return erg + [(text[ab:], "")]
+
+
+def _tippen(h, r, text: str, waehlen: bool = True) -> None:
+    """1.7.5: Erwähnungen aus Discords Liste wählen, wie von Hand. Nur getippt sucht Discord den Namen erst beim Abschicken und
+    nimmt dabei auch einen kürzeren Benutzernamen: Aus „@Max77“ wurde „@Max77“ und ein übriges „77“ dahinter.
+    waehlen=False (zweiter Versuch): nur tippen, falls beim ersten im Feld nicht das Richtige stand."""
+    for davor, name in _erwaehnungen(text) if waehlen else [(text, "")]:
+        if davor:
+            winapi.zeichen_senden(r, davor, H_ZEICHEN)
+        if name:
+            winapi.zeichen_senden(r, "@" + name, H_ZEICHEN)
+            m = _c_menue(h, lambda m, n=name: _c_fest(m, n) >= 0, ERWAEHNEN_MAX)
+            if m:
+                _c_waehlen(r, _c_fest(m, name), ERWAEHNEN_NACH)
 
 
 def _bild_anhaengen(r, bild) -> None:
