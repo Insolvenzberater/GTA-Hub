@@ -2560,11 +2560,26 @@ class ChatEingabe(_Zeiger, QWidget):
 
     # --- öffnen / schließen -------------------------------------------------------------------------------------
     TEXT_AB = 20                                 # so weit rechts vom Rand fängt der Text an (das Feld ist dort rund)
+    chat = True                                  # False = T ohne Discord-Chat: nur Teleporter und Karte, kein Schreibfeld
     ist_offen = False                            # 1.1.57: für den Ton-Thread (GTA gilt bei offener Eingabe als vorne)
 
-    def oeffnen(self, gta: int, r) -> None:
-        self.gta, self.gta_rechteck = gta, r
-        self.ist_offen = True
+    def _ohne_chat(self, r) -> None:
+        """Nur die Hinweiszeile unten in der Mitte; das Fenster hält den Fokus, damit die Maus frei ist und Esc schließt."""
+        self._s = s = max(0.6, r[3] / 1080)
+        self._kz, self._fh = round(30 * s), 0
+        b = round(260 * s)
+        self.setGeometry(r[0] + (r[2] - b) // 2, r[1] + r[3] - self._kz - round(40 * s), b, self._kz)
+        self.bild = self.antwort = None
+        self._vorschlaege, self._smiley_vor = [], []
+
+    def oeffnen(self, gta: int, r, chat: bool = True) -> None:
+        self.gta, self.gta_rechteck, self.chat = gta, r, chat
+        for w in (self.feld, self.knopf, self.kamera):
+            w.setVisible(chat)
+        if not chat:
+            self._ohne_chat(r)
+            self._zeigen()
+            return
         g = channel.overlay_groesse()
         self._s = s = max(0.6, r[3] / 1080 * g["schrift"] / 100)
         x, y, w, h = (self.overlay or ChatOverlay()).flaeche(r)
@@ -2581,11 +2596,15 @@ class ChatEingabe(_Zeiger, QWidget):
         self.tafel_zu()
         if self.overlay:
             self.overlay.setzen(offen=True, auswahl="")
+        self._zeigen()
+
+    def _zeigen(self) -> None:
+        self.ist_offen = True
         self.show()
         self.raise_()
         self.activateWindow()
         winapi.aktivieren(int(self.winId()))
-        self.feld.setFocus()
+        (self.feld if self.chat else self).setFocus()
         self._offen_seit = clock.jetzt()
         self._wache.start()
         if self.rad:
@@ -2616,7 +2635,7 @@ class ChatEingabe(_Zeiger, QWidget):
             self.rad(False)
         self.tafel_zu()
         self.hide()
-        if self.overlay:
+        if self.overlay and self.chat:
             self.overlay.setzen(offen=False, auswahl="", merken=merken)
         if self.bei_zu:
             self.bei_zu()
@@ -2820,7 +2839,12 @@ class ChatEingabe(_Zeiger, QWidget):
     def _fokus(self) -> None:
         if not self.isActiveWindow():
             winapi.aktivieren(int(self.winId()))
-        self.feld.setFocus()
+        (self.feld if self.chat else self).setFocus()
+
+    def keyPressEvent(self, e) -> None:
+        """Nur ohne Chat: dann hat kein Feld den Fokus. Esc oder nochmal T schließt."""
+        if not self.chat and e.key() in (Qt.Key.Key_Escape, Qt.Key.Key_T) and not e.isAutoRepeat():
+            self.abbrechen()
 
     # --- Tasten -------------------------------------------------------------------------------------------------
     def _taste(self, k: str, gehalten: bool = False) -> None:
@@ -2969,6 +2993,9 @@ class ChatEingabe(_Zeiger, QWidget):
     def paintEvent(self, e) -> None:
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if not self.chat:
+            self._zeile_tasten(p, False)
+            return
         self._feld_malen(p)
         if self.bild is not None:
             self._vorschau_malen(p)
@@ -3110,7 +3137,7 @@ class ChatEingabe(_Zeiger, QWidget):
         fk = gta_schrift(12 * s, "fett")
         fmk = QFontMetricsF(fk)
         luecke, innen, nach = 14 * s, 7 * s, 5 * s
-        teile = [(ue("Klick"), ue("einfügen")), ("Enter", ue("senden")), ("Esc", ue("schließen"))] if tafel else \
+        teile = [("Esc", ue("schließen"))] if not self.chat else [(ue("Klick"), ue("einfügen")), ("Enter", ue("senden")), ("Esc", ue("schließen"))] if tafel else \
             [("↑ ↓", ue("antworten")), ("@ + Tab", ue("erwähnen")), (ue("Mausrad"), ue("scrollen"))]
 
         def breite() -> float:

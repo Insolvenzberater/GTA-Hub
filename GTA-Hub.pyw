@@ -291,7 +291,7 @@ def tasten_anmelden(hub) -> None:
     """Alle Kürzel. Auf welcher Taste sie liegen, steht in Lib/hubkeys.py und lässt sich im Hotkeys-Tab ändern. gta=True
     (1.1.35): prüft der Eingabe-Helfer sofort selbst (GTA vorne?) – sonst bleiben die Tasten für andere Programme frei."""
     from Lib import gta, hotkeys, hubkeys, unlock
-    from Module import antisave, channel, macros, webmap
+    from Module import antisave, macros, teleport, webmap
     k, bote = hotkeys.kuerzel, hub.bote
 
     def f9() -> None:
@@ -308,7 +308,7 @@ def tasten_anmelden(hub) -> None:
     k.hub("zeigen", bote.umschalten.emit)
     k.hub("neustart", bote.neu_laden.emit)
     k.hub("antisave", f9, antisave.aktiv)                  # 1.1.0: F9 nur noch zum Ausschalten, an über „Skripte“
-    k.hub("chat", bote.chat_eingabe.emit, channel.an, gta=True)          # T = in den Crew-Kanal schreiben
+    k.hub("chat", bote.chat_eingabe.emit, teleport.t_menue, gta=True)    # T = schreiben, Teleporter, Karte
     k.hub("overlay", bote.overlay_taste.emit, gta=True)                  # F7 = Chat-Overlay ein/aus
     k.hub("beitreten", bote.beitreten_taste.emit, gta=True)              # F10 = beitreten (1.1.36: ohne Link -> Hinweis über GTA)
     k.hub("commend", bote.commend_taste.emit, gta=True)                  # F11 = Crew commenden

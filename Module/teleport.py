@@ -63,6 +63,13 @@ def name(z: dict) -> str:
     return re.sub(r"\s*\b(tp|teleport|warp)\W*$", "", z["text"], flags=re.I).strip() or z["text"]
 
 
+def t_menue() -> bool:
+    """Hat T in GTA etwas zu zeigen? Chat, Karte oder Teleporter, jedes geht für sich. Sonst bleibt T bei GTA."""
+    from Lib import unlock
+    from . import channel, webmap
+    return channel.an() or webmap.an() or unlock.an()
+
+
 # --- Tasten und Bild ---------------------------------------------------------------------------------------------------
 def _bild():
     a = vision.fenster(winapi.gta_fenster())

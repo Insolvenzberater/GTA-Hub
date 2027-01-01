@@ -327,7 +327,7 @@ These are the defaults. You can change every key on the Hotkeys page, except the
 | Your key | Your own macros from the “Hotkeys” page (only while GTA is in front and macros are on), hold Esc for 1 s = cancel |
 | M3 (middle mouse button) | GTA instant stop (F5, Esc) – only while GTA is in front, otherwise a normal click |
 | Controller Home button | GTA instant stop – the Xbox button in the middle (Xbox controller, XInput), only while GTA is in front. If Steam or Game Bar opens an overlay too, turn the button off there |
-| T | Crew chat: type (only while GTA is in front and the channel mirror is on; Shift+T stays normal) |
+| T | Open the overlay with whatever you have set up: crew chat, map, teleporter. Esc closes it. The chat needs Discord, the other two don't. With nothing set up, T stays GTA's own chat (Shift+T always does) |
 | F7 | Show or hide the chat overlay (only while GTA is in front) |
 | F8 | Collect cashflow once, like the “Collect once” button (only while GTA is in front; rising tone = starts, double beep = not due yet, a reminder is set; low = busy) |
 | F9 | Anti-Save off – only while Anti-Save is on (falling tone = off, low = error) |

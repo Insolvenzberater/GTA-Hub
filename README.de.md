@@ -340,7 +340,7 @@ So liegen sie von Haus aus. Ändern kannst du alle auf der Seite Hotkeys, außer
 | Deine Taste | Eigene Makros von der Seite „Hotkeys“ (nur wenn GTA vorne ist und die Makros an sind), Esc 1 s halten = abbrechen |
 | M3 (mittlere Maustaste) | GTA Instant Stop (F5, Esc) – nur wenn GTA vorne ist, sonst normaler Klick |
 | Controller Home-Taste | GTA Instant Stop – die Xbox-Taste in der Mitte (Xbox-Controller, XInput), nur wenn GTA vorne ist. Öffnet Steam oder Game Bar dabei ein Overlay, dort die Taste abschalten |
-| T | Crew-Chat: schreiben (nur mit GTA vorne und Kanal-Spiegel an; Umschalt+T bleibt normal) |
+| T | Overlay öffnen, mit allem, was eingerichtet ist: Crew-Chat, Karte, Teleporter. Esc schließt es. Discord braucht nur der Chat. Ist nichts eingerichtet, bleibt T GTAs eigener Chat (Umschalt+T immer) |
 | F7 | Chat-Overlay zeigen oder verstecken (nur mit GTA vorne) |
 | F8 | Cashflow einmal einsammeln, wie der Knopf „Einmal einsammeln“ (nur mit GTA vorne; Ton hoch = geht los, doppelt = noch nicht fällig, Erinnerung gestellt; tief = geht gerade nicht) |
 | F9 | Anti-Save aus – nur solange Anti-Save an ist (Ton runter = aus, tief = Fehler) |

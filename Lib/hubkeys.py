@@ -19,7 +19,7 @@ TASTEN = {
     "f3": ("makros", "Auto einlagern", _F + 3, (), True), "tueren": ("makros", "Alle Türen öffnen", _F + 4, (), True),   # Alt+F4 bleibt frei
     "f5": ("makros", "Sparrow bestellen", _F + 5, (), True),
     "f6": ("makros", "Sparrow einlagern", _F + 6, (), True), "m3": ("makros", "GTA Instant Stop", M3, (), True),
-    "chat": ("overlay", "Chat schreiben + Karte", ord("T"), (), True), "overlay": ("overlay", "Chat-Overlay ein/aus", _F + 7, (), True),
+    "chat": ("overlay", "Overlay öffnen", ord("T"), (), True), "overlay": ("overlay", "Chat-Overlay ein/aus", _F + 7, (), True),
     "beitreten": ("overlay", "Crew-Lobby beitreten", _F + 10, (), True), "commend": ("overlay", "Crew commenden", _F + 11, (), True),
     "cashflow": ("hub", "Cashflow einmal einsammeln", _F + 8, (), True), "antisave": ("hub", "Anti-Save ausschalten", _F + 9, (), False),
     "jobwarp": ("hub", "Job-Warp", 0x23, (), True),           # Ende
@@ -27,7 +27,7 @@ TASTEN = {
     "neustart": ("hub", "Hub neu starten + Update", _F + 12, ("shift",), False)}
 # Was die festen Funktionen der Reihe nach tun (Hotkeys-Seite, an derselben Stelle wie die Schritte eines Makros)
 ABLAUF = {
-    "chat": ("Öffnet das Schreibfeld im Chat-Overlay, daneben die Karte", "Enter schickt die Nachricht in den Crew-Chat"),
+    "chat": ("Öffnet, was du eingerichtet hast: Chat, Karte und Teleporter", "Mit Chat: Enter schickt die Nachricht in den Crew-Chat", "Esc schließt alles wieder"),
     "overlay": ("Klappt das Chat-Overlay ein oder wieder aus",),
     "beitreten": ("Sucht die neueste offene Einladung im Crew-Chat", "Drückt in Discord auf „Beitreten“, ohne Discord zu öffnen", "Bestätigt die Frage in GTA"),
     "commend": ("Liest die Spielerliste in GTA", "Findet alle aus deiner CEO oder deinem MC", "Schickt den Commend in den Crew-Chat"),
@@ -179,10 +179,10 @@ def pruefen(vk: int, mods, id_: str) -> str:
 
 def in_gta() -> dict:
     """{GTA-Taste: wofür} – diese Tasten fängt der Hub in GTA gerade ab, dort kommen sie nicht an."""
-    from Module import antisave, channel, macros
+    from Module import antisave, macros, teleport
     aus = {}
     for k in alle():
-        if (k in MAKROS or k not in TASTEN) and not macros.aktiv or k == "chat" and not channel.an() \
+        if (k in MAKROS or k not in TASTEN) and not macros.aktiv or k == "chat" and not teleport.t_menue() \
                 or k == "antisave" and not antisave.aktiv():
             continue
         vk, mods = taste(k)
