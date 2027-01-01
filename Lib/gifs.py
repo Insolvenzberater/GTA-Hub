@@ -1,8 +1,11 @@
 """GIFs im Chat, klein und bewegt (Wunsch 26.12.).
 
 Discord zeigt GIFs aus seiner Auswahl als kleines Video. Der unsichtbare Browser hat es ohnehin schon geladen – der Hub
-nimmt es aus dessen Zwischenspeicher (nichts wird zusätzlich aus dem Netz geholt) und legt einmal einen kleinen
-Bildstreifen ab: data\\Gifs\\<Nachrichten-ID>.<Bilder>x<ms>.jpg. Das Overlay spielt nur noch fertige Bildchen ab.
+nimmt es aus dessen Zwischenspeicher und legt einmal einen kleinen Bildstreifen ab:
+data\\Gifs\\<Nachrichten-ID>.<Bilder>x<ms>.jpg. Das Overlay spielt nur noch fertige Bildchen ab.
+
+1.7.18 (Wunsch 01.01.): Manchmal lädt der Browser nur das Standbild und nie das Video. In dessen Adresse steckt aber die
+Quelle (QUELLE) – dann holt der Hub das bewegte Original einmal selbst von dort.
 
 Welches Video zu welcher Nachricht gehört, sagt Discord in den Bedienungshilfen nicht. Es zählt: gleiches Seitenverhältnis
 und zur selben Zeit geladen, zu der die Nachricht kam. Ist das nicht eindeutig (GIF schon mal gezeigt, zwei auf einmal),
@@ -31,6 +34,9 @@ SPEICHER = 48_000_000                    # Byte: so viel dürfen fertige Bildche
 
 _DATEI = re.compile(r"^(\d+)\.(\d+)x(\d+)\.jpg$")
 _ADRESSE = re.compile(rb"https://(?:images-ext-\d+\.discordapp\.net/external|media\.discordapp\.net/external)/[\x21-\x7e]+?\.mp4")
+# Standbild eines GIFs: Discords Umleitung, dahinter die Adresse der Quelle (nur dort wird etwas geholt)
+_STANDBILD = re.compile(rb"https://images-ext-\d+\.discordapp\.net/external/[\w-]+/https/(static\.klipy\.com/[\w./-]+?\.webp)")
+QUELLE_MAX = 15_000_000                  # Byte: größere Originale bleiben bei „🎬 GIF“
 _lock = threading.Lock()
 _liste = None                            # Nachrichten-ID -> (Pfad, Bilder, ms)
 _fehl = {}                               # Nachrichten-ID -> (Fehlversuche, Zeitpunkt)
@@ -170,11 +176,77 @@ def _kandidaten(profil: str) -> list:
         def holen(t=t):
             return b"".join(adresse(t[i][1], t[i][2]) for i in range(len(t)) if i in t)
         erg.append((t[0][0], url, holen))
+    for m in _STANDBILD.finditer(d1):
+        o = 8192 + (m.start() - 8192) // 256 * 256
+        if o < 8192 or o + 96 > m.start():
+            continue
+        g = int.from_bytes(d1[o + 44:o + 48], "little", signed=True)
+        a = int.from_bytes(d1[o + 60:o + 64], "little")
+        if g <= 0 or not a & 0x80000000:
+            continue
+        um = int.from_bytes(d1[o + 24:o + 32], "little") / 1e6 - 11644473600
+        quelle = "https://" + m.group(1).decode()
+        erg.append((um, quelle.encode(), lambda q=quelle: _von_quelle(q), lambda a=a, g=g: adresse(a, g)))
     return sorted(erg, key=lambda e: -e[0])
 
 
+def _von_quelle(adresse: str) -> bytes:
+    """Das bewegte Original, direkt von der GIF-Seite."""
+    import urllib.request
+    with urllib.request.urlopen(urllib.request.Request(adresse, headers={"User-Agent": "GTA-Hub"}), timeout=10) as r:
+        roh = r.read(QUELLE_MAX + 1)
+    protokoll(f"GIF: Video war nicht geladen – von der Quelle geholt ({len(roh) // 1024} KB)")
+    return roh if len(roh) <= QUELLE_MAX else b""
+
+
+def _stamm(url: bytes) -> bytes:
+    """Ordner an der Quelle: Standbild und Video desselben GIFs liegen zusammen."""
+    return url.split(b"/https/")[-1].removeprefix(b"https://").rsplit(b"/", 1)[0]
+
+
+def _ist_webp(roh: bytes) -> bool:
+    return roh[:4] == b"RIFF" and roh[8:12] == b"WEBP"
+
+
+def _webp_zerlegen(roh: bytes, hoch: int, breit: int) -> tuple:
+    """Bewegtes WebP -> (Bilder, ms je Bild), Bild für Bild verkleinert."""
+    import numpy as np
+    from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QSize
+    from PySide6.QtGui import QImage, QImageReader
+    daten = QByteArray(roh)
+    puffer = QBuffer(daten)
+    puffer.open(QIODevice.ReadOnly)
+    r = QImageReader(puffer, b"webp")
+    g = r.size()
+    if g.isEmpty():
+        return [], 0
+    f = min(1.0, hoch / g.height(), breit / g.width())
+    r.setScaledSize(QSize(max(2, round(g.width() * f)), max(2, round(g.height() * f))))
+    alle, um, jetzt = [], [], 0
+    while len(alle) < 1000:
+        q = r.read()
+        if q.isNull():
+            break
+        q = q.convertToFormat(QImage.Format_BGR888)
+        x = np.frombuffer(q.constBits(), np.uint8).reshape(q.height(), q.bytesPerLine())
+        alle.append(x[:, :q.width() * 3].reshape(q.height(), q.width(), 3).copy())
+        um.append(jetzt)
+        jetzt += max(20, r.nextImageDelay())
+    if not alle:
+        return [], 0
+    ms = min(TAKT_MAX, max(TAKT_MIN, jetzt / BILDER_MAX, jetzt / len(alle)))
+    erg, i = [], 0
+    while len(erg) < BILDER_MAX and len(erg) * ms < jetzt:
+        while i + 1 < len(um) and um[i + 1] <= len(erg) * ms:
+            i += 1
+        erg.append(alle[i])
+    return erg, round(ms)
+
+
 def _ganz(roh: bytes) -> bool:
-    """Ist das Video fertig geladen? (Ein MP4 besteht aus Kästen mit Längenangabe.)"""
+    """Ist das Video fertig geladen? (Ein MP4 besteht aus Kästen mit Längenangabe, ein WebP nennt seine Länge vorne.)"""
+    if _ist_webp(roh):
+        return len(roh) >= int.from_bytes(roh[4:8], "little") + 8
     if roh[4:8] != b"ftyp":
         return False
     i, bild = 0, False
@@ -194,6 +266,8 @@ def _zerlegen(roh: bytes, hoch: int, breit: int, nur: int = 0) -> tuple:
     import cv2
     if not _ganz(roh):
         return [], 0
+    if _ist_webp(roh):
+        return _webp_zerlegen(roh, hoch, breit)
     fd, p = tempfile.mkstemp(suffix=".mp4", prefix="gta-hub-")
     try:
         with os.fdopen(fd, "wb") as f:
@@ -251,15 +325,18 @@ def gesendet_um(nid) -> float:
 
 
 def waehlen(nid, form: float, kandidaten: list, andere=(), foto=None):
-    """Das passende Video -> (Adresse, Daten holen) oder None. andere = IDs der übrigen GIF-Nachrichten."""
+    """Das passende Video -> (Adresse, Daten holen) oder None. andere = IDs der übrigen GIF-Nachrichten.
+    Kandidaten mit viertem Wert sind Standbilder: der vergleicht, geholt wird erst das gewählte Original."""
     import cv2
     import numpy as np
     um = gesendet_um(nid)
     passend = []
-    for t, url, holen in kandidaten[:60]:
-        f, klein = _vergleich(url, holen)
+    for t, url, holen, *still in kandidaten[:120]:
+        f, klein = _vergleich(url, still[0] if still else holen)
         if f and abs(f / form - 1) < FORM:
-            passend.append((t, url, holen, klein))
+            passend.append((t, url, holen, klein, bool(still)))
+    videos = {_stamm(k[1]) for k in passend if not k[4]}         # Video schon da: sein Standbild zählt nicht extra
+    passend = [k for k in passend if not k[4] or _stamm(k[1]) not in videos]
     nah = [k for k in passend if um - ZEIT_VOR <= k[0] <= um + ZEIT_NACH]
     allein = not any(abs(gesendet_um(x) - um) < ZEIT_VOR + ZEIT_NACH for x in andere if str(x) != str(nid))
     if len(nah) == 1 and allein:
@@ -316,7 +393,10 @@ def nicht_da(nid) -> None:
 def _holen(nid, form, profil, andere, foto) -> None:
     ok = False
     try:
-        w = waehlen(nid, form, _kandidaten(profil), andere, foto)
+        k = _kandidaten(profil)
+        if not _fehl.get(nid):                           # erster Versuch: das Video kommt meist gleich noch selbst
+            k = [x for x in k if len(x) == 3]
+        w = waehlen(nid, form, k, andere, foto)
         if w:
             b, ms = _zerlegen(w[1](), HOCH, BREIT)
             ok = bool(b) and speichern(nid, b, ms)
