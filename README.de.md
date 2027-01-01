@@ -35,7 +35,8 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
   Erwähnungen leuchten blau, Enter schickt ab. Hinter dem Chat liegt dabei eine leichte dunkle Fläche.
 - **Zurückblättern:** ↑, Bild↑ oder das Mausrad holen ältere Nachrichten, ganz oben lädt Discord nach.
 - **In zwei Klicks eingerichtet:** „Jetzt einrichten“ öffnet ein Discord-Fenster, dort meldest du dich an (am einfachsten
-  per QR-Code) und klickst deinen Crew-Kanal an, dann „Diesen Kanal nehmen“ – fertig. Weitere Kanäle kommen per Link dazu.
+  per QR-Code) und klickst deinen Crew-Kanal an, dann „Diesen Kanal nehmen“ – fertig. Mit „Aus Discord wählen“
+  kommen weitere Kanäle, Gruppen und Direktnachrichten dazu, gewechselt wird oben in der Liste.
 - **Läuft unsichtbar im Hintergrund:** in der Discord-App kannst du dabei machen, was du willst. Den passenden Browser
   dafür sucht sich der Hub selbst (Windows bringt Edge mit) und nutzt ein eigenes Profil – dein normales bleibt
   unberührt. Läuft GTA nicht, ruht der Chat und spart Strom.

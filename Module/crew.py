@@ -100,6 +100,12 @@ def kanaele() -> list:
     return liste
 
 
+def direkt(link_: str) -> bool:
+    """Gruppe oder Direktnachricht statt Kanal auf einem Server?"""
+    m = LINK_MUSTER.search(link_ or "")
+    return bool(m) and m.group(1) == "@me"
+
+
 def _speichern(liste: list) -> None:
     import json
     paths.daten_anlegen()

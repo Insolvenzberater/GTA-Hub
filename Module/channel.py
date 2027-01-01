@@ -934,7 +934,7 @@ _kanal_um = -10 ** 9
 
 def _lesen_browser() -> dict:
     global _anmelde_modus, _neustart_bis, _letzter_link, _laedt_seit
-    if _beitritt or _commend or _ruhen():                # Crew-Lobby beitreten sucht gerade im Browser -> Spiegel steht
+    if einrichten["an"] or _beitritt or _commend or _ruhen():   # Kanal wird gerade ausgesucht / F10 sucht -> Spiegel steht
         return {}
     link = crew.link()
     if link != _letzter_link:
@@ -1706,6 +1706,7 @@ def _browser_zeigen() -> None:
 
 # --- Einrichten ohne Link (1.1.67, Wunsch 22.12.: „2 Knöpfe drücken, anmelden und fertig“) ---------------------------
 # Knopf 1 öffnet das Discord-Fenster; man meldet sich an und klickt den Kanal seiner Crew an. Knopf 2 nimmt ihn.
+# 1.8.12 (Wunsch 02.01.): genauso kommen weitere Kanäle, Gruppen und Direktnachrichten dazu – die haben keinen Link zum Kopieren.
 einrichten = {"an": False, "schritt": 0, "kanal": "", "link": "", "fehler": ""}   # 0 lädt, 1 anmelden, 2 Kanal anklicken, 3 nehmen
 EINRICHTEN_TAKT = 400
 
@@ -1726,15 +1727,15 @@ def einrichten_abbrechen(fehler: str = "") -> None:
 
 
 def einrichten_schritt(d) -> tuple:
-    """Gelesenes Discord-Fenster -> (Schritt, Kanalname, Link). Nur Textkanäle auf einem Server zählen."""
+    """Gelesenes Discord-Fenster -> (Schritt, Kanalname, Link). Der schon gewählte Kanal zählt nicht als Auswahl."""
     u = (d or {}).get("url", "")
     if "/login" in u.lower() or "/register" in u.lower():
         return 1, "", ""
     if "/channels/" not in u:
         return 0, "", ""
-    m = webchannel.URL_KANAL.search(u)
-    if m and m.group(1) != "@me" and d.get("liste") and d.get("kanal"):
-        return 3, d["kanal"], webchannel.url(u)
+    link = webchannel.url(u)
+    if link and d.get("liste") and d.get("kanal") and webchannel.kanal_id(link) != webchannel.kanal_id(crew.link()):
+        return 3, d["kanal"], link
     return 2, "", ""
 
 

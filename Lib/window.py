@@ -822,11 +822,12 @@ class EinrichtLeiste(QWidget):
         s = e["schritt"]
         self.schritt.setzen({1: ue("SCHRITT 1 VON 2"), 2: ue("SCHRITT 2 VON 2"), 3: ue("SCHRITT 2 VON 2")}.get(s, ue("CREW-CHAT EINRICHTEN")))
         self.text.setzen({1: ue("Bei Discord anmelden, am einfachsten per QR-Code"),
-                          2: ue("Links deinen Server und den Crew-Kanal anklicken"),
-                          3: ue("Kanal gefunden: {1}", "# " + e["kanal"])}.get(s, ue("Discord lädt …")))
+                          2: ue("Links Kanal, Gruppe oder Direktnachricht anklicken") if crew.link()
+                          else ue("Links deinen Server und den Crew-Kanal anklicken"),
+                          3: ue("Gefunden: {1}", ("" if crew.direkt(e["link"]) else "# ") + e["kanal"])}.get(s, ue("Discord lädt …")))
         self.knopf.setVisible(s == 3)
         if s == 3:
-            self.knopf.setzen(ue("Diesen Kanal nehmen"))
+            self.knopf.setzen(ue("Diesen Chat nehmen") if crew.direkt(e["link"]) else ue("Diesen Kanal nehmen"))
 
     def _takt(self) -> None:
         e = dict(channel.einrichten)
@@ -2560,10 +2561,6 @@ class HubFenster(QWidget):
     # --------------------------------------------------------------------------
     # SEITE: Crew (12.12.) – Crew-Lobby über die GTA-Einladung im Discord-Kanal
     # --------------------------------------------------------------------------
-    CREW_SCHRITTE = '1.  In Discord: Rechtsklick auf den Kanal → „Link kopieren“ und unten einfügen. Mehrere Kanäle (Session 1, Session 2, dein Server …) wählst du im Dropdown\n2.  „Crew-Lobby beitreten“: Der Kanal-Spiegel sucht die neueste offene Einladung unsichtbar im Browser, Discord klickt „Beitreten“ unsichtbar im Hintergrund – nichts kommt nach vorne\n3.  Nach der Ladeschnecke bestätigt er die Beitrittsfrage in GTA mit Enter\nBraucht den Kanal-Spiegel (rechts „Spiegeln“). Deine Maus bleibt, wo sie ist. Im Zweifel klickt er nichts.'
-
-    # kleines Fenster (18.12.: Platz für „Karte bei T“): dasselbe kürzer
-    CREW_SCHRITTE_KURZ = '1.  Discord: Rechtsklick auf den Kanal → „Link kopieren“, unten einfügen\n2.  „Beitreten“ / F10: tritt der neuesten Einladung bei, bestätigt mit Enter'
 
     def _seite_crew(self) -> None:
         """Links vier Karten (1.1.0): Kanal, darunter Crew-Lobby und Karten-Overlay neben Commend. Rechts der Kanal-Spiegel."""
@@ -2608,9 +2605,13 @@ class HubFenster(QWidget):
         self.cr_kweg.geklickt.connect(self.crew_kanal_entfernen)
         self.cr_kweg.setToolTip(ue("Kanal aus der Liste nehmen"))
         iy += hf + 6
-        self.cr_link = Feld(s, ix - s.OX, iy, iw, hf, groesse=je(8, 10))
+        wb = je(152, 168)                                 # 1.8.12: Gruppen und Direktnachrichten haben keinen Link zum Kopieren
+        self.cr_kneu = s.knopf(ix, iy, wb, ue("＋  Aus Discord wählen"), F.BG2, F.TEXT, hf, je(8, 9))
+        self.cr_kneu.geklickt.connect(self.crew_kanal_neu)
+        self.cr_kneu.setToolTip(ue("Öffnet Discord: Kanal, Gruppe oder Direktnachricht anklicken und übernehmen"))
+        self.cr_link = Feld(s, ix - s.OX + wb + 6, iy, iw - wb - 6, hf, groesse=je(8, 10))
         self.cr_link.setStyleSheet(DB_FELD_STIL)
-        self.cr_link.setPlaceholderText(ue("＋  Link zu einem weiteren Kanal einfügen (https://discord.com/channels/…)"))
+        self.cr_link.setPlaceholderText(ue("oder Kanal-Link einfügen"))
         self.cr_link.returnPressed.connect(self.crew_link_speichern)
         self.cr_link.textChanged.connect(self.crew_link_getippt)
         iy += hf + 6
@@ -2786,6 +2787,7 @@ class HubFenster(QWidget):
         self._einricht_leiste = None
         if ok:
             self._kanal_stand = -1
+            self._kanal_gewaehlt("")
             self.hub.info(ue("Fertig – der Chat erscheint gleich hier und in GTA"), 4000)
         elif channel.einrichten["fehler"]:
             self.hub.info(channel.einrichten["fehler"], 4000)
@@ -2867,6 +2869,7 @@ class HubFenster(QWidget):
         gew = crew._finden(liste, crew.link())
         self.cr_kwahl.setzen(crew.kanal_anzeige(gew) if gew else ue("Noch kein Kanal – Link unten einfügen"))
         self.cr_kwahl.farbe(F.TEXT if gew else F.GELB)
+        self.cr_kneu.setzen(ue("Abbrechen") if channel.einrichten["an"] else ue("＋  Aus Discord wählen"))
         self.cr_kwahl.setToolTip(gew["link"] if gew else "")
         for k in (self.cr_kumben, self.cr_kweg):
             k.farbe(F.TEXT if gew else F.AUS, F.BG2)          # 1.1.3: wie das Kanal-Feld daneben
@@ -3019,6 +3022,13 @@ class HubFenster(QWidget):
         alt = crew.link()
         crew.kanal_waehlen(link_)
         self._kanal_gewaehlt(alt)
+
+    def crew_kanal_neu(self) -> None:
+        if not channel.einrichten["an"] and (crew.laeuft or crew.commend_laeuft or channel.sendet):
+            crew._setzen(ue("Kanal wechseln geht gleich – Crew-Lobby beitreten bzw. Senden läuft noch"), "warn")
+            self.aktualisieren()
+            return
+        self.crew_einrichten_klick()
 
     def crew_kanal_umbenennen(self) -> None:
         e = crew._finden(crew.kanaele(), crew.link())

@@ -35,7 +35,8 @@ text that stays readable on any background.
   light up blue, Enter sends. A light dark backdrop sits behind the chat while you type.
 - **Scroll back:** ↑, Page↑ or the mouse wheel bring up older messages; at the top Discord loads more.
 - **Set up in two clicks:** “Set up now” opens a Discord window; sign in there (easiest with the QR code) and click your
-  crew channel, then “Use this channel” – done. Add more channels by pasting their link.
+  crew channel, then “Use this channel” – done. “Pick in Discord” adds more channels, groups
+  and direct messages; switch between them in the list above.
 - **Runs invisibly in the background:** you can do whatever you like in the Discord app meanwhile. The hub picks a
   suitable browser by itself (Windows comes with Edge) and uses its own profile – your normal one stays untouched.
   While GTA isn't running, the chat rests and saves power.
