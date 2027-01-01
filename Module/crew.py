@@ -310,14 +310,14 @@ _ergebnis = None                # (ok, titel, text) des letzten Beitreten-Laufs
 # 1.1.36 (Wunsch 21.12.): Keine Einladung im Kanal -> anbieten, im Chat höflich nach einer zu fragen – die Mods sind
 # fast immer da und posten dann meist eine. In GTA: F10 nochmal = fragen. Per Knopf im Hub: Ja/Nein-Frage.
 # Englisch, weil der Server international ist. Höchstens alle FRAGE_PAUSE, damit es nie nach Spam aussieht.
-# 1.2.4 (Wunsch 24.12.): zehn Fassungen, damit es nicht jedes Mal gleich klingt. FRAGE_TEXT ist immer die, die gerade
+# 1.2.4 (Wunsch 24.12.): mehrere Fassungen, damit es nicht jedes Mal gleich klingt. FRAGE_TEXT ist immer die, die gerade
 # angeboten, gezeigt und gesendet wird – neu gewählt wird nur in frage_waehlen(), bevor der Hub das Fragen anbietet.
 # In jeder steht „crew lobby“ (Wunsch 24.12.) – „need an invite“ allein könnte auch ein Job sein.
+# Keine fragt, ob sie läuft: das tut sie immer (Wunsch 01.01.).
 FRAGEN = ("Can someone post an invite to the crew lobby please?",
           "Could anyone drop a crew lobby invite please?",
           "Hey, can I get an invite to the crew lobby?",
           "Anyone up for posting a crew lobby invite?",
-          "Is the crew lobby up? An invite would be great",
           "Trying to join the crew lobby, could someone send an invite?",
           "Can I hop into the crew lobby? Need an invite please",
           "Mind posting an invite for the current crew lobby?",
