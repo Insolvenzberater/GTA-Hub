@@ -182,6 +182,9 @@ BEREICHE = {
                                                         ["Enter", 1, 30, 30], ["Up", 2, 30, 30], ["Enter", 1, 30, 30],
                                                         ["Down", 3, 30, 30], ["Enter", 1, 30, 30], ["Up", 2, 30, 30],
                                                         ["Enter", 1, 30, 30], ["BackSpace", 4, 30, 30]]),
+        ("makro.tueren", "Alle Türen öffnen", "folge", [["BackSpace", 5, 30, 30], ["M", 1, 45, 30], ["Up", 9, 30, 30],
+                                                         ["Enter", 1, 30, 30], ["Up", 1, 30, 30], ["Enter", 1, 30, 30],
+                                                         ["Down", 2, 30, 30], ["Enter", 1, 30, 30], ["BackSpace", 5, 30, 30]]),
         ("makro.m3", "M3 GTA Instant Stop", "folge", [["F5", 1, 350, 115], ["Esc", 1, 82, 0]]),
         ("makro.sys_aktivieren", "Aktivieren", "wert", 110),
     ],
@@ -225,6 +228,7 @@ MAKRO_SATZ = "120"                       # Makros: immer bei deinen 120 FPS
 # Die mitgebrachten auf der Seite Wartezeiten, jedes für sich (1.5.0): (Folge-id, Name, Zusatz), Tasten: Lib/hubkeys.py. Deine eigenen: Lib/custommacros.py
 MAKROS = (("makro.f1", "Snack-Menü", ""), ("makro.f2", "Panzerungs-Menü", ""), ("makro.f3", "Auto einlagern", ""),
           ("makro.f5", "Sparrow bestellen", ""), ("makro.f6", "Sparrow einlagern", ""),
+          ("makro.tueren", "Alle Türen öffnen", ""),
           ("makro.m3", "GTA Instant Stop", "am Controller die Home-Taste"))
 FENSTER_SATZ = {"rein": "120", "raus": "60"}   # ins Fenster startet bei 120, zurück bei 60
 

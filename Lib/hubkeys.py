@@ -17,7 +17,8 @@ _F = 0x6F                                                  # F1 = 0x70
 TASTEN = {
     "f1": ("makros", "Snack-Menü", _F + 1, (), True), "f2": ("makros", "Panzerungs-Menü", _F + 2, (), True),
     "f3": ("makros", "Auto einlagern", _F + 3, (), True), "f5": ("makros", "Sparrow bestellen", _F + 5, (), True),
-    "f6": ("makros", "Sparrow einlagern", _F + 6, (), True), "m3": ("makros", "GTA Instant Stop", M3, (), True),
+    "f6": ("makros", "Sparrow einlagern", _F + 6, (), True), "tueren": ("makros", "Alle Türen öffnen", 0x23, (), True),   # Ende
+    "m3": ("makros", "GTA Instant Stop", M3, (), True),
     "chat": ("overlay", "Chat schreiben + Karte", ord("T"), (), True), "overlay": ("overlay", "Chat-Overlay ein/aus", _F + 7, (), True),
     "beitreten": ("overlay", "Crew-Lobby beitreten", _F + 10, (), True), "commend": ("overlay", "Crew commenden", _F + 11, (), True),
     "cashflow": ("hub", "Cashflow einmal einsammeln", _F + 8, (), True), "antisave": ("hub", "Anti-Save ausschalten", _F + 9, (), False),
@@ -34,7 +35,8 @@ ABLAUF = {
     "zeigen": ("Holt den Hub nach vorne", "Nochmal drücken: zurück zu GTA"),
     "neustart": ("Holt ein neues Update, wenn es eins gibt", "Startet den Hub neu")}
 SKRIPTE = ("cashflow", "antisave")                         # nur da, wenn die Skripte aktiviert sind
-MAKROS = ("f1", "f2", "f3", "f5", "f6", "m3")              # Nummer 1..6 in Module/macros.py
+MENUE_MAKROS = ("f1", "f2", "f3", "f5", "f6", "tueren")    # Tastenfolgen im Interaktionsmenü (Module/macros.py)
+MAKROS = (*MENUE_MAKROS, "m3")
 _ABSCHNITT = "Tasten"
 _NIE = {0x08, 0x0D, 0x1B, 0x14, 0x90, 0x91, 0x2C, 0x5B, 0x5C}  # Rück, Enter, Esc (Menüs), Feststell-/Num-/Rollen-Taste, Druck, Win
 _geaendert = None                                          # {Kennung: (vk, mods)}

@@ -314,6 +314,7 @@ EN = {
  'Auto einlagern': 'Store car',
  'Sparrow bestellen': 'Request Sparrow',
  'Sparrow einlagern': 'Store Sparrow',
+ 'Alle Türen öffnen': 'Open all doors',
  '○ Aus  ·  F-Tasten sind frei': '○ Off  ·  F keys are free',
  '⏸ Pausiert  ·  Arena-Grind läuft': '⏸ Paused  ·  Arena Grind running',
  '● An  ·  greift, sobald GTA läuft': '● On  ·  active once GTA runs',

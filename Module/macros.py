@@ -70,19 +70,18 @@ def m3_bereit() -> bool:
                 or cashflow.afk_aktiv or gtastart.laeuft)
 
 
-def makro(nr: int) -> None:
-    """nr 1..6 (läuft im eigenen Thread des Tastenkürzels)"""
+def makro(id_: str) -> None:
+    """id_ aus hubkeys.MAKROS (läuft im eigenen Thread des Tastenkürzels)"""
     global laeuft, abbruch
     from Lib import hubkeys
     from Module import cashflow
-    id_ = hubkeys.MAKROS[nr - 1]
     protokoll(f"Makro: {hubkeys.text(id_) or 'Home'} gedrückt ({hubkeys.TASTEN[id_][1]})  "
               f"[GTA {'aktiv' if winapi.gta_aktiv() else 'NICHT aktiv'}]")
     if cashflow.sequenz_aktiv:
         signals.info(ue("Cashflow kassiert gerade – Makro übersprungen"))
         protokoll("Makro: übersprungen – Cashflow kassiert gerade")
         return
-    if nr == 6:
+    if id_ == "m3":
         _stopp_ausfuehren()
         return
     with _lock:
@@ -93,7 +92,7 @@ def makro(nr: int) -> None:
     abbruch = False
     sendkeys.hohe_prioritaet()            # nichts darf die Haltezeiten verlängern
     try:
-        {1: snack, 2: makro2, 3: einlagern, 4: sparrow_bestellen, 5: sparrow_einlagern}[nr]()
+        _makro(id_)
     finally:
         laeuft = False
 
@@ -196,6 +195,7 @@ def _gta() -> int:
 #   F5 Sparrow holen:   3x Rücktaste, M, 8x hoch, Enter, 2x hoch, Enter, runter, Enter
 #   F6 Sparrow weg:     … wie F5 bis Kosatka, 3x runter, Enter, 2x hoch, Enter, 4x Rücktaste
 #                       (getrennt von F5 – nach dem Einlagern hat GTA einen Cooldown)
+#   Ende Alle Türen:    5x Rücktaste, M, 9x hoch, Enter, hoch, Enter, 2x runter, Enter, 5x Rücktaste (Wunsch 01.01.)
 
 def _makro(id_: str) -> None:
     """GTA nach vorne (wie WinActivate), Folge abspielen. Wunsch 01.01.: ohne Eingabesperre und ohne gehaltene Tasten
@@ -214,26 +214,6 @@ def _makro(id_: str) -> None:
                 tap_key(timings.TASTEN[name], halten, pause)
             else:
                 clock.schlafen(pause)
-
-
-def snack() -> None:                     # F1
-    _makro("f1")
-
-
-def makro2() -> None:                    # F2
-    _makro("f2")
-
-
-def einlagern() -> None:                 # F3
-    _makro("f3")
-
-
-def sparrow_bestellen() -> None:         # F5
-    _makro("f5")
-
-
-def sparrow_einlagern() -> None:         # F6
-    _makro("f6")
 
 
 # --- Controller: Home-Taste (Xbox-Taste) = Instant Stop (Wunsch 20.12.) ---
@@ -292,7 +272,7 @@ def pad_starten() -> None:
                     home = t is not None and bool(t & HOME)
                     if home and not unten[i] and not eigener and m3_bereit():
                         protokoll(f"Makro: Home-Taste am Controller {i + 1}")
-                        threading.Thread(target=makro, args=(6,), daemon=True, name="Instant-Stop").start()
+                        threading.Thread(target=makro, args=("m3",), daemon=True, name="Instant-Stop").start()
                     unten[i] = home
                 clock.schlafen(PAD_TAKT)
             except Exception as e:                   # nie den Hub mitreißen

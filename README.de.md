@@ -147,7 +147,7 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 
 | | |
 |---|---|
-| **Makros** | F1 Snacks, F2 Panzerung, F3 Auto einlagern, F5/F6 Sparrow, M3 (mittlere Maustaste) oder am Controller die Home-Taste (Xbox-Taste) = GTA Instant Stop. Nur aktiv, wenn GTA läuft. Eigene baust du auf der Seite Hotkeys. |
+| **Makros** | F1 Snacks, F2 Panzerung, F3 Auto einlagern, F5/F6 Sparrow, Ende alle Autotüren öffnen, M3 (mittlere Maustaste) oder am Controller die Home-Taste (Xbox-Taste) = GTA Instant Stop. Nur aktiv, wenn GTA läuft. Eigene baust du auf der Seite Hotkeys. |
 | **Eigene Tasten** | Auf der Seite Hotkeys stehen Makros und Hub-Funktionen in einer Liste und teilen sich ein Tastatur-Bild. Zeile wählen, auf „Taste“ klicken, dann im Bild die neue Taste anklicken oder sie drücken. Gilt sofort. Weiß umrandet = frei, leuchtend = Hub, grau = GTA. Klick auf eine leuchtende Taste zeigt, was darauf liegt. ↺ holt die alte zurück. |
 | **Vollbild / Fenster** | Ein Klick schaltet GTA zwischen randlosem Vollbild und Fenster 1024 × 768 um (über GTAs eigenes Menü). |
 | **GTA stumm / minimieren** | Knöpfe in der Seitenleiste – stumm nur für GTA, im Windows-Lautstärkemixer. |
@@ -328,7 +328,7 @@ So liegen sie von Haus aus. Ändern kannst du alle auf der Seite Hotkeys, außer
 
 | Taste | Wirkung |
 |---|---|
-| F1 F2 F3 F5 F6 | Makros (nur wenn GTA läuft und die Makros an sind) |
+| F1 F2 F3 F5 F6 Ende | Makros (nur wenn GTA läuft und die Makros an sind) |
 | Deine Taste | Eigene Makros von der Seite „Hotkeys“ (nur wenn GTA vorne ist und die Makros an sind), Esc 1 s halten = abbrechen |
 | M3 (mittlere Maustaste) | GTA Instant Stop (F5, Esc) – nur wenn GTA vorne ist, sonst normaler Klick |
 | Controller Home-Taste | GTA Instant Stop – die Xbox-Taste in der Mitte (Xbox-Controller, XInput), nur wenn GTA vorne ist. Öffnet Steam oder Game Bar dabei ein Overlay, dort die Taste abschalten |
@@ -368,7 +368,7 @@ So liegen sie von Haus aus. Ändern kannst du alle auf der Seite Hotkeys, außer
 Solange ein Skript Tasten an GTA schickt (Arena-Grind, ein Cashflow-Durchgang, die Anti-AFK-Bewegung, Autos,
 ein Makro-Test), kommt keine echte Taste und keine Mausbewegung an – du kannst es nicht aus Versehen stören. Nur
 was der Hub selbst schickt, geht durch. In den Wartezeiten dazwischen sind Maus und Tastatur frei.
-Die Makros F1, F2, F3, F5 und F6 sperren nichts: Du kannst dabei weiter fahren, laufen und zielen.
+Die mitgebrachten Makros (F1, F2, F3, F5, F6, Ende) sperren nichts: Du kannst dabei weiter fahren, laufen und zielen.
 **Esc 1 Sekunde halten** gibt alles frei und bricht ab: Cashflow wird ganz normal gestoppt (nicht pausiert),
 Arena-Grind wird beendet. Strg+Alt+Entf geht immer.
 

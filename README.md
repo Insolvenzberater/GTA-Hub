@@ -145,7 +145,7 @@ text that stays readable on any background.
 
 | | |
 |---|---|
-| **Macros** | F1 snacks, F2 armor, F3 store car, F5/F6 Sparrow, M3 (middle mouse button) or the Home button (Xbox button) on the controller = GTA instant stop. Only active while GTA runs. Build your own on the Hotkeys page. |
+| **Macros** | F1 snacks, F2 armor, F3 store car, F5/F6 Sparrow, End open all car doors, M3 (middle mouse button) or the Home button (Xbox button) on the controller = GTA instant stop. Only active while GTA runs. Build your own on the Hotkeys page. |
 | **Your own keys** | The Hotkeys page lists macros and hub functions together, and they share one keyboard picture. Pick a row, click “Key”, then click the new key on the picture or press it. It applies right away. White outline = free, glowing = hub, grey = GTA. Click a glowing key to see what it does. ↺ brings the old key back. |
 | **Fullscreen / Window** | One click switches GTA between borderless fullscreen and a 1024 × 768 window (through GTA's own menu). |
 | **Mute / minimize GTA** | Buttons in the sidebar – mute affects only GTA, in the Windows volume mixer. |
@@ -317,7 +317,7 @@ These are the defaults. You can change every key on the Hotkeys page, except the
 
 | Key | Action |
 |---|---|
-| F1 F2 F3 F5 F6 | Macros (only while GTA runs and macros are on) |
+| F1 F2 F3 F5 F6 End | Macros (only while GTA runs and macros are on) |
 | Your key | Your own macros from the “Hotkeys” page (only while GTA is in front and macros are on), hold Esc for 1 s = cancel |
 | M3 (middle mouse button) | GTA instant stop (F5, Esc) – only while GTA is in front, otherwise a normal click |
 | Controller Home button | GTA instant stop – the Xbox button in the middle (Xbox controller, XInput), only while GTA is in front. If Steam or Game Bar opens an overlay too, turn the button off there |
@@ -357,8 +357,8 @@ These are the defaults. You can change every key on the Hotkeys page, except the
 
 While a script sends keys to GTA (Arena Grind, a Cashflow run, the anti-AFK move, Cars, a macro test), real
 keys and mouse movement are blocked, so you can't disturb it by accident – only what the hub sends gets
-through. In the waits in between, mouse and keyboard are free. The macros F1, F2, F3, F5
-and F6 never block anything: you can keep driving, walking and aiming. **Hold Esc for 1 second** to unlock and abort: Cashflow
+through. In the waits in between, mouse and keyboard are free. The built-in macros (F1, F2, F3, F5,
+F6, End) never block anything: you can keep driving, walking and aiming. **Hold Esc for 1 second** to unlock and abort: Cashflow
 stops normally (it is not paused), Arena Grind stops. Ctrl+Alt+Del always works.
 
 </details>

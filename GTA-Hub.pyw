@@ -3,7 +3,7 @@
   Cashflow        – Crew losschicken & Safes abräumen, Anti-AFK, per virtuellem Controller
                     im Hintergrund, startet GTA bei Bedarf selbst
   Arena-Grind     – Arena War (läuft jetzt im Hub mit), gespeicherte Spieler verwalten
-  Makros          – F1 Snacks, F2 Panzerung, F3 Auto einlagern, F5/F6 Sparrow (F4 frei für Alt+F4)
+  Makros          – F1 Snacks, F2 Panzerung, F3 Auto einlagern, F5/F6 Sparrow, Ende alle Türen öffnen (F4 frei für Alt+F4)
   Einstellungen   – deine GTA-settings.xml, sicher im Hub gespeichert
 
 Einrichten: Setup.cmd (Doppelklick) – legt .venv, Verknüpfungen und auf Wunsch den Autostart an
@@ -300,10 +300,10 @@ def tasten_anmelden(hub) -> None:
             bote.antisave_frage.emit()
         else:
             antisave.umschalten()
-    for nr, id_ in enumerate(hubkeys.MAKROS[:5], 1):
-        k.hub(id_, lambda n=nr: macros.makro(n), macros.bereit_still, melden=macros.bereit)
-    k.hub("m3", lambda: macros.makro(6), lambda: macros.aktiv and macros.m3_bereit(), gta=True)   # wenn er auf einer Taste liegt
-    k.maus_m3(lambda: macros.makro(6), macros.m3_gehoert_uns, macros.m3_bereit)   # Maustaste 4 = Instant Stop (Wunsch 20.12.: war M3)
+    for id_ in hubkeys.MENUE_MAKROS:
+        k.hub(id_, lambda i=id_: macros.makro(i), macros.bereit_still, melden=macros.bereit)
+    k.hub("m3", lambda: macros.makro("m3"), lambda: macros.aktiv and macros.m3_bereit(), gta=True)   # wenn er auf einer Taste liegt
+    k.maus_m3(lambda: macros.makro("m3"), macros.m3_gehoert_uns, macros.m3_bereit)   # Maustaste 4 = Instant Stop (Wunsch 20.12.: war M3)
     macros.pad_starten()                                   # Controller: Home-Taste = Instant Stop (Wunsch 20.12.)
     k.hub("zeigen", bote.umschalten.emit)
     k.hub("neustart", bote.neu_laden.emit)
