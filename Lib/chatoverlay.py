@@ -1066,16 +1066,17 @@ class ChatOverlay(_Zeiger, QWidget):
 
     def _ton(self, art: str, jetzt: float) -> None:
         """Wunsch 20.12.: sehr dezenter Ton bei neuen Nachrichten, markanter bei @Erwähnung / Antwort an dich.
-        Eigene Nachrichten klingen nicht."""
+        Eigene Nachrichten klingen nicht. Mit F7 zugeklappt klingt alles gedämpft."""
         if not art or not channel.ton_an():
             return
         from Lib import sounds
+        dumpf = self.eingeklappt and not self.offen
         if art == "erwaehnt":
-            sounds.chat_erwaehnt()
+            sounds.chat_erwaehnt(dumpf)
         elif art == "gesuch":
-            sounds.chat_gesuch()
+            sounds.chat_gesuch(dumpf)
         elif jetzt - self._ton_um >= self.TON_ABSTAND:
-            sounds.chat_neu()
+            sounds.chat_neu(dumpf)
         else:
             return
         self._ton_um = jetzt
@@ -1656,11 +1657,12 @@ class ChatOverlay(_Zeiger, QWidget):
         if neu:                                           # weicher Schein, kurz pulsierend, dann ruhig leuchtend
             ab = jetzt - neu
             puls = 0.55 + 0.45 * math.cos(ab / 300) if ab < self.PUNKT_PULS else 0.75
-            g = QRadialGradient(m, r * 2.6)
-            g.setColorAt(0.35, farbe_a(TUERKIS, round(95 * puls)))
+            weit = min(r * 1.9, self.width() - m.x() - s)   # bis zum Rand, sonst wirkt er rechts abgeschnitten
+            g = QRadialGradient(m, weit)
+            g.setColorAt(0.5, farbe_a(TUERKIS, round(120 * puls)))
             g.setColorAt(1.0, farbe_a(TUERKIS, 0))
             p.setBrush(QBrush(g))
-            p.drawEllipse(m, r * 2.6, r * 2.6)
+            p.drawEllipse(m, weit, weit)
         # Glas-Scheibe: dunkel, leicht durchsichtig, oben ein Hauch heller
         g = QLinearGradient(0, m.y() - r, 0, m.y() + r)
         g.setColorAt(0.0, QColor(34, 40, 52, 215 if neu else 150))

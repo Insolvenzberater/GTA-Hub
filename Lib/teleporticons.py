@@ -1,0 +1,89 @@
+"""Zeichen der Kategorien im Teleporter-Fenster (1.8.7), gezeichnet in einem Feld von 24×24. Was keine bekannte Art ist, bekommt die Ortsmarke."""
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import QPainter, QPainterPath
+
+from Lib.chaticons import FELD, _dick, _strich
+
+_formen = {}
+
+
+def _kasten(x, y, b, h, rund=0.0) -> QPainterPath:
+    p = QPainterPath()
+    p.addRoundedRect(QRectF(x, y, b, h), rund, rund)
+    return p
+
+
+def _kreis(x, y, r) -> QPainterPath:
+    p = QPainterPath()
+    p.addEllipse(QPointF(x, y), r, r)
+    return p
+
+
+def _vieleck(*punkte) -> QPainterPath:
+    p = QPainterPath(QPointF(*punkte[0]))
+    for x in punkte[1:]:
+        p.lineTo(QPointF(*x))
+    p.closeSubpath()
+    return p
+
+
+def _marke() -> QPainterPath:
+    p = QPainterPath(QPointF(12, 22))
+    p.cubicTo(7, 16, 4.6, 13, 4.6, 9.4)
+    p.arcTo(QRectF(4.6, 2, 14.8, 14.8), 180, -180)
+    p.cubicTo(19.4, 13, 17, 16, 12, 22)
+    return p.subtracted(_kreis(12, 9.4, 2.9))
+
+
+def _lupe() -> QPainterPath:
+    return _dick(_kreis(10, 10, 6), 2.6).united(_strich(3.2, (15, 15), (20, 20)))
+
+
+def _bunker() -> QPainterPath:
+    p = QPainterPath(QPointF(2, 19.5))
+    p.cubicTo(2, 2.5, 22, 2.5, 22, 19.5)
+    p.closeSubpath()
+    return p.subtracted(_kasten(8, 12, 8, 8)).united(_kasten(9.6, 13.8, 4.8, 1.5)).united(_kasten(9.6, 16.8, 4.8, 1.5))
+
+
+def _hochhaus() -> QPainterPath:
+    p = _kasten(4, 3, 9.5, 18.5, 1).united(_kasten(14.8, 9, 5.7, 12.5, 1))
+    for y in (6, 10, 14):
+        for x in (6.2, 9.4):
+            p = p.subtracted(_kasten(x, y, 1.9, 2.2))
+    for y in (12, 16):
+        p = p.subtracted(_kasten(16.7, y, 1.9, 2))
+    return p
+
+
+def _motorrad() -> QPainterPath:
+    p = _dick(_kreis(5.6, 16, 3.3), 2).united(_dick(_kreis(18.4, 16, 3.3), 2))
+    p = p.united(_strich(2.2, (5.6, 16), (9.4, 11.4), (15.4, 11.4), (18.4, 16)))
+    p = p.united(_strich(2, (15.6, 11.6), (14, 6.6), (17, 6.2))).united(_strich(2.8, (5.4, 9.8), (9.6, 10.4)))
+    return p.united(_vieleck((9, 11), (15.6, 11), (13.4, 16.6), (10.4, 16.6)))
+
+
+def _haus() -> QPainterPath:
+    dach = _dick(_vieleck((12, 3.6), (21, 11.4), (3, 11.4)), 1.4).united(_vieleck((12, 3.6), (21, 11.4), (3, 11.4)))
+    return dach.united(_kasten(5.4, 11, 13.2, 10, .8)).subtracted(_kasten(10, 14.4, 4, 7))
+
+
+_ARTEN = ((("AGENCY", "AGENTUR"), _lupe), (("BUNKER",), _bunker), (("CEO", "OFFICE", "BÜRO"), _hochhaus),
+          (("MC", "CLUBHOUSE"), _motorrad), (("PROP", "PROPERTY", "HOUSE", "HAUS", "APARTMENT"), _haus))
+
+
+def form(gruppe: str) -> QPainterPath:
+    if gruppe not in _formen:
+        wort = gruppe.upper().split(" ")[0]
+        _formen[gruppe] = next((f for namen, f in _ARTEN if wort in namen), _marke)()
+    return _formen[gruppe]
+
+
+def malen(p: QPainter, r: QRectF, gruppe: str, pinsel) -> None:
+    p.save()
+    p.translate(r.topLeft())
+    p.scale(r.width() / FELD, r.width() / FELD)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(pinsel)
+    p.drawPath(form(gruppe).simplified())
+    p.restore()

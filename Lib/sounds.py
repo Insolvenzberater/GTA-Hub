@@ -448,7 +448,48 @@ def _leiser_wav(pfad: str, f: float) -> bytes:
     return _leiser[k]
 
 
-def _mci_spielen(pfad: str, max_s: float = 6.0, laut: float = 1.0) -> None:
+DUMPF, DUMPF_LAUT, TON_MAX = 620.0, 0.6, 6.0           # Hz, ab da fallen die Höhen weg; Lautstärke danach; Länge in Sekunden
+_dumpf = {}                                       # (Datei, Stand der Datei, Faktor) -> WAV-Bytes im Speicher
+
+
+def _dumpf_wav(pfad: str, f: float) -> bytes:
+    """1.8.7 (Wunsch 01.01.): derselbe Ton wie durch eine Wand – Höhen weg und leiser"""
+    import io
+
+    import numpy as np
+
+    from Lib import audiofile
+    k = (pfad, os.path.getmtime(pfad), round(f, 3))
+    if k not in _dumpf:
+        rate, x = audiofile.lesen(pfad, TON_MAX)
+        n = len(x) + rate // 5                        # Platz zum Ausklingen
+        freq = np.fft.rfftfreq(n, 1 / rate)[:, None]
+        y = np.fft.irfft(np.fft.rfft(x, n, axis=0) / (1 + 1j * freq / DUMPF) ** 2, n, axis=0)
+        y *= DUMPF_LAUT * f * np.abs(x).max() / max(1e-9, np.abs(y).max())
+        puffer = io.BytesIO()
+        with wave.open(puffer, "wb") as w:
+            w.setnchannels(x.shape[1])
+            w.setsampwidth(2)
+            w.setframerate(rate)
+            w.writeframes((y * 32767).astype("<i2").tobytes())
+        if len(_dumpf) > 20:
+            _dumpf.clear()
+        _dumpf[k] = puffer.getvalue()
+    return _dumpf[k]
+
+
+def _dumpf_spielen(pfad: str, f: float) -> bool:
+    """False = Windows kann die Datei nicht lesen, dann eben nur leiser"""
+    import winsound
+    try:
+        wav = _dumpf_wav(pfad, f)
+    except (OSError, ValueError):
+        return False
+    winsound.PlaySound(wav, winsound.SND_MEMORY | winsound.SND_NODEFAULT)
+    return True
+
+
+def _mci_spielen(pfad: str, max_s: float = TON_MAX, laut: float = 1.0) -> None:
     """WAV/MP3 über Windows-MCI (kein Zusatzpaket). Blockiert, bis der Ton fertig ist (läuft im eigenen Thread);
     lange Dateien werden nach max_s abgeschnitten, damit ein versehentlich gewähltes Lied nicht durchläuft."""
     global _mci_nr
@@ -474,8 +515,8 @@ def _mci_spielen(pfad: str, max_s: float = 6.0, laut: float = 1.0) -> None:
         mci(f"close {alias}", None, 0, None)
 
 
-def spielen(schluessel: str, art: str = "") -> None:
-    """Ton aus TOENE (oder EIGEN = eigene Datei für art) im Hintergrund abspielen."""
+def spielen(schluessel: str, art: str = "", dumpf: bool = False) -> None:
+    """Ton aus TOENE (oder EIGEN = eigene Datei für art) im Hintergrund abspielen. dumpf: gedämpft, der Chat ist zugeklappt."""
     def los():
         try:
             f = _faktor(art)
@@ -483,14 +524,16 @@ def spielen(schluessel: str, art: str = "") -> None:
                 return
             if schluessel.startswith(EIGEN_VOR):
                 pfad = eigen_pfad(schluessel)
-                if pfad:
-                    _mci_spielen(pfad, laut=f)
+                if pfad and not (dumpf and _dumpf_spielen(pfad, f)):
+                    _mci_spielen(pfad, laut=f * DUMPF_LAUT if dumpf else f)
                 return
             erzeuger = TOENE.get(schluessel, (None, None))[1]
             if erzeuger is None:
                 return
             import winsound
             pfad = _datei(f"sound-{TON_DATEI[schluessel]}-{TON_STAND}.wav", erzeuger)
+            if dumpf and _dumpf_spielen(pfad, f):
+                return
             if f >= 0.999:
                 winsound.PlaySound(pfad, winsound.SND_FILENAME | winsound.SND_NODEFAULT)
             else:
@@ -500,20 +543,20 @@ def spielen(schluessel: str, art: str = "") -> None:
     threading.Thread(target=los, name="Sound " + schluessel, daemon=True).start()
 
 
-def chat_neu() -> None:
+def chat_neu(dumpf: bool = False) -> None:
     if not stumm("neu"):
-        spielen(wahl("neu"), "neu")
+        spielen(wahl("neu"), "neu", dumpf)
 
 
-def chat_erwaehnt() -> None:
+def chat_erwaehnt(dumpf: bool = False) -> None:
     if not stumm("erwaehnt"):
-        spielen(wahl("erwaehnt"), "erwaehnt")
+        spielen(wahl("erwaehnt"), "erwaehnt", dumpf)
 
 
-def chat_gesuch() -> None:
+def chat_gesuch(dumpf: bool = False) -> None:
     """Wunsch 20.12.: jemand sucht Helfer (LF3 coke, need help selling …)."""
     if not stumm("gesuch"):
-        spielen(wahl("gesuch"), "gesuch")
+        spielen(wahl("gesuch"), "gesuch", dumpf)
 
 
 def commend(ok: bool) -> None:
