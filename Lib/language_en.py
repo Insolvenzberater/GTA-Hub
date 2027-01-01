@@ -2434,6 +2434,8 @@ EN.update({
     'GTA lädt noch. Dauert es länger als zwei Minuten, hängt GTA und braucht einen Neustart': 'GTA is still loading. If it takes longer than two minutes, GTA is stuck and needs a restart',
     'GTA sperrt gerade alle Jobs: Du stehst noch im Feld des letzten. Geh ein paar Schritte und versuch es nochmal': 'GTA is blocking all jobs: you are still standing in the marker of the last one. Take a few steps and try again',
     'ANDERE': 'OTHERS',
+    'Dieser Bot ging nicht, der nächste ist dran': 'That bot didn\'t work, trying the next one',
+    '{1}. Du bist noch im Job, mit Esc kommst du heraus': '{1}. You are still in the job, press Esc to leave',
     'Zum Job teleportieren': 'Teleport to a job',
     'Du spielst selbst: Der Hub tritt über Steam einem Bot aus deiner Liste bei, und GTA setzt dich dort ab, wo der Job ist.': 'You play yourself: the hub joins a bot from your list through Steam, and GTA drops you off where the job is.',
     'Kopierten Link einfügen': 'Paste copied link',

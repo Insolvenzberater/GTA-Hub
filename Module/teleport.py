@@ -439,7 +439,6 @@ def _neu_einlesen() -> str:
     return ue("{1} Ziele eingelesen", len(l))
 
 
-LOBBY = re.compile(r"einstellungen|endbedingungen|settings|end\s+conditions|(spieler|players?)\s+\S{1,2}\s+(von|of)\s+\d", re.I)
 LOBBY_MAX = 40000                                        # ms vom Bestätigen bis zur Lobby des Jobs
 
 
@@ -449,7 +448,7 @@ def _lobby_da() -> bool:
     from . import crew
     g, ende = winapi.gta_fenster(), clock.jetzt() + LOBBY_MAX
     while clock.jetzt() < ende and not abbruch:
-        if LOBBY.search(crew._gta_text(g)):
+        if jobwarp.LOBBY.search(crew._gta_text(g)):
             return True
         clock.schlafen(80)
     return False
@@ -465,6 +464,11 @@ def _geladen(ms: float = 60000) -> bool:
             return True
         clock.schlafen(200)
     return False
+
+
+def _melden(text: str) -> None:
+    global meldung
+    meldung = text
 
 
 def _teleportieren(z: dict) -> tuple:
@@ -485,7 +489,7 @@ def _teleportieren(z: dict) -> tuple:
     if not _lobby_da():
         raise _Halt(ue("Abgebrochen") if abbruch else ue("GTA hat den Job nicht gestartet. Hilft nur ein Sitzungswechsel oder Neustart"))
     meldung = ue("Der Hub tritt dem Bot bei")
-    ok, _titel, text = jobwarp.sofort(bot)
+    ok, _titel, text = jobwarp.sofort(bot, _lobby_da, _melden)
     if ok:
         meldung = ue("Gleich da, GTA lädt …")
         if not _geladen():

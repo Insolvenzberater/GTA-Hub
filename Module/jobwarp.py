@@ -32,6 +32,8 @@ GTA_MAX = 20000                                          # ms vom Beitreten bis 
 GTA_MAX_LAEDT = 120000                                   # … wenn der Job gerade erst lädt: GTA fragt erst danach
 ABSCHLUSS = 60000                                        # ms: so lange auf „Beitritt fehlgeschlagen … Fortfahren“ warten
 ZURUECK = re.compile(r"(kehre|zur[üu]ck)\b.{0,20}gta|return\w*\s+to\s+(gta|grand)", re.I)
+# So sieht die Lobby eines Jobs aus
+LOBBY = re.compile(r"einstellungen|endbedingungen|settings|end\s+conditions|(spieler|players?)\s+\S{1,2}\s+(von|of)\s+\d", re.I)
 TAKT = 90 
 _LINK = re.compile(r"steamcommunity\.com/(profiles/\d{17}|id/[\w-]{2,64})", re.I)
 
@@ -379,7 +381,7 @@ def _beitreten(bot: dict, ruhe: _Ruhig) -> str:
 def _gta(warten: float = GTA_MAX) -> str:
     """Nach dem Beitreten -> "bestätigt", "zielmodus", "fehler: …" oder "" (GTA sagt nichts)"""
     from . import crew
-    ende, treffer, gesehen = clock.jetzt() + warten, 0, set()
+    ende, treffer, fehler, gesehen = clock.jetzt() + warten, 0, 0, set()
     while clock.jetzt() < ende and not abbruch:
         clock.schlafen(TAKT)
         g = winapi.gta_fenster()
@@ -388,8 +390,11 @@ def _gta(warten: float = GTA_MAX) -> str:
         if t and ZIELMODUS.search(t) and "?" in t:       # anderer Zielmodus: Nein, der nächste Bot ist dran
             crew.taste_in_gta(g, "Esc")
             return "zielmodus"
-        if crew.gta_fehler(t):
-            return "fehler: " + crew._kurz_text(t, 70)
+        fehler = fehler + 1 if crew.gta_fehler(t) else 0
+        if fehler >= 2:
+            _wegklicken(g)
+            # „… Kehre zurück zu GTA Online“ ist das gewollte Ende, auch wenn die Frage davor schon jemand bestätigt hat
+            return "bestätigt" if ZURUECK.search(t) else "fehler: " + crew._kurz_text(t, 70)
         treffer = treffer + 1 if crew.beitritt_frage(t) else 0
         if treffer >= 2:
             if not crew.taste_in_gta(g, "Enter"):
@@ -399,7 +404,17 @@ def _gta(warten: float = GTA_MAX) -> str:
     return ""
 
 
+def _wegklicken(g) -> None:
+    """GTAs Fehlermeldung mit „Ok“ schließen. Bleibt sie stehen, läse der nächste Versuch sie gleich wieder."""
+    from . import crew
+    for _ in range(2):
+        if not crew.taste_in_gta(g, "Enter") or _bis(lambda: not crew.gta_fehler(crew._gta_text(g)), 2500):
+            return
+
+
 def _merken(t: str, gesehen: set) -> None:
+    if LOBBY.search(t or ""):                            # die Lobby selbst ist keine Meldung
+        return
     kurz = re.sub(r"\s+", " ", t or "")[:160]
     if kurz and kurz not in gesehen and len(gesehen) < 20:
         gesehen.add(kurz)
@@ -445,19 +460,35 @@ def bereit():
     return None
 
 
-def sofort(bot: dict) -> tuple:
-    """Für den Teleporter: der Job lädt schon, GTA schiebt die Frage nach"""
-    liste = [bot, bot] + [b for b in bots() if b["id"] != bot["id"]]        # der Job läuft schon: nicht beim ersten Haken aufgeben
-    for nr, b in enumerate(liste, 1):
-        with _Ruhig() as ruhe:
-            r = _beitreten(b, ruhe)
-        protokoll(f"Job-Warp: Versuch {nr} von {len(liste)}: {r}")
-        if r == "ok" or abbruch:
+def sofort(bot: dict, lobby, melden) -> tuple:
+    """Für den Teleporter: Man ist schon im Job, also nicht beim ersten Haken aufgeben. Kommt GTA nicht zum Bot durch, landet man
+    wieder in der Lobby des Jobs, und der nächste ist dran, zum Schluss noch einmal der erste. lobby() wartet auf die Lobby,
+    melden(text) sagt, was gerade läuft."""
+    alle = bots()
+    warum = ue("Steam bietet bei keinem Bot „Spiel beitreten“ an")
+    for nr, b in enumerate([bot] + [x for x in alle if x["id"] != bot["id"]] + [bot], 1):
+        platz = next((i for i, x in enumerate(alle, 1) if x["id"] == b["id"]), 0)
+        for _ in range(2 if b is bot else 1):            # Steams Menü geht manchmal nicht auf
+            with _Ruhig() as ruhe:
+                r = _beitreten(b, ruhe)
+            protokoll(f"Job-Warp: Versuch {nr}, Bot auf Platz {platz}: {r}")
+            if r == "ok" or abbruch:
+                break
+        if abbruch:
             break
-    if r != "ok":
-        return False, ue("Kein Job-Warp"), ue("Abgebrochen") if abbruch else ue("Steam bietet bei keinem Bot „Spiel beitreten“ an")
-    g = _gta(GTA_MAX_LAEDT)
-    return g == "bestätigt", ue("Job-Warp"), "" if g == "bestätigt" else ue("Abgebrochen") if abbruch else _warum(g)
+        if r != "ok":
+            continue
+        g = _gta(GTA_MAX_LAEDT)
+        if g == "bestätigt":
+            return True, ue("Job-Warp"), ""
+        warum = _warum(g)
+        protokoll(f"Job-Warp: {warum}")
+        if abbruch or not g:
+            break
+        melden(ue("Dieser Bot ging nicht, der nächste ist dran"))
+        if not lobby():
+            break
+    return False, ue("Kein Job-Warp"), ue("Abgebrochen") if abbruch else ue("{1}. Du bist noch im Job, mit Esc kommst du heraus", warum.rstrip("."))
 
 
 def _warum(g: str) -> str:

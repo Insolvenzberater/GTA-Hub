@@ -250,7 +250,7 @@ def einladung_zustand(zeilen: list):
 # unten rechts („GTA Online wird betreten“) – vorher sah der Hub nur die Bildmitte und wartete bis zu 3 Minuten.
 GTA_FEHLER = re.compile(r"nicht\s+mehr\s+verf[üu]gbar|nicht\s+verf[üu]gbar|no\s+longer\s+available|unavailable|"
                         r"zeit[üu]berschreitung|timed?\s*out|fehlgeschlagen|\bfailed|konnte\s+nicht|could\s+not|"
-                        r"unable\s+to|kein[e]?\s+verbindung|ist\s+voll|is\s+full|\bfehler\b|\berror\b|abgelehnt|"
+                        r"unable\s+to|kein[e]?\s+verbindung|nicht\s+hergestellt|cannot\s+connect|ist\s+voll|is\s+full|\bfehler\b|\berror\b|abgelehnt|"
                         r"declined|nicht\s+beitreten|cannot\s+join|can.t\s+join|aus\s+der\s+sitzung\s+entfernt|"
                         r"removed\s+from|kicked", re.IGNORECASE)
 GTA_LAEDT = re.compile(r"wird\s+betreten|betritt\s+gta|joining|beitritt\s+l[äa]uft|wird\s+beigetreten|"
