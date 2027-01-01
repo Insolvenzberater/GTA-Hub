@@ -2317,6 +2317,7 @@ class _SkriptSeite:
         f.sk_warp = self.dazu("jobwarp", WarpListe(self.s, self.ix - self.s.OX, zy, self.iw, self.start_y - zy - je(8, 14), je(9, 10)))
         f.sk_warp.hoch.connect(lambda i: (jobwarp.hoch(i), f.aktualisieren()))
         f.sk_warp.weg.connect(lambda i: (jobwarp.entfernen(i), f.aktualisieren()))
+        f.sk_warp.benannt.connect(lambda i, name: (jobwarp.umbenennen(i, name), f.aktualisieren()))
         g = Klein(self.s, self.ix - self.s.OX, zy + je(44, 50), 30, ue("Steam-Gruppe mit Bots öffnen"))    # neue Nutzer: woher nehmen?
         g.setToolTip(ue("Tritt der Gruppe bei und such im Gruppenchat nach „!“. Bots mit „差传“ im Namen sind für den Job-Warp"))
         g.geklickt.connect(lambda: webbrowser.open(jobwarp.GRUPPE))
@@ -4553,7 +4554,7 @@ class HubFenster(QWidget):
         self.es_skripte = Klein(s, 0, 0, ch, ue("Ausblenden"), gr=gr) if frei else GefahrKnopf(s, 0, 0, ch, ue("Aktivieren …"), gr)
         self.es_skripte.geklickt.connect(self.hub.skripte_frei_klick)
         zeile("hub", y, ue("GTA automatisch spielen lassen"), self.es_skripte,
-              ue("AFK, Cashflow, Arena-Grind, Bot und Anti-Save sind aktiviert. Sie können zum Bann führen.") if frei else
+              ue("AFK, Cashflow, Arena-Grind, Bot, Anti-Save und Teleporter sind aktiviert. Sie können zum Bann führen.") if frei else
               ue("Hält dich online und sammelt Geld, während du weg bist. Kann zum Bann führen."))
         self.es_hoch["hub"] = y + zh + je(12, 20) - y0
 
@@ -4561,8 +4562,8 @@ class HubFenster(QWidget):
         y = kopf("sicherung", ue("Cloud-Sicherung"),
                  ue("Kopiert deine Einstellungen, Hotkeys, Autos und das Protokoll in deinen Cloud-Ordner. Jeder PC hat darin seinen eigenen Platz."))
         gruppe("sicherung", y, "", 3)
-        self.es_sich_an = Wahl(s, 0, 0, ch, [(True, ue("An")), (False, ue("Aus"))], gr, je(14, 18))
-        self.es_sich_an.gewaehlt.connect(lambda an: an != backup.an() and self.hub.sicherung_an_klick())
+        self.es_sich_an = Schalter(s, 0, 0, wert=backup.an())
+        self.es_sich_an.umgeschaltet.connect(lambda an: (an != backup.an() and self.hub.sicherung_an_klick(), self.aktualisieren()))
         self.es_sich_text = zeile("sicherung", y, ue("Automatisch sichern"), self.es_sich_an)
         self.es_sich_ordner = Klein(s, 0, 0, ch, ue("Ordner wählen"), gr=gr)
         self.es_sich_ordner.geklickt.connect(self.hub.sicherung_ordner_klick)

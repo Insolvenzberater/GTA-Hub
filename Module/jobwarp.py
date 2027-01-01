@@ -56,9 +56,35 @@ def _laden() -> list:
                     roh = json.load(f)["bots"]
             except (OSError, ValueError, KeyError, TypeError):
                 roh = []
-            _liste = [{"id": str(b["id"]), "name": str(b.get("name", ""))[:60]} for b in roh if isinstance(b, dict)
-                      and re.fullmatch(r"\d{17}", str(b.get("id", "")))][:HOECHSTENS]
+            _liste = []
+            for b in roh[:HOECHSTENS]:
+                if isinstance(b, dict) and re.fullmatch(r"\d{17}", str(b.get("id", ""))):
+                    _aufnehmen(_liste, str(b["id"]), str(b.get("name", "")), str(b.get("label", "")))
         return _liste
+
+
+def _aufnehmen(liste: list, id_: str, name: str, label: str = "") -> None:
+    """name = wie der Bot in Steam heißt (daran findet ihn der Hub), label = was die Liste zeigt"""
+    liste.append({"id": id_, "name": name[:60], "label": label[:30] or _lesbar(name, {b["label"] for b in liste})})
+
+
+def _lesbar(name: str, vergeben: set) -> str:
+    """Viele Bots heißen chinesisch: dann der lateinische Teil des Namens, und wenn es keinen gibt, „Warp-Bot 1“, „Warp-Bot 2“ …"""
+    teile = [x.strip(" -_.") for x in re.findall(r"[A-Za-zÀ-ž0-9][A-Za-zÀ-ž0-9 _.'-]*", name)]
+    kurz = max((x for x in teile if len(x) > 2), key=len, default="")[:30]
+    if kurz and kurz not in vergeben:
+        return kurz
+    return next(x for x in (f"{kurz or 'Warp-Bot'} {n}" for n in range(1, 99)) if x not in vergeben)
+
+
+def umbenennen(id_: str, label: str) -> None:
+    """Eigener Name in der Liste; leer = wieder der vorgeschlagene"""
+    label = re.sub(r"\s+", " ", label).strip()[:30]
+    with _lock:
+        for b in _laden():
+            if b["id"] == id_:
+                b["label"] = label or _lesbar(b["name"], {x["label"] for x in _liste if x is not b})
+                _speichern()
 
 
 def _speichern() -> None:
@@ -110,7 +136,7 @@ def hinzufuegen(text: str) -> tuple:
             elif len(l) >= HOECHSTENS or any(b["id"] == nr for b in l):
                 alt += 1
             else:
-                l.append({"id": nr, "name": name[:60]})
+                _aufnehmen(l, nr, name)
                 _speichern()
                 neu += 1
     return neu, alt, weg

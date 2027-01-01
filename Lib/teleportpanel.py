@@ -1,40 +1,36 @@
 """Teleporter-Fenster (1.9.0, Wunsch 01.01.: „nicht im Chat, ein eigenes Fenster links“): steht bei T links über GTA und zeigt alle
 Ziele. Klick = los, Mausrad blättert, am Kopf lässt es sich verschieben. Zu sehen nur, wenn die Skripte freigeschaltet sind. Es nimmt nie
 den Fokus – geschrieben wird weiter im Chat.
-1.8.7 (Wunsch 01.01.: „Überschriften hervorheben, richtig geiles Design“): Glas und Rahmen wie die Commend-Karte, jede Kategorie mit
-Abzeichen, darunter Kacheln zu zweit. Die Kachel unter der Maus leuchtet im Hub-Verlauf auf."""
+1.8.7 (Wunsch 01.01.: „Überschriften hervorheben, richtig geiles Design“): jede Kategorie mit Abzeichen, darunter Kacheln zu zweit.
+1.8.11 (Wunsch 01.01.: „leicht wie der Chat“, „Hovern sicher und stabil“): leichtes Glas, Schrift mit Kontur und der Verlauf des
+Schreibfelds, in beiden Themen gleich. Die Maus fragt das Fenster selbst ab, statt auf Windows-Meldungen zu warten (die über GTA
+ausbleiben), und gezeichnet wird aus drei fertigen Bildern: Grund, Kacheln, leuchtende Kacheln."""
 from PySide6.QtCore import QEasingCurve, QPointF, QPropertyAnimation, QRectF, Qt, QTimer
-from PySide6.QtGui import QBrush, QColor, QCursor, QFontMetricsF, QLinearGradient, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QBrush, QColor, QCursor, QFontMetricsF, QLinearGradient, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QWidget
 
 from Lib import clock, ini, language, teleporticons
-from Lib.chatoverlay import BLAU, KARTE_GLAS, KARTE_NACHT, PETROL, PETROL2, TUERKIS, _Zeiger, farbe_a, gta_schrift
+from Lib.chatoverlay import KARTE_DICH, TUERKIS, _T, _Zeiger, farbe_a, gta_schrift, text_malen
 from Lib.language import ue
 from Module import teleport
 
 LAGE = (.014, .1)                                        # links oben, Anteil des GTA-Bilds; die Minimap unten bleibt frei
 BREIT, HOCH = 350, .64                                   # Breite bei 1080 Zeilen, größte Höhe als Anteil
 KOPF, KATEGORIE, KACHEL, LUECKE, LUFT = 50, 30, 42, 6, 9   # Höhen bei 1080 Zeilen; LUFT = Abstand vor der nächsten Kategorie
-F1, F2 = (PETROL, PETROL2) if KARTE_NACHT else (TUERKIS, BLAU)
-WEISS, GRAU, DUNKEL = QColor(240, 245, 250), QColor(158, 170, 184), QColor(4, 20, 18)
-LEUCHTEN = 110                                           # ms: so lange blendet eine Kachel auf und ab
+VIOLETT = KARTE_DICH[1]
+AN, AUS, GLEITEN = 70, 160, 90                           # ms: Kachel leuchtet auf, klingt ab; das Blättern gleitet
 
 
-def _verlauf(r: QRectF, a: int = 255, b: int | None = None) -> QBrush:
-    g = QLinearGradient(r.topLeft(), r.bottomRight())
-    g.setColorAt(0, farbe_a(F1, a))
-    g.setColorAt(1, farbe_a(F2, a if b is None else b))
+def _verlauf(x0: float, x1: float, a: int = 255) -> QBrush:
+    """Türkis – Violett – Pink wie der Rand des Schreibfelds"""
+    g = QLinearGradient(x0, 0, x1, 0)
+    for i, f in enumerate(KARTE_DICH):
+        g.setColorAt(i / 2, farbe_a(f, a))
     return QBrush(g)
 
 
-def _misch(a: QColor, b: QColor, k: float) -> QColor:
-    return QColor(*(round(x + (y - x) * k) for x, y in zip(a.getRgb(), b.getRgb())))
-
-
-def _schreiben(p: QPainter, x: float, y: float, text: str, schrift, farbe) -> None:
-    p.setFont(schrift)
-    p.setPen(farbe)
-    p.drawText(QPointF(x, y), text)
+def _schreiben(p: QPainter, x: float, y: float, text: str, schrift, farbe: str, s: float, verlauf=None, kontur: float = .75) -> None:
+    text_malen(p, _T(x, y, text, schrift, farbe, verlauf=verlauf), s, kontur)
 
 
 def _gruppiert(ziele: list) -> list:
@@ -55,7 +51,8 @@ class OrtTafel(_Zeiger, QWidget):
         self._gewaehlt, self._ziele, self._s, self._ab, self._drauf = gewaehlt, [], 1.0, 0.0, None
         self._gta, self._zug = (0, 0, 1920, 1080), None
         self._koepfe, self._kacheln, self._inhalt = [], [], 0.0
-        self._licht, self._zuletzt = {}, 0.0             # Kachel -> 0…1, wie hell sie gerade leuchtet
+        self._licht, self._zuletzt, self._ziel_ab = {}, 0.0, 0.0   # Kachel -> 0…1, wie hell sie gerade leuchtet
+        self._bilder = None                              # (Grund, Kacheln, leuchtende Kacheln)
         self._uhr = QTimer(self)
         self._uhr.setTimerType(Qt.TimerType.PreciseTimer)
         self._uhr.timeout.connect(self._tick)
@@ -65,7 +62,8 @@ class OrtTafel(_Zeiger, QWidget):
 
     def auf(self, r, s: float) -> None:
         """r = GTA-Bild (x, y, b, h)"""
-        self._s, self._ab, self._drauf, self._ziele, self._gta = s, 0.0, None, _gruppiert(teleport.ziele()), r
+        self._s, self._ab, self._ziel_ab, self._drauf, self._ziele, self._gta = s, 0.0, 0.0, None, _gruppiert(teleport.ziele()), r
+        self._bilder = None
         self._licht.clear()
         self._legen()
         h = min(self._kopf() + max(96 * s, self._inhalt) + 12 * s, r[3] * HOCH)
@@ -79,6 +77,8 @@ class OrtTafel(_Zeiger, QWidget):
         self._blende.setStartValue(0.0)
         self._blende.setEndValue(1.0)
         self._blende.start()
+        self._zuletzt = clock.jetzt()
+        self._uhr.start(max(4, round(1000 / max(60.0, self.screen().refreshRate()))))
 
     @staticmethod
     def _lage() -> tuple:
@@ -106,8 +106,7 @@ class OrtTafel(_Zeiger, QWidget):
         return True
 
     def rollen(self, px: float) -> None:
-        self._ab = max(0.0, min(self._inhalt - self._sicht().height(), self._ab + px))
-        self.update()
+        self._ziel_ab = max(0.0, min(self._inhalt - self._sicht().height(), self._ziel_ab + px))
 
     # --- Lage
     def _kopf(self) -> float:
@@ -149,42 +148,46 @@ class OrtTafel(_Zeiger, QWidget):
         return QRectF(self.width() - b - 12 * self._s, 13 * self._s, b, 25 * self._s)
 
     def _bei(self, pos):
+        """Was liegt hier? Die Lücken zwischen den Kacheln gehören je zur Hälfte dazu, sonst flackert es beim Hinüberfahren."""
         if self.lesen_feld().contains(pos):
             return "lesen"
-        return next((i for i in range(len(self._ziele)) if self._sicht().contains(pos) and self.feld(i).contains(pos)), None)
+        if not self._sicht().contains(pos):
+            return None
+        k = (LUECKE / 2 + .5) * self._s
+        return next((i for i in range(len(self._ziele)) if self.feld(i).adjusted(-k, -k, k, k).contains(pos)), None)
 
     # --- Maus
+    def _tick(self) -> None:
+        """Läuft, solange das Fenster offen ist. Gezeichnet wird nur, wenn sich etwas ändert."""
+        jetzt = clock.jetzt()
+        ms, self._zuletzt = min(50.0, jetzt - self._zuletzt), jetzt
+        if self._zug is None:
+            self._maus(QPointF(self.mapFromGlobal(QCursor.pos())))
+        if self._ab != self._ziel_ab:
+            rest = self._ziel_ab - self._ab
+            self._ab = self._ziel_ab if abs(rest) < .5 else self._ab + rest * min(1.0, ms / GLEITEN * 2.2)
+            self.update()
+        for i in {*self._licht, *([self._drauf] if isinstance(self._drauf, int) else [])}:
+            alt = self._licht.get(i, 0.0)
+            neu = min(1.0, max(.45, alt) + ms / AN) if i == self._drauf else alt - ms / AUS
+            if neu != alt:
+                self._licht[i] = neu
+                self.update(self.feld(i).adjusted(-3, -3, 3, 3).toAlignedRect())
+            if neu <= 0:
+                del self._licht[i]
+
+    def _maus(self, pos: QPointF) -> None:
+        d = self._bei(pos)
+        if d != self._drauf:
+            if "lesen" in (d, self._drauf):
+                self.update(self.lesen_feld().adjusted(-3, -3, 3, 3).toAlignedRect())
+            self._drauf = d
+            self.setCursor(Qt.CursorShape.ArrowCursor if d is None else Qt.CursorShape.PointingHandCursor)
+
     def mouseMoveEvent(self, e) -> None:
         if self._zug is not None:
             p = e.globalPosition() - self._zug
             self._hin(p.x(), p.y())
-            return
-        d = self._bei(e.position())
-        if d != self._drauf:
-            self._drauf = d
-            self._leuchten()
-            self.setCursor(Qt.CursorShape.ArrowCursor if d is None else Qt.CursorShape.PointingHandCursor)
-            self.update()
-
-    def leaveEvent(self, e) -> None:
-        self._drauf = None
-        self._leuchten()
-
-    def _leuchten(self) -> None:
-        if not self._uhr.isActive():
-            self._zuletzt = clock.jetzt()
-            self._uhr.start(max(4, round(1000 / max(60.0, self.screen().refreshRate()))))
-        self.update()
-
-    def _tick(self) -> None:
-        jetzt = clock.jetzt()
-        k, self._zuletzt = (jetzt - self._zuletzt) / LEUCHTEN, jetzt
-        for i in {*self._licht, *([self._drauf] if isinstance(self._drauf, int) else [])}:
-            self._licht[i] = max(0.0, min(1.0, self._licht.get(i, 0.0) + (k if i == self._drauf else -k)))
-        self._licht = {i: v for i, v in self._licht.items() if v > 0}
-        if all(v == 1 and i == self._drauf for i, v in self._licht.items()):
-            self._uhr.stop()
-        self.update()
 
     def mousePressEvent(self, e) -> None:
         d = self._bei(e.position())
@@ -203,101 +206,122 @@ class OrtTafel(_Zeiger, QWidget):
 
     # --- Bild
     def paintEvent(self, e) -> None:
+        if self._bilder is None:
+            self._bilder = self._malen()
+        grund, kacheln, hell = self._bilder
         p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        s = self._s
-        self._glas(p)
-        self._titel(p)
-        sicht = self._sicht()
-        if not self._ziele:
-            p.setFont(gta_schrift(15 * s))
-            p.setPen(GRAU)
-            p.drawText(sicht.adjusted(2 * s, 4 * s, -2 * s, 0), int(Qt.TextFlag.TextWordWrap),
-                       ue("Noch keine Ziele. Der Hub liest sie aus GTA: deine eigenen Captures und die, die du gespeichert hast. Klick auf „Neu einlesen“."))
+        p.drawPixmap(0, 0, grund)
+        self._knopf(p)
+        if kacheln is None:
             return
-        p.setClipRect(sicht.adjusted(-2 * s, 0, 2 * s, 0))
-        for r, g, zahl in self._koepfe:
-            r = self._hier(r)
-            if r.bottom() > sicht.top() and r.top() < sicht.bottom():
-                self._kategorie(p, r, g, zahl)
-        for i, z in enumerate(self._ziele):
-            r = self.feld(i)
-            if r.bottom() > sicht.top() and r.top() < sicht.bottom():
-                self._kachel(p, r, z, self._licht.get(i, 0.0))
+        sicht, dpr = self._sicht(), self.devicePixelRatioF()
+        oben = QPointF(0, sicht.y() - self._ab)
+        p.setClipRect(QRectF(0, sicht.y(), self.width(), sicht.height()), Qt.ClipOperation.IntersectClip)
+        p.drawPixmap(oben, kacheln)
+        for i, v in self._licht.items():
+            r = self._kacheln[i].translated(sicht.x(), 0).adjusted(-2, -2, 2, 2)
+            p.setOpacity(v)
+            p.drawPixmap(r.translated(oben), hell, QRectF(r.topLeft() * dpr, r.size() * dpr))
+        p.setOpacity(1.0)
         p.setClipping(False)
         self._rollbalken(p, sicht)
 
-    def _glas(self, p: QPainter) -> None:
-        """Wie die Commend-Karte: dunkles Glas, Schein von oben links, Rahmen im Hub-Verlauf"""
-        s, r = self._s, QRectF(self.rect()).adjusted(1.5, 1.5, -1.5, -1.5)
-        g = QLinearGradient(0, 0, 0, self.height())
-        g.setColorAt(0, QColor(*KARTE_GLAS[0][:3], 250))
-        g.setColorAt(1, QColor(*KARTE_GLAS[1][:3], 250))
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QBrush(g))
-        p.drawRoundedRect(r, 16 * s, 16 * s)
-        g = QLinearGradient(0, 0, r.width() * .5, 150 * s)
-        g.setColorAt(0, farbe_a(F1, 52))
-        g.setColorAt(1, farbe_a(F1, 0))
-        p.setBrush(QBrush(g))
-        p.setPen(QPen(_verlauf(r, 235, 150), max(1.5, 2 * s)))
-        p.drawRoundedRect(r, 16 * s, 16 * s)
+    def _leer(self, hoch: float) -> tuple:
+        """-> (Bild, Maler darauf)"""
+        dpr = self.devicePixelRatioF()
+        bild = QPixmap(round(self.width() * dpr), max(1, round(hoch * dpr)))
+        bild.setDevicePixelRatio(dpr)
+        bild.fill(Qt.GlobalColor.transparent)
+        p = QPainter(bild)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        return bild, p
 
-    def _titel(self, p: QPainter) -> None:
-        s, f = self._s, gta_schrift(25 * self._s, "kopf")
-        b = QFontMetricsF(f).horizontalAdvance(ue("TELEPORT"))
-        form = QPainterPath()
-        form.addText(QPointF(14 * s, 34 * s), f, ue("TELEPORT"))
-        p.fillPath(form, _verlauf(QRectF(14 * s, 14 * s, b, 22 * s)))
-        r, an = self.lesen_feld(), self._drauf == "lesen"
-        p.setPen(QPen(farbe_a(F1, 230 if an else 90), max(1.0, 1.2 * s)))
-        p.setBrush(farbe_a(F1, 50 if an else 14))
-        p.drawRoundedRect(r, 8 * s, 8 * s)
+    def _malen(self) -> tuple:
+        s = self._s
+        grund, p = self._leer(self.height())
+        self._glas(p)
+        _schreiben(p, 14 * s, 34 * s, ue("TELEPORT"), gta_schrift(24 * s, "kopf"), TUERKIS, s, VIOLETT)
+        if not self._ziele:
+            p.setFont(gta_schrift(15 * s))
+            p.setPen(QColor("#DCE2EA"))
+            p.drawText(self._sicht().adjusted(2 * s, 4 * s, -2 * s, 0), int(Qt.TextFlag.TextWordWrap),
+                       ue("Noch keine Ziele. Der Hub liest sie aus GTA: deine eigenen Captures und die, die du gespeichert hast. Klick auf „Neu einlesen“."))
+            p.end()
+            return grund, None, None
+        p.end()
+        x = self._sicht().x()
+        kacheln, p = self._leer(self._inhalt + 2)
+        for r, g, zahl in self._koepfe:
+            self._kategorie(p, r.translated(x, 0), g, zahl)
+        for r, z in zip(self._kacheln, self._ziele):
+            self._kachel(p, r.translated(x, 0), z, False)
+        p.end()
+        hell, p = self._leer(self._inhalt + 2)
+        for r, z in zip(self._kacheln, self._ziele):
+            self._kachel(p, r.translated(x, 0), z, True)
+        p.end()
+        return grund, kacheln, hell
+
+    def _glas(self, p: QPainter) -> None:
+        """Leichtes Glas: GTA scheint durch, links etwas dichter. Der Rand ist der des Schreibfelds, nur zarter."""
+        s, r = self._s, QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        g = QLinearGradient(0, 0, r.width(), 0)
+        g.setColorAt(0, QColor(13, 16, 24, 200))
+        g.setColorAt(1, QColor(24, 18, 34, 172))
+        p.setBrush(QBrush(g))
+        p.setPen(QPen(_verlauf(r.left(), r.right(), 120), max(1.0, 1.2 * s)))
+        p.drawRoundedRect(r, 14 * s, 14 * s)
+
+    def _knopf(self, p: QPainter) -> None:
+        s, r, an = self._s, self.lesen_feld(), self._drauf == "lesen"
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(QPen(_verlauf(r.left(), r.right()) if an else QColor(255, 255, 255, 60), max(1.0, 1.2 * s)))
+        p.setBrush(QColor(255, 255, 255, 30 if an else 12))
+        p.drawRoundedRect(r, r.height() / 2, r.height() / 2)
         p.setFont(gta_schrift(13 * s))
-        p.setPen(WEISS if an else GRAU)
+        p.setPen(QColor("#FFFFFF" if an else "#C9D1DC"))
         p.drawText(r, Qt.AlignmentFlag.AlignCenter, ue("Neu einlesen"))
 
     def _kategorie(self, p: QPainter, r: QRectF, g: str, zahl: int) -> None:
-        """Abzeichen, großer Name, Linie bis zum Rand und wie viele Ziele es sind"""
+        """Abzeichen, großer Name, zarte Linie und wie viele Ziele es sind"""
         s, y = self._s, r.top() + 13 * self._s
-        kreis = QRectF(r.x(), y - 12 * s, 24 * s, 24 * s)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(_verlauf(kreis))
-        p.drawRoundedRect(kreis, 7 * s, 7 * s)
-        teleporticons.malen(p, kreis.adjusted(4.5 * s, 4.5 * s, -4.5 * s, -4.5 * s), g, DUNKEL)
+        zeichen = QRectF(r.x() + 1 * s, y - 10 * s, 20 * s, 20 * s)
+        teleporticons.malen(p, zeichen.translated(0, 1.2 * s), g, QColor(0, 0, 0, 150))
+        teleporticons.malen(p, zeichen, g, farbe_a(TUERKIS, 255))
         f, fz = gta_schrift(21 * s, "kopf"), gta_schrift(14 * s, "fett")
         bz = QFontMetricsF(fz).horizontalAdvance(str(zahl))
         name = QFontMetricsF(f).elidedText(g or ue("ANDERE"), Qt.TextElideMode.ElideRight, r.width() - 60 * s - bz)
-        x = kreis.right() + 9 * s
-        _schreiben(p, x, y + 7.5 * s, name, f, WEISS)
-        _schreiben(p, r.right() - bz - 2 * s, y + 5 * s, str(zahl), fz, farbe_a(F1, 255))
+        x = zeichen.right() + 8 * s
+        _schreiben(p, x, y + 7.5 * s, name, f, "FFFFFF", s)
+        _schreiben(p, r.right() - bz - 2 * s, y + 5 * s, str(zahl), fz, "C9D1DC", s, kontur=.5)
         x += QFontMetricsF(f).horizontalAdvance(name) + 10 * s
         ende = r.right() - bz - 11 * s
         if ende > x:
             g2 = QLinearGradient(x, 0, ende, 0)
-            g2.setColorAt(0, farbe_a(F1, 150))
-            g2.setColorAt(1, farbe_a(F2, 20))
+            g2.setColorAt(0, farbe_a(TUERKIS, 130))
+            g2.setColorAt(1, farbe_a(VIOLETT, 0))
             p.fillRect(QRectF(x, y - .75 * s, ende - x, max(1.0, 1.5 * s)), QBrush(g2))
 
-    def _kachel(self, p: QPainter, r: QRectF, z: dict, licht: float) -> None:
-        s = self._s
-        innen = r.adjusted(.75, .75, -.75, -.75)
-        p.setPen(QPen(QColor(255, 255, 255, 46), 1))
-        p.setBrush(QColor(255, 255, 255, 20))
-        p.drawRoundedRect(innen, 9 * s, 9 * s)
-        if licht:
+    def _kachel(self, p: QPainter, r: QRectF, z: dict, hell: bool) -> None:
+        s, innen = self._s, r.adjusted(.75, .75, -.75, -.75)
+        if hell:                                         # dunkler Grund, damit die Schrift darunter nicht durchscheint
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(_verlauf(r, round(255 * licht)))
-            p.drawRoundedRect(r, 9 * s, 9 * s)
-        x, b = r.x() + 11 * s, r.width() - 20 * s - 16 * s * licht
+            p.setBrush(QColor(20, 24, 38, 255))
+            p.drawRoundedRect(innen, 10 * s, 10 * s)
+        p.setPen(QPen(_verlauf(r.left(), r.right()), 1.6 * s) if hell else QPen(QColor(255, 255, 255, 34), 1))
+        g = QLinearGradient(innen.topLeft(), innen.topRight())
+        g.setColorAt(0, farbe_a(TUERKIS, 120))
+        g.setColorAt(1, farbe_a(VIOLETT, 130))
+        p.setBrush(QBrush(g) if hell else QColor(255, 255, 255, 17))
+        p.drawRoundedRect(innen, 10 * s, 10 * s)
+        x, b = r.x() + 11 * s, r.width() - (36 if hell else 20) * s
         f1, f2 = gta_schrift(16 * s, "fett"), gta_schrift(12.5 * s)
-        _schreiben(p, x, r.y() + 18.5 * s, QFontMetricsF(f1).elidedText(teleport.name(z), Qt.TextElideMode.ElideRight, b), f1, _misch(WEISS, DUNKEL, licht))
-        _schreiben(p, x, r.y() + 33.5 * s, QFontMetricsF(f2).elidedText(z["area"], Qt.TextElideMode.ElideRight, b), f2, _misch(GRAU, DUNKEL, licht))
-        if licht:                                        # Pfeil gleitet von links herein
-            m = QPointF(r.right() - 13 * s - 6 * s * (1 - licht), r.center().y())
-            farbe = QColor(DUNKEL)
-            farbe.setAlphaF(licht)
-            p.setPen(QPen(farbe, 2.2 * s, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        _schreiben(p, x, r.y() + 18.5 * s, QFontMetricsF(f1).elidedText(teleport.name(z), Qt.TextElideMode.ElideRight, b), f1, "FFFFFF", s)
+        _schreiben(p, x, r.y() + 33.5 * s, QFontMetricsF(f2).elidedText(z["area"], Qt.TextElideMode.ElideRight, b), f2, "F1FAFC" if hell else "D0D8E3", s, kontur=.4)
+        if hell:
+            m = QPointF(r.right() - 14 * s, r.center().y())
+            p.setPen(QPen(QColor("#FFFFFF"), 2.2 * s, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+            p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawPolyline([m + QPointF(-3 * s, -5 * s), m + QPointF(2 * s, 0), m + QPointF(-3 * s, 5 * s)])
 
     def _rollbalken(self, p: QPainter, sicht: QRectF) -> None:
@@ -308,5 +332,5 @@ class OrtTafel(_Zeiger, QWidget):
         h = max(24 * s, sicht.height() * sicht.height() / self._inhalt)
         y = sicht.top() + (sicht.height() - h) * self._ab / (self._inhalt - sicht.height())
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(farbe_a(F1, 170))
+        p.setBrush(farbe_a(TUERKIS, 150))
         p.drawRoundedRect(QRectF(sicht.right() + 4 * s, y, 3 * s, h), 1.5 * s, 1.5 * s)
