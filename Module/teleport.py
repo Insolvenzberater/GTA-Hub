@@ -230,7 +230,7 @@ def _ansteuern(z: dict) -> None:
 
 def _job_starten() -> None:
     from . import crew
-    if not gtamap.JOB_STARTEN.search(gtamap.leiste(_bild())):
+    if not _bis(lambda b: gtamap.JOB_STARTEN.search(gtamap.leiste(b)), 2000):   # ein einzelnes Bild kann die Texterkennung verpassen
         raise _Halt(ue("GTA bietet hier keinen Job an"))
     _taste(timings.TASTEN["Space"])
     g = winapi.gta_fenster()

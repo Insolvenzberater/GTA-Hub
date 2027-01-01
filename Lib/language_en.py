@@ -2419,6 +2419,7 @@ EN.update({
     'Geht im Hub auf der Seite Overlay': 'Set it up on the Overlay page in the hub',
     'Texterkennung startet …': 'Starting text recognition …',
     'Die Texterkennung startet nicht. Versuch es gleich noch einmal': 'Text recognition is not starting. Try again in a moment',
+    '{1} in GTA drücken': 'Press {1} in GTA',
     'Zum Job teleportieren': 'Teleport to a job',
     'Du spielst selbst: Der Hub tritt über Steam einem Bot aus deiner Liste bei, und GTA setzt dich dort ab, wo der Job ist.': 'You play yourself: the hub joins a bot from your list through Steam, and GTA drops you off where the job is.',
     'Kopierten Link einfügen': 'Paste copied link',

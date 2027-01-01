@@ -2581,6 +2581,8 @@ class HubFenster(QWidget):
         self._crew_lobby(s, y, bw2, hz, hb, P, KO)
         self._crew_commend(s, CX + bw2 + 14, y, LW - bw2 - 14, hz + 14 + hkk, hb, P, KO)
         self._crew_karte(s, y + hz + 14, bw2, hkk, hk2, hf2, P, KO)
+        # Im kleinen Fenster ist unten kein Platz: dort steht die Leiste oben, wo sonst „● Bereit“ steht
+        self._crew_teleport(s, 78 if GROESSE == "klein" else y + hz + 14 + hkk + 14, LW)
         self._crew_spiegel(s, y0)
         s.fuss(ue("Kein Bot, kein Discord-Token: der Hub liest wie ein Screenreader (Windows-Bedienungshilfen) und tippt wie du"))
         self._crew_intro(s)                              # zuletzt gebaut = obenauf
@@ -2666,6 +2668,20 @@ class HubFenster(QWidget):
         self.cr_karte_link.textChanged.connect(lambda t: webmap.link_setzen(t))
         self.cr_karte_teile = (kk, self.cr_kt, self.cr_karte_bereich, self.cr_karte_login, self.cr_karte_link)
 
+    def _crew_teleport(self, s, y, LW) -> None:
+        """Schmale Leiste: der Teleporter geht auch mit eingerichtetem Discord bei T auf (01.01.: „wo ist der Jobwarp hin?“)"""
+        k = s.karte(CX, y, LW, 46, ue("Teleporter"), "📍", F.GRUEN)
+        b = Klein(s, 0, y + 8, 30, ue("Einrichten"))
+        b.move(CX + LW - 8 - b.width() - s.OX, b.y())
+        b.geklickt.connect(self._zum_teleporter)
+        links = je(138, 150)
+        self.cr_tele_text = s.text(CX + links, y, LW - links - b.width() - 20, 46, "", groesse=je(8.5, 9.5), fg=F.GEDIMMT, mitte=True, kuerzen=True)
+        self.cr_tele = (k, b, self.cr_tele_text)
+
+    def _zum_teleporter(self) -> None:
+        self.sk_reiter_setzen("jobwarp")
+        self.seite_zeigen("skripte")
+
     def _crew_spiegel(self, s, y) -> None:
         """Rechts: der Chat des Kanals im Hub (Wunsch 13.12.)"""
         s.label(X3, y, SP, ue("KANAL-SPIEGEL"))
@@ -2712,23 +2728,11 @@ class HubFenster(QWidget):
         self._kanal_stand = -1
 
     def _crew_intro(self, s) -> None:
-        """Noch kein Discord-Kanal (1.8.2, Wunsch 01.01.): oben, was ohne Discord geht, darunter die Discord-Module mit Schloss und dem
-        Knopf zum Einrichten. Deckt die normale Seite ab (zuletzt gebaut = obenauf); nichts startet von selbst."""
+        """Noch kein Discord-Kanal (1.8.2): oben der Hauptteil, die Discord-Module mit Schloss und dem Knopf zum Einrichten, darunter
+        alles, was ohne Discord geht. Deckt die normale Seite ab (zuletzt gebaut = obenauf); nichts startet von selbst."""
         P, KO = 16, je(44, 52)
         y = je(74, 122, 130)
-        self.cr_intro = [s.text(CX, y, BREITE - CX, HOEHE - y, "", bg=F.BG), s.label(CX, y, GW, ue("OHNE DISCORD"))]
-        y += je(20, 26)
-        halb = (GW - 14) // 2
-        kh = self.cr_karte_teile[0].height()
-        self.cr_teleport = [s.karte(CX, y, halb, kh, ue("Teleporter"), "📍", F.GRUEN),
-                            s.text(CX + P, y + KO, halb - 2 * P, kh - KO - 2 * P - je(32, 38), "", groesse=je(9, 10), fg=F.TEXT, umbruch=True)]
-        b = s.knopf(CX + P, y + kh - P - je(32, 38), halb - 2 * P, ue("Ziele und Bots einrichten"), F.BG2, F.TEXT, je(32, 38), je(9, 10))
-        b.geklickt.connect(lambda: (self.sk_reiter_setzen("jobwarp"), self.seite_zeigen("skripte")))
-        self.cr_teleport.append(b)
-        # Die Karten-Kachel gibt es nur einmal: hier rückt sie nach oben, mit Discord-Kanal steht sie wieder an ihrem Platz
-        self._karte_heim = [(w, w.pos(), w.size()) for w in self.cr_karte_teile if w is not self.cr_kt]
-        self._karte_intro = (CX - s.OX, y, CX - s.OX + halb + 14, halb)
-        y += kh + je(14, 24)
+        self.cr_intro = [s.text(CX, y, BREITE - CX, HOEHE - y, "", bg=F.BG)]
         self.cr_intro.append(s.label(CX, y, GW, ue("BRAUCHT DISCORD")))
         y += je(20, 26)
         mh, hk = je(82, 88), je(40, 46)
@@ -2745,6 +2749,19 @@ class HubFenster(QWidget):
         self.cr_intro_knopf = s.text(CX + GW - P - bw, y, bw, hk, ue("Discord einrichten"),
                                      groesse=je(10, 11), gewicht=700, fg=F.WEISS, bg=F.BTN_BLAU, ausrichtung="mitte", mitte=True)
         self.cr_intro.append(self.cr_intro_text)
+        y += hk + P + je(14, 24)
+        self.cr_intro.append(s.label(CX, y, GW, ue("OHNE DISCORD")))
+        y += je(20, 26)
+        halb = (GW - 14) // 2
+        kh = self.cr_karte_teile[0].height()
+        self.cr_teleport = [s.karte(CX, y, halb, kh, ue("Teleporter"), "📍", F.GRUEN),
+                            s.text(CX + P, y + KO, halb - 2 * P, kh - KO - 2 * P - je(32, 38), "", groesse=je(9, 10), fg=F.TEXT, umbruch=True)]
+        b = s.knopf(CX + P, y + kh - P - je(32, 38), halb - 2 * P, ue("Ziele und Bots einrichten"), F.BG2, F.TEXT, je(32, 38), je(9, 10))
+        b.geklickt.connect(self._zum_teleporter)
+        self.cr_teleport.append(b)
+        # Die Karten-Kachel gibt es nur einmal: hier rückt sie nach oben, mit Discord-Kanal steht sie wieder an ihrem Platz
+        self._karte_heim = [(w, w.pos(), w.size()) for w in self.cr_karte_teile if w is not self.cr_kt]
+        self._karte_intro = (CX - s.OX, y, CX - s.OX + halb + 14, halb)
         self.cr_intro_knopf.geklickt.connect(self.crew_einrichten_klick)
         self.cr_intro.append(self.cr_intro_knopf)
 
@@ -2795,6 +2812,13 @@ class HubFenster(QWidget):
         for w in self.cr_teleport:                         # Teil der Skripte: nur zu sehen, wenn sie aktiviert sind
             w.setVisible(intro and unlock.an())
         self._karte_platz(intro)
+        tele = not intro and unlock.an()
+        for w in self.cr_tele:
+            w.setVisible(tele)
+        if GROESSE == "klein":
+            self.cr_status.setVisible(not tele)
+        stand = ue("{1} Ziele  ·  {2} Bots", len(teleport.ziele()), len(jobwarp.bots()))
+        self.cr_tele_text.setzen((hubkeys.text("chat") if GROESSE == "klein" else ue("{1} in GTA drücken", hubkeys.text("chat"))) + "  ·  " + stand)
         if intro:
             self._intro_texte()
         self._akt_beitreten()
@@ -2816,9 +2840,8 @@ class HubFenster(QWidget):
                 w.raise_()
         self.cr_kt.move(kk.width() - 16 - 44, self.cr_kt.y())
         if intro and unlock.an():
-            n, b = len(teleport.ziele()), len(jobwarp.bots())
             self.cr_teleport[1].setzen(ue("Drück {1} in GTA: Links stehen deine Ziele, ein Klick bringt dich hin.", hubkeys.text("chat"))
-                                       + "\n" + ue("{1} Ziele  ·  {2} Bots", n, b))
+                                       + "\n" + ue("{1} Ziele  ·  {2} Bots", len(teleport.ziele()), len(jobwarp.bots())))
 
     MELDEFARBEN = {"ok": F.GRUEN, "warn": F.GELB, "fehler": F.ROT}        # sonst gedimmt
 
