@@ -226,9 +226,8 @@ def ist_system(id_: str) -> bool:
 MAKRO_SATZ = "120"                       # Makros: immer bei deinen 120 FPS
 
 # Die mitgebrachten auf der Seite Wartezeiten, jedes für sich (1.5.0): (Folge-id, Name, Zusatz), Tasten: Lib/hubkeys.py. Deine eigenen: Lib/custommacros.py
-MAKROS = (("makro.f1", "Snack-Menü", ""), ("makro.f2", "Panzerungs-Menü", ""), ("makro.f3", "Auto einlagern", ""),
+MAKROS = (("makro.f1", "Snack-Menü", ""), ("makro.f2", "Panzerungs-Menü", ""), ("makro.f3", "Auto einlagern", ""), ("makro.tueren", "Alle Türen öffnen", ""),
           ("makro.f5", "Sparrow bestellen", ""), ("makro.f6", "Sparrow einlagern", ""),
-          ("makro.tueren", "Alle Türen öffnen", ""),
           ("makro.m3", "GTA Instant Stop", "am Controller die Home-Taste"))
 FENSTER_SATZ = {"rein": "120", "raus": "60"}   # ins Fenster startet bei 120, zurück bei 60
 

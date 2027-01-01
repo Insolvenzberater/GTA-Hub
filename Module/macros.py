@@ -1,7 +1,8 @@
 """Makros – F-Tasten fürs Interaktionsmenü.
 
 F1–F3: 1:1 aus GTAHotkeys.ahk – Tasten-Codes, Halte- und Wartezeiten unverändert.
-F5/F6: Sparrow bestellen / einlagern (F4 bleibt frei für Alt+F4), Timings wie F3.
+F4:    alle Autotüren öffnen. Nur F4 allein: Alt+F4 geht normal an Windows.
+F5/F6: Sparrow bestellen / einlagern, Timings wie F3.
 M3:    mittlere Maustaste = "GTA Instant Stop" – vorher ein Logitech-G-Hub-Makro auf M3, jetzt hier
        (Tasten und Zeiten 1:1 aus G Hub). Nur, solange GTA vorne ist (Lib\\hotkeys.py). Wunsch 21.12.: wieder
        auf M3 (war zwischendurch auf Maustaste 4).
@@ -85,6 +86,9 @@ def makro(id_: str) -> None:
         _stopp_ausfuehren()
         return
     with _lock:
+        if id_ == "tueren" and (_stopp_laeuft or clock.jetzt() < _stopp_frei_ab):   # Wunsch 01.01.: nie in Instant Stop hinein
+            protokoll("Makro: übersprungen – Instant Stop läuft gerade")
+            return
         if laeuft:                       # läuft schon eins: nie doppelt
             protokoll("Makro: übersprungen – läuft gerade noch")
             return
@@ -195,7 +199,7 @@ def _gta() -> int:
 #   F5 Sparrow holen:   3x Rücktaste, M, 8x hoch, Enter, 2x hoch, Enter, runter, Enter
 #   F6 Sparrow weg:     … wie F5 bis Kosatka, 3x runter, Enter, 2x hoch, Enter, 4x Rücktaste
 #                       (getrennt von F5 – nach dem Einlagern hat GTA einen Cooldown)
-#   Ende Alle Türen:    5x Rücktaste, M, 9x hoch, Enter, hoch, Enter, 2x runter, Enter, 5x Rücktaste (Wunsch 01.01.)
+#   F4 Alle Türen:      5x Rücktaste, M, 9x hoch, Enter, hoch, Enter, 2x runter, Enter, 5x Rücktaste (Wunsch 01.01.)
 
 def _makro(id_: str) -> None:
     """GTA nach vorne (wie WinActivate), Folge abspielen. Wunsch 01.01.: ohne Eingabesperre und ohne gehaltene Tasten
