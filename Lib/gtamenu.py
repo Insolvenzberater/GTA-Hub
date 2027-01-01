@@ -1,0 +1,96 @@
+"""Pausenmenü schnell lesen (1.8.5, für den Teleporter): welche Zeile weiß hinterlegt ist, nur an der Helligkeit erkannt. Das dauert
+unter einer Millisekunde, die Texterkennung bräuchte 150. Alle Lagen sind Anteile des Bildes, gemessen an 16:9."""
+import difflib
+import re
+
+import cv2
+import numpy as np
+
+from . import ocr
+
+ERSTE, ABSTAND, ZEILEN = .2400, .03744, 16               # Mitte der ersten Zeile, Abstand, so viele sind auf einmal zu sehen
+LINKS, MITTE = (.345, .378), (.555, .585)                # Stück jeder Spalte, in dem weder Text noch Symbol steht
+REITER, REITER_B = .1628, .1131                          # linke Kante des ersten der sechs Reiter, Breite
+KARTE, ONLINE = 0, 1
+
+
+def _weiss(q) -> bool:
+    """GTAs Markierung: überall genau dasselbe Weiß (240). Nur „hell“ reicht nicht: Ein weißer Himmel scheint durchs Menü (01.01.)."""
+    q = q[:, :, :3].reshape(-1, 3).astype(float)
+    m = q.mean(axis=0)
+    return bool(len(q)) and abs(m.mean() - 240) < 7 and m.max() - m.min() < 3 and q.std(axis=0).max() < 2
+
+
+def _hell(b, x, y: float) -> bool:
+    h, w = b.shape[:2]
+    return _weiss(b[int((y - .008) * h):int((y + .008) * h), int(x[0] * w):int(x[1] * w)])
+
+
+def zeile(b, spalte) -> int:
+    """Nummer der markierten Zeile (0 = oberste), -1 = keine"""
+    return next((i for i in range(ZEILEN) if _hell(b, spalte, ERSTE + i * ABSTAND)), -1)
+
+
+def reiter(b) -> int:
+    """Nummer des markierten Reiters oben (KARTE, ONLINE, …), -1 = kein Pausenmenü"""
+    h, w = b.shape[:2]
+    y0, y1 = int(.179 * h), int(.195 * h)
+    hell = []
+    for i in range(6):
+        x = REITER + i * REITER_B
+        hell.append(_weiss(b[y0:y1, int((x + .004) * w):int((x + .018) * w)]))
+    return hell.index(True) if sum(hell) == 1 else -1
+
+
+def im_spiel(b) -> bool:
+    """Ist der Lebensbalken unter der Minimap zu sehen? Den gibt es nur, wenn man wirklich spielt, nicht beim Laden oder in Menüs."""
+    h, w = b.shape[:2]
+    for y in range(int(.972 * h), int(.981 * h) + 1):
+        q = b[y, int(.016 * w):int(.032 * w), :3].astype(float)
+        m = q.mean(axis=0)
+        if m.max() > 115 and m.max() - m.min() > 45 and q.std(axis=0).max() < 14:
+            return True
+    return False
+
+
+TEXT = {"links": (.166, .34), "mitte": (.391, .59)}      # Textbereich der beiden Spalten
+
+
+def text(b, spalte: str, nr: int) -> str:
+    """Text einer Zeile, egal ob markiert"""
+    h, w = b.shape[:2]
+    y, (x0, x1) = ERSTE + nr * ABSTAND, TEXT[spalte]
+    return _lesen(b[max(0, int((y - .0175) * h)):int((y + .0175) * h), int(x0 * w):int(x1 * w), :3])
+
+
+_GEBIET = re.compile(r"^\W*(gebiet|area|zone|zona|regi|obszar|[áa]rea)\b\W*", re.I)
+
+
+def feld(b) -> tuple:
+    """(Gebiet, Beschreibung) rechts neben der Jobliste. Die Zeile „Gebiet“ wird gesucht: Bei gespeicherten Jobs steht sie tiefer."""
+    h, w = b.shape[:2]
+    q = b[int(.48 * h):int(.86 * h), int(.617 * w):int(.838 * w), :3]
+    f = 1440 / h
+    q = cv2.resize(q, None, fx=f, fy=f, interpolation=cv2.INTER_CUBIC) if abs(f - 1) > .05 else q.copy()
+    zeilen = [(z[2] + z[4] / 2, z[1], z[0].strip()) for z in ocr.zeilen(q) or []]
+    kopf = next((y for y, _x, t in zeilen if _GEBIET.match(t)), None)
+    if kopf is None:
+        return "", ""
+    nah = .016 * 1440
+    gebiet = next((t for y, x, t in sorted(((y, x, _GEBIET.sub("", t)) for y, x, t in zeilen), key=lambda z: -z[1]) if t and abs(y - kopf) < nah), "")
+    return gebiet, " ".join(t for y, _x, t in sorted(zeilen) if y > kopf + nah)
+
+
+def _lesen(q) -> str:
+    """Für die Texterkennung auf etwa dieselbe Schriftgröße bringen und einen Rand lassen"""
+    f = 1440 * 1.3 / 1080 * .035 * 1080 / max(1, q.shape[0]) if q.shape[0] < 60 else 1.0
+    q = cv2.resize(q, None, fx=f, fy=f, interpolation=cv2.INTER_CUBIC) if f != 1 else q.copy()
+    rand = [int(v) for v in np.median(q[:, :6].reshape(-1, 3), axis=0)]
+    q = cv2.copyMakeBorder(q, 14, 14, 16, 16, cv2.BORDER_CONSTANT, value=rand)
+    return re.sub(r"\s+", " ", (ocr.text(q) or "").replace("|", " ")).strip()
+
+
+def gleich(a: str, b: str) -> float:
+    """Wie ähnlich zwei gelesene Texte sind, 0–1 (die Texterkennung verwechselt o/0, l/1/I)"""
+    n = lambda t: re.sub(r"[\W_]", "", t.lower()).translate(str.maketrans("01i", "oll"))   # noqa: E731
+    return difflib.SequenceMatcher(None, n(a), n(b)).ratio() if a and b else 0.0

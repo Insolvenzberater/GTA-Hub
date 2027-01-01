@@ -889,9 +889,10 @@ def maus_bewegen(x: int, y: int) -> None:
 # Für Crew/Discord (12.12.). Ob ein Programm das im Hintergrund annimmt, entscheidet das Programm selbst.
 
 def bedienhilfe_wecken(hwnd) -> None:
-    """Chromium-Fenster (Steam) baut seinen Baum für die Bedienungshilfen erst, wenn jemand danach fragt."""
+    """Chromium-Fenster (Steam) baut seinen Baum für die Bedienungshilfen erst, wenn jemand danach fragt – und zwar beim Fenster
+    Chrome_WidgetWin_1, nicht beim inneren (01.01.: nach einem Neustart von Steam blieb es sonst leer)."""
     erg = ctypes.c_size_t()
-    for art in (1, -25):                                 # UIA-Kennung, OBJID_NATIVEOM
+    for art in (1, -25, -4):                             # UIA-Kennung, OBJID_NATIVEOM, OBJID_CLIENT
         user32.SendMessageTimeoutW(HWND(int(hwnd)), 0x3D, 0, art, 2, 500, ctypes.byref(erg))   # WM_GETOBJECT
 
 

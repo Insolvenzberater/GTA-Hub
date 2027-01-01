@@ -201,9 +201,10 @@ ein Skript, leuchtet der Schritt, in dem es gerade ist, und aus dem Startknopf w
   Warp-Bot aus deiner eigenen Liste bei, der Beitritt schlägt absichtlich fehl, und GTA setzt dich dort ab, wo der Job ist. Die Liste
   füllst du selbst: Adresse eines Steam-Profils kopieren und einfügen, der oberste ist zuerst dran. Braucht GTA über Steam und bei Bots,
   mit denen du nicht befreundet bist, eine gemeinsame Steam-Gruppe (solange deine Liste leer ist, öffnet ein Knopf eine mit solchen Bots).
-- **Teleporter:** T drücken und im Fenster links ein Ziel aussuchen (am Kopf lässt es sich verschieben). Der Hub öffnet die Karte, sucht deinen Capture-Job
-  für diesen Ort, startet ihn, tritt einem Warp-Bot bei und klickt GTAs Meldungen weg. Für jeden Ort brauchst du ein eigenes Capture aus dem
-  Creator, das dort startet, jedes mit einer anderen Beschreibung, z. B. „Casino TP“. *Neu einlesen* holt alle von der Karte. Ist kein Bot
+- **Teleporter:** T drücken und im Fenster links ein Ziel aussuchen (am Kopf lässt es sich verschieben). Der Hub sucht das Capture für diesen
+  Ort im Pausenmenü unter Online > Jobs, startet es, tritt einem Warp-Bot bei und klickt GTAs Meldungen weg. Er nimmt die Captures, die du im
+  Creator gebaut hast, und die, die du gespeichert hast. Andere Jobarten nur, wenn im Titel oder in der Beschreibung TP, Teleport oder Warp
+  steht. Titel wie „MC - Weed - Desert“ gruppiert er nach dem ersten Teil. *Neu einlesen* holt alle. Ist kein Bot
   in GTA, startet der Hub keinen Job.
 
 </details>

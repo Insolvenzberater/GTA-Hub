@@ -1453,8 +1453,9 @@ def _aus_afk_zurueck() -> bool:
 
 def taste_in_gta(g, name: str) -> bool:
     """GTA nach vorne holen und eine Taste drücken. False = GTA kam nicht nach vorne."""
-    winapi.aktivieren(g)                         # Tasten nimmt GTA nur vorne an
-    clock.schlafen(GTA_VOR_ENTER)
+    if winapi.vordergrund() != g:                # Tasten nimmt GTA nur vorne an
+        winapi.aktivieren(g)
+        clock.schlafen(GTA_VOR_ENTER)
     if winapi.vordergrund() != g:
         return False
     winapi.eingaben_sperren(True)

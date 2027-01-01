@@ -6214,14 +6214,14 @@ class Hub(QObject):
         self.fenster.aktualisieren()
 
     def teleport_klick(self, ziel) -> None:
-        """Ziel im T-Menü angeklickt; None = Karte neu einlesen"""
+        """Ziel im Fenster links angeklickt; None = Jobliste neu einlesen"""
         g = self.skript_grund() or (ue("der Hub tritt gerade der Crew-Lobby bei") if crew.laeuft else "")
         if g:
             self.gta_karte(False, ue("Teleporter"), ue("Gerade nicht: {1}", g))
             return
         self.chat_eingabe.abbrechen()                    # T zu, GTA nach vorne
         teleport.starten(ziel)
-        self.karte_laden(teleport.name(ziel) if ziel else ue("Teleporter"), ue("Öffne die Karte …"), lambda: teleport.meldung, lambda: teleport.laeuft)
+        self.karte_laden(ziel["title"] if ziel else ue("Teleporter"), ue("Suche einen Bot …") if ziel else ue("Öffne deine Jobliste …"), lambda: teleport.meldung, lambda: teleport.laeuft)
 
     def jobwarp_ergebnis(self, ok: bool, titel: str, text: str) -> None:
         self.gta_karte(ok, titel, text)

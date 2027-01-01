@@ -11,6 +11,7 @@ import os
 import re
 import threading
 import urllib.request
+from _ctypes import COMError
 
 from Lib import clock, files, paths, winapi
 from Lib.language import ue
@@ -18,18 +19,20 @@ from Lib.log import protokoll
 
 DATEI = paths.daten("job-warp.json")
 HOECHSTENS = 8
+GRUPPE_NR = 103582791475137273                           # dieselbe Gruppe für steam://friends/joinchat
 GRUPPE = "https://steamcommunity.com/groups/JobTP2"      # dort findet man Warp-Bots; eigene Profile gibt der Hub nicht vor
 STEAM = "steamwebhelper.exe"
 SPIEL = "Grand Theft Auto V"                             # steht im Reiter, solange der Bot in GTA ist (jede Sprache)
 BEITRETEN = re.compile(r"^(spiel beitreten|join game)$", re.I)
 REITER_ZU = re.compile(r"\s*(diesen tab schließen|close this tab)\s*$", re.I)
 ZIELMODUS = re.compile(r"ziel(modus|en\b|hilfe|einstellung)|target(ing)?\s*(mode|preference|setting)|aim(ing)?\b", re.I)
+FILTERN = re.compile(r"filter", re.I)                      # „Nach Namen filtern“ / „Filter by name“
 REITER_MAX, MENUE_MAX = 4000, 2000                       # ms: so lange dürfen Reiter und Menü brauchen
 GTA_MAX = 20000                                          # ms vom Beitreten bis zur Frage in GTA
 GTA_MAX_LAEDT = 120000                                   # … wenn der Job gerade erst lädt: GTA fragt erst danach
 ABSCHLUSS = 60000                                        # ms: so lange auf „Beitritt fehlgeschlagen … Fortfahren“ warten
 ZURUECK = re.compile(r"(kehre|zur[üu]ck)\b.{0,20}gta|return\w*\s+to\s+(gta|grand)", re.I)
-TAKT = 400
+TAKT = 90 
 _LINK = re.compile(r"steamcommunity\.com/(profiles/\d{17}|id/[\w-]{2,64})", re.I)
 
 laeuft = False
@@ -149,10 +152,29 @@ def _steam_fenster() -> list:
     return [h for h in winapi.fenster_liste() if (winapi.prozess_name(winapi.fenster_pid(h)) or "").lower() == STEAM]
 
 
-def _elemente(h, typ: int) -> list:
-    """[(Name, Mitte auf dem Bildschirm)] aller Elemente dieses Typs in einem Steam-Fenster"""
+_geholt = set()                                          # Chatfenster, die minimiert waren
+
+
+def _chat_holen() -> None:
+    """Minimiert zeigt das Chatfenster seinen Inhalt nicht (01.01.: kein Bot zu finden) -> ohne Fokus ganz nach hinten stellen"""
+    for h in _steam_fenster():
+        if winapi.minimiert(h) and winapi.fenster_titel(h) != "Steam":
+            _geholt.add(h)
+            winapi.ganz_hinten(h)
+
+
+def aufraeumen() -> None:
+    """Danach wieder minimieren, was minimiert war"""
+    while _geholt:
+        h = _geholt.pop()
+        if winapi.existiert(h):
+            winapi.minimieren(h)
+
+
+def _baum(h, typ: int) -> list:
+    """Alle Elemente dieses Typs in einem Steam-Fenster, mit Name und Lage"""
     from . import webchannel
-    innen = winapi.kind_fenster(h, "Chrome_RenderWidgetHostHWND")
+    innen = winapi.kind_fenster(h, "Chrome_WidgetWin_1")
     if not innen:
         return []
     winapi.bedienhilfe_wecken(innen)
@@ -160,13 +182,72 @@ def _elemente(h, typ: int) -> list:
     cr = a.CreateCacheRequest()
     for p in (30005, 30001):                             # Name, Lage
         cr.AddProperty(p)
-    l = a.ElementFromHandle(innen).FindAllBuildCache(4, a.CreatePropertyCondition(30003, typ), cr)
+    try:
+        l = a.ElementFromHandle(innen).FindAllBuildCache(4, a.CreatePropertyCondition(30003, typ), cr)
+        return [l.GetElement(i) for i in range(l.Length)]
+    except COMError:                                     # das Fenster ging gerade zu
+        return []
+
+
+def _name(e) -> str:
+    return re.sub(r"\s+", " ", e.CachedName or "").strip()
+
+
+def _elemente(h, typ: int) -> list:
+    """[(Name, Mitte auf dem Bildschirm)], Mitte None = gerade nicht zu sehen"""
     aus = []
-    for i in range(l.Length):
-        e = l.GetElement(i)
+    for e in _baum(h, typ):
         r = e.CachedBoundingRectangle
-        aus.append((re.sub(r"\s+", " ", e.CachedName or "").strip(), ((r.left + r.right) // 2, (r.top + r.bottom) // 2) if r.right > r.left else None))
+        aus.append((_name(e), ((r.left + r.right) // 2, (r.top + r.bottom) // 2) if r.right > r.left else None))
     return aus
+
+
+def _im_spiel(liste: list) -> list:
+    """Bots, die laut Steams Chatfenster gerade in GTA sind, in deiner Reihenfolge"""
+    da = [n for h in _steam_fenster() for n, _m in _elemente(h, T_KNOPF) if SPIEL in n]
+    return [b for b in liste if any(n.startswith(re.sub(r"\s+", " ", b["name"]).strip() + " ") for n in da)]
+
+
+def _status_holen(liste: list) -> list:
+    """Wer nicht dein Freund ist, dessen Status kennt Steam erst, wenn man ihn im Gruppenchat sucht. Der Hub öffnet den Chat der
+    Gruppe im Hintergrund und sucht nacheinander die Namen, bis einer in GTA ist. Geschrieben wird dort nichts."""
+    from comtypes.gen import UIAutomationClient as U
+
+    def muster(e, nr, art):
+        return e.GetCurrentPattern(nr).QueryInterface(art)
+
+    def suchfeld():
+        """Nur der Gruppenchat hat neben dem Schreibfeld eins zum Filtern"""
+        for h in _steam_fenster():
+            for e in _baum(h, 50004):
+                if FILTERN.search(_name(e)):
+                    return e
+        return None
+    feld = suchfeld()
+    if not feld:
+        vorher = {_name(e) for h in _steam_fenster() for e in _baum(h, T_KNOPF)}
+        os.startfile(f"steam://friends/joinchat/{GRUPPE_NR}")
+
+        def neuer():
+            return next((e for h in _steam_fenster() for e in _baum(h, T_KNOPF) if REITER_ZU.search(_name(e)) and _name(e) not in vorher), None)
+        reiter = _bis(lambda: suchfeld() or neuer(), 5000)
+        feld = suchfeld()
+        if not feld and reiter:                          # im Hintergrund geöffnet: Reiter nach vorne holen
+            muster(reiter, 10000, U.IUIAutomationInvokePattern).Invoke()
+            feld = _bis(suchfeld, 2500)
+    if not feld:
+        protokoll("Job-Warp: Gruppenchat geht nicht auf – bist du in der Steam-Gruppe?")
+        return []
+    wert = muster(feld, 10002, U.IUIAutomationValuePattern)
+    try:
+        for b in liste:
+            wert.SetValue(b["name"])
+            da = _bis(lambda: _im_spiel(liste), 1500)
+            if da:
+                return da
+    finally:
+        wert.SetValue("")
+    return []
 
 
 def _bis(pruefen, ms: float):
@@ -175,7 +256,7 @@ def _bis(pruefen, ms: float):
     while not abbruch:
         try:
             w = pruefen()
-        except OSError:                                  # COM: Fenster ging gerade zu
+        except (OSError, COMError):                      # das Fenster ging gerade zu
             w = None
         if w or clock.jetzt() >= ende:
             return w
@@ -197,6 +278,7 @@ class _Ruhig:
         return self
 
     def halten(self) -> None:
+        _chat_holen()
         for h in _steam_fenster():
             if h not in self.fenster:
                 self.fenster.add(h)
@@ -221,12 +303,29 @@ class _Ruhig:
 
 
 def _reiter(name: str):
-    """(Fenster, Mitte, in GTA?) des Chat-Reiters mit diesem Namen oder None"""
+    """(Fenster, Mitte, in GTA?) des Chat-Reiters mit diesem Namen oder None. Bei vielen Reitern kann er aus der Leiste gerutscht
+    sein: dann wird er hereingeholt, sonst ginge der Klick daneben."""
     for h in _steam_fenster():
         for n, m in _elemente(h, T_KNOPF):
-            if m and REITER_ZU.search(n) and n.startswith(name + " "):
-                return h, m, SPIEL in n
+            if REITER_ZU.search(n) and n.startswith(name + " "):
+                if not _zu_sehen(h, m):
+                    _hereinholen(h, n)
+                    m = _bis(lambda: next((q for t, q in _elemente(h, T_KNOPF) if t == n and _zu_sehen(h, q)), None), 800)
+                return (h, m, SPIEL in n) if m else None
     return None
+
+
+def _zu_sehen(h, mitte) -> bool:
+    r = winapi.innen_rechteck(h)
+    return bool(mitte and r) and r[0] + 20 < mitte[0] < r[0] + r[2] - 20
+
+
+def _hereinholen(h, name: str) -> None:
+    from comtypes.gen import UIAutomationClient as U
+    for e in _baum(h, T_KNOPF):
+        if _name(e) == name:
+            e.GetCurrentPattern(10017).QueryInterface(U.IUIAutomationScrollItemPattern).ScrollIntoView()
+            return
 
 
 def _offen(bot: dict) -> tuple:
@@ -334,11 +433,13 @@ def grund() -> str:
 
 
 def bereit():
-    """Der erste Bot der Liste, der gerade in GTA ist – sein Chat ist dann schon offen; None = keiner"""
+    """Der erste Bot der Liste, der gerade in GTA ist – sein Chat ist dann offen; None = keiner. Meist reicht ein Blick auf die
+    offenen Reiter (0,1 s), sonst fragt der Hub den Gruppenchat."""
     global abbruch
     abbruch = False
-    for bot in bots():
-        with _Ruhig():
+    liste = bots()
+    with _Ruhig():
+        for bot in _im_spiel(liste) or _status_holen(liste) or liste:
             if not abbruch and _offen(bot)[0] == "ok":
                 return bot
     return None
@@ -381,6 +482,7 @@ def _lauf() -> None:
     except Exception as e:                               # nie den Hub mitreißen
         protokoll(f"Job-Warp: Fehler {e!r}")
     finally:
+        aufraeumen()
         laeuft, schritt, meldung = False, 0, erg[2]
         protokoll(f"Job-Warp: {erg[1]} – {erg[2]}")
         if rueckmeldung:

@@ -196,9 +196,10 @@ the step it's on lights up and the start button turns into *Stop*.
 - **Job warp:** start a job from the map and press the key as soon as you are in it. The hub joins one of the warp bots from your own list
   through Steam, the join fails on purpose, and GTA drops you off where the job is. You fill the list yourself: copy the address of a Steam
   profile and paste it, the top one goes first. Needs GTA on Steam and, for bots you aren't friends with, a Steam group you share with them (while your list is empty, a button opens one that has such bots).
-- **Teleporter:** press T and pick a destination in the window on the left (drag it by its header). The hub opens the map, finds your own capture job for that place,
-  starts it, joins a warp bot and clicks through GTA's messages. For each place you need a capture you made in GTA's creator that starts there,
-  with a different description each, e.g. “Casino TP”. *Scan again* reads them all from the map. If no bot is in GTA, the hub doesn't start a job.
+- **Teleporter:** press T and pick a destination in the window on the left (drag it by its header). The hub finds the capture job for that place
+  under Online > Jobs in the pause menu, starts it, joins a warp bot and clicks through GTA's messages. It uses the captures you made in GTA's
+  creator and the ones you bookmarked, other job types only if their title or description says TP, teleport or warp. Titles like
+  “MC - Weed - Desert” are grouped by their first part. *Scan again* reads them all. If no bot is in GTA, the hub doesn't start a job.
 
 </details>
 
