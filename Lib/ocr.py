@@ -25,7 +25,7 @@ from . import paths
 from .log import protokoll
 
 SKRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ocr.ps1")
-START_MAX = 10.0                 # s: so lange darf der Helfer zum Starten brauchen
+START_MAX = 30.0                 # s: so lange darf der Helfer zum Starten brauchen (01.01.: 10 s reichten nicht, GTA lud gerade bei 100 % Prozessor)
 _proc = None
 _antworten: "queue.Queue[str]" = queue.Queue()
 _lock = threading.Lock()
@@ -97,7 +97,7 @@ def starten() -> bool:
         try:
             a = _antworten.get(timeout=START_MAX)
         except queue.Empty:
-            a = "FEHLER kein Start in 10 s"
+            a = f"FEHLER kein Start in {START_MAX:.0f} s"
         if a != "BEREIT":
             _kaputt, _kaputt_seit = a.removeprefix("FEHLER ").strip() or "unbekannt", time.monotonic()
             protokoll("OCR geht nicht: " + _kaputt)

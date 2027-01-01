@@ -2417,6 +2417,8 @@ EN.update({
     'Karte, Crew-Chat und Crew-Lobby direkt über GTA': 'Map, crew chat and crew lobby right on top of GTA',
     'Discord ist nicht eingerichtet': 'Discord is not set up',
     'Geht im Hub auf der Seite Overlay': 'Set it up on the Overlay page in the hub',
+    'Texterkennung startet …': 'Starting text recognition …',
+    'Die Texterkennung startet nicht. Versuch es gleich noch einmal': 'Text recognition is not starting. Try again in a moment',
     'Zum Job teleportieren': 'Teleport to a job',
     'Du spielst selbst: Der Hub tritt über Steam einem Bot aus deiner Liste bei, und GTA setzt dich dort ab, wo der Job ist.': 'You play yourself: the hub joins a bot from your list through Steam, and GTA drops you off where the job is.',
     'Kopierten Link einfügen': 'Paste copied link',

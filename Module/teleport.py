@@ -9,7 +9,7 @@ import json
 import re
 import threading
 
-from Lib import clock, files, gtamap, gtascreen, paths, phonecall, sendkeys, timings, vision, winapi
+from Lib import clock, files, gtamap, gtascreen, ocr, paths, phonecall, sendkeys, timings, vision, winapi
 from Lib.language import ue
 from Lib.log import protokoll
 
@@ -290,6 +290,10 @@ def _lauf(ziel) -> None:
     try:
         if grund():
             raise _Halt(grund())
+        meldung = ue("Texterkennung startet …")            # ohne sie sieht der Hub nicht, ob das Menü offen ist
+        ocr.nochmal()
+        if not ocr.starten():
+            raise _Halt(ue("Die Texterkennung startet nicht. Versuch es gleich noch einmal"))
         g = winapi.gta_fenster()
         winapi.aktivieren(g)
         clock.schlafen(400)
