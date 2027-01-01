@@ -157,7 +157,7 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 | **Updates** | Der Hub sucht beim Start, jede Stunde und beim Wechsel in den Hub (höchstens alle 10 Minuten) nach einer neuen Version und lädt sie still im Hintergrund. Dann steht links statt der Versionsnummer ein goldener Knopf „Update“: ein Klick, Ladebalken, kurzer Neustart. „Was ist neu?“ darunter zeigt immer die Änderungen. Von selbst installiert der Hub nichts: nur auf Klick oder mit Umschalt+F12. Läuft gerade ein Skript, geht das erst danach. Geht etwas schief, bleibt deine alte Version. Vor dem Einspielen startet das Update einmal zur Probe; geht das nicht, bleibt deine Version, wie sie ist. Bricht ein Update ab oder startet der Hub nicht mehr, zieht er sich selbst frisch von GitHub, deine Daten bleiben. |
 
 <details>
-<summary><b>Seite Skripte: AFK, Cashflow, Arena-Grind, Bot und Anti-Save</b> (gegen Rockstars Nutzungsbedingungen, Bann möglich)</summary>
+<summary><b>Seite Skripte: AFK, Cashflow, Arena-Grind, Bot, Anti-Save und Job-Warp</b> (gegen Rockstars Nutzungsbedingungen, Bann möglich)</summary>
 
 In einem neuen Hub ist diese Seite ausgeblendet. Aktivieren kannst du sie unter **Einstellungen → Hub → Skripte**, dort steht
 auch, was du damit riskierst. Dazu kommen dann F8, der Reiter „Erweiterungen“ und die Wartezeiten der Skripte in den Einstellungen.
@@ -165,9 +165,9 @@ auch, was du damit riskierst. Dazu kommen dann F8, der Reiter „Erweiterungen�
 <p align="center"><img src="docs/de-window.png" width="760" alt="Seite Skripte mit dem Reiter AFK"></p>
 
 Alle liegen auf der Seite **Skripte** und bleiben aus, bis du sie startest. AFK, Cashflow, Arena-Grind und Bot automatisieren
-GTA Online, während du nicht davor sitzt, Anti-Save ist ein Exploit. Das verstößt gegen Rockstars Nutzungsbedingungen
-und kann dich dein Konto kosten – Nutzung auf eigenes Risiko. Die Seite ist ein Feld mit vier Reitern: **AFK**,
-**Arena-Grind**, **Bot** und **Anti-Save**. Jeder erklärt oben, wie es abläuft, und hat genau einen hellen Startknopf. Läuft
+GTA Online, während du nicht davor sitzt, Anti-Save und Job-Warp sind Exploits. Das verstößt gegen Rockstars Nutzungsbedingungen
+und kann dich dein Konto kosten – Nutzung auf eigenes Risiko. Die Seite ist ein Feld mit fünf Reitern: **AFK**,
+**Arena-Grind**, **Bot**, **Anti-Save** und **Job-Warp**. Jeder erklärt oben, wie es abläuft, und hat genau einen hellen Startknopf. Läuft
 ein Skript, leuchtet der Schritt, in dem es gerade ist, und aus dem Startknopf wird „Stoppen“.
 
 - **Wo ist GTA?** Unter AFK suchst du aus: **Unsichtbar** (GTA ist mit einem Klick weg vom Bildschirm und läuft trotzdem
@@ -197,6 +197,10 @@ ein Skript, leuchtet der Schritt, in dem es gerade ist, und aus dem Startknopf w
 - **Anti-Save:** eine Firewall-Regel hält GTA vom Speicher-Server fern, damit du ein Heist-Finale wiederholen
   kannst. Ablauf und Heist-Liste stehen auf der Seite. Häufige Nutzung kann laut VaultOps zu Maßnahmen gegen
   das Konto führen.
+- **Job-Warp:** Starte einen Job über die Karte und drück die Taste, sobald du drin bist. Der Hub tritt über Steam einem
+  Warp-Bot aus deiner eigenen Liste bei, der Beitritt schlägt absichtlich fehl, und GTA setzt dich dort ab, wo der Job ist. Die Liste
+  füllst du selbst: Adresse eines Steam-Profils kopieren und einfügen, der oberste ist zuerst dran. Braucht GTA über Steam und bei Bots,
+  mit denen du nicht befreundet bist, eine gemeinsame Steam-Gruppe.
 
 </details>
 
@@ -336,6 +340,7 @@ So liegen sie von Haus aus. Ändern kannst du alle auf der Seite Hotkeys, außer
 | F7 | Chat-Overlay zeigen oder verstecken (nur mit GTA vorne) |
 | F8 | Cashflow einmal einsammeln, wie der Knopf „Einmal einsammeln“ (nur mit GTA vorne; Ton hoch = geht los, doppelt = noch nicht fällig, Erinnerung gestellt; tief = geht gerade nicht) |
 | F9 | Anti-Save aus – nur solange Anti-Save an ist (Ton runter = aus, tief = Fehler) |
+| Ende | Job-Warp – nur in einem Job und nur mit aktivierten Skripten; nochmal drücken = abbrechen |
 | F10 | Crew-Lobby beitreten (nur mit GTA vorne) |
 | F11 | Crew commenden (nur mit GTA vorne) |
 | Esc 1 s halten | Laufendes Skript abbrechen – solange Maus und Tastatur gesperrt sind |

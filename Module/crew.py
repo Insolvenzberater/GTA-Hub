@@ -1451,20 +1451,27 @@ def _aus_afk_zurueck() -> bool:
     return True
 
 
-def _enter_in_gta(g) -> None:
+def taste_in_gta(g, name: str) -> bool:
+    """GTA nach vorne holen und eine Taste drücken. False = GTA kam nicht nach vorne."""
     winapi.aktivieren(g)                         # Tasten nimmt GTA nur vorne an
     clock.schlafen(GTA_VOR_ENTER)
     if winapi.vordergrund() != g:
+        return False
+    winapi.eingaben_sperren(True)
+    try:
+        winapi.taste(name, False)
+        clock.schlafen(65)
+        winapi.taste(name, True)
+    finally:
+        winapi.eingaben_sperren(False)
+    return True
+
+
+def _enter_in_gta(g) -> None:
+    if not taste_in_gta(g, "Enter"):
         _setzen(ue("GTA kam nicht nach vorne – bitte selbst mit Enter bestätigen"), "warn",
                 (ue("Fast geschafft"), ue("In GTA selbst mit Enter bestätigen")))
         return
-    winapi.eingaben_sperren(True)
-    try:
-        winapi.taste("Enter", False)
-        clock.schlafen(65)
-        winapi.taste("Enter", True)
-    finally:
-        winapi.eingaben_sperren(False)
     _setzen(ue("Beitritt in GTA bestätigt"), "ok", (ue("Lobby beigetreten"), ue("Beitritt in GTA bestätigt")))
     # Wunsch 17.12.: danach in GTA bleiben (nicht zurück zum Hub)
 

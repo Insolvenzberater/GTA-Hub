@@ -18,7 +18,7 @@ from PySide6.QtGui import QAction, QBrush, QColor, QConicalGradient, QFontMetric
 from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QFrame, QInputDialog, QLabel, QLineEdit, QMenu, QProgressBar, QStyledItemDelegate,
                                QSystemTrayIcon, QTextBrowser, QWidget)
 
-from Module import (antisave, arenagrind, arenawar, cars, bot, cashflow, crew, extensions, vehicles, gtasettings, gtawindow, gtastart, gtakeys, gtasound, channel, webmap,
+from Module import (antisave, arenagrind, arenawar, cars, bot, cashflow, crew, extensions, vehicles, gtasettings, gtawindow, gtastart, jobwarp, gtakeys, gtasound, channel, webmap,
                     accounts, macros, nightmode, webchannel)
 from . import background, changelog, controller, custommacros, gta, hubkeys, ini, sounds, paths, backup, signals, language, steamhold, timings, unlock, update, winapi, clock
 from .version import VERSION
@@ -39,6 +39,7 @@ from .language import ue
 from .danger import SkripteDialog, GefahrKnopf
 from .cards import (KONTO, CloudKachel, Griff, HubBanner, Karte, Kachel, Knopf, glyphe, symbol_schrift, KontoKarte, MenueKachel, ModulWahl, Navigation, Plakette, ProfilKarte, ReiterFeld, Schalter, SuchFeld, Taste,
                      Titelleiste, beschriften, glyphe, symbol_schrift)
+from .warplist import WarpListe
 from .startparts import Ablauf, Chip, Gruppe, Klein, NachtChip, StartKnopf, Wahl, WahlKarte, Fortschritt
 from .ui import A, MODERN
 from .ui import (F, AKZENT_WAHL, chat_hintergrund, nacht_stil, Balken, Feld, Liste, MonitorAnsicht, StringFeld, Text, auswahl, dunkel, hinweis, frage, schrift, sicherung_frage,
@@ -160,6 +161,9 @@ class Bote(QObject):
     minimap_neu = Signal()           # 1.1.57: Minimap-Bild im Hintergrund gespeichert -> anzeigen
     neustart_ohne_update = Signal()  # Umschalt+F12: nachgesehen, kein Update -> normal neu starten
     commend_taste = Signal()         # F11 in GTA: Crew commenden (Wunsch 18.12.)
+    jobwarp_taste = Signal()         # Ende in GTA: Job-Warp (Wunsch 01.01.)
+    jobwarp_ergebnis = Signal(bool, str, str)
+    jobwarp_liste = Signal(str)      # Profil-Links eingefügt: Meldung
     cashflow_taste = Signal()        # F8 in GTA: Cashflow einmal einsammeln (Wunsch 20.12.)
     commend_ergebnis = Signal(bool, str, str)   # Commend fertig: (gesendet, Titel, Text) -> Ton + Karte über GTA
     beitreten_ergebnis = Signal(bool, str, str)  # 1.1.5: Beitreten fertig -> Ton + Karte über GTA
@@ -2105,7 +2109,7 @@ class SchrittEditor(Seite):
 
 
 class _SkriptSeite:
-    """Baut die Seite „Skripte“ (1.4.9, Wunsch 27.12.: „eine große Einheit, Übersicht, den Nutzer heranführen“): ein Feld mit vier
+    """Baut die Seite „Skripte“ (1.4.9, Wunsch 27.12.: „eine große Einheit, Übersicht, den Nutzer heranführen“): ein Feld mit
     Reitern, jeder von oben nach unten zu lesen: aussuchen – so läuft es ab – einstellen – der eine helle Startknopf."""
 
     def __init__(self, f: "HubFenster", s: Seite):
@@ -2126,7 +2130,7 @@ class _SkriptSeite:
         self.ay = self.oben + self.k1 + je(6, 12) + je(34, 44) + je(8, 14)      # die anderen Reiter haben nur eine Erklärung
         self.zy = self.ay + self.lh + ah + je(14, 24)
         f.sk_reiter = ReiterFeld(s, CX - s.OX, y, GW, self.start_y + sh + je(14, 22) - y, [
-            ("afk", "AFK"), ("arena", ue("Arena-Grind")), ("bot", "Bot"), ("antisave", "Anti-Save")], th, je(9.5, 10.5))
+            ("afk", "AFK"), ("arena", ue("Arena-Grind")), ("bot", "Bot"), ("antisave", "Anti-Save"), ("jobwarp", ue("Job-Warp"))], th, je(9.5, 10.5))
         f.sk_teile, f.bot_module = [], {}                # sk_teile: (Reiter, {Bedingungen}, Teil)
         f.sk_start, f.sk_text, f.sk_ablauf, f.sk_mehr = {}, {}, {}, {}
         self.afk()
@@ -2134,6 +2138,7 @@ class _SkriptSeite:
         self.arena()
         self.bot()
         self.antisave()
+        self.jobwarp()
 
     # --- Bausteine
     def dazu(self, k, w, *wenn):
@@ -2185,7 +2190,7 @@ class _SkriptSeite:
             aus.append(c)
         return aus
 
-    # --- die vier Reiter
+    # --- die Reiter
     def afk(self) -> None:
         f = self.f
         self.kopf("afk", ue("Was soll GTA machen, während du weg bist?"))
@@ -2300,6 +2305,22 @@ class _SkriptSeite:
         f.sk_anti_text = self.dazu("antisave", self.s.text(self.ix, zy + self.zh, self.iw, je(56, 66), "", groesse=je(9, 9.5), fg=F.GEDIMMT, umbruch=True))
         self.start("antisave", self.start_y, lambda: f.hub.antisave_klick(not antisave.aktiv()))
         self.mehr("antisave", self.start_y, ue("Ganze Anleitung"), "antisave")
+
+    def jobwarp(self) -> None:
+        """Kein AFK: eine Taste, während man selbst spielt"""
+        f, ay, zy = self.f, self.ay, self.zy
+        self.kopf("jobwarp", ue("Zum Job teleportieren"),
+             ue("Du spielst selbst: Der Hub tritt über Steam einem Bot aus deiner Liste bei, und GTA setzt dich dort ab, wo der Job ist."))
+        self.ablauf("jobwarp", ay)
+        f.sk_warp = self.dazu("jobwarp", WarpListe(self.s, self.ix - self.s.OX, zy, self.iw, self.start_y - zy - je(8, 14), je(9, 10)))
+        f.sk_warp.hoch.connect(lambda i: (jobwarp.hoch(i), f.aktualisieren()))
+        f.sk_warp.weg.connect(lambda i: (jobwarp.entfernen(i), f.aktualisieren()))
+        self.start("jobwarp", self.start_y, f.hub.jobwarp_klick)
+        b = Klein(self.s, 0, self.start_y + (self.sh - 30) // 2, 30, ue("Kopierten Link einfügen"))
+        b.move(self.ix + self.iw - b.width() - self.s.OX, b.y())
+        b.setToolTip(ue("Nimmt die Steam-Profile auf, deren Adresse du gerade kopiert hast"))
+        b.geklickt.connect(f.hub.jobwarp_einfuegen)
+        f.sk_mehr["jobwarp"] = self.dazu("jobwarp", b)
 
 
 class HubFenster(QWidget):
@@ -3707,7 +3728,7 @@ class HubFenster(QWidget):
     # --------------------------------------------------------------------------
     # 1.4.0 (Wunsch 26.12.: „ein AFK-Tab, mit mehreren Reitern“): alles, was allein weiterläuft, in einem Feld.
     # „Braucht GTA+“ = das Abo; ohne App von GTA+ kann Cashflow nichts aus der Ferne einsammeln.
-    SK_REITER = ("afk", "arena", "bot", "antisave")
+    SK_REITER = ("afk", "arena", "bot", "antisave", "jobwarp")
 
     def _seite_skripte(self) -> None:
         s = self.seiten["skripte"] = Seite(self)
@@ -3802,6 +3823,7 @@ class HubFenster(QWidget):
         self._akt_sk_arena(al)
         self._akt_sk_bot(wo)
         self._akt_sk_antisave(fenster, an)
+        self._akt_sk_jobwarp()
 
     def _akt_sk_afk(self, text, farbe, lauf, gta_da, wo, stopp, cash) -> None:
         """Reiter AFK: Karten, Ablauf, Auswahl und – während es läuft – der Stand"""
@@ -3906,6 +3928,19 @@ class HubFenster(QWidget):
                                  ue("Bei manchen Heists braucht es vorher noch einen Schritt mehr. Lies beim ersten Mal die ganze Anleitung."))
         self._sk_starter("antisave", ue("Ausschalten") if an else ue("Anti-Save einschalten"), "stopp" if an else "start" if fenster else "aus",
                          "" if an or fenster else ue("Geht nur, wenn GTA läuft."))
+
+    def _akt_sk_jobwarp(self) -> None:
+        bots, laeuft, grund = jobwarp.bots(), jobwarp.laeuft, jobwarp.grund()
+        taste = hubkeys.text("jobwarp")
+        self.sk_ablauf["jobwarp"].setzen((
+            (ue("Job wählen"), ue("Auf der Karte anklicken und starten")),
+            (ue("{1} drücken", taste) if taste else ue("Hier starten"), ue("Sobald du im Job bist")),
+            (ue("Hub tritt bei"), ue("Der oberste Bot, der in GTA ist, kommt dran")),
+            (ue("Du bist da"), ue("Der Beitritt klappt nicht, aber du stehst am Job"))), 3 if laeuft else 0, laeuft)
+        self.sk_warp.setzen(bots)
+        self._sk_starter("jobwarp", ue("Abbrechen") if laeuft else ue("Job-Warp"), "stopp" if laeuft else "aus" if grund else "start",
+                         jobwarp.meldung or (grund + "." if grund else
+                         ue("Nur in einem Job drücken, sonst wechselst du wirklich die Lobby. GTA fragt vorher nach, und der Hub bestätigt.")))
 
     def _seite_cashflow(self) -> None:
         s = self.seiten["cashflow"] = Seite(self)
@@ -5355,6 +5390,10 @@ class Hub(QObject):
         self.bote.beitreten_taste.connect(self.beitreten_taste)
         self.bote.commend_taste.connect(self.commend_taste)
         self.bote.cashflow_taste.connect(self.cashflow_taste)
+        self.bote.jobwarp_taste.connect(self.jobwarp_klick)
+        self.bote.jobwarp_ergebnis.connect(self.jobwarp_ergebnis)
+        self.bote.jobwarp_liste.connect(self.jobwarp_eingefuegt)
+        jobwarp.rueckmeldung = self.bote.jobwarp_ergebnis.emit
         self.bote.commend_ergebnis.connect(self.commend_ergebnis)
         crew.commend_rueckmeldung = self.bote.commend_ergebnis.emit
         self.bote.beitreten_ergebnis.connect(self.beitreten_ergebnis)     # gleiche Karte, eigener weicher Ton (1.1.31)
@@ -6089,6 +6128,39 @@ class Hub(QObject):
                                      lambda: (crew.commend_meldung or "").lstrip("✓ ").strip(),
                                      lambda: crew.commend_laeuft)
 
+    def jobwarp_klick(self) -> None:
+        """Taste oder Knopf (Wunsch 01.01.); während es läuft: abbrechen"""
+        g = self.skript_grund() or (ue("der Hub tritt gerade der Crew-Lobby bei") if crew.laeuft else "")
+        if g and not jobwarp.laeuft:
+            return self.jobwarp_ergebnis(False, ue("Kein Job-Warp"), ue("Gerade nicht: {1}", g))
+        lief = jobwarp.laeuft
+        jobwarp.starten()
+        if not lief:
+            self.karte_laden("Job-Warp", ue("Suche einen Bot …"), lambda: jobwarp.meldung, lambda: jobwarp.laeuft)
+        self.fenster.aktualisieren()
+
+    def jobwarp_ergebnis(self, ok: bool, titel: str, text: str) -> None:
+        self.gta_karte(ok, titel, text)
+        jobwarp.meldung = text
+        self.fenster.aktualisieren()
+
+    def jobwarp_einfuegen(self) -> None:
+        """Die Zwischenablage wird nur bei diesem Klick gelesen."""
+        text = QApplication.clipboard().text()
+        if not jobwarp.links(text):
+            return self.jobwarp_eingefuegt(ue("Kein Steam-Profil kopiert. Die Adresse beginnt mit steamcommunity.com"))
+        self.jobwarp_eingefuegt(ue("Lese die Profile …"))
+
+        def lauf():
+            neu, alt, weg = jobwarp.hinzufuegen(text)
+            self.bote.jobwarp_liste.emit("  ·  ".join(t for n, t in ((neu, ue("{1} hinzugefügt", neu)), (alt, ue("{1} schon drin oder Liste voll", alt)),
+                                                                  (weg, ue("{1} nicht gefunden", weg))) if n))
+        threading.Thread(target=lauf, daemon=True, name="Job-Warp-Profile").start()
+
+    def jobwarp_eingefuegt(self, text: str) -> None:
+        jobwarp.meldung = text
+        self.fenster.aktualisieren()
+
     def cashflow_taste(self) -> None:
         """F8 in GTA (Wunsch 20.12.): wie „Einmal einsammeln“ – Rückmeldung per Ton, weil man in GTA den Hub nicht
         sieht: hoch = geht los, doppelt = noch nicht fällig (Erinnerung gestellt), tief = geht gerade nicht."""
@@ -6119,6 +6191,8 @@ class Hub(QObject):
             return ue("das Fenster wird umgeschaltet")
         if macros.laeuft:
             return ue("ein Makro läuft")
+        if jobwarp.laeuft:
+            return ue("der Job-Warp läuft")
         return ""
 
     def gta_karte(self, ok: bool, titel: str, text: str) -> bool:

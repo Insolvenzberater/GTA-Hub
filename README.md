@@ -155,7 +155,7 @@ text that stays readable on any background.
 | **Updates** | The hub looks for a new version at start, every hour and when you switch to it (at most every 10 minutes) and downloads it quietly in the background. Then a golden “Update” button appears on the left where the version number usually is: one click, a progress bar, a short restart. “What's new?” below it always shows the changes. The hub never installs anything by itself: only when you click or press Shift+F12. If a script is running, that has to wait. If something goes wrong, your old version stays. Every update does a test start before it is installed; if that fails, your version stays as it is. If an update gets interrupted or the hub no longer starts, it pulls itself fresh from GitHub and keeps your data. |
 
 <details>
-<summary><b>Scripts page: AFK, Cashflow, Arena Grind, Bot and Anti-Save</b> (against Rockstar's terms of service, can get you banned)</summary>
+<summary><b>Scripts page: AFK, Cashflow, Arena Grind, Bot, Anti-Save and Job warp</b> (against Rockstar's terms of service, can get you banned)</summary>
 
 In a new hub this page is hidden. You can enable it under **Settings → Hub → Scripts**, which also tells you what you're
 risking. F8, the “Add-ons” tab and the wait times of the scripts in the settings come with it.
@@ -163,9 +163,9 @@ risking. F8, the “Add-ons” tab and the wait times of the scripts in the sett
 <p align="center"><img src="docs/en-window.png" width="760" alt="Scripts page with the AFK tab"></p>
 
 All of these live on the **Scripts** page and stay off unless you start them. AFK, Cashflow, Arena Grind and Bot automate
-GTA Online while you're away from the keyboard, Anti-Save is an exploit. That's against Rockstar's terms of service and
-can cost you your account – use at your own risk. The page is one panel with four tabs: **AFK**, **Arena Grind**,
-**Bot** and **Anti-Save**. Each one explains how it works and has exactly one bright start button. While a script is running,
+GTA Online while you're away from the keyboard, Anti-Save and Job warp are exploits. That's against Rockstar's terms of service and
+can cost you your account – use at your own risk. The page is one panel with five tabs: **AFK**, **Arena Grind**,
+**Bot**, **Anti-Save** and **Job warp**. Each one explains how it works and has exactly one bright start button. While a script is running,
 the step it's on lights up and the start button turns into *Stop*.
 
 - **Where is GTA?** Under AFK you choose: **Invisible** (one click and GTA is gone from the screen but keeps running, after
@@ -193,6 +193,9 @@ the step it's on lights up and the start button turns into *Stop*.
   60 FPS picture for AFK and Cashflow and back afterwards. In background mode this is on from the start.
 - **Anti-Save:** a firewall rule keeps GTA away from the save server so you can replay a heist finale. Steps and
   heist list are on the page. According to VaultOps, frequent use can lead to action against the account.
+- **Job warp:** start a job from the map and press the key as soon as you are in it. The hub joins one of the warp bots from your own list
+  through Steam, the join fails on purpose, and GTA drops you off where the job is. You fill the list yourself: copy the address of a Steam
+  profile and paste it, the top one goes first. Needs GTA on Steam and, for bots you aren't friends with, a Steam group you share with them.
 
 </details>
 
@@ -325,6 +328,7 @@ These are the defaults. You can change every key on the Hotkeys page, except the
 | F7 | Show or hide the chat overlay (only while GTA is in front) |
 | F8 | Collect cashflow once, like the “Collect once” button (only while GTA is in front; rising tone = starts, double beep = not due yet, a reminder is set; low = busy) |
 | F9 | Anti-Save off – only while Anti-Save is on (falling tone = off, low = error) |
+| End | Job warp – only in a job and only with the scripts enabled; press again = cancel |
 | F10 | Join the crew lobby (only while GTA is in front) |
 | F11 | Commend your crew (only while GTA is in front) |
 | Hold Esc for 1 s | Abort the running script – while mouse and keyboard are locked |

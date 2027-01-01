@@ -1,0 +1,357 @@
+"""Job-Warp (Wunsch 01.01.): Du bist in einem Job und drückst die Taste – der Hub tritt über Steam einem der Warp-Bots aus
+deiner Liste bei. Das klappt absichtlich nicht ganz, und GTA setzt dich dort ab, wo der Job ist.
+
+Die Liste (data/job-warp.json) füllst du selbst mit Steam-Profil-Links, oben steht, wer zuerst dran ist. Den nötigen Link kennt
+nur das angemeldete Steam: steam://friends/message/<Nummer> öffnet den Chat des Bots als Reiter, sein Rechtsklick-Menü hat
+„Spiel beitreten“. Gelesen wird über die Bedienungshilfen, geklickt per Fensternachricht – Steam kommt dabei nicht nach vorne.
+In den Chat schreibt der Hub nie etwas. Seite und Taste gibt es nur, wenn die Skripte freigeschaltet sind (Lib/unlock.py)."""
+import html
+import json
+import os
+import re
+import threading
+import urllib.request
+
+from Lib import clock, files, paths, winapi
+from Lib.language import ue
+from Lib.log import protokoll
+
+DATEI = paths.daten("job-warp.json")
+HOECHSTENS = 8
+STEAM = "steamwebhelper.exe"
+SPIEL = "Grand Theft Auto V"                             # steht im Reiter, solange der Bot in GTA ist (jede Sprache)
+BEITRETEN = re.compile(r"^(spiel beitreten|join game)$", re.I)
+REITER_ZU = re.compile(r"\s*(diesen tab schließen|close this tab)\s*$", re.I)
+ZIELMODUS = re.compile(r"ziel(modus|en\b|hilfe|einstellung)|target(ing)?\s*(mode|preference|setting)|aim(ing)?\b", re.I)
+REITER_MAX, MENUE_MAX = 4000, 2000                       # ms: so lange dürfen Reiter und Menü brauchen
+GTA_MAX = 20000                                          # ms vom Beitreten bis zur Frage in GTA
+NACHSEHEN = 40000                                        # ms danach: nur noch fürs Protokoll mitlesen
+TAKT = 400
+_LINK = re.compile(r"steamcommunity\.com/(profiles/\d{17}|id/[\w-]{2,64})", re.I)
+
+laeuft = False
+abbruch = False
+schritt = 0                                              # 1 = Bot suchen, 2 = beitreten, 3 = GTA fragt
+meldung = ""                                             # was gerade passiert bzw. zuletzt herauskam
+rueckmeldung = None                                      # vom Hub gesetzt: (ok, titel, text)
+_lock = threading.RLock()
+_liste = None                                            # [{"id", "name"}]
+
+
+# --- Liste -------------------------------------------------------------------------------------------------------------
+def _laden() -> list:
+    global _liste
+    with _lock:
+        if _liste is None:
+            try:
+                with open(DATEI, encoding="utf-8") as f:
+                    roh = json.load(f)["bots"]
+            except (OSError, ValueError, KeyError, TypeError):
+                roh = []
+            _liste = [{"id": str(b["id"]), "name": str(b.get("name", ""))[:60]} for b in roh if isinstance(b, dict)
+                      and re.fullmatch(r"\d{17}", str(b.get("id", "")))][:HOECHSTENS]
+        return _liste
+
+
+def _speichern() -> None:
+    paths.daten_anlegen()
+    with open(DATEI + ".neu", "w", encoding="utf-8") as f:
+        json.dump({"bots": _liste}, f, ensure_ascii=False, indent=1)
+    files.tauschen(DATEI + ".neu", DATEI)
+
+
+def neu_laden() -> None:
+    global _liste
+    with _lock:
+        _liste = None
+
+
+def bots() -> list:
+    with _lock:
+        return [dict(b) for b in _laden()]
+
+
+def links(text: str) -> list:
+    """Alle Steam-Profile in einem Text, jedes einmal: ["profiles/…", "id/…"]"""
+    return list(dict.fromkeys(_LINK.findall(text or "")))
+
+
+def _profil(pfad: str) -> tuple:
+    """Öffentliches Profil -> (Nummer, Name); ("", "") = nicht gefunden"""
+    try:
+        r = urllib.request.Request(f"https://steamcommunity.com/{pfad}/?xml=1", headers={"User-Agent": "GTA-Hub"})
+        with urllib.request.urlopen(r, timeout=10) as a:
+            t = a.read(200000).decode("utf-8", "replace")
+    except (OSError, ValueError) as e:
+        protokoll(f"Job-Warp: Steam-Profil nicht lesbar ({e!r})")
+        return "", ""
+    nr = re.search(r"<steamID64>(\d{17})</steamID64>", t)
+    name = re.search(r"<steamID>(?:<!\[CDATA\[)?(.*?)(?:\]\]>)?</steamID>", t, re.S)
+    return (nr[1], html.unescape(name[1]).strip()) if nr and name else ("", "")
+
+
+def hinzufuegen(text: str) -> tuple:
+    """Profil-Links aus einem Text aufnehmen -> (neu, schon da oder voll, nicht gefunden)"""
+    neu = alt = weg = 0
+    for pfad in links(text):
+        nr, name = _profil(pfad)
+        with _lock:
+            l = _laden()
+            if not nr:
+                weg += 1
+            elif len(l) >= HOECHSTENS or any(b["id"] == nr for b in l):
+                alt += 1
+            else:
+                l.append({"id": nr, "name": name[:60]})
+                _speichern()
+                neu += 1
+    return neu, alt, weg
+
+
+def entfernen(id_: str) -> None:
+    global _liste
+    with _lock:
+        _liste = [b for b in _laden() if b["id"] != id_]
+        _speichern()
+
+
+def hoch(id_: str) -> None:
+    """Einen Platz nach vorne"""
+    with _lock:
+        l = _laden()
+        i = next((n for n, b in enumerate(l) if b["id"] == id_), 0)
+        if i:
+            l[i - 1], l[i] = l[i], l[i - 1]
+            _speichern()
+
+
+def _umbenannt(id_: str) -> str:
+    """Der Reiter war nicht zu finden: heißt der Bot inzwischen anders? -> neuer Name oder \"\""""
+    _nr, name = _profil(f"profiles/{id_}")
+    with _lock:
+        for b in _laden():
+            if b["id"] == id_ and name and b["name"] != name[:60]:
+                protokoll("Job-Warp: Bot heißt jetzt anders – Name aktualisiert")
+                b["name"] = name[:60]
+                _speichern()
+                return b["name"]
+    return ""
+
+
+# --- Steam -------------------------------------------------------------------------------------------------------------
+T_KNOPF, T_MENUEPUNKT = 50000, 50011
+
+
+def _steam_fenster() -> list:
+    return [h for h in winapi.fenster_liste() if (winapi.prozess_name(winapi.fenster_pid(h)) or "").lower() == STEAM]
+
+
+def _elemente(h, typ: int) -> list:
+    """[(Name, Mitte auf dem Bildschirm)] aller Elemente dieses Typs in einem Steam-Fenster"""
+    from . import webchannel
+    innen = winapi.kind_fenster(h, "Chrome_RenderWidgetHostHWND")
+    if not innen:
+        return []
+    winapi.bedienhilfe_wecken(innen)
+    a = webchannel._automation()
+    cr = a.CreateCacheRequest()
+    for p in (30005, 30001):                             # Name, Lage
+        cr.AddProperty(p)
+    l = a.ElementFromHandle(innen).FindAllBuildCache(4, a.CreatePropertyCondition(30003, typ), cr)
+    aus = []
+    for i in range(l.Length):
+        e = l.GetElement(i)
+        r = e.CachedBoundingRectangle
+        aus.append((re.sub(r"\s+", " ", e.CachedName or "").strip(), ((r.left + r.right) // 2, (r.top + r.bottom) // 2) if r.right > r.left else None))
+    return aus
+
+
+def _bis(pruefen, ms: float):
+    """pruefen() so lange wiederholen, bis es etwas liefert; None = Zeit um oder abgebrochen"""
+    ende = clock.jetzt() + ms
+    while not abbruch:
+        try:
+            w = pruefen()
+        except OSError:                                  # COM: Fenster ging gerade zu
+            w = None
+        if w or clock.jetzt() >= ende:
+            return w
+        clock.schlafen(80)
+    return None
+
+
+class _Ruhig:
+    """Solange es läuft, darf sich kein Steam-Fenster nach vorne holen; tut es ein neues doch, kommt dein Fenster sofort zurück."""
+
+    def __enter__(self):
+        self.vorher, self.fenster, self.ende = winapi.vordergrund(), set(), threading.Event()
+        self.halten()
+        self.t = threading.Thread(target=self._lauf, daemon=True, name="Job-Warp-Fokus")
+        self.t.start()
+        return self
+
+    def halten(self) -> None:
+        for h in _steam_fenster():
+            if h not in self.fenster:
+                self.fenster.add(h)
+                winapi.ohne_aktivierung(h, True)
+
+    def _lauf(self) -> None:
+        while not self.ende.wait(0.03):
+            self.halten()
+            if winapi.vordergrund() in self.fenster and self.vorher not in self.fenster:
+                winapi.aktivieren(self.vorher)
+
+    def __exit__(self, *_):
+        self.ende.set()
+        self.t.join(1)
+        for h in self.fenster:
+            winapi.ohne_aktivierung(h, False)
+
+
+def _reiter(name: str):
+    """(Fenster, Mitte, in GTA?) des Chat-Reiters mit diesem Namen oder None"""
+    for h in _steam_fenster():
+        for n, m in _elemente(h, T_KNOPF):
+            if m and REITER_ZU.search(n) and n.startswith(name + " "):
+                return h, m, SPIEL in n
+    return None
+
+
+def _beitreten(bot: dict) -> str:
+    """-> "ok", "nicht im spiel" oder "fehler" """
+    name = re.sub(r"\s+", " ", bot["name"]).strip()
+    da = _reiter(name)
+    if not da:
+        os.startfile(f"steam://friends/message/{bot['id']}")
+        da = _bis(lambda: _reiter(name), REITER_MAX)
+        if not da and not abbruch:
+            neu = _umbenannt(bot["id"])
+            da = _bis(lambda: _reiter(neu), 1000) if neu else None
+        if not da:
+            return "fehler"
+    if not da[2]:                                        # frisch geöffnet: das Spiel kommt einen Moment später dazu
+        da = _bis(lambda: (r := _reiter(name)) and r[2] and r, 1200)
+        if not da:
+            return "nicht im spiel"
+    h, mitte, _ = da
+    vorher = set(_steam_fenster())
+    winapi.klick_nachricht(winapi.kind_fenster(h, "Chrome_RenderWidgetHostHWND"), *mitte, rechts=True)
+
+    def eintrag():
+        for m in set(_steam_fenster()) - vorher:
+            for n, p in _elemente(m, T_MENUEPUNKT):
+                if p and BEITRETEN.match(n):
+                    return m, p
+        return None
+    menue = _bis(eintrag, MENUE_MAX)
+    if not menue or abbruch:
+        for m in set(_steam_fenster()) - vorher:         # Menü nicht offen stehen lassen
+            winapi.schliessen(m)
+        return "nicht im spiel"
+    clock.schlafen(120)                                  # das Menü geht noch auf: erst klicken, wenn es steht
+    m, p = eintrag() or menue
+    winapi.klick_nachricht(winapi.kind_fenster(m, "Chrome_RenderWidgetHostHWND"), *p)
+    return "ok"
+
+
+# --- GTA ---------------------------------------------------------------------------------------------------------------
+def _gta() -> str:
+    """Nach dem Beitreten -> "bestätigt", "zielmodus", "fehler: …" oder "" (GTA sagt nichts)"""
+    from . import crew
+    ende, treffer, gesehen = clock.jetzt() + GTA_MAX, 0, set()
+    while clock.jetzt() < ende and not abbruch:
+        clock.schlafen(TAKT)
+        g = winapi.gta_fenster()
+        t = crew._gta_text(g) if g else ""
+        _merken(t, gesehen)
+        if t and ZIELMODUS.search(t) and "?" in t:       # anderer Zielmodus: Nein, der nächste Bot ist dran
+            crew.taste_in_gta(g, "Esc")
+            return "zielmodus"
+        if crew.gta_fehler(t):
+            return "fehler: " + crew._kurz_text(t, 70)
+        treffer = treffer + 1 if crew.beitritt_frage(t) else 0
+        if treffer >= 2:
+            if not crew.taste_in_gta(g, "Enter"):
+                return "fehler: " + ue("GTA kam nicht nach vorne")
+            threading.Thread(target=_nachsehen, args=(gesehen,), daemon=True, name="Job-Warp-Nachsehen").start()
+            return "bestätigt"
+    return ""
+
+
+def _merken(t: str, gesehen: set) -> None:
+    kurz = re.sub(r"\s+", " ", t or "")[:160]
+    if kurz and kurz not in gesehen and len(gesehen) < 20:
+        gesehen.add(kurz)
+        protokoll("Job-Warp: GTA zeigt: " + kurz)
+
+
+def _nachsehen(gesehen: set) -> None:
+    """Nur mitlesen, was GTA beim Warpen zeigt – gedrückt wird nichts mehr."""
+    from . import crew
+    ende = clock.jetzt() + NACHSEHEN
+    while clock.jetzt() < ende and not laeuft:
+        clock.schlafen(1500)
+        g = winapi.gta_fenster()
+        if g:
+            _merken(crew._gta_text(g), gesehen)
+
+
+# --- Ablauf ------------------------------------------------------------------------------------------------------------
+def grund() -> str:
+    """Warum es gerade nicht geht, "" = geht"""
+    if not _laden():
+        return ue("Noch kein Bot in der Liste")
+    if not winapi.gta_fenster():
+        return ue("GTA läuft nicht")
+    return ""
+
+
+def starten() -> None:
+    global laeuft, abbruch, schritt
+    with _lock:
+        if laeuft:
+            abbruch = True                               # nochmal drücken = abbrechen
+            return
+        laeuft, abbruch, schritt = True, False, 1
+    threading.Thread(target=_lauf, daemon=True, name="Job-Warp").start()
+
+
+def _lauf() -> None:
+    global laeuft, schritt, meldung
+    erg = (False, ue("Kein Job-Warp"), ue("Unerwarteter Fehler – siehe Protokoll"))
+    try:
+        erg = _versuchen()
+    except Exception as e:                               # nie den Hub mitreißen
+        protokoll(f"Job-Warp: Fehler {e!r}")
+    finally:
+        laeuft, schritt, meldung = False, 0, erg[2]
+        protokoll(f"Job-Warp: {erg[1]} – {erg[2]}")
+        if rueckmeldung:
+            rueckmeldung(*erg)
+
+
+def _versuchen() -> tuple:
+    global schritt, meldung
+    warum = grund()
+    if warum:
+        return False, ue("Kein Job-Warp"), warum
+    liste, zuletzt = bots(), ue("Keiner deiner Bots ist gerade in GTA")
+    for nr, bot in enumerate(liste, 1):
+        schritt, meldung = 1, ue("Bot {1} von {2}", nr, len(liste))
+        with _Ruhig():
+            r = _beitreten(bot)
+        protokoll(f"Job-Warp: Bot {nr} von {len(liste)}: {r}")
+        if abbruch:
+            break
+        if r != "ok":
+            zuletzt = ue("Steam hat den Chat der Bots nicht geöffnet") if r == "fehler" and nr == len(liste) == 1 else zuletzt
+            continue
+        schritt, meldung = 3, ue("Warte auf die Frage in GTA")
+        g = _gta()
+        if g == "bestätigt":
+            return True, ue("Job-Warp läuft"), ue("Beitritt bestätigt, GTA setzt dich am Job ab")
+        if abbruch:
+            break
+        zuletzt = (ue("Der Bot hat einen anderen Zielmodus") if g == "zielmodus" else ue("GTA: {1}", g[8:]) if g else ue("GTA hat nicht reagiert"))
+    return False, ue("Kein Job-Warp"), ue("Abgebrochen") if abbruch else zuletzt

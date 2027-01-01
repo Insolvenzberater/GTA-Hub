@@ -313,6 +313,7 @@ def tasten_anmelden(hub) -> None:
     k.hub("beitreten", bote.beitreten_taste.emit, gta=True)              # F10 = beitreten (1.1.36: ohne Link -> Hinweis über GTA)
     k.hub("commend", bote.commend_taste.emit, gta=True)                  # F11 = Crew commenden
     k.hub("cashflow", bote.cashflow_taste.emit, unlock.an, gta=True)     # F8 = Cashflow einmal einsammeln (Wunsch 20.12.)
+    k.hub("jobwarp", bote.jobwarp_taste.emit, unlock.an, gta=True)       # Ende = Job-Warp
     k.umlegen()
     macros.eigene_anmelden()                               # 1.5.0: selbst gebaute Makros
     k.maus_rad(bote.chat_rad.emit)                         # Mausrad, solange die T-Eingabe offen ist

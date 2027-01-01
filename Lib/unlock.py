@@ -1,4 +1,4 @@
-"""Seite „Skripte“ (AFK, Cashflow, Arena-Grind, Bot, Anti-Save): bei neuen Nutzern ausgeblendet, bis sie sie in den
+"""Seite „Skripte“ (AFK, Cashflow, Arena-Grind, Bot, Anti-Save, Job-Warp): bei neuen Nutzern ausgeblendet, bis sie sie in den
 Einstellungen unter „Hub“ selbst freischalten (Wunsch 28.12.). Wer den Hub schon vorher hatte, behält sie."""
 from . import ini, paths
 

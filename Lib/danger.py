@@ -85,7 +85,8 @@ class SkripteDialog(QDialog):
                            ("Cashflow", ue("Sammelt regelmäßig das Geld aus deinen Unternehmen ein")),
                            (ue("Arena-Grind"), ue("Spielt mit 2 oder 3 Accounts Arena-Runden für Arena-Punkte")),
                            ("Bot", ue("Lässt einen Zweit-Account auf einem anderen PC mitspielen")),
-                           ("Anti-Save", ue("Verhindert das Speichern, um ein Heist-Finale zu wiederholen"))):
+                           ("Anti-Save", ue("Verhindert das Speichern, um ein Heist-Finale zu wiederholen")),
+                           (ue("Job-Warp"), ue("Setzt dich über einen Spielfehler direkt an einem Job ab"))):
             Text(self, x + innen, y, 104, 20, name, groesse=10, gewicht=700, fg=F.WEISS, mitte=True)
             y = max(y + 20, text(x + innen + 108, y + 1, w - 2 * innen - 108, satz, groesse=9.5, fg=F.TEXT)) + 7
         self.tun = QRectF(x, oben, w, y + 7 - oben)

@@ -888,6 +888,23 @@ def maus_bewegen(x: int, y: int) -> None:
 # --- Eingaben direkt an ein Fenster schicken (ohne es nach vorne zu holen, Maus bleibt, wo sie ist) ----------
 # Für Crew/Discord (12.12.). Ob ein Programm das im Hintergrund annimmt, entscheidet das Programm selbst.
 
+def bedienhilfe_wecken(hwnd) -> None:
+    """Chromium-Fenster (Steam) baut seinen Baum für die Bedienungshilfen erst, wenn jemand danach fragt."""
+    erg = ctypes.c_size_t()
+    for art in (1, -25):                                 # UIA-Kennung, OBJID_NATIVEOM
+        user32.SendMessageTimeoutW(HWND(int(hwnd)), 0x3D, 0, art, 2, 500, ctypes.byref(erg))   # WM_GETOBJECT
+
+
+def klick_nachricht(hwnd, x: int, y: int, rechts: bool = False) -> None:
+    """Klick auf eine Bildschirm-Stelle per Fensternachricht – ohne Maus und ohne Fokus."""
+    p = wintypes.POINT(int(x), int(y))
+    user32.ScreenToClient(HWND(int(hwnd)), ctypes.byref(p))
+    lage = (p.y & 0xFFFF) << 16 | (p.x & 0xFFFF)
+    for art, wert, ms in ((0x200, 0, 80), (0x204, 2, 50), (0x205, 0, 0)) if rechts else ((0x200, 0, 80), (0x201, 1, 50), (0x202, 0, 0)):
+        user32.PostMessageW(HWND(int(hwnd)), art, wert, lage)
+        time.sleep(ms / 1000)
+
+
 def kind_fenster(hwnd, klasse: str) -> int:
     """Erstes Unterfenster mit dieser Klasse (z. B. Chrome_RenderWidgetHostHWND bei Discord) oder 0."""
     gefunden = []
