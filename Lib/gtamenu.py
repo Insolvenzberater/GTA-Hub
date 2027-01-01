@@ -43,12 +43,14 @@ def reiter(b) -> int:
 
 
 def im_spiel(b) -> bool:
-    """Ist der Lebensbalken unter der Minimap zu sehen? Den gibt es nur, wenn man wirklich spielt, nicht beim Laden oder in Menüs."""
+    """Ist der Lebensbalken unter der Minimap zu sehen? Den gibt es nur, wenn man wirklich spielt, nicht beim Laden oder in Menüs.
+    Er ist klar grün (fast leer: rot) und ganz gleichmäßig. Heller Boden während der Kamerafahrt ist gelblich und fleckig."""
     h, w = b.shape[:2]
     for y in range(int(.972 * h), int(.981 * h) + 1):
         q = b[y, int(.016 * w):int(.032 * w), :3].astype(float)
-        m = q.mean(axis=0)
-        if m.max() > 115 and m.max() - m.min() > 45 and q.std(axis=0).max() < 14:
+        blau, gruen, rot = q.mean(axis=0)
+        farbig = gruen - max(blau, rot) > 40 or rot - max(blau, gruen) > 60
+        if farbig and max(gruen, rot) > 105 and q.std(axis=0).max() < 5:
             return True
     return False
 

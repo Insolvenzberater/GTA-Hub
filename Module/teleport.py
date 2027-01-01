@@ -444,8 +444,8 @@ LOBBY_MAX = 40000                                        # ms vom Bestätigen bi
 
 
 def _lobby_da() -> bool:
-    """Warten, bis die Lobby des Jobs zu sehen ist. Erst dann darf der Beitritt losgehen: Kommt er früher, würgt er den Jobstart ab,
-    und man steht wieder am alten Platz oder GTA hängt sich auf (01.01. gefilmt)."""
+    """Warten, bis die Lobby des Jobs zu sehen ist. Erst dann darf der Beitritt losgehen: Früher spart zwar bis zu 10 s,
+    danach startet GTA aber keinen Job mehr oder hängt in den Wolken, auch nach 15 s Pause (01.01. an echten Warps gemessen)."""
     from . import crew
     g, ende = winapi.gta_fenster(), clock.jetzt() + LOBBY_MAX
     while clock.jetzt() < ende and not abbruch:
