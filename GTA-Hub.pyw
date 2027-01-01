@@ -518,7 +518,7 @@ def main() -> int:
     daten_vorbereiten(app)
 
     import threading
-    from Lib import focus, gta, language, steamhold, winapi
+    from Lib import focus, gta, hotkeys, language, steamhold, textinput, winapi
     from Lib.log import protokoll
     if umzug:
         protokoll("Umzug: " + umzug)
@@ -534,6 +534,7 @@ def main() -> int:
     server = server_starten(hub)
     tasten_anmelden(hub)
     focus.gta_weg.append(lambda: steamhold.echt_takt(gta.gta_laeuft(), winapi.gta_aktiv()))    # Controller bleibt gleich bei GTA
+    textinput.starten(hotkeys.kuerzel.zustand_pruefen)   # 1.8.9: im Rockstar-Overlay tippt man ganz normal
     focus.starten()                                      # 1.2.12: kein unsichtbarer Browser nimmt GTA den Fokus
     timer = takte_starten(app)
     app.aboutToQuit.connect(lambda: beim_beenden(app, timer, server))

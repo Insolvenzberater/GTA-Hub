@@ -32,7 +32,7 @@ import threading
 import time
 from ctypes import wintypes
 
-from . import winapi
+from . import textinput, winapi
 from .log import protokoll
 
 user32 = winapi.user32
@@ -274,7 +274,7 @@ class Kuerzel:
             return
         werte, teile = {}, []
         for nr, (vk, mods, _a, bedingung, gta, melden) in enumerate(self.liste):
-            if self.pausiert:
+            if self.pausiert or textinput.gehoert_gta(vk):
                 frei, melden = False, None
             elif bedingung is None:
                 frei = True
@@ -461,7 +461,7 @@ class Kuerzel:
                         if vk in self.geschluckt:
                             self.geschluckt.discard(vk)
                             return 1
-                    elif not self.pausiert:
+                    elif not self.pausiert and not textinput.gehoert_gta(vk):
                         mods = None
                         for t_vk, t_mods, aktion, bedingung, gta, melden in self.liste:
                             if t_vk != vk:
