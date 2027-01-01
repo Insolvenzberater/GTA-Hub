@@ -18,6 +18,7 @@ from Lib.log import protokoll
 
 DATEI = paths.daten("job-warp.json")
 HOECHSTENS = 8
+GRUPPE = "https://steamcommunity.com/groups/JobTP2"      # dort findet man Warp-Bots; eigene Profile gibt der Hub nicht vor
 STEAM = "steamwebhelper.exe"
 SPIEL = "Grand Theft Auto V"                             # steht im Reiter, solange der Bot in GTA ist (jede Sprache)
 BEITRETEN = re.compile(r"^(spiel beitreten|join game)$", re.I)
@@ -25,7 +26,9 @@ REITER_ZU = re.compile(r"\s*(diesen tab schließen|close this tab)\s*$", re.I)
 ZIELMODUS = re.compile(r"ziel(modus|en\b|hilfe|einstellung)|target(ing)?\s*(mode|preference|setting)|aim(ing)?\b", re.I)
 REITER_MAX, MENUE_MAX = 4000, 2000                       # ms: so lange dürfen Reiter und Menü brauchen
 GTA_MAX = 20000                                          # ms vom Beitreten bis zur Frage in GTA
-NACHSEHEN = 40000                                        # ms danach: nur noch fürs Protokoll mitlesen
+GTA_MAX_LAEDT = 120000                                   # … wenn der Job gerade erst lädt: GTA fragt erst danach
+ABSCHLUSS = 60000                                        # ms: so lange auf „Beitritt fehlgeschlagen … Fortfahren“ warten
+ZURUECK = re.compile(r"(kehre|zur[üu]ck)\b.{0,20}gta|return\w*\s+to\s+(gta|grand)", re.I)
 TAKT = 400
 _LINK = re.compile(r"steamcommunity\.com/(profiles/\d{17}|id/[\w-]{2,64})", re.I)
 
@@ -181,7 +184,10 @@ def _bis(pruefen, ms: float):
 
 
 class _Ruhig:
-    """Solange es läuft, darf sich kein Steam-Fenster nach vorne holen; tut es ein neues doch, kommt dein Fenster sofort zurück."""
+    """Solange es läuft, darf sich kein Steam-Fenster nach vorne holen; tut es ein neues doch, kommt dein Fenster sofort zurück.
+    Ausnahme „menue“: Steams Rechtsklick-Menü geht wieder zu, sobald es nicht mehr vorne ist (01.01.: der Hub holte GTA zurück, und
+    „Spiel beitreten“ war weg). Solange es offen ist, bleibt es also vorne, dein Fenster kommt gleich nach dem Klick."""
+    menue = False
 
     def __enter__(self):
         self.vorher, self.fenster, self.ende = winapi.vordergrund(), set(), threading.Event()
@@ -198,6 +204,8 @@ class _Ruhig:
 
     def _lauf(self) -> None:
         while not self.ende.wait(0.03):
+            if self.menue:
+                continue
             self.halten()
             if winapi.vordergrund() in self.fenster and self.vorher not in self.fenster:
                 winapi.aktivieren(self.vorher)
@@ -205,6 +213,9 @@ class _Ruhig:
     def __exit__(self, *_):
         self.ende.set()
         self.t.join(1)
+        v = winapi.vordergrund()
+        if v != self.vorher and self.vorher not in self.fenster and (winapi.prozess_name(winapi.fenster_pid(v)) or "").lower() == STEAM:
+            winapi.aktivieren(self.vorher)
         for h in self.fenster:
             winapi.ohne_aktivierung(h, False)
 
@@ -218,8 +229,8 @@ def _reiter(name: str):
     return None
 
 
-def _beitreten(bot: dict) -> str:
-    """-> "ok", "nicht im spiel" oder "fehler" """
+def _offen(bot: dict) -> tuple:
+    """Chat des Bots als Reiter öffnen -> ("ok", Reiter), ("nicht im spiel", None) oder ("fehler", None)"""
     name = re.sub(r"\s+", " ", bot["name"]).strip()
     da = _reiter(name)
     if not da:
@@ -227,15 +238,25 @@ def _beitreten(bot: dict) -> str:
         da = _bis(lambda: _reiter(name), REITER_MAX)
         if not da and not abbruch:
             neu = _umbenannt(bot["id"])
-            da = _bis(lambda: _reiter(neu), 1000) if neu else None
+            name = neu or name
+            da = _bis(lambda: _reiter(name), 1000) if neu else None
         if not da:
-            return "fehler"
+            return "fehler", None
     if not da[2]:                                        # frisch geöffnet: das Spiel kommt einen Moment später dazu
         da = _bis(lambda: (r := _reiter(name)) and r[2] and r, 1200)
         if not da:
-            return "nicht im spiel"
+            return "nicht im spiel", None
+    return "ok", da
+
+
+def _beitreten(bot: dict, ruhe: _Ruhig) -> str:
+    """-> "ok", "nicht im spiel" oder "fehler" """
+    r, da = _offen(bot)
+    if r != "ok":
+        return r
     h, mitte, _ = da
     vorher = set(_steam_fenster())
+    ruhe.menue = True
     winapi.klick_nachricht(winapi.kind_fenster(h, "Chrome_RenderWidgetHostHWND"), *mitte, rechts=True)
 
     def eintrag():
@@ -256,10 +277,10 @@ def _beitreten(bot: dict) -> str:
 
 
 # --- GTA ---------------------------------------------------------------------------------------------------------------
-def _gta() -> str:
+def _gta(warten: float = GTA_MAX) -> str:
     """Nach dem Beitreten -> "bestätigt", "zielmodus", "fehler: …" oder "" (GTA sagt nichts)"""
     from . import crew
-    ende, treffer, gesehen = clock.jetzt() + GTA_MAX, 0, set()
+    ende, treffer, gesehen = clock.jetzt() + warten, 0, set()
     while clock.jetzt() < ende and not abbruch:
         clock.schlafen(TAKT)
         g = winapi.gta_fenster()
@@ -274,7 +295,7 @@ def _gta() -> str:
         if treffer >= 2:
             if not crew.taste_in_gta(g, "Enter"):
                 return "fehler: " + ue("GTA kam nicht nach vorne")
-            threading.Thread(target=_nachsehen, args=(gesehen,), daemon=True, name="Job-Warp-Nachsehen").start()
+            _abschluss(gesehen)
             return "bestätigt"
     return ""
 
@@ -286,15 +307,20 @@ def _merken(t: str, gesehen: set) -> None:
         protokoll("Job-Warp: GTA zeigt: " + kurz)
 
 
-def _nachsehen(gesehen: set) -> None:
-    """Nur mitlesen, was GTA beim Warpen zeigt – gedrückt wird nichts mehr."""
+def _abschluss(gesehen: set) -> bool:
+    """Der Beitritt soll scheitern: „Beitritt zur Sitzung … fehlgeschlagen. Kehre zurück zu GTA Online.“ Mit „Fortfahren“ (Enter)
+    steht man am Job. True = weggeklickt"""
     from . import crew
-    ende = clock.jetzt() + NACHSEHEN
-    while clock.jetzt() < ende and not laeuft:
-        clock.schlafen(1500)
+    ende, treffer = clock.jetzt() + ABSCHLUSS, 0
+    while clock.jetzt() < ende and not abbruch:
+        clock.schlafen(TAKT)
         g = winapi.gta_fenster()
-        if g:
-            _merken(crew._gta_text(g), gesehen)
+        t = crew._gta_text(g) if g else ""
+        _merken(t, gesehen)
+        treffer = treffer + 1 if crew.gta_fehler(t) and ZURUECK.search(t) else 0
+        if treffer >= 2:
+            return crew.taste_in_gta(g, "Enter")
+    return False
 
 
 # --- Ablauf ------------------------------------------------------------------------------------------------------------
@@ -305,6 +331,36 @@ def grund() -> str:
     if not winapi.gta_fenster():
         return ue("GTA läuft nicht")
     return ""
+
+
+def bereit():
+    """Der erste Bot der Liste, der gerade in GTA ist – sein Chat ist dann schon offen; None = keiner"""
+    global abbruch
+    abbruch = False
+    for bot in bots():
+        with _Ruhig():
+            if not abbruch and _offen(bot)[0] == "ok":
+                return bot
+    return None
+
+
+def sofort(bot: dict) -> tuple:
+    """Für den Teleporter: der Job lädt schon, GTA schiebt die Frage nach"""
+    liste = [bot, bot] + [b for b in bots() if b["id"] != bot["id"]]        # der Job läuft schon: nicht beim ersten Haken aufgeben
+    for nr, b in enumerate(liste, 1):
+        with _Ruhig() as ruhe:
+            r = _beitreten(b, ruhe)
+        protokoll(f"Job-Warp: Versuch {nr} von {len(liste)}: {r}")
+        if r == "ok" or abbruch:
+            break
+    if r != "ok":
+        return False, ue("Kein Job-Warp"), ue("Abgebrochen") if abbruch else ue("Steam bietet bei keinem Bot „Spiel beitreten“ an")
+    g = _gta(GTA_MAX_LAEDT)
+    return g == "bestätigt", ue("Job-Warp"), "" if g == "bestätigt" else ue("Abgebrochen") if abbruch else _warum(g)
+
+
+def _warum(g: str) -> str:
+    return ue("Der Bot hat einen anderen Zielmodus") if g == "zielmodus" else ue("GTA: {1}", g[8:]) if g else ue("GTA hat nicht reagiert")
 
 
 def starten() -> None:
@@ -339,8 +395,8 @@ def _versuchen() -> tuple:
     liste, zuletzt = bots(), ue("Keiner deiner Bots ist gerade in GTA")
     for nr, bot in enumerate(liste, 1):
         schritt, meldung = 1, ue("Bot {1} von {2}", nr, len(liste))
-        with _Ruhig():
-            r = _beitreten(bot)
+        with _Ruhig() as ruhe:
+            r = _beitreten(bot, ruhe)
         protokoll(f"Job-Warp: Bot {nr} von {len(liste)}: {r}")
         if abbruch:
             break
@@ -353,5 +409,5 @@ def _versuchen() -> tuple:
             return True, ue("Job-Warp läuft"), ue("Beitritt bestätigt, GTA setzt dich am Job ab")
         if abbruch:
             break
-        zuletzt = (ue("Der Bot hat einen anderen Zielmodus") if g == "zielmodus" else ue("GTA: {1}", g[8:]) if g else ue("GTA hat nicht reagiert"))
+        zuletzt = _warum(g)
     return False, ue("Kein Job-Warp"), ue("Abgebrochen") if abbruch else zuletzt

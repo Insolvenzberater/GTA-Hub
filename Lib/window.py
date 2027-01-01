@@ -12,13 +12,14 @@ import os
 import subprocess
 import threading
 import time
+import webbrowser
 
 from PySide6.QtCore import QEasingCurve, QEvent, QObject, QPoint, QPointF, QRectF, QSize, Qt, QTimer, QVariantAnimation, Signal
 from PySide6.QtGui import QAction, QBrush, QColor, QConicalGradient, QFontMetricsF, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QRadialGradient
 from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QFrame, QInputDialog, QLabel, QLineEdit, QMenu, QProgressBar, QStyledItemDelegate,
                                QSystemTrayIcon, QTextBrowser, QWidget)
 
-from Module import (antisave, arenagrind, arenawar, cars, bot, cashflow, crew, extensions, vehicles, gtasettings, gtawindow, gtastart, jobwarp, gtakeys, gtasound, channel, webmap,
+from Module import (antisave, arenagrind, arenawar, cars, bot, cashflow, crew, extensions, vehicles, gtasettings, gtawindow, gtastart, jobwarp, teleport, gtakeys, gtasound, channel, webmap,
                     accounts, macros, nightmode, webchannel)
 from . import background, changelog, controller, custommacros, gta, hubkeys, ini, sounds, paths, backup, signals, language, steamhold, timings, unlock, update, winapi, clock
 from .version import VERSION
@@ -163,6 +164,7 @@ class Bote(QObject):
     commend_taste = Signal()         # F11 in GTA: Crew commenden (Wunsch 18.12.)
     jobwarp_taste = Signal()         # Ende in GTA: Job-Warp (Wunsch 01.01.)
     jobwarp_ergebnis = Signal(bool, str, str)
+    teleport_ergebnis = Signal(bool, str, str)
     jobwarp_liste = Signal(str)      # Profil-Links eingefügt: Meldung
     cashflow_taste = Signal()        # F8 in GTA: Cashflow einmal einsammeln (Wunsch 20.12.)
     commend_ergebnis = Signal(bool, str, str)   # Commend fertig: (gesendet, Titel, Text) -> Ton + Karte über GTA
@@ -2315,6 +2317,10 @@ class _SkriptSeite:
         f.sk_warp = self.dazu("jobwarp", WarpListe(self.s, self.ix - self.s.OX, zy, self.iw, self.start_y - zy - je(8, 14), je(9, 10)))
         f.sk_warp.hoch.connect(lambda i: (jobwarp.hoch(i), f.aktualisieren()))
         f.sk_warp.weg.connect(lambda i: (jobwarp.entfernen(i), f.aktualisieren()))
+        g = Klein(self.s, self.ix - self.s.OX, zy + je(44, 50), 30, ue("Steam-Gruppe mit Bots öffnen"))    # neue Nutzer: woher nehmen?
+        g.setToolTip(ue("Tritt der Gruppe bei und such im Gruppenchat nach „!“. Bots mit „差传“ im Namen sind für den Job-Warp"))
+        g.geklickt.connect(lambda: webbrowser.open(jobwarp.GRUPPE))
+        self.dazu("jobwarp", g, "ohne_bots")
         self.start("jobwarp", self.start_y, f.hub.jobwarp_klick)
         b = Klein(self.s, 0, self.start_y + (self.sh - 30) // 2, 30, ue("Kopierten Link einfügen"))
         b.move(self.ix + self.iw - b.width() - self.s.OX, b.y())
@@ -3817,7 +3823,8 @@ class HubFenster(QWidget):
         art = ("online" if cashflow.nur_afk else "cashflow") if lauf or stopp else self.sk_art
         cash = art == "cashflow"
         platz = wo == "fenster" or wo == "vorne" and cashflow.klein()
-        self._sk_zeigen(*(("lauf", "zahlen") if lauf else ("lauf", "stopp") if stopp else ("ruhe",)), art, *(("platz",) if platz else ()), *(("dauer",) if cashflow.afk_stunden else ()))
+        self._sk_zeigen(*(("lauf", "zahlen") if lauf else ("lauf", "stopp") if stopp else ("ruhe",)), art, *(("platz",) if platz else ()), *(("dauer",) if cashflow.afk_stunden else ()),
+                        *(() if jobwarp.bots() else ("ohne_bots",)))
         self._akt_sk_afk(text, farbe, lauf, gta_da, wo, stopp, cash)
         self._akt_sk_afk_start(lauf, fenster, gta_da, wo, al, stopp, cash)
         self._akt_sk_arena(al)
@@ -5394,6 +5401,8 @@ class Hub(QObject):
         self.bote.jobwarp_ergebnis.connect(self.jobwarp_ergebnis)
         self.bote.jobwarp_liste.connect(self.jobwarp_eingefuegt)
         jobwarp.rueckmeldung = self.bote.jobwarp_ergebnis.emit
+        self.bote.teleport_ergebnis.connect(self.gta_karte)
+        teleport.rueckmeldung = self.bote.teleport_ergebnis.emit
         self.bote.commend_ergebnis.connect(self.commend_ergebnis)
         crew.commend_rueckmeldung = self.bote.commend_ergebnis.emit
         self.bote.beitreten_ergebnis.connect(self.beitreten_ergebnis)     # gleiche Karte, eigener weicher Ton (1.1.31)
@@ -5419,6 +5428,8 @@ class Hub(QObject):
         self.chat_overlay = ChatOverlay()
         self.commend_karte = CommendMeldung()        # Wunsch 20.12.: Commend-Ergebnis über GTA
         self.chat_eingabe = ChatEingabe(self.chat_overlay)
+        from .teleportpanel import OrtTafel
+        self.orte = self.chat_eingabe.orte = OrtTafel(self.teleport_klick)   # Teleporter: bei T links
         self.bote.chat_rad.connect(self.chat_overlay.rad)       # Mausrad bei offener Eingabe (Maus-Hook)
         # Karte bei T (Wunsch 18.12.)
         self.karten_leiste = KartenLeiste(self.karte_klick)
@@ -5432,7 +5443,7 @@ class Hub(QObject):
         if webmap.angeheftet():
             self.minimap.laden(webmap.minimap_datei())
         self.chat_eingabe.erlaubt = self.karte_erlaubt
-        self.chat_eingabe.bei_zu = self.karte_zu
+        self.chat_eingabe.bei_zu = self.t_zu
         self.bote.minimap_neu.connect(lambda: self.minimap.laden(webmap.minimap_datei()))
         gtasound.auch_vorne = lambda: self.chat_eingabe.ist_offen   # 1.1.57: beim Chatten GTA nicht stumm schalten
 
@@ -5695,7 +5706,7 @@ class Hub(QObject):
 
     def _eigene_overlays(self) -> set:
         """Fenster des Hubs, die über GTA liegen dürfen, ohne den Chat zu „verdecken“ (das Hub-Fenster selbst zählt)."""
-        ws = [self.chat_overlay, self.chat_eingabe, self.chat_eingabe.tafel, getattr(self, "minimap", None), getattr(self, "overlay", None),
+        ws = [self.chat_overlay, self.chat_eingabe, self.chat_eingabe.tafel, self.orte, getattr(self, "minimap", None), getattr(self, "overlay", None),
               getattr(self, "karten_leiste", None), getattr(self, "karten_griff", None),
               getattr(self, "commend_karte", None), getattr(self, "as_overlay", None),
               getattr(self, "karten_halter", None), getattr(self, "karten_rahmen", None)]
@@ -5717,6 +5728,13 @@ class Hub(QObject):
         if r and r[2] >= 400:
             self.chat_eingabe.oeffnen(g, r)
             self.karte_auf(r)
+            if unlock.an():
+                self.orte.auf(r, max(0.6, r[3] / 1080))
+                winapi.immer_oben(int(self.orte.winId()), True)
+
+    def t_zu(self) -> None:
+        self.orte.zu()
+        self.karte_zu()
 
     # --- Karte bei T (Wunsch 18.12., 19.12.: Einstellen nur noch im Hub – Lib\\mapsetup.py) --------------------
     def karte_erlaubt(self, h) -> bool:
@@ -6139,6 +6157,16 @@ class Hub(QObject):
             self.karte_laden("Job-Warp", ue("Suche einen Bot …"), lambda: jobwarp.meldung, lambda: jobwarp.laeuft)
         self.fenster.aktualisieren()
 
+    def teleport_klick(self, ziel) -> None:
+        """Ziel im T-Menü angeklickt; None = Karte neu einlesen"""
+        g = self.skript_grund() or (ue("der Hub tritt gerade der Crew-Lobby bei") if crew.laeuft else "")
+        if g:
+            self.gta_karte(False, ue("Teleporter"), ue("Gerade nicht: {1}", g))
+            return
+        self.chat_eingabe.abbrechen()                    # T zu, GTA nach vorne
+        teleport.starten(ziel)
+        self.karte_laden(teleport.name(ziel) if ziel else ue("Teleporter"), ue("Öffne die Karte …"), lambda: teleport.meldung, lambda: teleport.laeuft)
+
     def jobwarp_ergebnis(self, ok: bool, titel: str, text: str) -> None:
         self.gta_karte(ok, titel, text)
         jobwarp.meldung = text
@@ -6193,6 +6221,8 @@ class Hub(QObject):
             return ue("ein Makro läuft")
         if jobwarp.laeuft:
             return ue("der Job-Warp läuft")
+        if teleport.laeuft:
+            return ue("der Teleporter läuft")
         return ""
 
     def gta_karte(self, ok: bool, titel: str, text: str) -> bool:

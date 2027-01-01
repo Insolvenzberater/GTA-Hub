@@ -1408,7 +1408,7 @@ class ChatOverlay(_Zeiger, QWidget):
     def rad(self, delta: int) -> None:
         """Mausrad (aus dem Maus-Hook oder direkt übers Overlay): 120 = eine Nachricht."""
         ein = getattr(self, "eingabe", None)
-        if ein is not None and ein.tafel.rad(delta):     # 1.1.84: Maus über der Smiley-Auswahl
+        if ein is not None and (ein.tafel.rad(delta) or ein.orte and ein.orte.rad(delta)):     # 1.1.84: Maus über der Smiley-Auswahl
             return
         if not self.offen:
             self._rad = 0
@@ -2539,6 +2539,7 @@ class ChatEingabe(_Zeiger, QWidget):
         from .snapshot import KameraKnopf
         self.kamera = KameraKnopf(self, self.foto_machen)
         self.kamera.setToolTip(ue("Screenshot aus GTA mitschicken"))
+        self.orte = None                         # Teleporter-Fenster, vom Hub gesetzt (bekommt das Mausrad, wenn die Maus darüber steht)
         self.bild = self._bild_fertig = None     # angehängter Screenshot: QImage, (PNG, DIB)
         self._bild_feld = QRectF()               # Vorschau im Feld, Klick nimmt das Bild wieder weg
         self._foto = None                        # solange der Bereich aufgezogen wird
