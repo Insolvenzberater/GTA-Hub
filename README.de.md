@@ -368,6 +368,7 @@ So liegen sie von Haus aus. Ändern kannst du alle auf der Seite Hotkeys, außer
 Solange ein Skript Tasten an GTA schickt (Arena-Grind, ein Cashflow-Durchgang, die Anti-AFK-Bewegung, Autos,
 ein Makro-Test), kommt keine echte Taste und keine Mausbewegung an – du kannst es nicht aus Versehen stören. Nur
 was der Hub selbst schickt, geht durch. In den Wartezeiten dazwischen sind Maus und Tastatur frei.
+Die Makros F1, F2, F3, F5 und F6 sperren nichts: Du kannst dabei weiter fahren, laufen und zielen.
 **Esc 1 Sekunde halten** gibt alles frei und bricht ab: Cashflow wird ganz normal gestoppt (nicht pausiert),
 Arena-Grind wird beendet. Strg+Alt+Entf geht immer.
 

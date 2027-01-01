@@ -357,7 +357,8 @@ These are the defaults. You can change every key on the Hotkeys page, except the
 
 While a script sends keys to GTA (Arena Grind, a Cashflow run, the anti-AFK move, Cars, a macro test), real
 keys and mouse movement are blocked, so you can't disturb it by accident – only what the hub sends gets
-through. In the waits in between, mouse and keyboard are free. **Hold Esc for 1 second** to unlock and abort: Cashflow
+through. In the waits in between, mouse and keyboard are free. The macros F1, F2, F3, F5
+and F6 never block anything: you can keep driving, walking and aiming. **Hold Esc for 1 second** to unlock and abort: Cashflow
 stops normally (it is not paused), Arena Grind stops. Ctrl+Alt+Del always works.
 
 </details>

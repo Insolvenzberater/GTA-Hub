@@ -95,7 +95,6 @@ def makro(nr: int) -> None:
     try:
         {1: snack, 2: makro2, 3: einlagern, 4: sparrow_bestellen, 5: sparrow_einlagern}[nr]()
     finally:
-        winapi.eingaben_sperren(False)
         laeuft = False
 
 
@@ -198,49 +197,43 @@ def _gta() -> int:
 #   F6 Sparrow weg:     … wie F5 bis Kosatka, 3x runter, Enter, 2x hoch, Enter, 4x Rücktaste
 #                       (getrennt von F5 – nach dem Einlagern hat GTA einen Cooldown)
 
-def _makro(id_: str, reset_zuerst: bool) -> None:
-    """GTA nach vorne (wie WinActivate), Eingaben sperren, Folge abspielen. reset_zuerst: F1 lässt erst
-    alle Tasten los, dann sperrt es (so war es im alten Hub), die anderen umgekehrt."""
+def _makro(id_: str) -> None:
+    """GTA nach vorne (wie WinActivate), Folge abspielen. Wunsch 01.01.: ohne Eingabesperre und ohne gehaltene Tasten
+    loszulassen – man fährt, läuft und zielt dabei weiter. Verlässt man GTA, hört es auf, damit nichts woanders landet."""
     h = _gta()
     if not h:
         return
-    if reset_zuerst:
-        reset_all_keys()
-        winapi.eingaben_sperren(True)
-    else:
-        winapi.eingaben_sperren(True)
-        reset_all_keys()
-    try:
-        sendkeys.win_activate(h, timings.wert("makro.sys_aktivieren", timings.MAKRO_SATZ))
-        phonecall.wegdruecken(h, lambda: tap_key(timings.TASTEN["BackSpace"], 30, 0), lambda: not abbruch)
-        for name, n, halten, pause in timings.folge("makro." + id_, timings.MAKRO_SATZ):
-            for _ in range(n):
-                if name:
-                    tap_key(timings.TASTEN[name], halten, pause)
-                elif not abbruch:
-                    clock.schlafen(pause)
-    finally:
-        winapi.eingaben_sperren(False)
+    sendkeys.win_activate(h, timings.wert("makro.sys_aktivieren", timings.MAKRO_SATZ))
+    phonecall.wegdruecken(h, lambda: tap_key(timings.TASTEN["BackSpace"], 30, 0), lambda: not abbruch)
+    for name, n, halten, pause in timings.folge("makro." + id_, timings.MAKRO_SATZ):
+        for _ in range(n):
+            if abbruch or not winapi.gta_aktiv():
+                protokoll(f"Makro: {id_} beendet – " + ("abgebrochen" if abbruch else "GTA ist nicht mehr vorne"))
+                return
+            if name:
+                tap_key(timings.TASTEN[name], halten, pause)
+            else:
+                clock.schlafen(pause)
 
 
 def snack() -> None:                     # F1
-    _makro("f1", True)
+    _makro("f1")
 
 
 def makro2() -> None:                    # F2
-    _makro("f2", False)
+    _makro("f2")
 
 
 def einlagern() -> None:                 # F3
-    _makro("f3", False)
+    _makro("f3")
 
 
 def sparrow_bestellen() -> None:         # F5
-    _makro("f5", False)
+    _makro("f5")
 
 
 def sparrow_einlagern() -> None:         # F6
-    _makro("f6", False)
+    _makro("f6")
 
 
 # --- Controller: Home-Taste (Xbox-Taste) = Instant Stop (Wunsch 20.12.) ---
