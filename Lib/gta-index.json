@@ -1,0 +1,506 @@
+{
+ "ms": {
+  "tested": "GTA V Enhanced, 2027-01, 2560x1440, 120 FPS",
+  "menu_open": 55,
+  "submenu_open": 55,
+  "menu_back": 45,
+  "key_hold_min": 9,
+  "key_pause_min": 9,
+  "enter_after_menu": 12,
+  "menu_reopen": 60,
+  "phone_open": 520,
+  "phone_step": 200,
+  "pause_open": 110,
+  "pause_reopen": 2200,
+  "pause_tab": 335,
+  "pause_enter": 200
+ },
+ "menus": [
+  {
+   "id": "interaction",
+   "de": "Interaktionsmenü",
+   "en": "Interaction Menu",
+   "items": [
+    {
+     "id": "boss",
+     "de": "Registriere dich als Boss",
+     "en": "Register as a Boss",
+     "items": [
+      {
+       "id": "ceo",
+       "de": "SecuroServ-CEO",
+       "en": "SecuroServ CEO"
+      },
+      {
+       "id": "mc",
+       "de": "MC-President",
+       "en": "MC President"
+      }
+     ]
+    },
+    {
+     "id": "gps",
+     "de": "GPS",
+     "en": "Quick GPS"
+    },
+    {
+     "id": "vehicles",
+     "de": "Fahrzeuge verwalten",
+     "en": "Manage Vehicles",
+     "items": [
+      {
+       "id": "request",
+       "de": "Persönliches Fahrzeug anfordern",
+       "en": "Request Personal Vehicle"
+      },
+      {
+       "id": "aircraft",
+       "de": "Luftfahrzeug",
+       "en": "Request Personal Aircraft"
+      },
+      {
+       "id": "service",
+       "de": "Spezialfahrzeug",
+       "en": "Request Special Vehicle"
+      },
+      {
+       "id": "bail",
+       "de": "Kautionsbüro-Transporter",
+       "en": "Bail Office Transporter"
+      },
+      {
+       "id": "remote",
+       "de": "Ferngesteuerte Fahrzeuge",
+       "en": "Remote Control Vehicles"
+      },
+      {
+       "id": "vehicle_store",
+       "de": "Persönliches Fahrzeug wieder einlagern",
+       "en": "Return Personal Vehicle to Storage"
+      },
+      {
+       "id": "locations",
+       "de": "Fahrzeugstandorte",
+       "en": "Vehicle Organization"
+      },
+      {
+       "id": "options",
+       "de": "Fahrzeugeinstellungen",
+       "en": "Vehicle Preferences",
+       "items": [
+        {
+         "id": "empty",
+         "de": "Persönliches Fahrzeug räumen",
+         "en": "Empty Personal Vehicle"
+        },
+        {
+         "id": "access",
+         "de": "Fahrzeugzugang",
+         "en": "Vehicle Access"
+        },
+        {
+         "id": "doors",
+         "de": "Fahrzeugtüren",
+         "en": "Vehicle Doors"
+        },
+        {
+         "id": "roof",
+         "de": "Fahrzeugdach",
+         "en": "Vehicle Roof"
+        },
+        {
+         "id": "stance",
+         "de": "Fahrzeughöhe",
+         "en": "Vehicle Stance"
+        },
+        {
+         "id": "hydraulics",
+         "de": "Fahrzeughydraulik",
+         "en": "Vehicle Hydraulics"
+        },
+        {
+         "id": "remote_drive",
+         "de": "Persönliches Fahrzeug fernsteuern",
+         "en": "Vehicle Remote Functions"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "special",
+     "de": "Sonderfahrzeuge",
+     "en": "Service Vehicles",
+     "items": [
+      {
+       "id": "yacht",
+       "de": "Galaxy-Superyacht",
+       "en": "Galaxy Super Yacht"
+      },
+      {
+       "id": "moc",
+       "de": "Mobile Kommandozentrale",
+       "en": "Mobile Operations Center",
+       "items": [
+        {
+         "id": "moc_request",
+         "de": "Mobile Kommandozentrale anfordern",
+         "en": "Request Mobile Operations Center"
+        }
+       ]
+      },
+      {
+       "id": "avenger",
+       "de": "Avenger",
+       "en": "Avenger",
+       "items": [
+        {
+         "id": "avenger_request",
+         "de": "Avenger anfordern",
+         "en": "Request Avenger"
+        }
+       ]
+      },
+      {
+       "id": "terrorbyte",
+       "de": "Terrorbyte",
+       "en": "Terrorbyte",
+       "items": [
+        {
+         "id": "terrorbyte_request",
+         "de": "Terrorbyte anfordern",
+         "en": "Request Terrorbyte"
+        },
+        {
+         "id": "terrorbyte_storage",
+         "de": "Lageroptionen",
+         "en": "Return Options"
+        },
+        {
+         "id": "mk2_request",
+         "de": "Oppressor Mk II anfordern",
+         "en": "Request Oppressor Mk II"
+        }
+       ]
+      },
+      {
+       "id": "kosatka",
+       "de": "Kosatka",
+       "en": "Kosatka",
+       "items": [
+        {
+         "id": "kosatka_request",
+         "de": "Kosatka anfordern",
+         "en": "Request Kosatka"
+        },
+        {
+         "id": "moonpool",
+         "de": "Fahrzeug anfordern",
+         "en": "Request Vehicle"
+        },
+        {
+         "id": "dinghy",
+         "de": "Dingi anfordern",
+         "en": "Request Dinghy"
+        },
+        {
+         "id": "kosatka_storage",
+         "de": "Lageroptionen",
+         "en": "Return Options",
+         "items": [
+          {
+           "id": "kosatka_store",
+           "de": "Kosatka wieder einlagern",
+           "en": "Return Kosatka to Storage"
+          },
+          {
+           "id": "moonpool_store",
+           "de": "Moon-Pool-Fahrzeug zur Kosatka bringen",
+           "en": "Return Moon Pool Vehicle to Kosatka"
+          },
+          {
+           "id": "dinghy_store",
+           "de": "Dingi zurück ins Lager bringen",
+           "en": "Return Dinghy to Storage"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "id": "acidlab",
+       "de": "LSD-Labor",
+       "en": "Acid Lab",
+       "items": [
+        {
+         "id": "acidlab_request",
+         "de": "* anfordern",
+         "en": "Request *"
+        },
+        {
+         "id": "acidlab_bike",
+         "de": "Liefermotorrad anfordern",
+         "en": "Request Delivery Bike"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "health",
+     "de": "Gesundheit und Munition",
+     "en": "Health and Ammo",
+     "items": [
+      {
+       "id": "ammo",
+       "de": "Munition",
+       "en": "Ammo"
+      },
+      {
+       "id": "armor",
+       "de": "Panzerung",
+       "en": "Body Armor",
+       "items": [
+        {
+         "id": "armor_heaviest",
+         "de": "Schwerste Panzerung",
+         "en": "Super Heavy Armor"
+        }
+       ]
+      },
+      {
+       "id": "snacks",
+       "de": "Snacks",
+       "en": "Snacks"
+      },
+      {
+       "id": "ballistic",
+       "de": "Ballistische Ausrüstung",
+       "en": "Ballistic Equipment Services"
+      },
+      {
+       "id": "arsenal",
+       "de": "Persönliches Arsenal deaktivieren",
+       "en": "Disable Custom Weapon Loadout"
+      }
+     ]
+    },
+    {
+     "id": "appearance",
+     "de": "Aussehen",
+     "en": "Appearance",
+     "items": [
+      {
+       "id": "change_look",
+       "de": "Aussehen verändern",
+       "en": "Change Appearance"
+      },
+      {
+       "id": "accessories",
+       "de": "Accessoires",
+       "en": "Accessories"
+      },
+      {
+       "id": "parachute",
+       "de": "Fallschirm",
+       "en": "Parachute"
+      },
+      {
+       "id": "outfit",
+       "de": "Outfit",
+       "en": "Outfit"
+      }
+     ]
+    },
+    {
+     "id": "objectives",
+     "de": "Herausforderungen",
+     "en": "Challenges"
+    },
+    {
+     "id": "collectibles",
+     "de": "Alle Sammelobjekte",
+     "en": "All Collectibles"
+    },
+    {
+     "id": "settings",
+     "de": "Einstellungen",
+     "en": "Preferences"
+    },
+    {
+     "id": "race",
+     "de": "Spontanes Rennen",
+     "en": "Impromptu Race"
+    },
+    {
+     "id": "passive",
+     "de": "Passivmodus aktivieren",
+     "en": "Enable Passive Mode"
+    }
+   ]
+  },
+  {
+   "id": "pause",
+   "de": "Pausenmenü",
+   "en": "Pause Menu",
+   "items": [
+    {
+     "id": "map",
+     "de": "Karte",
+     "en": "Map"
+    },
+    {
+     "id": "online",
+     "de": "Online",
+     "en": "Online",
+     "items": [
+      {
+       "id": "jobs",
+       "de": "Jobs",
+       "en": "Jobs"
+      },
+      {
+       "id": "players",
+       "de": "Spieler",
+       "en": "Players"
+      },
+      {
+       "id": "crews",
+       "de": "Crews",
+       "en": "Crews"
+      },
+      {
+       "id": "online_options",
+       "de": "Optionen",
+       "en": "Options"
+      },
+      {
+       "id": "new_session",
+       "de": "Neue Sitzung finden",
+       "en": "Find New Session",
+       "items": [
+        {
+         "id": "session_public",
+         "de": "Öffentliche Sitzung",
+         "en": "Public Session"
+        },
+        {
+         "id": "session_invite",
+         "de": "Sitzung nur auf Einladung",
+         "en": "Invite Only Session"
+        },
+        {
+         "id": "session_crew",
+         "de": "Crew-Sitzung",
+         "en": "Crew Session"
+        },
+        {
+         "id": "session_crew_closed",
+         "de": "Geschlossene Crew-Sitzung",
+         "en": "Closed Crew Session"
+        },
+        {
+         "id": "session_friends",
+         "de": "Geschlossene Freundessitzung",
+         "en": "Closed Friend Session"
+        }
+       ]
+      },
+      {
+       "id": "leave",
+       "de": "Zurück zum Story-Modus",
+       "en": "Quit to Story Mode"
+      }
+     ]
+    },
+    {
+     "id": "career",
+     "de": "Karriere",
+     "en": "Career"
+    },
+    {
+     "id": "friends",
+     "de": "Freunde",
+     "en": "Friends"
+    },
+    {
+     "id": "info",
+     "de": "Info",
+     "en": "Info"
+    },
+    {
+     "id": "shop",
+     "de": "Store",
+     "en": "Store"
+    },
+    {
+     "id": "game_settings",
+     "de": "Einstellungen",
+     "en": "Settings",
+     "items": [
+      {
+       "id": "gamepad",
+       "de": "Gamepad",
+       "en": "Gamepad"
+      },
+      {
+       "id": "mouse",
+       "de": "Tastatur/Maus",
+       "en": "Keyboard / Mouse"
+      },
+      {
+       "id": "keys",
+       "de": "Tastaturbelegung",
+       "en": "Key Bindings"
+      },
+      {
+       "id": "audio",
+       "de": "Audio",
+       "en": "Audio"
+      },
+      {
+       "id": "camera",
+       "de": "Kamera",
+       "en": "Camera"
+      },
+      {
+       "id": "display",
+       "de": "Anzeige",
+       "en": "Display"
+      },
+      {
+       "id": "graphics",
+       "de": "Grafik",
+       "en": "Graphics"
+      },
+      {
+       "id": "voice",
+       "de": "Sprach-Chat",
+       "en": "Voice Chat"
+      },
+      {
+       "id": "notifications",
+       "de": "Benachrichtigungen",
+       "en": "Notifications"
+      },
+      {
+       "id": "editor",
+       "de": "Rockstar Editor",
+       "en": "Rockstar Editor"
+      }
+     ]
+    },
+    {
+     "id": "stats",
+     "de": "Statistiken",
+     "en": "Stats"
+    },
+    {
+     "id": "gallery",
+     "de": "Galerie",
+     "en": "Gallery"
+    }
+   ]
+  }
+ ]
+}

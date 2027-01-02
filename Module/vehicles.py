@@ -105,7 +105,14 @@ def richtig(name: str) -> str:
     alle()
     rein = ohne_zustand(name)
     k = schluessel(rein)
+    if k in _namen:                                      # nur Abstände oder Großschreibung verlesen („Reeve r“, „WeeviL“)
+        e = _namen[k][0]
+        gut = next((n for n in [e.get("d"), e["n"], *e.get("a", [])] if n and schluessel(n) == k), "")
+        return gut + (name or "")[len(rein):] if gut else name
     nah = [] if k in _namen else _aehnlich(k)
+    if not nah and k not in _namen and len(k) >= 6:      # ein Buchstabe fehlt („Toreado“), und es passt nur ein Auto
+        nah = difflib.get_close_matches(k, _namen, n=2, cutoff=0.92)
+        nah = nah if len(nah) == 1 else []
     if not nah:
         return name
     e = _namen[nah[0]][0]

@@ -8,7 +8,7 @@ import os
 import re
 import threading
 
-from Lib import files, paths, clock
+from Lib import emojilist, files, paths, clock
 
 ORDNER = paths.daten("Emojis")
 MUSTER = re.compile(r":[A-Za-z0-9_~\-]{2,40}:")
@@ -113,7 +113,9 @@ def _geprueft_merken(name: str) -> None:
 # Smiley ein Schloss, auch an animierte. Gesperrte zeigt die Auswahl gar nicht (Wunsch 24.12.). Mit Nitro
 # gehen auch animierte und die von allen Servern, auf denen man selbst ist.
 SENDBAR_FRISCH = 86400                   # s: danach nochmal nachsehen (neue Smileys, Nitro gekauft oder abgelaufen)
-_sendbar = None                          # Name -> [geht, Zeitpunkt]
+_sendbar = None                          # für den Server des offenen Chats: Name -> [geht, Zeitpunkt]
+_je_server = None                        # 2.0: Server -> dasselbe. Jeder Chat zeigt nur, was dort wirklich geht
+_server = None                           # Server des offenen Chats, "" = Direktnachricht, None = noch keiner gewählt
 _benutzt = None                          # Name -> Zeitpunkt, zuletzt selbst verschickt
 
 
@@ -140,10 +142,48 @@ def _json_schreiben(datei: str, d: dict) -> None:
 
 
 def _sendbar_laden() -> dict:
-    global _sendbar
+    global _sendbar, _je_server
     if _sendbar is None:
-        _sendbar = {k: v for k, v in _json_laden("sendable.json").items() if isinstance(v, list) and len(v) == 2}
+        d = _json_laden("sendable.json")
+        je = d.get("je")
+        if not isinstance(je, dict):                     # bis 1.9.9 gab es nur einen Server in der Datei
+            alt = {k: v for k, v in d.items() if isinstance(v, list) and len(v) == 2}
+            je = {alt["server"][0]: alt} if "server" in alt else {}
+        _je_server = {s: {k: v for k, v in x.items() if isinstance(v, list) and len(v) == 2} for s, x in je.items()}
+        if _server is None:                              # noch kein Chat offen: der zuletzt nachgesehene
+            _sendbar = max(_je_server.values(), key=lambda x: x.get("server", ("", 0))[1], default={})
+        elif _server:
+            _sendbar = _je_server.setdefault(_server, {})
+        else:
+            _sendbar = _direkt()
     return _sendbar
+
+
+def _direkt() -> dict:
+    """Direktnachricht: Eigene Smileys der Server gehen dort nur mit Nitro."""
+    d = {"schloss": [True, 0], "server": ["", 0], "alle2": ["", 0]}
+    for x in _je_server.values():
+        if x.get("nitro", (False, 0))[0]:
+            d.update({k: v for k, v in x.items() if k.startswith(":")})
+    return d
+
+
+def server_setzen(server: str) -> None:
+    """Anderer Chat offen? Dann gilt ab sofort dessen Liste."""
+    global _sendbar, _server, stand
+    if server != _server:
+        with _lock:
+            _server, _sendbar = server, None
+            stand += 1
+
+
+def _sendbar_schreiben(d: dict) -> None:
+    if _je_server is None:
+        _json_schreiben("sendable.json", d)
+        return
+    if d.get("server", ("", 0))[0]:
+        _je_server[d["server"][0]] = d
+    _json_schreiben("sendable.json", {"je": _je_server})
 
 
 def sendbar(name: str):
@@ -152,17 +192,19 @@ def sendbar(name: str):
     return bool(e[0]) if e else None
 
 
-def sendbar_merken(ergebnis: dict, server: str = "") -> None:
+def sendbar_merken(ergebnis: dict, server: str = "", nitro=None) -> None:
     """{Name: Discord lässt es dieses Konto verschicken}"""
     import time
-    if not ergebnis:
+    if not ergebnis and nitro is None:
         return
     with _lock:
         d = _sendbar_laden()
         for n, g in ergebnis.items():
             d[n] = [bool(g), int(time.time())]
         d["server"], d["schloss"] = [server, int(time.time())], [True, int(time.time())]
-        _json_schreiben("sendable.json", d)
+        if nitro is not None:
+            d["nitro"] = [bool(nitro), int(time.time())]
+        _sendbar_schreiben(d)
 
 
 def voll_merken(server: str, fehlen: int = 0) -> None:
@@ -172,7 +214,7 @@ def voll_merken(server: str, fehlen: int = 0) -> None:
     with _lock:
         d = _sendbar_laden()
         d["alle2"] = [server, int(time.time()) - (SENDBAR_FRISCH - 7200 if fehlen else 0)]
-        _json_schreiben("sendable.json", d)
+        _sendbar_schreiben(d)
 
 
 def voll(server: str) -> bool:
@@ -236,7 +278,7 @@ def geht(name: str) -> bool:
 def benutzt_merken(text: str) -> None:
     import time
     global _benutzt
-    namen = [n for n in MUSTER.findall(text or "") if groesse(n)]
+    namen = [n for n in MUSTER.findall(text or "") if groesse(n)] + [z for z in emojilist.ALLE if z in (text or "")]
     if not namen:
         return
     if _benutzt is None:
@@ -262,6 +304,14 @@ def auswahl(suche: str = "", zuletzt_max: int = 9, alle: list | None = None) -> 
     if s:
         return [], [n for n in alle if s in n.lower()]
     return sorted((n for n in alle if n in _benutzt), key=lambda n: -_benutzt[n])[:zuletzt_max], alle
+
+
+def zuletzt_normale(hoechstens: int) -> list:
+    """Die normalen Emojis, die du zuletzt verschickt hast"""
+    global _benutzt
+    if _benutzt is None:
+        _benutzt = _json_laden("used.json")
+    return sorted((n for n in _benutzt if n in emojilist.ALLE), key=lambda n: -_benutzt[n])[:hoechstens]
 
 
 def sichere_groesse(name: str) -> int:

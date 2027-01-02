@@ -17,7 +17,6 @@ Bilderkennung (Rückfall), wie bei „Crew-Lobby beitreten“ ohne Bot und ohne 
   Crew-Kanal ist – sonst wird nichts geschickt.
 """
 import contextlib
-import html
 import json
 import os
 import re
@@ -31,7 +30,7 @@ from Lib.language import ue
 from Module import crew, webchannel
 
 TAKT = 2000                 # so oft liest der Hub das Discord-Fenster
-BLICK_TAKT = 120            # im Browser dazwischen: so oft nachsehen, ob unten etwas Neues steht (1.7.0, Blick ~1 ms)
+BLICK_TAKT = 50             # im Browser dazwischen: so oft nachsehen, ob unten etwas Neues steht (Blick ~1 ms)
 NACH_SENDEN = 700           # nach dem Senden über die Discord-App: so lange bis zum nächsten Lesen
 # 1.3.15 (26.12. gemessen: fest im Kanal nach 0,3–0,6 s, manchmal über 0,8 s – und dann kam das nächste Lesen erst 2 s später)
 EIL_TAKT = 100              # nach dem Abschicken im Browser: so oft nachsehen, bis die Nachricht im Kanal steht
@@ -161,8 +160,6 @@ def overlay_an() -> bool:
 # Wunsch 18.12.: Größe des Chats über GTA – in % des GTA-Bilds, Schrift in % (Seite Crew -> „Chat-Größe“)
 # Wunsch 19.12.: Chat ~1,5 cm weiter nach rechts (viele kurze Nachrichten) – linke Kante rückt, rechts bleibt
 GROESSE_STANDARD = {"breite": 19.5, "hoehe": 42, "oben": 26, "schrift": 100}  # sonst wie bis 1.0.11 (Wunsch 18.12.)
-GROESSE_GRENZEN = {"breite": (15, 50), "hoehe": (20, 76), "oben": (2, 70), "schrift": (65, 140)}
-_INI_GROESSE = {"breite": "OverlayBreite", "hoehe": "OverlayHoehe", "oben": "OverlayOben", "schrift": "OverlaySchrift"}
 
 
 _groesse = None                                  # gemerkt (der Hub fragt jeden Takt)
@@ -176,20 +173,6 @@ def overlay_groesse() -> dict:
 def alte_ausblenden() -> bool:
     """Wunsch 18.12.: alte Nachrichten ganz ausblenden statt grau/klein stehen lassen."""
     return False                                         # fest: alte klein und grau (keine Einstellung mehr)
-
-
-def alte_ausblenden_setzen(wert: bool) -> None:
-    paths.daten_anlegen()
-    ini.schreiben(crew.INI, "Crew", "AlteAusblenden", "1" if wert else "0")
-
-
-def overlay_groesse_setzen(**werte) -> None:
-    global _groesse
-    _groesse = None
-    paths.daten_anlegen()
-    for k, w in werte.items():
-        lo, hi = GROESSE_GRENZEN[k]
-        ini.schreiben(crew.INI, "Crew", _INI_GROESSE[k], str(max(lo, min(hi, int(round(w))))))
 
 
 def eingeklappt() -> bool:
@@ -515,6 +498,7 @@ def _ziel_daten(d: dict) -> None:
         if d.get("kanal_id", "") != _archiv_kanal:
             _archiv.clear()
             _archiv_kanal = d.get("kanal_id", "")
+            emojis.server_setzen(_server())
         for n in d["nachrichten"]:
             if _nr(n) and _archiv.get(n["id"]) != n:
                 _archiv[n["id"]] = n
@@ -974,6 +958,7 @@ def _lesen_browser() -> dict:
         d = _unten_halten(h, d)
     _ziel_daten(d)
     webchannel.zaehmen(h)
+    smileys_schritt(d)
     profil_schritt(h, d)
     return d
 
@@ -2154,6 +2139,9 @@ def smileys_pruefen() -> None:
     """Im Hintergrund, sobald du die Smiley-Auswahl öffnest: in Discords eigener Auswahl (unsichtbarer Browser)
     nachlesen, welche Smileys du verschicken kannst. Getippt oder verschickt wird dabei nichts."""
     global _smileys_liest
+    emojis.server_setzen(_server())
+    if not _server():                                    # Direktnachricht: Dort gibt es keine Liste eines Servers
+        return
     if not (an() and quelle() == "browser") or sendet or crew.laeuft or _smileys_liest \
             or not webchannel.fenster() or (emojis.voll(_server()) and not emojis.sendbar_offen(_server())):
         return
@@ -2163,8 +2151,19 @@ def smileys_pruefen() -> None:
     threading.Thread(target=_smileys_pruefen_los, daemon=True, name="Smileys-Liste").start()
 
 
+SMILEYS_NOCHMAL = 600000     # ms: war die Liste eines neuen Servers nicht lesbar, erst dann wieder von selbst
+_smileys_um = {}             # Server -> zuletzt von selbst nachgesehen
 _smileys_neu = []            # 1.3.9: in dieser Runde aufgenommen
 _smileys_phase = [""]
+
+
+def smileys_schritt(d) -> None:
+    """2.0: Neuer Chat? Dann in einem ruhigen Moment gleich nachsehen, welche Smileys dort gehen – nicht erst beim Öffnen."""
+    if d and d.get("liste") and d["kanal_id"] == webchannel.kanal_id(crew.link()) and _server() \
+            and not emojis.bereit(_server()) and not im_spiel() and not _verlauf and not _probe_halt_jetzt() \
+            and clock.jetzt() - _smileys_um.get(_server(), -10 ** 9) > SMILEYS_NOCHMAL:
+        _smileys_um[_server()] = clock.jetzt()
+        smileys_pruefen()
 
 
 def smileys_stand() -> tuple:
@@ -2230,9 +2229,9 @@ def _smileys_pruefen_los() -> None:
                                                          lambda: winapi.taste_senden(r, 0x1B), _probe_halt,
                                                          _smileys_neu.append)
         _smileys_phase[0] = "ende"
-        if namen:
+        if namen or mit_nitro is False:              # leer und kein Nitro: Der Server hat keine eigenen
             alle = emojis.sendbar_offen("")
-            emojis.sendbar_merken({**namen, **{n: namen.get(n, False) for n in alle}}, server)
+            emojis.sendbar_merken({**namen, **{n: namen.get(n, False) for n in alle}}, server, mit_nitro)
             fehlen = sum(1 for n, g in namen.items() if g and not emojis.zeigbar(n))
             emojis.voll_merken(server, fehlen)
             protokoll(f"Smileys: {sum(emojis.zeigbar(n) for n, g in namen.items() if g)} kannst du verschicken, "
@@ -2300,12 +2299,13 @@ def _senden(text: str, zurueck: int, antwort: dict | None = None, vorher=None, b
             _wecken.set()
 
 
-NEUER_VERSUCH = 700          # ms vor dem zweiten Versuch: was gerade lädt (GIF, Bild), steht dann
+VERSUCHE = 3                 # so oft versucht der Hub, eine Nachricht loszuwerden, bevor sie ins Feld zurückkommt
+NEUER_VERSUCH = 700          # ms vor dem zweiten Versuch (vor dem dritten doppelt): was gerade lädt (GIF, Bild), steht dann
 
 
 class NichtGesendet(Exception):
-    """Nachricht ging nicht raus, mit dem Grund für die Anzeige. nochmal=False: Enter war schon gedrückt – kein zweiter
-    Versuch, damit nie etwas doppelt im Kanal steht."""
+    """Nachricht ging nicht raus, mit dem Grund für die Anzeige. nochmal=False: Enter war schon gedrückt, und der Text steht
+    nicht mehr unverändert im Feld – kein neuer Versuch, damit nie etwas doppelt im Kanal steht."""
     def __init__(self, grund: str, nochmal: bool = True):
         super().__init__(grund)
         self.nochmal = nochmal
@@ -2316,9 +2316,9 @@ def _senden_hintergrund(h, text: str, antwort: dict | None = None, bild=None) ->
     Zeichen als Nachrichten tippen, prüfen, Enter, prüfen. GTA behält den Fokus, das Overlay bleibt einfach stehen.
     Bricht es nach „Antworten“ ab, wird die Antwort verworfen (Esc) – sonst ginge die nächste Nachricht als Antwort raus."""
     r = winapi.kind_fenster(h, "Chrome_RenderWidgetHostHWND") or h
-    for versuch in (1, 2):
+    for versuch in range(1, VERSUCHE + 1):
         try:
-            _senden_hinten_los(h, r, text, antwort, versuch == 2, bild)
+            _senden_hinten_los(h, r, text, antwort, versuch == VERSUCHE, bild)
             return True
         except NichtGesendet as e:                   # sicher nicht abgeschickt: einmal neu, erst dann aufgeben (28.12.)
             grund, nochmal = str(e), e.nochmal
@@ -2327,9 +2327,9 @@ def _senden_hintergrund(h, text: str, antwort: dict | None = None, bild=None) ->
             winapi.taste_senden(r, 0x1B)
         if not nochmal:
             break
-        if versuch == 1:
+        if versuch < VERSUCHE:
             webchannel.aufraeumen(h)                 # ein Fenster, das beim Klicken aufging, stünde sonst im Weg
-            clock.schlafen(NEUER_VERSUCH)
+            clock.schlafen(NEUER_VERSUCH * versuch)
     nicht_raus.append((text, bild))
     _meldung(grund, "fehler")
     return False
@@ -2388,13 +2388,16 @@ def _senden_hinten_los(h, r, text: str, antwort: dict | None, letzter: bool = Tr
         _bild_anhaengen(r, bild)
     clock.schlafen(VOR_ENTER)
     if not _abschicken(h, r, p, bool(bild)):
+        steht = bool(text) and _gleich(_c_feld(), text)     # 2.0: Der ganze Text ist noch da, also ging sicher nichts raus
         with _leser_lock:
             p = _leser.feld_mitte() or p
+            protokoll(f"Kanal-Spiegel: Enter blieb ohne Wirkung – Fokus im Feld {_leser.fokus_im_feld()}, Fenster bedienbar "
+                      f"{winapi.bedienbar(h)}, Text {'steht noch da' if steht else 'nicht mehr unverändert'}")
         _c_leeren(r, p)                              # mit Klick: Der Fokus lag gerade nicht sicher im Feld
         if bild:
             with _leser_lock:
                 _leser.anhaenge_weg()
-        raise NichtGesendet(ue("Discord hat nicht abgeschickt – nichts gesendet"), nochmal=False)
+        raise NichtGesendet(ue("Discord hat nicht abgeschickt – nichts gesendet"), nochmal=steht)
     protokoll(f"Kanal-Spiegel: Nachricht gesendet ({len(text)} Zeichen{' + Bild' if bild else ''}, {webchannel.browser()[0]}, im Hintergrund{art})")
     _meldung(ue("Gesendet") if not art else ue("Gesendet – als Antwort an {1}", antwort.get("autor", ""))
              if art == ", als Antwort" else ue("Gesendet, aber nicht als Antwort"), "ok")
@@ -2511,13 +2514,24 @@ def _im_feld(h, r, p, klicken: bool) -> bool:
     return sitzt() is not False
 
 
+_SMILEY = re.compile("(?:[0-9#*]\uFE0F?\u20E3|[\u00A9\u00AE\u200D\u203C\u2049\u2122\u2139\u2190-\u21FF\u2300-\u27BF\u2900-\u297F\u2B00-\u2BFF"
+                     "\u3030\u303D\u3297\u3299\uFE0F\U0001F000-\U0001FAFF\U000E0020-\U000E007F])+")
+
+
 def _gleich(a, b) -> bool:
     """Steht im Feld, was getippt wurde? Ohne Leerraum: um ein Smiley herum fügt Discord Umbrüche und unsichtbare
     Zeichen ein (1.1.84 – „hi :kekw: jo“ galt sonst als „kam nicht richtig an“). Eine erkannte Erwähnung steht doppelt
-    da („@Bob“, darunter nochmal „Bob“; 1.3.5)."""
+    da („@Bob“, darunter nochmal „Bob“; 1.3.5). Normale Smileys stehen mit ihrem Namen da: „👍“ als „:thumbsup:“ (2.0)."""
     if isinstance(a, str):
         a = re.sub(r"@([^\n]+)\n+\1(?=\n)", r"@\1", a)
-    return _ohne_leer(a) == _ohne_leer(b)
+    a, b = _ohne_leer(a), _ohne_leer(b)
+    if a == b or not (isinstance(a, str) and isinstance(b, str) and _SMILEY.search(b)):
+        return a == b
+    muster, ab = "", 0
+    for m in _SMILEY.finditer(b):
+        muster += re.escape(b[ab:m.start()]) + "(?:" + re.escape(m.group()) + r"|(?::[^:\s]+:)+)"
+        ab = m.end()
+    return bool(re.fullmatch(muster + re.escape(b[ab:]), a))
 
 
 def _warte_feld(text: str) -> bool:
@@ -2717,20 +2731,3 @@ def _senden_ocr(h, text: str) -> None:
 
 
 # --- Anzeige -------------------------------------------------------------------------------------------------------
-def als_html(nachrichten: list, farben: dict, letzte: int = 0) -> str:
-    """Nachrichten -> HTML für die Seite Crew / das Overlay. farben: autor, zeit, text, antwort, einladung."""
-    teile = []
-    for i, n in enumerate(nachrichten[-letzte:] if letzte else nachrichten):
-        bloecke = []                              # (Stil, Inhalt) – Abstand nur über dem ersten Block einer Nachricht
-        if n.get("antwort"):
-            bloecke.append((f'color:#{farben["antwort"]}', f'↪ {html.escape(emojis.ersetzen(n["antwort"]))}'))
-        if n.get("autor"):
-            bloecke.append(("", f'<span style="color:#{farben["autor"]};font-weight:700">{html.escape(anzeige_name(n))}</span>'
-                                f'&nbsp;&nbsp;<span style="color:#{farben["zeit"]}">{html.escape(n["zeit"])}</span>'))
-        for z in n.get("text", []):
-            bloecke.append((f'color:#{farben["einladung"] if z.startswith("🎮") else farben["text"]}',
-                            html.escape(emojis.ersetzen(z))))
-        for j, (stil, inhalt) in enumerate(bloecke):
-            abstand = "margin-top:7px;" if j == 0 and i else ""
-            teile.append(f'<div style="{abstand}{stil}">{inhalt}</div>')
-    return "".join(teile)

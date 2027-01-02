@@ -81,7 +81,6 @@ def frisch() -> None:
 def sofort_zu() -> None:
     """Taste „GTA sofort schließen“ (Wunsch 02.01.): das Spiel im selben Moment beenden, der Rest von GTA folgt. Ohne Umweg über die
     Oberfläche, damit es auch geht, wenn der Hub gerade rechnet."""
-    import os
     import time
     import psutil
     from . import winapi

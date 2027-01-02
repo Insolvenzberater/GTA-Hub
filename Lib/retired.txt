@@ -88,3 +88,9 @@ Lib/carmasks/s95.png
 Lib/carmasks/weaponized-ignus.png
 Lib/gtamap.py
 Lib/lockedparts.py
+Lib/mechanic.py
+Lib/teleportpanel.py
+docs/de-accounts.png
+docs/de-classes.png
+docs/en-accounts.png
+docs/en-classes.png

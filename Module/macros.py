@@ -18,11 +18,12 @@ Pause = hoch bis zur nächsten Taste. (Die alten AutoHotkey-Werte 1/1 dauerten i
 import ctypes
 import threading
 
-from Lib import phonecall, sendkeys, ini, paths, signals, timings, winapi, clock
+from Lib import gtastate, phonecall, sendkeys, signals, timings, winapi, clock
 from Lib.log import protokoll
 from Lib.language import ue
 
-aktiv = ini.lesen(paths.daten("hub.ini"), "Makros", "An", "0") == "1"   # 19.12.: gespeichert, neu = aus
+from . import menuwalk
+
 abbruch = False
 laeuft = False
 _zuletzt_gemeldet = 0.0
@@ -41,16 +42,16 @@ _stopp_laeuft = False
 
 
 def bereit(melden: bool = True) -> bool:
-    """Hotkeys nur aktiv, wenn eingeschaltet, GTA läuft, Arena War nicht läuft und GTA nicht
+    """Hotkeys nur aktiv, wenn GTA läuft, Arena War nicht läuft und GTA nicht
     gerade hochfährt. Ohne GTA bleiben die F-Tasten für andere Programme frei.
     melden=False: still (1.1.35: der Hub rechnet das laufend für den Eingabe-Helfer aus)."""
     global _zuletzt_gemeldet
     from Module import arenagrind, cashflow
-    gta = winapi.gta_fenster() if aktiv else 0
-    b = aktiv and bool(gta) and not arenagrind.laeuft() and not cashflow.hochfahren
+    gta = winapi.gta_fenster()
+    b = bool(gta) and not arenagrind.laeuft() and not cashflow.hochfahren
     if not b and melden and clock.jetzt() - _zuletzt_gemeldet > 1500:
         _zuletzt_gemeldet = clock.jetzt()
-        protokoll(f"Makro: F-Taste nicht abgefangen (an={int(aktiv)} GTA={1 if gta else 0} "
+        protokoll(f"Makro: F-Taste nicht abgefangen (GTA={1 if gta else 0} "
                   f"ArenaWar={int(arenagrind.laeuft())} GTA-Start={int(cashflow.hochfahren)})")
     return b
 
@@ -61,7 +62,7 @@ def bereit_still() -> bool:
 
 def m3_gehoert_uns() -> bool:
     """M3 (und die Home-Taste) nur, solange GTA vorne ist (und Makros an sind) – sonst normaler Klick."""
-    return aktiv and winapi.gta_aktiv()
+    return winapi.gta_aktiv()
 
 
 def m3_bereit() -> bool:
@@ -217,23 +218,38 @@ def _gta() -> int:
 #                       (getrennt von F5 – nach dem Einlagern hat GTA einen Cooldown)
 #   F4 Alle Türen:      5x Rücktaste, M, 9x hoch, Enter, hoch, Enter, 2x runter, Enter, 5x Rücktaste (Wunsch 01.01.)
 
+def _menue_zu(gang) -> None:
+    try:
+        gang.zu()
+    except menuwalk.Halt:
+        pass
+
+
 def _makro(id_: str) -> None:
     """GTA nach vorne (wie WinActivate), Folge abspielen. Wunsch 01.01.: ohne Eingabesperre und ohne gehaltene Tasten
     loszulassen – man fährt, läuft und zielt dabei weiter. Verlässt man GTA, hört es auf, damit nichts woanders landet."""
     h = _gta()
     if not h:
         return
-    sendkeys.win_activate(h, timings.wert("makro.sys_aktivieren", timings.MAKRO_SATZ))
-    phonecall.wegdruecken(h, lambda: tap_key(timings.TASTEN["BackSpace"], 30, 0), lambda: not abbruch)
-    for name, n, halten, pause in timings.folge("makro." + id_, timings.MAKRO_SATZ):
-        for _ in range(n):
-            if abbruch or not winapi.gta_aktiv():
-                protokoll(f"Makro: {id_} beendet – " + ("abgebrochen" if abbruch else "GTA ist nicht mehr vorne"))
-                return
-            if name:
-                tap_key(timings.TASTEN[name], halten, pause)
-            else:
-                clock.schlafen(pause)
+    if not winapi.ist_aktiv(h):
+        sendkeys.win_activate(h, timings.wert("makro.sys_aktivieren", timings.MAKRO_SATZ))
+    if gtastate.handy_schnell(h):
+        phonecall.wegdruecken(h, lambda: tap_key(timings.TASTEN["BackSpace"], 30, 0), lambda: not abbruch)
+    folge, um = "makro." + id_, clock.jetzt()
+    gang = menuwalk.Gang(h, lambda: not abbruch)
+    try:
+        gang.spielen(timings.folge(folge, timings.MAKRO_SATZ), () if timings.geaendert(folge, timings.MAKRO_SATZ) else menuwalk.WEGE.get(id_, ()))
+        protokoll(f"Makro: {id_} fertig nach {clock.jetzt() - um:.0f} ms" + ("" if gang.sieht else ", ohne Nachsehen"))
+    except menuwalk.Gesperrt as e:
+        protokoll(f"Makro: {id_} beendet – GTA sperrt es gerade: {e}")
+        signals.info(str(e) or ue("Das geht in GTA gerade nicht"), 4000)
+        _menue_zu(gang)
+    except menuwalk.NichtDa as e:
+        protokoll(f"Makro: {id_} beendet – „{e}“ steht nicht im Menü")
+        signals.info(ue("„{1}“ steht gerade nicht im Menü", str(e)), 4000)
+        _menue_zu(gang)
+    except menuwalk.Halt:
+        protokoll(f"Makro: {id_} beendet – " + ("abgebrochen" if abbruch else "GTA ist nicht mehr vorne"))
 
 
 # --- Controller: Home-Taste (Xbox-Taste) = Instant Stop (Wunsch 20.12.) ---

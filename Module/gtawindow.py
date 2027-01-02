@@ -415,6 +415,67 @@ def _warte_art(fertig, satz: str) -> str:
         clock.schlafen(takt)
 
 
+def _mit_zusehen(richtung: str, weiter):
+    """Bis vor die Leertaste, am Bildschirm entlang (2.0): rund 3 s statt 11. True = bereit. None = GTA spricht weder Deutsch noch
+    Englisch, dann übernimmt die feste Folge. False = ging nicht; das Menü ist wieder zu und nichts verstellt."""
+    from . import menuwalk, pausewalk
+    p = pausewalk.Pause(winapi.gta_fenster(), lambda: not abbruch and weiter())
+    bekannt = None
+    try:
+        p.einstellungen(pausewalk.GRAFIK)
+        p.zur_zeile(pausewalk.TYP)
+        bekannt = False
+        if richtung == "rein":
+            p.stellen(lambda w: pausewalk.typ(w) == "fenster", "Right")
+            p.zur_zeile(pausewalk.AUFLOESUNG)
+            p.stellen(lambda w: re.sub(r"\D+", "x", w).strip("x") == "1024x768", "Right")
+            p.zur_zeile(pausewalk.FPS)
+            p.stellen(lambda w: w == "60", "Right")
+        else:
+            p.stellen(lambda w: pausewalk.typ(w) == "randlos", "Left")
+            p.zur_zeile(pausewalk.FPS)
+            p.stellen(lambda w: w == "120", "Left")
+        return True
+    except menuwalk.NichtDa as e:
+        protokoll(f"GTA-Fenster: „{e}“ nicht gefunden" + (" – weiter mit der festen Folge" if bekannt is None else ", nichts verstellt"))
+        try:
+            p.schliessen()
+        except menuwalk.Halt:
+            pass
+        return bekannt
+    except menuwalk.Halt:
+        return False
+
+
+def _uebernehmen(fertig, weiter) -> str:
+    """Leertaste, GTAs Fragen mit Enter beantworten, sobald sie da sind, und raus aus dem Menü -> Art am Ende"""
+    from . import menuwalk, pausewalk
+    p = pausewalk.Pause(winapi.gta_fenster(), lambda: not abbruch and weiter())
+    a, ende = "", clock.jetzt() + timings.wert("fenster.sys_limit", "120")
+    try:
+        p.taste("Space", HALTEN, 0)
+        beantwortet = False
+        while clock.jetzt() < ende:
+            h = winapi.gta_fenster()
+            a = art(h) if h else ""
+            if h and not winapi.ist_aktiv(h):            # beim Umstellen baut GTA sein Fenster neu
+                winapi.aktivieren(h)
+                clock.schlafen(100)
+                continue
+            p.g = h
+            if p.frage():
+                clock.schlafen(200)                      # gleich nach dem Aufgehen nimmt sie noch nichts an
+                p.taste("Enter", HALTEN, 250)
+                beantwortet = fertig(a)
+            elif beantwortet:
+                break                                    # umgestellt und „beibehalten“ bestätigt
+            clock.schlafen(40)
+        p.schliessen()
+    except menuwalk.Halt:
+        pass
+    return a
+
+
 def umstellen(richtung: str, fertig, weiter) -> str:
     """richtung "rein" (Fenster) / "raus" (Vollbild): Menü-Folge bis vor das Übernehmen, Leertaste, ggf.
     Hinweis bestätigen, warten bis GTA umgestellt hat, dann erst Enter („beibehalten“). Stellt GTA nicht
@@ -425,9 +486,12 @@ def umstellen(richtung: str, fertig, weiter) -> str:
     _davor = winapi.vordergrund() if pad else 0
     _davor_geparkt = bool(pad) and winapi.geparkt(winapi.gta_fenster())
     satz = timings.FENSTER_SATZ[richtung]
-    if not _zum_bildschirmtyp(satz, weiter):
+    bereit = None if pad else _mit_zusehen(richtung, weiter)
+    if bereit is not None:
+        return _uebernehmen(fertig, weiter) if bereit else ""
+    if not _zum_bildschirmtyp(satz, weiter) or not _folge(timings.folge("fenster." + richtung, satz), weiter):
         return ""
-    if not _folge(timings.folge("fenster." + richtung, satz) + [["Space", 1, HALTEN, 0]], weiter):
+    if not _folge([["Space", 1, HALTEN, 0]], weiter):
         return ""
     clock.schlafen(timings.wert("fenster.warnung", satz))
     h = winapi.gta_fenster()
@@ -634,8 +698,8 @@ def von_hand(wohin: str, weiter=lambda: True) -> str:
     if wohin == "fenster":
         if _ist_afk_fenster(h, x):
             return "GTA ist schon im Fenster 1024×768"
-        if not _ist_basis(h, x):
-            return "Das geht nur aus dem randlosen Vollbild mit 120 FPS (sonst passen die Tasten nicht)"
+        if not _ist_vollbild(art(h)):
+            return "Das geht nur aus dem Vollbild"
         protokoll("GTA-Fenster (Knopf): randloses Vollbild -> Fenster 1024x768, 60 FPS")
         _marker_setzen()
         laeuft = "rein"
@@ -655,8 +719,6 @@ def von_hand(wohin: str, weiter=lambda: True) -> str:
         return "GTA hat nicht umgestellt – steht im Protokoll"
     if art(h) == "vollbild":
         return "GTA ist schon im Vollbild"
-    if not _ist_afk_fenster(h, x):
-        return "Das geht nur aus dem Fenster 1024×768 mit 60 FPS (sonst passen die Tasten nicht)"
     hm = haupt_monitor()
     if hm:                                    # Vollbild landet auf dem Monitor, auf dem das Fenster liegt
         dx, dy = _sichtbarer_rand(h)

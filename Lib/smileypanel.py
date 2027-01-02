@@ -9,10 +9,10 @@ import random
 import re
 
 from PySide6.QtCore import QEasingCurve, QPointF, QPropertyAnimation, QRectF, Qt, QTimer
-from PySide6.QtGui import QBrush, QColor, QConicalGradient, QCursor, QFontMetricsF, QLinearGradient, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QBrush, QColor, QConicalGradient, QCursor, QFont, QFontMetricsF, QLinearGradient, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QWidget
 
-from Lib import emojis, clock
+from Lib import emojilist, emojis, clock
 from Lib.chatoverlay import TUERKIS, _T, _Zeiger, farbe_a, gta_schrift, text_malen
 
 from Lib.language import ue
@@ -97,6 +97,8 @@ class SmileyTafel(_Zeiger, QWidget):
         self._marke = 0                          # Feld, das Tab einsetzt
         self._drauf = -1                         # Feld unter der Maus
         self._alle = []                          # Stand beim Öffnen: solange die Tafel offen ist, ändert er sich nicht
+        self._gruppe = -1                        # -1 = Smileys des Servers, sonst Gruppe aus emojilist
+        self._leiste_drauf = -2
         self._laedt = None                       # () -> liest der Hub noch? None = fertig
         self._laden_seit = self._fertig_um = 0.0
         self._wackler = []                       # [(Name, ab wann er aufploppt)]
@@ -129,6 +131,7 @@ class SmileyTafel(_Zeiger, QWidget):
             self._lade_takt.start()
         else:
             self._laedt, self._alle = None, emojis.sendbare()
+        self._gruppe = -1 if self._alle or self._laedt is not None else 0
         self._bauen()
         self._blende.stop()
         self.setWindowOpacity(0.0)
@@ -147,6 +150,8 @@ class SmileyTafel(_Zeiger, QWidget):
 
     def suchen(self, text: str) -> None:
         if text != self._suche:
+            if text:
+                self._gruppe = -1                # Namen zum Suchen haben nur die Smileys des Servers
             self._suche, self._marke, self._ab, self._ziel = text, 0, 0.0, 0.0
             self._bauen()
 
@@ -163,16 +168,37 @@ class SmileyTafel(_Zeiger, QWidget):
         return 42 * self._s
 
     def _spalten(self) -> int:
-        return max(4, int((self.width() - 20 * self._s) / self._zelle()))
+        return max(4, int((self.width() - self._leiste() - 20 * self._s) / self._zelle()))
+
+    def _leiste(self) -> float:
+        """Breite der Leiste rechts: Server-Smileys und die Gruppen der normalen Emojis"""
+        return 38 * self._s
+
+    def _leiste_felder(self) -> list:
+        """[(Gruppe, QRectF)]"""
+        b, n = self._leiste(), len(emojilist.GRUPPEN) + 1
+        h = min(b, self._sicht() / n)
+        x, y = self.width() - b - 5 * self._s, self._kopf() + (self._sicht() - n * h) / 2
+        return [(i - 1, QRectF(x, y + i * h, b, h)) for i in range(n)]
+
+    def gruppe_setzen(self, i: int) -> None:
+        if i != self._gruppe:
+            self._gruppe, self._marke, self._drauf, self._ab, self._ziel = i, 0, -1, 0.0, 0.0
+            self._bauen()
 
     def _bauen(self) -> None:
         """self._felder = [(Name, QRectF im Inhalt)], self._koepfe = [(Text, y)]."""
         s, z, n = self._s, self._zelle(), self._spalten()
-        zuletzt, alle = emojis.auswahl(self._suche, n, self._alle)
+        gesamt = ue("ALLE")
+        if self._gruppe < 0:
+            zuletzt, alle = emojis.auswahl(self._suche, n, self._alle)
+        else:
+            zuletzt, alle = emojis.zuletzt_normale(n) if self._gruppe == 0 else [], emojilist.gruppe(self._gruppe)
+            gesamt = ue(emojilist.GRUPPEN[self._gruppe][1])
         self._felder, self._koepfe = [], []
-        links = (self.width() - 6 * s - n * z) / 2
+        links = (self.width() - self._leiste() - 6 * s - n * z) / 2
         y = 0.0
-        for titel, namen in ((ue("ZULETZT"), zuletzt), (ue("ALLE"), alle)):
+        for titel, namen in ((ue("ZULETZT"), zuletzt), (gesamt, alle)):
             if not namen:
                 continue
             if titel != ue("ALLE") or zuletzt:
@@ -257,10 +283,10 @@ class SmileyTafel(_Zeiger, QWidget):
         return next((i for i, f in enumerate(self._felder) if f[1].contains(q)), -1)
 
     def _maus(self, pos) -> None:
-        i = self._bei(pos)
-        if i != self._drauf:
-            self._drauf = i
-            self.setCursor(Qt.CursorShape.PointingHandCursor if i >= 0
+        i, g = self._bei(pos), next((k for k, r in self._leiste_felder() if r.contains(QPointF(pos))), -2)
+        if i != self._drauf or g != self._leiste_drauf:
+            self._drauf, self._leiste_drauf = i, g
+            self.setCursor(Qt.CursorShape.PointingHandCursor if i >= 0 or g > -2
                            else Qt.CursorShape.ArrowCursor)
             self.update()
 
@@ -268,7 +294,7 @@ class SmileyTafel(_Zeiger, QWidget):
         self._maus(e.position().toPoint())
 
     def leaveEvent(self, e) -> None:
-        self._drauf = -1
+        self._drauf, self._leiste_drauf = -1, -2
         self.update()
 
     def wheelEvent(self, e) -> None:
@@ -276,7 +302,10 @@ class SmileyTafel(_Zeiger, QWidget):
 
     def mousePressEvent(self, e) -> None:
         i = self._bei(e.position().toPoint())
-        if e.button() == Qt.MouseButton.LeftButton and i >= 0:
+        g = next((k for k, r in self._leiste_felder() if r.contains(e.position())), None)
+        if e.button() == Qt.MouseButton.LeftButton and g is not None:
+            self.gruppe_setzen(g)
+        elif e.button() == Qt.MouseButton.LeftButton and i >= 0:
             self._marke = i
             self.update()
             self._gewaehlt(self._felder[i][0])
@@ -378,12 +407,12 @@ class SmileyTafel(_Zeiger, QWidget):
         titel = _T(14 * s, base, ue("SMILEYS"), fk, TUERKIS, verlauf="9D86F0")
         text_malen(p, titel, s, 0.7)
         blende = 1.0
-        if self._laedt is not None or self._fertig_um:
+        if self._gruppe < 0 and (self._laedt is not None or self._fertig_um):
             blende = 0.0 if self._laedt is not None else min(1.0, (clock.jetzt() - self._fertig_um) / UEBERGANG)
             self._laden_malen(p, 1.0 - blende)
         # rechts: Name unter der Maus, sonst der markierte
         i = self._drauf if self._drauf >= 0 else self._marke
-        if 0 <= i < len(self._felder):
+        if 0 <= i < len(self._felder) and self._gruppe < 0:
             platz = w - 14 * s - (titel.x + titel.breite + 14 * s)
             name = fmn.elidedText(self._felder[i][0], Qt.TextElideMode.ElideRight, platz)
             text_malen(p, _T(w - 14 * s - fmn.horizontalAdvance(name), base, name, fn,
@@ -411,6 +440,9 @@ class SmileyTafel(_Zeiger, QWidget):
                 p.setBrush(QColor(255, 255, 255, 26))
                 p.drawRoundedRect(innen, 9 * s, 9 * s)
             k = round((33 if i == self._drauf else 30) * s)
+            if self._gruppe >= 0:
+                self._zeichen(p, name, f, k * 0.82)
+                continue
             img = self._bild(name, round(k * dpr))
             if img is not None:
                 bb, bh = img.width() / dpr, img.height() / dpr
@@ -418,14 +450,44 @@ class SmileyTafel(_Zeiger, QWidget):
         p.resetTransform()
         p.setClipping(False)
         p.setOpacity(1.0)
+        self._leiste_malen(p)
         if not self._felder and self._laedt is None:
-            t = ue("Kein Smiley mit diesem Namen") if self._suche else ue("Noch keine Smileys gesammelt")
-            text_malen(p, _T((w - fmn.horizontalAdvance(t)) / 2, kopf + self._sicht() / 2, t, fn, "98A2B3"), s, 0.7)
+            t = ue("Kein Smiley mit diesem Namen") if self._suche else ue("Auf diesem Server gibt es keine für dich")
+            text_malen(p, _T((w - self._leiste() - fmn.horizontalAdvance(t)) / 2, kopf + self._sicht() / 2, t, fn, "98A2B3"), s, 0.7)
         if self._max() > 0:                                      # schmale Laufleiste
             bahn = self._sicht() - 6 * s
             lang = max(24 * s, bahn * self._sicht() / self._hoehe)
             y = kopf + 2 * s + (bahn - lang) * self._ab / self._max()
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(255, 255, 255, 60))
-            p.drawRoundedRect(QRectF(w - 9 * s, y, 3.5 * s, lang), 1.7 * s, 1.7 * s)
+            p.drawRoundedRect(QRectF(w - self._leiste() - 10 * s, y, 3.5 * s, lang), 1.7 * s, 1.7 * s)
         p.end()
+
+    @staticmethod
+    def _zeichen(p: QPainter, z: str, r: QRectF, px: float) -> None:
+        f = QFont("Segoe UI Emoji")
+        f.setPixelSize(max(8, round(px)))
+        p.setFont(f)
+        p.setPen(QColor("white"))
+        p.drawText(r, Qt.AlignmentFlag.AlignCenter, z)
+
+    def _leiste_malen(self, p: QPainter) -> None:
+        s = self._s
+        x = self.width() - self._leiste() - 7 * s
+        p.setPen(QPen(QColor(255, 255, 255, 26), 1))
+        p.drawLine(QPointF(x, self._kopf()), QPointF(x, self._kopf() + self._sicht() - 2 * s))
+        for g, r in self._leiste_felder():
+            an, drauf = g == self._gruppe, g == self._leiste_drauf
+            innen = r.adjusted(3 * s, 2 * s, -3 * s, -2 * s)
+            if an or drauf:
+                p.setPen(QPen(verlauf(innen.left(), innen.right()), 1.3 * s) if an else Qt.PenStyle.NoPen)
+                p.setBrush(farbe_a("9D86F0", 46) if an else QColor(255, 255, 255, 26))
+                p.drawRoundedRect(innen, 7 * s, 7 * s)
+            p.setOpacity(1.0 if an or drauf else 0.62)
+            k = min(r.width(), r.height()) * 0.56
+            if g < 0:
+                kreis = QRectF(r.center().x() - k / 2, r.center().y() - k / 2, k, k)
+                gesicht_malen(p, kreis, QPen(verlauf(kreis.left(), kreis.right()), max(1.3, 1.5 * s)))
+            else:
+                self._zeichen(p, emojilist.GRUPPEN[g][0], r, k)
+            p.setOpacity(1.0)

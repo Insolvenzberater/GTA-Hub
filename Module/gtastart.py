@@ -26,7 +26,7 @@ import winreg
 
 import psutil
 
-from Lib import vision, sendkeys, gta, gtascreen, paths, signals, steamhold, winapi, clock
+from Lib import vision, sendkeys, gta, gtascreen, paths, steamhold, winapi, clock
 from Lib.log import protokoll
 from Lib.language import ue
 

@@ -5,7 +5,6 @@ das Ergebnis je Name. Wer sich umbenennt, wird unter dem neuen Namen neu nachges
 1.3.7 (Wunsch 26.12.): Namen ohne bekannten Rang werden gesammelt (auch über einen Neustart), samt der Nachrichten, bei
 denen man sie anklicken kann. Abgearbeitet wird die Liste nur in ruhigen Momenten."""
 import json
-import os
 import threading
 import time
 

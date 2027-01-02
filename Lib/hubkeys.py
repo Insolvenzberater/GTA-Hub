@@ -23,7 +23,7 @@ TASTEN = {
     "beitreten": ("overlay", "Crew-Lobby beitreten", _F + 10, (), True), "commend": ("overlay", "Crew commenden", _F + 11, (), True),
     "cashflow": ("hub", "Cashflow einmal einsammeln", _F + 8, (), True), "antisave": ("hub", "Anti-Save ausschalten", _F + 9, (), False),
     "jobwarp": ("hub", "Job-Warp", 0x23, (), True),           # Ende
-    "panik": ("hub", "GTA sofort schließen", 0x13, (), True),   # Pause
+    "panik": ("hub", "GTA sofort schließen", 0, (), True),      # von Haus aus keine Taste
     "zeigen": ("hub", "Hub zeigen / zurück zu GTA", _F + 11, ("shift",), False),
     "neustart": ("hub", "Hub neu starten + Update", _F + 12, ("shift",), False)}
 # Was die festen Funktionen der Reihe nach tun (Hotkeys-Seite, an derselben Stelle wie die Schritte eines Makros)
@@ -39,6 +39,7 @@ ABLAUF = {
     "zeigen": ("Holt den Hub nach vorne", "Nochmal drücken: zurück zu GTA"),
     "neustart": ("Holt ein neues Update, wenn es eins gibt", "Startet den Hub neu")}
 SKRIPTE = ("cashflow", "antisave", "jobwarp")                         # nur da, wenn die Skripte aktiviert sind
+CREW = ("beitreten", "commend")                                       # nur da, wenn du in der HTPC-Crew bist
 MENUE_MAKROS = ("f1", "f2", "f3", "tueren", "f5", "f6")    # Tastenfolgen im Interaktionsmenü (Module/macros.py)
 MAKROS = (*MENUE_MAKROS, "m3")
 _ABSCHNITT = "Tasten"
@@ -87,9 +88,17 @@ def geaendert(id_: str) -> bool:
     return id_ in TASTEN and taste(id_) != TASTEN[id_][2:4]
 
 
+def da(id_: str) -> bool:
+    """Gibt es diese Funktion gerade?"""
+    if id_ in CREW:
+        from Module import crew
+        return crew.htpc()
+    return id_ not in SKRIPTE or unlock.an()
+
+
 def liste(gruppe: str) -> list:
     """Kennungen einer Gruppe, wie sie im Hotkeys-Tab stehen; eigene Makros hinter den mitgebrachten"""
-    aus = [k for k, t in TASTEN.items() if t[0] == gruppe and (k not in SKRIPTE or unlock.an())]
+    aus = [k for k, t in TASTEN.items() if t[0] == gruppe and da(k)]
     return aus + ([m["id"] for m in custommacros.alle()] if gruppe == "makros" else [])
 
 
@@ -158,13 +167,15 @@ def von_gta() -> set:
     from Module import gtakeys
     b = gta_belegung()
     return {t for t in {*gtakeys.SCAN.values(), "MOUSE_LEFT", "MOUSE_RIGHT", "MOUSE_MIDDLE", "MOUSE_EXTRABTN1", "MOUSE_EXTRABTN2", *gtakeys.RAD}
-            if gtakeys.auf_taste(b, t)} if b else set()
+            if gtakeys.auf_taste(b, t)} | {"KEY_GRAVE", "KEY_HOME", "KEY_ESCAPE"} if b else set()      # die letzten drei fest in GTA
 
 
 def gta_text(t: str) -> list:
     """Das liegt in GTA auf dieser Taste (Hinweis im Tastatur-Bild)"""
     from Module import gtakeys
     namen = list(dict.fromkeys(gtakeys.text(a) for a in gtakeys.auf_taste(gta_belegung(), t)))
+    if not namen and t in ("KEY_GRAVE", "KEY_HOME"):
+        namen = [gtakeys._de(gtakeys.FEST[t])]
     return ["GTA: " + ", ".join(namen[:4]) + (" …" if len(namen) > 4 else "")] if namen else []
 
 
@@ -181,10 +192,10 @@ def pruefen(vk: int, mods, id_: str) -> str:
 
 def in_gta() -> dict:
     """{GTA-Taste: wofür} – diese Tasten fängt der Hub in GTA gerade ab, dort kommen sie nicht an."""
-    from Module import antisave, macros, teleport
+    from Module import antisave, teleport
     aus = {}
     for k in alle():
-        if (k in MAKROS or k not in TASTEN) and not macros.aktiv or k == "chat" and not teleport.t_menue() \
+        if k == "chat" and not teleport.t_menue() \
                 or k == "antisave" and not antisave.aktiv():
             continue
         vk, mods = taste(k)

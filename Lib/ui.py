@@ -4,8 +4,7 @@ Wie im alten Hub: Alles ist absolut positioniert (Fenster 860 x 620), Knöpfe si
 Textflächen. Farben/Text werden nur gesetzt, wenn sie sich ändern (kein Flackern).
 """
 from PySide6.QtCore import QRectF, QRegularExpression, Qt, QTimer, Signal
-from PySide6.QtGui import (QColor, QCursor, QFont, QFontMetrics, QPainter, QPalette, QPen, QRegularExpressionValidator,
-                           QTextOption)
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPalette, QPen, QRegularExpressionValidator, QTextOption
 from PySide6.QtWidgets import (QAbstractItemView, QHeaderView, QLabel, QLineEdit, QMessageBox, QPlainTextEdit,
                                QProgressBar, QTreeWidget, QTreeWidgetItem, QWidget)
 
@@ -164,14 +163,6 @@ GRUND_STIL += ("QLineEdit:disabled { color: #3E4844; background: #050807; border
                "QLineEdit:disabled { color: #414A5C; background: #05070C; border: 1px dashed rgba(255, 255, 255, 30); }"
                if AKZENT_WAHL == "blau" else
                "QLineEdit:disabled { color: #4A515C; background: #15181E; border: 1px dashed rgba(255, 255, 255, 30); }")
-
-
-def chat_hintergrund() -> str:
-    """1.1.12: Fläche des Crew-Chats im Hub – bei Nachtgrün fast schwarz mit sanftem Verlauf und feinem Rand."""
-    if MODERN:
-        r, g, b = A.RGB
-        return f"background: transparent; border: 1.5px solid rgba({r}, {g}, {b}, 140); border-radius: 14px;"
-    return f"background: #{F.BG2}; border: none; border-radius: 6px;"
 
 
 class Text(QLabel):

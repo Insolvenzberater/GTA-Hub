@@ -14,7 +14,7 @@ import time
 import cv2
 import numpy as np
 
-from . import clock, gtamenu, gtascreen, ini, joblobby, ocr, paths, textinput, vision, winapi
+from . import clock, gtamenu, gtascreen, joblobby, ocr, sounds, textinput, vision, winapi
 from .language import ue
 from .log import protokoll
 
@@ -22,37 +22,36 @@ TAKT = 1.2                       # s; die Meldung steht rund 4 s da
 LESEN_ALLE = 4000, 30000         # ms zwischen zwei Blicken mit der Texterkennung; bleibt alles gleich, wird es immer seltener
 ECKE = .62, .24                  # Meldung: ab hier nach rechts, bis hier nach unten (Anteile)
 WIEDER_AB = 9000                 # ms: dieselbe Meldung zählt nicht zweimal
-PARKEN_NACH = 2500               # ms minimiert, bevor GTA neben den Bildschirm kommt
 EINLADUNG = re.compile(r"invited\s+you|hat\s+dich.{0,40}eingeladen|l[äa]dt\s+dich.{0,30}ein|invit[ée]|\binvita|convid|zaprosi", re.I)
 NAMEN = {"aus": "aus", "minimiert": "minimiert", "start": "Hauptmenü", "story": "Story", "online": "Online", "spiel": "im Spiel",
          "pause": "Pausenmenü", "lobby": "Job-Lobby", "handy": "Handy", "menue": "Menü", "eingabe": "Texteingabe", "warnung": "Meldung"}
 
 ort, offen = "aus", ""
 bei_einladung = lambda: None     # vom Hub gesetzt
-beschaeftigt = lambda: False     # läuft gerade ein Skript, das GTA selbst verschiebt?
 geaendert = lambda: None
 _gelesen = _eingeladen = -1e9
-_klein_seit = 0.0
 _pause = LESEN_ALLE[0]
-
-
-# --- Einladungs-Ton: aus / an / immer (auch minimiert) ----------------------------------------------------------------
-def ton() -> str:
-    w = ini.lesen(paths.daten("hub.ini"), "GTA", "Einladungston", "an")
-    return w if w in ("aus", "an", "immer") else "an"
-
-
-def ton_setzen(w: str) -> None:
-    paths.daten_anlegen()
-    ini.schreiben(paths.daten("hub.ini"), "GTA", "Einladungston", w)
-    protokoll(f"Einladungs-Ton: {w}")
 
 
 # --- Was ist zu sehen? ------------------------------------------------------------------------------------------------
 def handy(bgr) -> bool:
     """Offenes Handy unten rechts: roter Pfeil (oder Hörer) auf der schwarzen Leiste am Fuß des Bildschirms"""
     h, w = bgr.shape[:2]
-    q = bgr[int(.925 * h):int(.975 * h), w - int(.125 * h):w - int(.04 * h), :3].astype(np.int16)
+    return _handy_leiste(bgr[int(.925 * h):int(.975 * h), w - int(.125 * h):w - int(.04 * h), :3])
+
+
+def handy_schnell(g) -> bool:
+    """Dasselbe, nur diese Ecke direkt vom Bildschirm (3 ms statt 20). GTA muss vorne sein."""
+    r = winapi.innen_rechteck(g)
+    if not r:
+        return False
+    x, y, w, h = r
+    w -= gtamenu.saum(w, h)
+    return _handy_leiste(vision.bildschirm(x + w - int(.125 * h), y + int(.925 * h), int(.085 * h), int(.05 * h)).bgra[:, :, :3])
+
+
+def _handy_leiste(q) -> bool:
+    q = q.astype(np.int16)
     if q.size == 0:
         return False
     rot = (q[:, :, 2] > 110) & (q[:, :, 2] - q[:, :, 1] > 70) & (q[:, :, 2] - q[:, :, 0] > 70)
@@ -101,9 +100,10 @@ def einladung(bgr) -> bool:
 def erkennen(bgr, bisher: str = "", lesen: bool = True) -> tuple:
     """Bild -> (ort, offen). bisher = was zuletzt feststand (Story oder Online sieht man nur in den Menüs)."""
     welt = bisher if bisher in ("story", "online") else "spiel"
+    bgr = gtamenu.kern(bgr)
     if textinput.im_bild(bgr):
         return welt, "eingabe"
-    if gtamenu.reiter(bgr) >= 0:
+    if gtamenu.reiter(gtamenu.breit(bgr)) >= 0:
         if welt == "spiel" and lesen:
             welt = gtascreen.pausenmenue(gtascreen.Sicht(bgr)) or welt
         return welt, "pause"
@@ -147,26 +147,13 @@ def _setzen(o: str, v: str) -> None:
     geaendert()
 
 
-def _minimiert(g) -> None:
-    """„Auch minimiert“: GTA unsichtbar neben den Bildschirm, damit es weiter malt. Ein Klick in der Taskleiste holt es wie immer zurück."""
-    global _klein_seit
-    if not _klein_seit:
-        _klein_seit = clock.jetzt()
-    if ort != "minimiert" and ort in ("story", "start"):
-        return
-    if ton() == "immer" and clock.jetzt() - _klein_seit >= PARKEN_NACH and not beschaeftigt() and winapi.minimiert(g) and winapi.parken(g):
-        protokoll("Einladungs-Ton: GTA war minimiert und steht jetzt neben dem Bildschirm")
-
-
 def blick() -> None:
-    global _gelesen, _eingeladen, _klein_seit, _pause
+    global _gelesen, _eingeladen, _pause
     g = winapi.gta_fenster()
     if not g:
-        _klein_seit = 0.0
         return _setzen("aus", "")
     if winapi.minimiert(g):
-        return _minimiert(g)                             # der Ort bleibt stehen: Story oder Online gilt weiter
-    _klein_seit = 0.0
+        return                                           # der Ort bleibt stehen: Story oder Online gilt weiter
     a = vision.fenster(g)
     if a is None or a.h < 300:
         return
@@ -179,7 +166,7 @@ def blick() -> None:
         _setzen(o, v)
     elif ort == "aus":
         _setzen("spiel", "")
-    if ton() != "aus" and ocr.geht() and einladung(b):
+    if not sounds.stumm("einladung") and ocr.geht() and einladung(b):
         neu, _eingeladen = jetzt - _eingeladen > WIEDER_AB, jetzt
         if neu:
             protokoll("Einladung in GTA gesehen")

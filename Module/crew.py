@@ -56,6 +56,28 @@ meldung_art = "info"      # info | ok | warn | fehler
 _lock = threading.Lock()
 
 
+_htpc = (-1e9, False)                                # (wann nachgesehen, Antwort): die Tasten fragen bei jedem Druck
+
+
+def htpc() -> bool:
+    """Bist du in der HTPC-Crew? Nur dort gibt es Crew-Lobbys per Einladung und Commends. Nie gefragt: ja, wenn dein Chat dort liegt."""
+    global _htpc
+    jetzt = time.monotonic()
+    if jetzt - _htpc[0] > 3:
+        w = ini.lesen(INI, "Crew", "HTPC", "")
+        if not w:
+            from Lib import ranks
+        _htpc = jetzt, w == "1" if w else any(ranks.SERVER in e["link"] for e in kanaele())
+    return _htpc[1]
+
+
+def htpc_setzen(an: bool) -> None:
+    paths.daten_anlegen()
+    ini.schreiben(INI, "Crew", "HTPC", "1" if an else "0")
+    global _htpc
+    _htpc = (-1e9, an)
+
+
 def link() -> str:
     return ini.lesen(INI, "Crew", "Link", "")
 

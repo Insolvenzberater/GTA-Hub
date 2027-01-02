@@ -20,7 +20,6 @@ import os
 import shutil
 import subprocess
 import sys
-import time
 import threading
 
 HIER = os.path.dirname(os.path.abspath(__file__))
@@ -291,7 +290,7 @@ def tasten_anmelden(hub) -> None:
     """Alle Kürzel. Auf welcher Taste sie liegen, steht in Lib/hubkeys.py und lässt sich im Hotkeys-Tab ändern. gta=True
     (1.1.35): prüft der Eingabe-Helfer sofort selbst (GTA vorne?) – sonst bleiben die Tasten für andere Programme frei."""
     from Lib import gta, hotkeys, hubkeys, unlock
-    from Module import antisave, macros, teleport, webmap
+    from Module import antisave, crew, macros, teleport, webmap
     k, bote = hotkeys.kuerzel, hub.bote
 
     def f9() -> None:
@@ -302,7 +301,7 @@ def tasten_anmelden(hub) -> None:
             antisave.umschalten()
     for id_ in hubkeys.MENUE_MAKROS:
         k.hub(id_, lambda i=id_: macros.makro(i), macros.bereit_still, melden=macros.bereit)
-    k.hub("m3", lambda: macros.makro("m3"), lambda: macros.aktiv and macros.m3_bereit(), gta=True)   # wenn er auf einer Taste liegt
+    k.hub("m3", lambda: macros.makro("m3"), macros.m3_bereit, gta=True)   # wenn er auf einer Taste liegt
     k.maus_m3(lambda: macros.makro("m3"), macros.m3_gehoert_uns, macros.m3_bereit)   # Maustaste 4 = Instant Stop (Wunsch 20.12.: war M3)
     macros.pad_starten()                                   # Controller: Home-Taste = Instant Stop (Wunsch 20.12.)
     k.hub("panik", gta.sofort_zu, gta=True)                # GTA sofort schließen (Wunsch 02.01.)
@@ -311,8 +310,8 @@ def tasten_anmelden(hub) -> None:
     k.hub("antisave", f9, antisave.aktiv)                  # 1.1.0: F9 nur noch zum Ausschalten, an über „Skripte“
     k.hub("chat", bote.chat_eingabe.emit, teleport.t_menue, gta=True)    # T = schreiben, Teleporter, Karte
     k.hub("overlay", bote.overlay_taste.emit, gta=True)                  # F7 = Chat-Overlay ein/aus
-    k.hub("beitreten", bote.beitreten_taste.emit, gta=True)              # F10 = beitreten (1.1.36: ohne Link -> Hinweis über GTA)
-    k.hub("commend", bote.commend_taste.emit, gta=True)                  # F11 = Crew commenden
+    k.hub("beitreten", bote.beitreten_taste.emit, crew.htpc, gta=True)              # F10 = beitreten (1.1.36: ohne Link -> Hinweis über GTA)
+    k.hub("commend", bote.commend_taste.emit, crew.htpc, gta=True)                  # F11 = Crew commenden
     k.hub("cashflow", bote.cashflow_taste.emit, unlock.an, gta=True)     # F8 = Cashflow einmal einsammeln (Wunsch 20.12.)
     k.hub("jobwarp", bote.jobwarp_taste.emit, unlock.an, gta=True)       # Ende = Job-Warp
     k.umlegen()
@@ -369,7 +368,7 @@ class Takte:
         from Module import macros
         aktiv = winapi.gta_aktiv()
         self.k.gta_vorne_setzen(aktiv)           # Maus-Hook (M3) nur, solange GTA vorne ist (und kein Helfer läuft)
-        self.k.m3_an_setzen(macros.aktiv)        # 1.1.34: M3-Helfer (eigener Prozess) – Makros an/aus
+        self.k.m3_an_setzen(True)                # M3-Helfer (eigener Prozess)
         if aktiv and not self.war_aktiv:
             self.k.neu_einhaengen()
             if self.k.hook:                      # 1.1.35: sonst hängt der Eingabe-Helfer sich selbst neu ein

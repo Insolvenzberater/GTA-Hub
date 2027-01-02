@@ -33,7 +33,8 @@ FEST = {"KEY_ESCAPE": ("Pausenmenü, fest von GTA", "Pause menu, fixed by GTA"),
         "KEY_GRAVE": ("Cheat-Eingabe, fest von GTA", "Cheat console, fixed by GTA"),
         "KEY_HOME": ("Social Club, fest von GTA", "Social Club, fixed by GTA"),
         "KEY_LWIN": ("gehört Windows", "belongs to Windows"), "KEY_RWIN": ("gehört Windows", "belongs to Windows"),
-        "KEY_SNAPSHOT": ("gehört Windows", "belongs to Windows")}
+        "KEY_SNAPSHOT": ("gehört Windows", "belongs to Windows"), "KEY_NUMLOCK": ("gehört Windows", "belongs to Windows"),
+        "KEY_PAUSE": ("nimmt GTA nicht an, für den Hub geht sie", "not accepted by GTA, but it works for the hub")}
 # Diese Tasten drücken die Skripte des Hubs: sie bleiben immer als eine der zwei Tasten der Aktion erhalten
 BRAUCHT = {"PHONE": "KEY_UP", "CELLPHONE_UP": "KEY_UP", "CELLPHONE_DOWN": "KEY_DOWN", "CELLPHONE_LEFT": "KEY_LEFT",
            "CELLPHONE_RIGHT": "KEY_RIGHT", "CELLPHONE_SELECT": "KEY_RETURN", "CELLPHONE_CANCEL": "KEY_BACK",
@@ -45,7 +46,7 @@ MAUS = ("MOUSE_LEFT", "MOUSE_RIGHT", "MOUSE_MIDDLE", "MOUSE_EXTRABTN1", "MOUSE_E
 SCAN = {0x01: "ESCAPE", 0x0C: "MINUS", 0x0D: "PLUS", 0x0E: "BACK", 0x0F: "TAB", 0x1A: "LBRACKET", 0x1B: "RBRACKET",
         0x1C: "RETURN", 0x1D: "LCONTROL", 0x27: "SEMICOLON", 0x28: "APOSTROPHE", 0x29: "GRAVE", 0x2A: "LSHIFT",
         0x2B: "BACKSLASH", 0x33: "COMMA", 0x34: "PERIOD", 0x35: "SLASH", 0x36: "RSHIFT", 0x37: "MULTIPLY", 0x38: "LMENU",
-        0x39: "SPACE", 0x3A: "CAPITAL", 0x46: "SCROLL", 0x4A: "SUBTRACT", 0x4E: "ADD", 0x53: "DECIMAL", 0x56: "OEM_102",
+        0x39: "SPACE", 0x3A: "CAPITAL", 0x45: "PAUSE", 0x145: "NUMLOCK", 0x46: "SCROLL", 0x4A: "SUBTRACT", 0x4E: "ADD", 0x53: "DECIMAL", 0x56: "OEM_102",
         0x57: "F11", 0x58: "F12", 0x76: "F24", 0x11C: "NUMPADENTER", 0x11D: "RCONTROL", 0x135: "DIVIDE", 0x137: "SNAPSHOT",
         0x138: "RMENU", 0x147: "HOME", 0x148: "UP", 0x149: "PAGEUP", 0x14B: "LEFT", 0x14D: "RIGHT", 0x14F: "END",
         0x150: "DOWN", 0x151: "PAGEDOWN", 0x152: "INSERT", 0x153: "DELETE", 0x15B: "LWIN", 0x15C: "RWIN", 0x15D: "APPS"}
@@ -60,7 +61,7 @@ _NAMEN = {"ESCAPE": ("Esc", "Esc"), "BACK": ("Rück", "Back"), "TAB": ("Tab", "T
           "LCONTROL": ("Strg", "Ctrl"), "RCONTROL": ("Strg rechts", "Right Ctrl"), "LSHIFT": ("Umschalt", "Shift"),
           "RSHIFT": ("Umschalt rechts", "Right Shift"), "LMENU": ("Alt", "Alt"), "RMENU": ("Alt Gr", "Right Alt"),
           "SPACE": ("Leertaste", "Space"), "CAPITAL": ("Feststell", "Caps"), "SCROLL": ("Rollen", "Scroll"),
-          "PAUSE": ("Pause", "Pause"), "SNAPSHOT": ("Druck", "Print"), "HOME": ("Pos1", "Home"), "END": ("Ende", "End"),
+          "PAUSE": ("Pause", "Pause"), "NUMLOCK": ("Num", "Num"), "SNAPSHOT": ("Druck", "Print"), "HOME": ("Pos1", "Home"), "END": ("Ende", "End"),
           "UP": ("↑", "↑"), "DOWN": ("↓", "↓"), "LEFT": ("←", "←"), "RIGHT": ("→", "→"), "PAGEUP": ("Bild ↑", "PgUp"),
           "PAGEDOWN": ("Bild ↓", "PgDn"), "INSERT": ("Einfg", "Ins"), "DELETE": ("Entf", "Del"), "LWIN": ("Win", "Win"),
           "RWIN": ("Win", "Win"), "APPS": ("Menü", "Menu"), "MULTIPLY": ("Num *", "Num *"), "ADD": ("Num +", "Num +"),
@@ -73,7 +74,45 @@ _MAUS_NAMEN = {"MOUSE_LEFT": ("Linke Maustaste", "Left mouse"), "MOUSE_RIGHT": (
 _US = {"MINUS": "-", "PLUS": "=", "LBRACKET": "[", "RBRACKET": "]", "SEMICOLON": ";", "APOSTROPHE": "'", "GRAVE": "`",
        "BACKSLASH": "\\", "COMMA": ",", "PERIOD": ".", "SLASH": "/", "OEM_102": "<"}
 
+# Beschriftung deutscher Tastaturen an den Stellen, die auf der US-Tastatur anders heißen
+_QWERTZ = {"Y": "Z", "Z": "Y", "MINUS": "ß", "PLUS": "´", "LBRACKET": "Ü", "RBRACKET": "+", "SEMICOLON": "Ö", "APOSTROPHE": "Ä", "GRAVE": "^",
+           "BACKSLASH": "#", "COMMA": ",", "PERIOD": ".", "SLASH": "-", "OEM_102": "<"}
+_tastatur = None                                           # "qwertz" | "qwerty" | "" (so, wie Windows sie kennt, z. B. AZERTY)
+
 lock = threading.RLock()
+
+
+def tastatur() -> str:
+    """Welche Beschriftung gilt: gewählt, sonst wie in Windows eingestellt"""
+    global _tastatur
+    if _tastatur is None:
+        from Lib import ini
+        w = ini.lesen(paths.daten("hub.ini"), "Hub", "Tastatur", "")
+        if w not in ("qwertz", "qwerty"):
+            w = {"ZY": "qwertz", "YZ": "qwerty"}.get(_windows_name("KEY_Y") + _windows_name("KEY_Z"), "")
+        _tastatur = w
+    return _tastatur
+
+
+def tastatur_setzen(w: str) -> None:
+    global _tastatur
+    from Lib import ini
+    _tastatur = w
+    paths.daten_anlegen()
+    ini.schreiben(paths.daten("hub.ini"), "Hub", "Tastatur", w)
+
+
+def _windows_name(t: str, hkl: int = 0) -> str:
+    """Zeichen an dieser Stelle im eingestellten Windows-Layout, "" = keins"""
+    sc = _SC_VON.get(t)
+    if not sc:
+        return ""
+    u = ctypes.windll.user32
+    u.GetKeyboardLayout.restype = ctypes.c_void_p
+    u.MapVirtualKeyExW.argtypes = [ctypes.c_uint, ctypes.c_uint, ctypes.c_void_p]
+    hkl = hkl or u.GetKeyboardLayout(0)
+    c = u.MapVirtualKeyExW(u.MapVirtualKeyExW(sc, 3, hkl), 2, hkl) & 0x7FFF
+    return "" if c <= 32 else chr(c) if chr(c) == "ß" else chr(c).upper()
 
 
 def _de(paar) -> str:
@@ -98,17 +137,15 @@ def taste_text(t: str, hkl: int = 0) -> str:
         return _de(_NAMEN[n])
     if n.startswith("NUMPAD"):
         return "Num " + n[6:]
-    sc = _SC_VON.get(t)
+    if re.match(r"F\d+$", n):
+        return n
+    wie = "" if hkl else tastatur()
+    if wie:
+        return (_QWERTZ if wie == "qwertz" else _US).get(n, n)
     if n == "OEM_102" and not hkl and taste_text("KEY_BACKSLASH") == "\\":
         return "<"                                         # Taste neben der linken Umschalttaste, sonst hießen zwei gleich
-    if sc and not re.match(r"F\d+$", n):
-        u = ctypes.windll.user32
-        u.GetKeyboardLayout.restype = ctypes.c_void_p
-        u.MapVirtualKeyExW.argtypes = [ctypes.c_uint, ctypes.c_uint, ctypes.c_void_p]
-        hkl = hkl or u.GetKeyboardLayout(0)
-        c = u.MapVirtualKeyExW(u.MapVirtualKeyExW(sc, 3, hkl), 2, hkl) & 0x7FFF
-        if c > 32:
-            return chr(c) if chr(c) == "ß" else chr(c).upper()
+    if z := _windows_name(t, hkl):
+        return z
     return _US.get(n, n)
 
 

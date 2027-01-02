@@ -544,13 +544,10 @@ def _erinnern() -> None:
         return
     from Lib import signals
     protokoll("Cashflow: Erinnerung – wieder fällig")
-    signals.meldung(ue("💸 Cashflow ist fällig"), ue("Die {1} Minuten sind um, dein Personal kann wieder los.",
-                                                    INTERVALL // 60000))
-    try:
-        from Lib import sounds
-        sounds.geld()
-    except Exception as e:
-        protokoll(f"Cashflow: Sound ging nicht ({e!r})")
+    signals.meldung(ue("Deine Arbeiter sind zurück"), ue("Du kannst sie wieder losschicken."))
+    signals.info(ue("Deine Arbeiter sind zurück, du kannst sie wieder losschicken"), 6000)
+    from Lib import sounds
+    sounds.melden("arbeiter")
     signals.aktualisieren()
 
 

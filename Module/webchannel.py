@@ -776,14 +776,26 @@ def _zitat(k: Knoten) -> tuple:
     return ANTWORT_ANHANG.sub("🖼 …", t), was.aid.rsplit("-", 1)[-1] if was else ""      # „Klicken, um Anhang anzusehen“
 
 
+NAME_MAX = 32                            # länger darf ein Anzeigename in Discord nicht sein
+
+
+def name_sauber(name: str) -> str:
+    """Nur der Name: ohne Umbrüche und ohne das, was Discord dahinter vorliest (Server-Tag, Rollen, Text). "" = kein Name."""
+    name = _LABEL_REST.split(" ".join((name or "").split()), 1)[0].strip()
+    if len(name) > NAME_MAX:
+        name = name.split(", ", 1)[0].strip()
+    return name if len(name) <= NAME_MAX else ""
+
+
 def _autor(li: Knoten, autor_k, vorher: str, hat_inhalt: bool) -> tuple:
     """(Name, gehört zur Nachricht davor)"""
     if autor_k:
-        return next((k.name for k in autor_k.alle() if k.typ == T_KNOPF and k.name), "") or _text(autor_k), False
+        knopf = next((k.name for k in autor_k.alle() if k.typ == T_KNOPF and k.name), "")
+        return name_sauber(knopf) or name_sauber(_text(autor_k)), False
     label = li.kinder[0].name if hat_inhalt and li.kinder else ""
     if vorher and label.startswith(vorher):
         return vorher, True
-    autor = _label_autor(label) if label else ""
+    autor = name_sauber(_label_autor(label)) if label else ""
     return autor, bool(autor)
 
 
@@ -2255,7 +2267,7 @@ class Leser:
                 return namen, None
             clock.schlafen(250)
             tafel = self._nach_id("emoji-picker-tab-panel")
-            ziel, server = None, ""
+            ziel, server, erster = None, "", None
             li = tafel.FindAll(4, uia.CreatePropertyCondition(TYP, T_LISTENEINTRAG))
             for i in range(li.Length):
                 k = li.GetElement(i)
@@ -2266,8 +2278,13 @@ class Leser:
                     ziel, server = k, nm             # Server dieses Kanals steht im Fenstertitel
                 elif mit_nitro is not False:
                     mit_nitro = not schloss(k)       # ein einziger gesperrter Server = kein Nitro
-            if ziel is None or halt():
+                erster = erster or (k, nm)
+            if halt() or not li.Length:
                 return namen, None
+            if ziel is None:                         # dieser Server hat keine eigenen: mit Nitro gehen die der anderen
+                if not (mit_nitro and erster):
+                    return namen, False
+                ziel, server = erster
             q = ziel.CurrentBoundingRectangle
             klick(((q.left + q.right) // 2, (q.top + q.bottom) // 2))
             clock.schlafen(350)

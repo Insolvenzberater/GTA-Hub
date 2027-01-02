@@ -3,7 +3,7 @@ alles liegt offen untereinander, direkt auf dem Feld. Links wählt man den Berei
 1.5.0 („sieht schwammig aus“): eine klare Tabelle mit Spaltenköpfen, feinen Trennlinien und Zahlen untereinander statt
 einer blassen Pille je Zeile. Linien liegen genau auf ganzen Pixeln, sonst verwischen sie.
 Zeile = dict: art "titel" | "kopf" | "schritt" | "wert" | "system", name … (gebaut in window.db_fuellen)."""
-from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFontMetricsF, QPainter, QPen
 from PySide6.QtWidgets import QFrame, QScrollArea, QToolTip, QWidget
 

@@ -1,7 +1,8 @@
 """Texterkennung (OCR) – die in Windows eingebaute Windows.Media.Ocr, ohne Download.
 
 Ein kleiner PowerShell-Helfer (Lib\\ocr.ps1) läuft unsichtbar im Hintergrund (kein Fenster, auch nicht
-über GTA) und liest Bilder, die der Hub ihm als PNG gibt. Start einmal ~1 s, danach 5–30 ms je Bild.
+über GTA) und liest Bilder, die der Hub ihm als BMP gibt (das schreibt sich 15-mal schneller als PNG). Start einmal ~1 s, danach 4–25 ms
+je Bild.
 
 Wofür (Wunsch 12.12.): Cashflow-Safes. In der Vinewood-Club-App steht unter der Safe-Liste
 „Dein Tresor (Schrotthandel) ist leer.“ – dann muss der Hub dort nicht Enter drücken und 7 s warten.
@@ -158,7 +159,7 @@ def text(bild: np.ndarray, timeout: float = 2.0, mit_lage: bool = False):
             paths.daten_anlegen()
             for _ in range(4):
                 _nr = (_nr + 1) % 4
-                datei = os.path.normpath(paths.daten(f"ocr-{_nr}.png"))    # Windows-OCR mag keine „/“ im Pfad
+                datei = os.path.normpath(paths.daten(f"ocr-{_nr}.bmp"))    # Windows-OCR mag keine „/“ im Pfad
                 if cv2.imwrite(datei, bild):
                     break
             else:

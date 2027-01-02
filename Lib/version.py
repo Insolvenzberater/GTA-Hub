@@ -1,2 +1,2 @@
 """Version dieses Hubs – bei jedem Release mit dem Tag (vX.Y.Z) hochzählen. Das Update vergleicht damit."""
-VERSION = "1.9.9"
+VERSION = "2.0.0"

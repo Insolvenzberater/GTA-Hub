@@ -1,4 +1,4 @@
-"""Zeichen der Kategorien im Teleporter-Fenster (1.8.7), gezeichnet in einem Feld von 24×24. Was keine bekannte Art ist, bekommt die Ortsmarke."""
+"""Zeichen für das Fenster in GTA, gezeichnet in einem Feld von 24×24. Was keine bekannte Art ist, bekommt die Ortsmarke."""
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QPainter, QPainterPath
 
@@ -127,10 +127,55 @@ def _mensch() -> QPainterPath:
     return p.united(_kreis(12, 7.4, 4.4))
 
 
-_ARTEN = ((("GARAGEN", "GARAGES"), _auto), (("AGENCY", "AGENTUR"), _lupe), (("BUNKER",), _bunker), (("CEO", "OFFICE", "BÜRO"), _hochhaus),
+def _garage() -> QPainterPath:
+    """Haus mit offenem Rolltor, darin ein Auto"""
+    p = _vieleck((12, 2.2), (23, 8), (23, 21.6), (1, 21.6), (1, 8)).subtracted(_kasten(4.4, 10.4, 15.2, 11.2))
+    p = p.united(_kasten(4.4, 10.4, 15.2, 1.5)).united(_kasten(4.4, 12.9, 15.2, 1.3))
+    return p.united(_vieleck((8.4, 15.6), (15.6, 15.6), (16.8, 18), (7.2, 18))).united(_kasten(6.4, 17.6, 11.2, 3, .8))
+
+
+def _etage() -> QPainterPath:
+    """Zwei Decks übereinander"""
+    p = _kasten(2, 10.4, 20, 1.9, .6).united(_kasten(2, 20, 20, 1.9, .6))
+    for y in (5.6, 15.2):
+        p = p.united(_vieleck((7.6, y - 1.8), (14.6, y - 1.8), (16.8, y + 1), (5.6, y + 1))).united(_kasten(4.4, y + .6, 15.2, 3, 1))
+    return p
+
+
+def _kleid() -> QPainterPath:
+    """T-Shirt"""
+    p = _vieleck((8, 3), (1.6, 7), (4, 12), (6.4, 10.8), (6.4, 21.4), (17.6, 21.4), (17.6, 10.8), (20, 12), (22.4, 7), (16, 3))
+    return p.subtracted(_kreis(12, 2.4, 3))
+
+
+def _heli() -> QPainterPath:
+    """Hubschrauber von der Seite, Nase rechts"""
+    p = QPainterPath(QPointF(9, 9.4))
+    p.cubicTo(15, 7.4, 21.6, 10, 22.4, 15)
+    p.cubicTo(22.4, 17.6, 19, 18, 12, 17.6)
+    p.cubicTo(9, 17, 8, 14, 1.6, 12.2)
+    p.lineTo(1, 8.2)
+    p.lineTo(3, 8.2)
+    p.lineTo(4.4, 10.4)
+    p.closeSubpath()
+    p = p.subtracted(_vieleck((15.4, 10.4), (18.4, 11.4), (20.4, 14), (15.4, 14)))
+    return p.united(_strich(1.7, (4.6, 4.6), (21.4, 4.6))).united(_strich(1.9, (13, 4.8), (13, 8.6))).united(_strich(1.6, (9, 20.6), (19.6, 20.6)))\
+        .united(_strich(1.3, (11.4, 17.4), (11.4, 20.4))).united(_strich(1.3, (16.6, 17.4), (16.6, 20.4)))
+
+
+def _neu() -> QPainterPath:
+    """Kreis-Pfeil"""
+    b = QPainterPath()
+    b.arcMoveTo(QRectF(4, 4, 16, 16), 50)
+    b.arcTo(QRectF(4, 4, 16, 16), 50, -290)
+    return _dick(b, 2.6).united(_vieleck((13.4, 1.4), (20.4, 5.2), (13.8, 10)))
+
+
+_ARTEN = ((("GARAGEN", "GARAGES"), _garage), (("AGENCY", "AGENTUR"), _lupe), (("BUNKER",), _bunker), (("CEO", "OFFICE", "BÜRO"), _hochhaus),
           (("MC", "CLUBHOUSE"), _motorrad), (("PROP", "PROPERTY", "HOUSE", "HAUS", "APARTMENT"), _haus),
           (("SONDERFAHRZEUGE", "SPECIAL", "#LKW"), _lkw), (("#FLUGZEUG",), _flugzeug), (("#UBOOT",), _uboot), (("#LABOR",), _labor),
-          (("#AUTO",), _auto), (("#MOTORRAD",), _motorrad), (("#FAHRRAD",), _fahrrad), (("#SITZE",), _mensch))   # „#“: kleine Zeichen in den Auto-Kacheln
+          (("#AUTO",), _auto), (("#MOTORRAD",), _motorrad), (("#FAHRRAD",), _fahrrad), (("#SITZE",), _mensch), (("#GARAGE",), _garage), (("#ETAGE",), _etage),
+          (("#KLEID",), _kleid), (("#HELI",), _heli), (("#NEU",), _neu), (("#MARKE",), _marke))   # „#“: kleine Zeichen in den Auto-Kacheln
 
 
 def form(gruppe: str) -> QPainterPath:

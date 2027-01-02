@@ -39,7 +39,7 @@ class GtaSeite(QObject):
         self.f, self.s, self.je, self.klein = fenster, s, je, je(True, False)
         o = s.OX
         th, ip = je(30, 38), je(10, 16)
-        self.reiter = ReiterFeld(s, x - o, y, w, unten - y, [("tasten", "Hotkeys"), ("menue", je(ue("Maus und Menü"), ue("Maus, Kamera, Ton"))),
+        self.reiter = ReiterFeld(s, x - o, y, w, unten - y, [("tasten", ue("Tastenbelegung")), ("menue", je(ue("Maus und Menü"), ue("Maus, Kamera, Ton"))),
                                                              ("grafik", ue("Grafik")), *mehr], th, je(9, 10.5))
         self.fremde, self.fremd, self.voll = {k for k, _ in mehr}, "", unten - y
         self.reiter.gewaehlt.connect(self.reiter_setzen)
@@ -76,6 +76,7 @@ class GtaSeite(QObject):
         self.tastatur.gewaehlt.connect(self.taste_gewaehlt)
         self.tastatur.gezeigt.connect(self._zeigen)
         self.tastatur.aufnahme.connect(lambda an: self._aufnahme(an))
+        self.tastatur.umgestellt.connect(lambda: self.fuellen())
         iy = by - 22 if self.klein else by + kh + 2 * kp + 6
         self.info = s.text(bx + 2, iy, bb - 4, je(20, 24), "", groesse=je(8.5, 10), fg=F.GEDIMMT, mitte=True, kuerzen=True)
         # --- links die Bereiche, rechts die Liste
@@ -455,14 +456,14 @@ class GtaSeite(QObject):
         im = {t for b, ts in self.bel.items() if gt.AKTION[b]["g"] in g for t in ts}
         alle = {t for ts in self.bel.values() for t in ts} | set(self.hub)
         for t, _ in self.tastatur.felder:
-            if a and t in self.bel[a] or t == self.nur_taste:
-                st[t] = "wahl"
-            elif nimmt and not gt.erlaubt(a, t) or t in gt.FEST:
+            if nimmt and not gt.erlaubt(a, t) or t in gt.FEST:
                 st[t] = "fest"
             elif t not in self.hub and (gt.konflikte(self.bel, a, t) if nimmt else t in im):
                 st[t] = "belegt"
             else:
                 st[t] = "woanders" if t in alle else "frei"
+            if a and t in self.bel[a] or t == self.nur_taste:
+                st[t] = st[t] if st[t] != "fest" else "belegt", False, "wahl"
         self.tastatur.setzen(st)
         self._zeigen(self.tastatur._hover)
 

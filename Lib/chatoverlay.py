@@ -2,7 +2,7 @@
 
 - Kein dunkler Kasten: Text mit Kontur und Schatten (wie GTA-HUD-Texte), Namen mit Farbverlauf in GTA-HUD-Farben,
   eine feine Verlaufs-Schiene je Nachricht. Schrift Bahnschrift (Windows, schmal – passt zu GTAs HUD-Schrift).
-- Neue Nachrichten blenden weich ein (60 FPS) und nach einer Weile wieder aus. Mit T (Eingabe offen) ist alles sichtbar.
+- Neue Nachrichten blenden weich ein (Bildrate des Monitors) und nach einer Weile wieder aus. Mit T (Eingabe offen) ist alles sichtbar.
 - Einladungen sind klein: nur die neueste, als schmale Zeile (man ist meistens eh schon in der Crew-Lobby).
 - T: ↑/↓ wählt eine Nachricht -> Enter schickt eine Discord-Antwort darauf; @ + Tab ergänzt Namen aus dem Chat.
   Über die neueste hinaus blättert ↑ in ältere (oben angekommen lädt Discord nach), unten steht dann „• • • N neuere ↓“.
@@ -40,6 +40,8 @@ NEIN1, NEIN2 = "F87171", "B91C1C"               # nicht geklappt: rot
 # 1.1.36 (Wunsch 21.12.): Nachtgrün wieder mit eigenen Karten – jetzt im Konto-Look des Hubs (Mint -> Türkis auf
 # graphitgrünem Glas), Schritt für Schritt aufgebaut wie die blauen. Blau bleibt genau wie früher.
 from .ui import AKZENT_WAHL as _THEMA
+
+NAME_MAX = channel.webchannel.NAME_MAX
 KARTE_NACHT = _THEMA == "nacht"
 if KARTE_NACHT:
     PETROL, PETROL2 = "6EE7A0", "22D3EE"
@@ -878,7 +880,8 @@ class ChatOverlay(_Zeiger, QWidget):
         self._warte = []                         # Wunsch 21.12.: gerade abgeschickt, noch nicht im Kanal (blass + Schnecke)
         self._warte_nr = 0
         self._uhr = QTimer(self)
-        self._uhr.setTimerType(Qt.TimerType.PreciseTimer)     # 16 ms beim Animieren = 60 FPS
+        self._uhr.setTimerType(Qt.TimerType.PreciseTimer)
+        self._bildtakt = 16                      # ms je Bild beim Animieren, so schnell wie der Monitor (ein Bild kostet unter 1 ms)
         self._uhr.timeout.connect(self._tick)
 
     # --- Lage ---------------------------------------------------------------------------------------------------
@@ -957,6 +960,8 @@ class ChatOverlay(_Zeiger, QWidget):
         self._bauen()
 
     def showEvent(self, e) -> None:
+        hz = self.screen().refreshRate() if self.screen() else 60
+        self._bildtakt = max(4, min(16, int(1000 / max(60, hz))))
         self._uhr.start(250)
         super().showEvent(e)
         if self._klick:
@@ -1185,10 +1190,11 @@ class ChatOverlay(_Zeiger, QWidget):
                 if (x.get("autor") or "").strip() and x.get("id") and not nur_einladung(x)]
 
     def autoren(self) -> list:
+        """Wen man hier erwähnen kann, zuletzt geschrieben zuerst. Bots und alles, was kein Name ist, bleiben draußen."""
         erg = []
         for x in reversed(self._n or channel.daten["nachrichten"]):
             a = (x.get("autor") or "").strip()
-            if a and a not in erg:
+            if a and a not in erg and len(a) <= NAME_MAX and "\n" not in a and not (x.get("aushang") or x.get("sitzung")):
                 erg.append(a)
         return erg
 
@@ -1266,8 +1272,8 @@ class ChatOverlay(_Zeiger, QWidget):
         weit = 1.5 * self.height()
         self._scroll_von = max(-weit, min(weit, d))
         self._scroll_seit = jetzt if abs(d) >= 1 else 0.0
-        if self._uhr.isActive() and self._uhr.interval() != 16:
-            self._uhr.setInterval(16)            # sofort flüssig, nicht erst beim nächsten Takt
+        if self._uhr.isActive() and self._uhr.interval() != self._bildtakt:
+            self._uhr.setInterval(self._bildtakt)            # sofort flüssig, nicht erst beim nächsten Takt
 
     def _nachbar(self, i: int) -> dict:
         """Block der Nachricht i (gemerkt) – auch für die, die beim Gleiten nur kurz durchs Bild laufen."""
@@ -1747,7 +1753,7 @@ class ChatOverlay(_Zeiger, QWidget):
             self._sig = None
         animiert = bewegt or channel.sendet or bool(self._warte or self._landung) or bool(self._lade_bis) or 0 < meld < 255 \
             or 0 < info < 255 or 0 < dunkel < 1
-        soll = 16 if animiert else 33 if laden or spielt else 250
+        soll = self._bildtakt if animiert else 33 if laden or spielt else 250
         if self._uhr.isActive() and self._uhr.interval() != soll:
             self._uhr.setInterval(soll)
         if not animiert and not self.offen:
@@ -1773,8 +1779,8 @@ class ChatOverlay(_Zeiger, QWidget):
             self._scroll_alt = None                      # (von etwas weiter oben herein: unten nie angeschnitten)
             self._zu_sprung = False
             self._scroll_von, self._scroll_seit = -18 * self._s, jetzt
-            if self._uhr.isActive() and self._uhr.interval() != 16:
-                self._uhr.setInterval(16)
+            if self._uhr.isActive() and self._uhr.interval() != self._bildtakt:
+                self._uhr.setInterval(self._bildtakt)
         versatz, raus = self._scroll_rest(jetzt), []
         if versatz:
             lagen = [(b, a, dy, f, sk, y + versatz) for b, a, dy, f, sk, y in lagen]
@@ -2550,7 +2556,7 @@ class ChatEingabe(_Zeiger, QWidget):
         self._foto = None                        # solange der Bereich aufgezogen wird
         self.feld.bild_einfuegen = self._einfuegen
         self.feld.namen = lambda: self.overlay.autoren() if self.overlay else []
-        self.feld.pfeile = self.tafel.isVisible
+        self.feld.pfeile = lambda: self.tafel.isVisible() or self._im_zyklus()
         self._smiley_vor = []                    # „:kek“ getippt: passende Smileys als Chips über dem Feld
         self._smiley_chips = []                  # [(QRectF, Name)] fürs Anklicken
         self.gta = 0
@@ -2743,6 +2749,11 @@ class ChatEingabe(_Zeiger, QWidget):
     def smiley_einfuegen(self, name: str) -> None:
         """An der Schreibstelle einsetzen (ein angefangenes „:kek“ wird ersetzt), Leerzeichen drumherum."""
         t, c = self.feld.text(), self._cursor()
+        if not name.startswith(":"):                         # normales Emoji: einfach ein Zeichen mehr
+            if len(t) + len(name) <= channel.MAX_ZEICHEN:
+                self.feld.insert(name)
+            self._fokus()
+            return
         m = re.search(r":[A-Za-z0-9_~\-]*$", t[:c])
         a = m.start() if m and (m.start() == 0 or t[m.start() - 1] == " ") else c
         neu = ("" if a == 0 or t[a - 1] == " " else " ") + name + " "
@@ -2895,6 +2906,15 @@ class ChatEingabe(_Zeiger, QWidget):
                 self.overlay.blaettern(5 if k == "seite_hoch" else -5)
         elif k == "tab":
             self._tab()
+        elif k in ("links", "rechts"):
+            self._tab(1 if k == "rechts" else -1, pfeil=True)
+
+    def _im_zyklus(self) -> bool:
+        """Gehören ←/→ gerade den @Namen? Nur wenn welche angeboten werden und der Cursor direkt dahinter steht."""
+        if not self._vorschlaege:
+            return False
+        _a, c, wort = self._wort_am_cursor()
+        return wort.startswith("@") and not self.feld.text()[c:].strip()
 
     def _waehlen(self, n) -> None:
         self.antwort = n
@@ -2956,7 +2976,7 @@ class ChatEingabe(_Zeiger, QWidget):
         if chips != self._smiley_vor:
             self._smiley_vor = chips
             self.update()
-        neu = self._kandidaten(wort[1:])[:4] if wort.startswith("@") else []
+        neu = self._kandidaten(wort[1:]) if wort.startswith("@") else []
         if self._zyklus and wort.startswith("@") and wort[1:] in self._kandidaten(self._zyklus[0]):
             return                                       # gerade per Tab ergänzt – Liste stehen lassen
         self._zyklus = None
@@ -2964,8 +2984,9 @@ class ChatEingabe(_Zeiger, QWidget):
             self._vorschlaege = neu
             self.update()
 
-    def _tab(self) -> None:
-        if self._smiley_vor:
+    def _tab(self, schritt: int = 1, pfeil: bool = False) -> None:
+        """Tab setzt den markierten Namen ein und geht dann weiter. ←/→ gehen gleich einen weiter (2.0)."""
+        if self._smiley_vor and not pfeil:
             self.smiley_einfuegen(self._smiley_vor[0])
             return
         a, c, wort = self._wort_am_cursor()
@@ -2974,10 +2995,11 @@ class ChatEingabe(_Zeiger, QWidget):
             if self._zyklus:
                 praefix, i = self._zyklus
                 kand = self._kandidaten(praefix)
-                i = (i + 1) % len(kand) if kand else 0
+                i = (i + schritt) % len(kand) if kand else 0
             else:
-                praefix, i = wort[1:], 0
+                praefix = wort[1:]
                 kand = self._kandidaten(praefix)
+                i = schritt % len(kand) if pfeil and kand else 0
             if not kand:
                 return
             name = kand[i]
@@ -2993,7 +3015,7 @@ class ChatEingabe(_Zeiger, QWidget):
         neu = t[:a] + "@" + name + " " + t[ende:]
         self.feld.setText(neu[:channel.MAX_ZEICHEN])
         self._cursor_setzen(a + len(name) + 2)
-        self._vorschlaege = self._kandidaten(self._zyklus[0])[:4] if self._zyklus else []
+        self._vorschlaege = self._kandidaten(self._zyklus[0]) if self._zyklus else []
         self.update()
 
     # --- Malen --------------------------------------------------------------------------------------------------
@@ -3097,9 +3119,17 @@ class ChatEingabe(_Zeiger, QWidget):
         s = self._s
         f, fm, mitte, base = self._zeilenschrift()
         x, gewaehlt = 6 * s, self._zyklus[1] % len(self._vorschlaege) if self._zyklus else 0
+        text, rand = "← →  " + ue("Tab"), self.width() - 90 * s
+        breiten = [fm.horizontalAdvance("@" + n) + 16 * s for n in self._vorschlaege]
+        ab = 0                                       # so weit weiterrücken, dass der gewählte immer ganz zu sehen ist
+        while ab < gewaehlt and sum(breiten[ab:gewaehlt + 1]) + 6 * s * (gewaehlt - ab + 1) > rand:
+            ab += 1
         for i, name in enumerate(self._vorschlaege):
-            t, farbe = "@" + name, autor_farbe(name)
-            b = fm.horizontalAdvance(t) + 16 * s
+            t, farbe, b = "@" + name, autor_farbe(name), breiten[i]
+            if i < ab:
+                continue
+            if i > ab and x + b > rand:
+                break
             chip = QRectF(x, mitte - fm.height() / 2 - 2 * s, b, fm.height() + 4 * s)
             if i == gewaehlt:
                 pille_malen(p, chip, farbe, hell(farbe, 0.4).name()[1:], 235)
@@ -3108,9 +3138,7 @@ class ChatEingabe(_Zeiger, QWidget):
                 pille_malen(p, chip, farbe, farbe, 40, rand=farbe)
                 text_malen(p, _T(chip.left() + 8 * s, base, t, f, WEISS), s, 0.7)
             x += b + 6 * s
-            if x > self.width() - 60 * s:
-                break
-        text_malen(p, _T(x + 2 * s, base, ue("Tab"), f, "DCE2EA"), s, 0.7)
+        text_malen(p, _T(x + 2 * s, base, text, f, "DCE2EA"), s, 0.7)
 
     def _zeile_antwort(self, p: QPainter) -> None:
         s, w, autor = self._s, self.width(), self.antwort.get("autor", "")

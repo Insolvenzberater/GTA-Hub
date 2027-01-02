@@ -6,7 +6,7 @@ from PySide6.QtGui import QColor, QFontMetricsF, QImage, QLinearGradient, QPaint
 
 from Module import vehicles
 from . import carimages
-from .cards import Karte, paar_verlauf, symbol_malen
+from .cards import Karte, symbol_malen
 from .language import ue
 from .startparts import dreht, kreisel
 from .ui import A, F, schrift

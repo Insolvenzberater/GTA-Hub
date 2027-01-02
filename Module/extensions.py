@@ -14,6 +14,7 @@ import winreg
 import psutil
 
 from Lib import ini, paths
+from Lib.language import ue
 
 FC_DIR = r"C:\Program Files (x86)\FanControl"
 FC_EXE = os.path.join(FC_DIR, "FanControl.exe")
@@ -50,10 +51,8 @@ SCHRITTE = {
          "Einstellungen → Windows. Den Rest macht der Hub: Er startet und schließt SignalRGB.")),
 }
 WOFUER = {
-    "luefter": "Macht deine Lüfter leise, solange Cashflow oder Arena-Grind läuft. Danach schließt der Hub FanControl "
-               "und alles ist wie vorher.",
-    "licht": "Schaltet dein RGB-Licht aus, solange Cashflow oder Arena-Grind läuft. Danach schließt der Hub SignalRGB "
-             "und alles ist wie vorher.",
+    "luefter": "Macht deine Lüfter leise, solange ein Skript läuft.",
+    "licht": "Schaltet dein RGB-Licht aus, solange ein Skript läuft.",
 }
 _gemerkt = {}                    # was -> (Zeit, Ergebnis)
 FRISCH = 1.5                     # s: so lange gilt ein Blick in Dateien/Einstellungen
@@ -221,7 +220,7 @@ def laeuft(was: str) -> bool:
 def naechster(was: str) -> tuple:
     """-> (Beschriftung, Ziel) für den linken Knopf: herunterladen, was fehlt, sonst das Programm öffnen"""
     if not installiert(was):
-        return NAMEN[was] + " herunterladen", SEITEN[was]
+        return ue("{1} herunterladen", NAMEN[was]), SEITEN[was]
     if was == "luefter" and not stand(was)["dotnet"]:
         return ".NET 10 herunterladen", DOTNET_SEITE
-    return NAMEN[was] + " öffnen", EXE[was]()
+    return ue("{1} öffnen", NAMEN[was]), EXE[was]()

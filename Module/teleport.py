@@ -85,7 +85,7 @@ def t_menue() -> bool:
 # --- Tasten und Bild ---------------------------------------------------------------------------------------------------
 def _bild():
     a = vision.fenster(winapi.gta_fenster())
-    return None if a is None else a.bgra[:, :, :3].copy()
+    return None if a is None else gtamenu.kern(a.bgra[:, :, :3]).copy()
 
 
 def _weiter() -> None:

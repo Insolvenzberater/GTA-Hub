@@ -47,18 +47,6 @@ def _geld_samples() -> list:
     return [v / spitze * 0.8 for v in s]
 
 
-def geld_datei() -> str:
-    pfad = paths.daten("money.wav")
-    if not os.path.exists(pfad):
-        paths.daten_anlegen()
-        with wave.open(pfad, "wb") as w:
-            w.setnchannels(1)
-            w.setsampwidth(2)
-            w.setframerate(RATE)
-            w.writeframes(b"".join(struct.pack("<h", int(v * 32767)) for v in _geld_samples()))
-    return pfad
-
-
 # --- Chat (Wunsch 20.12.): dezent bei neuen Nachrichten, markanter bei @Erwähnung / Antwort an dich ---
 # Wunsch 20.12. abends: „premium“ statt billig – Stereo, weiche Einsätze ohne Knacken, Teiltöne mit eigenem
 # Abklingen (wie echte Instrumente), FM-Glocken, ein kleiner Raumhall und sanfte Höhenrundung.
@@ -193,16 +181,6 @@ def _einladung_samples() -> tuple:
     return _fertig(buf, 0.55, nass=0.22, hoehen=8000, ausklang=0.3)
 
 
-def einladung() -> None:
-    def los():
-        try:
-            import winsound
-            winsound.PlaySound(_datei("sound-invite-1.wav", _einladung_samples), winsound.SND_FILENAME | winsound.SND_NODEFAULT)
-        except Exception:
-            pass
-    threading.Thread(target=los, name="Sound Einladung", daemon=True).start()
-
-
 def _commend_ok_samples() -> tuple:
     """Commend gesendet (Wunsch 20.12.): freudig, aber sanft – weiche Harfen-Töne steigen über einen Dur-Akkord
     (G-Dur bis zur Oktave), oben ein leiser, gläserner Schimmer. Weicher Einsatz, viel Raum, gerundete Höhen."""
@@ -273,15 +251,17 @@ TOENE = {
     "plopp": ("Tropfen", _tropfen_samples),       # 1.1.21: nur noch die drei Standard-Töne, Rest = eigene Töne
     "glocke": ("Kristall", _kristall_samples),
     "ruf": ("Ruf", _ruf_samples),
+    "klingeln": ("Klingeln", _einladung_samples),
+    "kasse": ("Kasse", _geld_samples),
 }
-TON_DATEI = {"plopp": "drop", "glocke": "bell", "ruf": "call"}
+TON_DATEI = {"plopp": "drop", "glocke": "bell", "ruf": "call", "klingeln": "invite", "kasse": "cash"}
 TON_STAND = 4                                     # Dateiname sound-<schlüssel>-<stand>.wav: hochzählen = neu erzeugen
-STANDARD = {"neu": "plopp", "erwaehnt": "glocke", "gesuch": "ruf"}
+STANDARD = {"neu": "plopp", "erwaehnt": "glocke", "gesuch": "ruf", "einladung": "klingeln", "arbeiter": "kasse"}
 EIGEN = "eigen"                                   # eigene Datei (data\\Sounds\\<art>.wav/.mp3)
 
 
 EIGEN_ORDNER = "Sounds"
-ART_ORDNER = {"neu": "Sounds/new", "erwaehnt": "Sounds/mention", "gesuch": "Sounds/request"}
+ART_ORDNER = {"neu": "Sounds/new", "erwaehnt": "Sounds/mention", "gesuch": "Sounds/request", "einladung": "Sounds/invite", "arbeiter": "Sounds/staff"}
 EIGEN_ENDUNGEN = (".wav", ".mp3")
 EIGEN_VOR = "eigen:"                              # 1.1.15: eigene Töne als Bibliothek, Schlüssel „eigen:<Datei>“
 _mci_lock = threading.Lock()
@@ -405,20 +385,12 @@ def wahl_setzen(art: str, wert: str) -> None:
         ini.schreiben(paths.daten("hub.ini"), "Crew", "TonStandard_" + art, wert)
 
 
-def standard_wahl(art: str) -> str:
-    """1.1.31: welcher der Standard-Töne im Auswahlfeld der Spalte steht (der gewählte bzw. zuletzt gewählte)."""
-    from Lib import ini
-    w = wahl(art)
-    if w in TOENE:
-        return w
-    w = ini.lesen(paths.daten("hub.ini"), "Crew", "TonStandard_" + art, STANDARD[art])
-    return w if w in TOENE else STANDARD[art]
-
-
 def stumm(art: str) -> bool:
     """1.1.15: „Kein Ton“ ist ein eigener Schalter je Art, kein Eintrag in der Liste (alte Wahl „aus“ zählt mit)."""
     from Lib import ini
     w = ini.lesen(paths.daten("hub.ini"), "Crew", "Stumm_" + art, "")
+    if not w and art == "einladung":                 # bis 1.9.9 stand das in den Einstellungen
+        return ini.lesen(paths.daten("hub.ini"), "GTA", "Einladungston", "") == "aus"
     return w == "1" if w else _roh(art) == "aus"
 
 
@@ -537,6 +509,33 @@ def _mci_spielen(pfad: str, max_s: float = TON_MAX, laut: float = 1.0) -> None:
         mci(f"close {alias}", None, 0, None)
 
 
+def datei(schluessel: str) -> str:
+    """Datei zu einem Ton; die mitgebrachten entstehen beim ersten Mal"""
+    return eigen_pfad(schluessel) if schluessel.startswith(EIGEN_VOR) else _datei(f"sound-{TON_DATEI[schluessel]}-{TON_STAND}.wav", TOENE[schluessel][1])
+
+
+def ton_name(schluessel: str) -> str:
+    from Lib.language import ue
+    if schluessel in TOENE:
+        return ue(TOENE[schluessel][0])
+    return os.path.splitext(os.path.basename(schluessel))[0]
+
+
+def dauer(schluessel: str) -> float:
+    """Sekunden; bei MP3 geschätzt"""
+    try:
+        with wave.open(datei(schluessel), "rb") as w:
+            return w.getnframes() / w.getframerate()
+    except (OSError, EOFError, wave.Error):
+        return 2.0
+
+
+def melden(art: str) -> None:
+    """Ton einer Art abspielen, außer sie ist stumm"""
+    if not stumm(art):
+        spielen(wahl(art), art)
+
+
 def spielen(schluessel: str, art: str = "", dumpf: bool = False) -> None:
     """Ton aus TOENE (oder EIGEN = eigene Datei für art) im Hintergrund abspielen. dumpf: gedämpft, der Chat ist zugeklappt."""
     def los():
@@ -549,11 +548,10 @@ def spielen(schluessel: str, art: str = "", dumpf: bool = False) -> None:
                 if pfad and not (dumpf and _dumpf_spielen(pfad, f)):
                     _mci_spielen(pfad, laut=f * DUMPF_LAUT if dumpf else f)
                 return
-            erzeuger = TOENE.get(schluessel, (None, None))[1]
-            if erzeuger is None:
+            if schluessel not in TOENE:
                 return
             import winsound
-            pfad = _datei(f"sound-{TON_DATEI[schluessel]}-{TON_STAND}.wav", erzeuger)
+            pfad = datei(schluessel)
             if dumpf and _dumpf_spielen(pfad, f):
                 return
             if f >= 0.999:
@@ -592,11 +590,3 @@ def commend(ok: bool) -> None:
         except Exception:
             pass
     threading.Thread(target=los, name="Sound Commend", daemon=True).start()
-
-
-def geld() -> None:
-    """Geld-Sound abspielen (im Hintergrund, blockiert nicht)."""
-    def spielen():
-        import winsound
-        winsound.PlaySound(geld_datei(), winsound.SND_FILENAME)
-    threading.Thread(target=spielen, name="Sound Geld", daemon=True).start()

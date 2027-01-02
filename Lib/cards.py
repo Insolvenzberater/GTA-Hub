@@ -263,9 +263,6 @@ def glas_flaeche(r: QRectF, name=None, hell: float = 0.0, flach: bool = False) -
 _VERLAUF_CACHE = {}
 
 
-_HG_CACHE = {}
-
-
 def verlauf_bild(w: int, h: int, c1, c2, senkrecht: float = 0.0):
     """Schräger Verlauf (oben links -> unten rechts; senkrecht=1 -> oben -> unten) in Gleitkomma gerechnet und mit
     unsichtbarem Rauschen auf 8 Bit gerundet: dunkle Verläufe ohne Stufen/Schlieren. Je Größe einmal gerechnet."""
@@ -641,6 +638,47 @@ class Knopf(Text):
                    else QPen(qf(heller(c, 0.45), 120 if aus else 225 if hv else 190), 1.2))
 
 
+class Auswahlknopf(QWidget):
+    """Kleines Auswahlfeld: nur das Kürzel und ein Pfeil (Sprache in der Seitenleiste)"""
+    geklickt = Signal()
+
+    def __init__(self, eltern, x, y, w, h):
+        super().__init__(eltern)
+        self.setGeometry(x, y, w, h)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.text, self._hover = "", False
+
+    def setzen(self, text: str) -> None:
+        if text != self.text:
+            self.text = text
+            self.update()
+
+    def enterEvent(self, e) -> None:
+        self._hover = True
+        self.update()
+
+    def leaveEvent(self, e) -> None:
+        self._hover = False
+        self.update()
+
+    def mousePressEvent(self, e) -> None:
+        if e.button() == Qt.MouseButton.LeftButton:
+            self.geklickt.emit()
+
+    def paintEvent(self, e) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        p.setBrush(QColor(255, 255, 255, 15 if self._hover else 8))
+        p.setPen(QPen(paar_verlauf(r, 230, 230, quer=True), 1.3) if self._hover else QPen(QColor(255, 255, 255, 26), 1))
+        p.drawRoundedRect(r, 9, 9)
+        p.setFont(schrift(8.5, 700))
+        p.setPen(qf(F.TEXT))
+        p.drawText(r.adjusted(11, 0, -16, 0), int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft), self.text)
+        chevron_unten(p, QPointF(r.right() - 13, r.center().y() + 0.5), 4, QColor(220, 228, 236, 200 if self._hover else 130))
+        p.end()
+
+
 class Karte(QWidget):
     """Glas-Fläche für einen Bereich. titel/symbol optional (oben links), klickbar = Hover + › rechts oben."""
     geklickt = Signal()
@@ -745,124 +783,6 @@ class Karte(QWidget):
 
     def malen_inhalt(self, p: QPainter) -> None:
         pass
-
-
-class MenueKachel(Karte):
-    """Kachel, hinter der eine Seite liegt: Symbol, Titel, darunter Stand mit farbigen Punkten, rechts der Pfeil."""
-
-    def __init__(self, eltern, x, y, w, h, titel: str, symbol: str, akzent=None):
-        super().__init__(eltern, x, y, w, h, titel, symbol, akzent, klickbar=True, rund=13)
-        self.stand = ()                                    # ((Farbe, Text), …)
-        self.pfeil = True                                  # 1.3.5: False = kein Menü dahinter (rechts sitzt ein Schalter)
-
-    def malen_kopf(self, p: QPainter) -> float:
-        w, h = float(self.width()), float(self.height())
-        d = min(34.0, h - 16)
-        k = QRectF(min(22.0, (h - d) / 2) + 2, (h - d) / 2, d, d)
-        p.setPen(QPen(paar_verlauf(k, 130, 70, self.thema), 1))
-        p.setBrush(paar_verlauf(k, 60 if self._hover else 38, 14, self.thema))
-        p.drawRoundedRect(k, 9, 9)
-        symbol_malen(p, k, self.symbol, d * 0.5, paar_verlauf(k.adjusted(6, 6, -6, -6), name=self.thema))
-        x, xr = k.right() + 11, w - (18 if self.pfeil else 66)
-        if self.pfeil:
-            pfeil_rechts(p, QPointF(xr, h / 2), 8, QColor(255, 255, 255, 235 if self._hover else 170), 1.9)
-            xr -= 12
-        if self.rechts:
-            f = schrift(9, 700)
-            p.setFont(f)
-            p.setPen(qf(F.TUERKIS))
-            b = QFontMetricsF(f).horizontalAdvance(self.rechts) + 2
-            p.drawText(QRectF(xr - b, 0, b, h), int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter), self.rechts)
-            xr -= b + 10
-        f1, f2 = schrift(10 if h < 48 else 10.5, 700), schrift(7.8 if h < 48 else 8.5, 500)
-        h1, h2 = QFontMetricsF(f1).height(), QFontMetricsF(f2).height()
-        y = (h - h1 - (h2 if self.stand else 0)) / 2
-        p.setFont(f1)
-        p.setPen(QColor("#FFFFFF"))
-        p.drawText(QRectF(x, y, xr - x, h1), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), self.titel)
-        p.setFont(f2)
-        fm = QFontMetricsF(f2)
-        for farbe, text in self.stand:
-            if x + 10 >= xr:
-                break
-            if farbe:
-                p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(qf(farbe))
-                p.drawEllipse(QPointF(x + 3, y + h1 + h2 / 2 + 0.5), 2.6, 2.6)
-            else:                                          # 1.3.5: nur eine Beschreibung, kein Zustand
-                x -= 10
-            text = fm.elidedText(text, Qt.TextElideMode.ElideRight, xr - x - 10)
-            p.setPen(qf(F.GEDIMMT))
-            p.drawText(QRectF(x + 10, y + h1, xr - x - 10, h2), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), text)
-            x += 10 + fm.horizontalAdvance(text) + 14
-        return h
-
-
-class ModulWahl(QWidget):
-    """1.4.3 (Wunsch 26.12.): ein Modul des Bots als eigene Fläche mit Schalter; unter = kurze Erklärung (höchstens zwei Zeilen)."""
-    umgeschaltet = Signal(bool)
-
-    def __init__(self, eltern, x, y, w, h, titel: str, an: bool, unter: str = ""):
-        super().__init__(eltern)
-        self.setGeometry(int(x), int(y), int(w), int(h))
-        self.titel, self.unter, self._hover = titel, unter, False
-        sw = 32 if h < 40 else 36
-        self.schalter = Schalter(self, int(w) - sw - 10, (int(h) - 18) // 2, sw, 18, an)
-        self.schalter.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-
-    def setzen(self, an: bool) -> None:
-        if bool(an) != self.schalter.wert:
-            self.schalter.setzen(an)
-            self.update()
-
-    def enterEvent(self, e) -> None:
-        self._hover = True
-        self.update()
-
-    def leaveEvent(self, e) -> None:
-        self._hover = False
-        self.update()
-
-    def mousePressEvent(self, e) -> None:
-        if e.button() == Qt.MouseButton.LeftButton:
-            self.setzen(not self.schalter.wert)
-            self.umgeschaltet.emit(self.schalter.wert)
-
-    def paintEvent(self, e) -> None:
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        w, h, an = float(self.width()), float(self.height()), self.schalter.wert
-        p.setPen(QPen(QColor(255, 255, 255, 60 if self._hover else 30 if an else 16), 1))
-        p.setBrush(QColor(255, 255, 255, 20 if self._hover else 14 if an else 5))
-        p.drawRoundedRect(QRectF(0.5, 0.5, w - 1, h - 1), 10, 10)
-        x = 12.0
-        b = self.schalter.x() - x - 8
-        f1, f2 = schrift(9 if not self.unter else 10, 700), schrift(8.5, 500)
-        m1, m2 = QFontMetricsF(f1), QFontMetricsF(f2)
-        links = int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-        zeilen = []
-        if self.unter:                                     # selbst umbrechen: höchstens so viele Zeilen, wie passen
-            platz = 2 if h >= m1.height() + 2 * m2.height() + 8 else 1
-            rest = self.unter.split()
-            while rest and len(zeilen) < platz:
-                z = rest.pop(0)
-                while rest and m2.horizontalAdvance(z + " " + rest[0]) <= b:
-                    z += " " + rest.pop(0)
-                if rest and len(zeilen) == platz - 1:
-                    z, rest = m2.elidedText(z + " " + " ".join(rest), Qt.TextElideMode.ElideRight, b), []
-                zeilen.append(z)
-        y = (h - m1.height() - len(zeilen) * m2.height()) / 2
-        p.setFont(f1)
-        p.setPen(QColor("#FFFFFF") if an else qf(F.GEDIMMT))
-        p.drawText(QRectF(x, y, b, m1.height()), links, m1.elidedText(self.titel, Qt.TextElideMode.ElideRight, b))
-        y += m1.height()
-        p.setFont(f2)
-        p.setPen(qf(F.GEDIMMT if an else F.LEISE))
-        for z in zeilen:
-            p.drawText(QRectF(x, y, b, m2.height()), links, z)
-            y += m2.height()
-        p.end()
 
 
 class Haken(QWidget):
@@ -1197,15 +1117,16 @@ class Schalter(QWidget):
         self.setGeometry(int(x), int(y), int(w), int(h))
         self.wert = bool(wert)
         self._pos = 1.0 if self.wert else 0.0
+        self._neu = True                                   # der erste Stand steht einfach da, erst danach gleitet er
         self._uhr = QTimer(self)
         self._uhr.timeout.connect(self._tick)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
 
     def setzen(self, wert: bool) -> None:
-        wert = bool(wert)
+        wert, neu, self._neu = bool(wert), self._neu, False
         if wert != self.wert:
             self.wert = wert
-            if self.isVisible():
+            if self.isVisible() and not neu:
                 self._uhr.start(16)
             else:                                          # noch nicht zu sehen: gleich am Ziel, keine Animation
                 self._pos = 1.0 if wert else 0.0
@@ -1372,9 +1293,12 @@ class Navigation(QWidget):
                 p.setFont(schrift(11))
                 p.setPen(QColor("#FFFFFF") if aktiv else QColor(200, 206, 214, 170 if hover else 120))
                 p.drawText(sr, int(Qt.AlignmentFlag.AlignCenter), symbol)
-            p.setFont(schrift(10, 700 if aktiv else 600))
+            gr = 10.0                                         # lieber etwas kleiner als abgeschnitten
+            while gr > 7.5 and QFontMetricsF(schrift(gr, 700)).horizontalAdvance(text) > r.width() - 54:
+                gr -= .25
+            p.setFont(schrift(gr, 700 if aktiv else 600))
             p.setPen(QColor("#F2F5F8") if aktiv else QColor("#C5CCD5") if hover else QColor("#8D96A3"))
-            p.drawText(QRectF(r.left() + 44, r.top(), r.width() - 64, r.height()),
+            p.drawText(QRectF(r.left() + 44, r.top(), r.width() - 48, r.height()),
                        int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), text)
             farbe = self.punkte.get(k)
             if farbe:
@@ -1609,9 +1533,6 @@ class Griff(QWidget):
 KLEIN_RAND, KLEIN_RB, KLEIN_S = 0.06, 40, 0.085
 
 
-WIRBEL = {}                                           # zum Ausprobieren: Werte überschreiben
-
-
 PENROSE = {}                                          # zum Ausprobieren: Werte überschreiben
 
 
@@ -1811,12 +1732,12 @@ class ProfilKarte(Karte):
     def __init__(self, eltern, x, y, w, h):
         super().__init__(eltern, x, y, w, h, klickbar=True, rund=13)
         self.label, self.name, self.zeile = "", "", ""
-        self.zeile_farbe, self.punkt, self.haupt = "71717A", None, False
+        self.zeile_farbe, self.punkt = "71717A", None
 
-    def profil(self, label: str, name: str, zeile: str, zeile_farbe: str, punkt, haupt: bool) -> None:
-        neu = (label, name, zeile, zeile_farbe, punkt, haupt)
-        if neu != (self.label, self.name, self.zeile, self.zeile_farbe, self.punkt, self.haupt):
-            self.label, self.name, self.zeile, self.zeile_farbe, self.punkt, self.haupt = neu
+    def profil(self, label: str, name: str, zeile: str, zeile_farbe: str, punkt) -> None:
+        neu = (label, name, zeile, zeile_farbe, punkt)
+        if neu != (self.label, self.name, self.zeile, self.zeile_farbe, self.punkt):
+            self.label, self.name, self.zeile, self.zeile_farbe, self.punkt = neu
             self.update()
 
     def paintEvent(self, e) -> None:
@@ -1867,24 +1788,7 @@ class ProfilKarte(Karte):
         f0.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 0.8)
         p.setFont(f0)
         p.setPen(qf(KONTO["label"]))
-        lw = QFontMetricsF(f0).horizontalAdvance(lab)
         p.drawText(QRectF(x, r.top() + 8, rb, 12), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), lab)
-        if self.haupt:                                      # Hauptkonto: kleiner goldener Stern hinter dem Label
-            sx, sy, sr = x + lw + 9, r.top() + 14, 4.6
-            import math
-            stern = QPainterPath()
-            for i in range(10):
-                rr = sr if i % 2 == 0 else sr * 0.45
-                w = math.radians(-90 + i * 36)
-                pt = QPointF(sx + rr * math.cos(w), sy + rr * math.sin(w))
-                stern.moveTo(pt) if i == 0 else stern.lineTo(pt)
-            stern.closeSubpath()
-            sg = QLinearGradient(sx, sy - sr, sx, sy + sr)
-            sg.setColorAt(0, QColor("#FDE68A"))
-            sg.setColorAt(1, QColor("#F59E0B"))
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QBrush(sg))
-            p.drawPath(stern)
         f1 = schrift(10.5, 800)
         p.setFont(f1)
         p.setPen(QColor("#FFFFFF"))
@@ -1926,21 +1830,3 @@ def avatar_malen(p: QPainter, a: QRectF, name: str, punkt=None, schrift_gr: floa
         p.drawEllipse(pk.adjusted(-1.8, -1.8, 1.8, 1.8))
         p.setBrush(qf(punkt))
         p.drawEllipse(pk)
-
-
-class KontoKarte(Karte):
-    """1.1.8: Konto auf der Seite Konten – in den Farben der Profil-Karte (KONTO), mit großem Avatar oben links."""
-
-    def __init__(self, eltern, x, y, w, h):
-        super().__init__(eltern, x, y, w, h, rund=16)
-        self.thema = KONTO["thema"]
-        self.name, self.punkt = "", None
-
-    def avatar(self, name: str, punkt) -> None:
-        if (name, punkt) != (self.name, self.punkt):
-            self.name, self.punkt = name, punkt
-            self.update()
-
-    def malen_inhalt(self, p: QPainter) -> None:
-        if self.name:
-            avatar_malen(p, QRectF(20, 18, 46, 46), self.name, self.punkt, 16)

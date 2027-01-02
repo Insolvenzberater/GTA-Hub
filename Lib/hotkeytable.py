@@ -1,13 +1,13 @@
-"""Hotkeys-Seite (29.12.: „Makros und Hub-Tasten sollen zusammenarbeiten, sie belegen dieselbe Tastatur“): eine Liste mit allem,
-was eine Taste hat, und ein Tastatur-Bild dazu. Drei Zustände statt vieler Farben: hell umrandet = frei, leuchtet = Hub, grau = GTA.
+"""Hotkeys-Seite: eine Liste mit allem, was eine Taste hat, und ein Tastatur-Bild dazu. Hell = frei, mint = Hub, grau = GTA.
 Liste und Bild zeigen aufeinander: Maus auf eine Zeile hebt ihre Taste hervor und umgekehrt, ein Klick auf die Taste wählt die Zeile."""
+import time
+
 from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QBrush, QColor, QFontMetricsF, QLinearGradient, QPainter, QPen
+from PySide6.QtGui import QColor, QFontMetricsF, QPen
 
 from . import custommacros
 from .gtakeyboard import BREIT, TASTEN_BREIT, Tastatur, hoch
 from .gtaoptions import LINKS, GruppenWahl
-from .language import ue
 from .steplist import taste_aus
 from .ui import A, schrift
 
@@ -25,15 +25,15 @@ def _vk_tafel() -> dict:
 
 
 class Belegung(Tastatur):
-    """Nach waehlen(Kennung) legt der nächste Klick oder Tastendruck diese Funktion auf die Taste -> umgelegt.
-    stand = {taste: (art, punkt, hell)}: art "wahl" | "hub" | "gta" | "frei" | "fest", punkt = belegt zusammen mit Strg, Alt oder Shift,
-    hell = die Maus liegt in der Liste auf ihrer Zeile"""
+    """Links eine Funktion wählen, hier ihre neue Taste anklicken (oder drücken). Strg, Alt und Shift rasten beim Anklicken ein und
+    gelten für die nächste Taste. Liegt auf einer Taste schon etwas vom Hub, zeigt der Klick das; nimmt sie GTA, fragt er einmal nach."""
     umgelegt = Signal(str, int, list)                      # (Kennung, vk, Zusatztasten); vk 0 = keine Taste mehr
-    wartet = Signal(bool)
+    fragt = Signal(str)                                    # GTA nutzt diese Taste: erst ein zweiter Klick nimmt sie
+    wartet = Signal(bool)                                  # hört auf echte Tasten
     legende_arten = (("frei", "frei"), ("hub", "Hub"), ("gta", "GTA"))
-    nimmt = ""                                             # Kennung, die gerade auf eine Taste wartet
     zeigt = ""                                             # gewählte Kennung
     hell = ""                                              # Kennung unter der Maus in der Liste
+    _gefragt = ("", 0.0)
 
     def __init__(self, eltern, x, y, w, h, maus: bool, pruefen):
         """Sucht sich im Platz w x h die passende Größe. pruefen(vk, mods, Kennung) -> True, wenn die Taste dafür geht"""
@@ -42,17 +42,16 @@ class Belegung(Tastatur):
         super().__init__(eltern, x + (w - int(je_ * breit)) // 2, y + (h - int(je_ * hoch(maus))) // 2, int(je_ * breit), int(je_ * hoch(maus)), maus_daneben=maus)
         self.vk, self.mods, self.pruefen = _vk_tafel(), set(), pruefen
         self.zeilen, self.gta = [], set()
-        self.aufnahme.connect(self._aufnahme)
 
     def belegen(self, zeilen: list, gta: set) -> None:
-        """zeilen = [{"id", "vk", "mods", "text", "an"}] (an = Taste wirkt gerade), gta = GTAs eigene Tasten"""
+        """zeilen = [{"id", "vk", "mods", "text"}], gta = GTAs eigene Tasten"""
         if (zeilen, gta) != (self.zeilen, self.gta):
             self.zeilen, self.gta = zeilen, gta
             self.faerben()
 
     def zeigen(self, id_: str) -> None:
         if id_ != self.zeigt:
-            self.zeigt = id_
+            self.zeigt, self.mods, self._gefragt = id_, set(), ("", 0.0)
             self.faerben()
 
     def hervorheben(self, id_: str) -> None:
@@ -64,79 +63,99 @@ class Belegung(Tastatur):
         """Zeilen, die auf dieser Taste liegen"""
         return [z for z in self.zeilen if t and z["vk"] and custommacros.gta_taste(z["vk"]) == t]
 
+    def _hier(self, t: str) -> list:
+        """… und zwar genau mit den eingerasteten Zusatztasten"""
+        return [z for z in self.auf(t) if set(z["mods"]) == self.mods]
+
     def faerben(self) -> None:
-        voll, dazu, heller = set(), set(), set()
-        ich = next((z for z in self.zeilen if z["id"] == self.nimmt), None)
-        wahl = ich or next((z for z in self.zeilen if z["id"] == self.zeigt), None)
+        ringe, punkte, belegt = {}, set(), set()
         for z in self.zeilen:
             t = custommacros.gta_taste(z["vk"]) if z["vk"] else ""
-            if t and z["an"]:
-                (dazu if z["mods"] else voll).add(t)
-            if t and z["id"] == self.hell:
-                heller |= {t} | {m for m, art in _MOD.items() if art in z["mods"]}
-        stand, mods = {}, self.mods or (set(wahl["mods"]) if wahl else set())
+            if not t:
+                continue
+            (belegt if set(z["mods"]) == self.mods else punkte).add(t)
+            ring = "wahl" if z["id"] == self.zeigt and not self.mods else "hell" if z["id"] == self.hell else ""
+            if ring:
+                for k in (t, *(m for m, art in _MOD.items() if art in z["mods"] and m not in ("KEY_RCONTROL", "KEY_RSHIFT"))):
+                    if ringe.get(k) != "wahl":
+                        ringe[k] = ring
+        stand = {}
         for t, _ in self.felder:
             vk = self.vk.get(t, 0)
-            if wahl and (vk and vk == wahl["vk"] and not self.mods or t in _MOD and _MOD[t] in mods):
-                art = "wahl"
-            elif t not in _MOD and (ich or t not in voll) and not (vk and self.pruefen(vk, tuple(self.mods), ich["id"] if ich else "")):
+            if t in _MOD:
+                art = "hub" if _MOD[t] in self.mods else "gta"
+                if _MOD[t] in self.mods:
+                    ringe[t] = "wahl"
+            elif t in belegt:
+                art = "hub"
+            elif not (vk and self.pruefen(vk, tuple(self.mods), self.zeigt)):
                 art = "fest"
-            else:
-                art = "hub" if t in voll else "gta" if t in self.gta or t in _MOD else "frei"
-            stand[t] = art, t in dazu, t in heller
+            else:                                          # F-Tasten mit Strg, Alt oder Shift nimmt in GTA niemand
+                art = "gta" if t in self.gta and not (self.mods and t[4:5] == "F" and t[5:].isdigit()) else "frei"
+            stand[t] = art, t in punkte, ringe.get(t, "")
         self.setzen(stand)
 
-    def waehlen(self, id_: str) -> None:
-        self.nimmt = id_
-        self.aufnehmen(bool(id_))
-        self.faerben()
-
-    def _aufnahme(self, an: bool) -> None:                 # auch bei Esc oder Klick woanders hin
-        if not an:
-            self.nimmt = ""
-            self.faerben()
-        self.wartet.emit(an)
-
-    def _taste(self, vk: int, mods: list) -> None:
-        id_ = self.nimmt
-        if id_ and (not vk or self.pruefen(vk, tuple(mods), id_)):       # geht sie nicht, wartet er einfach weiter
-            self.waehlen("")
-            self.umgelegt.emit(id_, vk, mods)
-
-    def frei(self, t: str) -> bool:
-        return self.stand.get(t, ("",))[0] == "frei"
-
-    def geht(self, t: str) -> bool:
-        return t in _MOD or t in self.vk and self.stand.get(t, ("",))[0] != "fest"
-
-    def aufnehmen(self, an: bool) -> None:
-        self.mods = set()
-        super().aufnehmen(an)
+    def klickbar(self, t: str) -> bool:
+        return bool(t) and (t in _MOD or self.stand.get(t, ("",))[0] in ("hub", "frei") or self.stand.get(t, ("",))[0] == "gta" and bool(self.zeigt))
 
     def mousePressEvent(self, e) -> None:
+        if self._umschalten(e):
+            return
         t = self._unter(e.position())
         if not t or e.button() != Qt.MouseButton.LeftButton:
             e.ignore()
             return
-        if not self.nimmt_auf:
-            self.geklickt.emit(t)
-        elif t in _MOD:                                    # Strg, Alt, Shift: rasten ein, dann die eigentliche Taste
+        self.setFocus()
+        if t in _MOD:                                      # Strg, Alt, Shift: rasten ein, dann die eigentliche Taste
             self.mods ^= {_MOD[t]}
             self.faerben()
-        elif self.geht(t):
-            self._taste(self.vk[t], [m for m in custommacros.MODS if m in self.mods])
+        elif self.klickbar(t):
+            self._nehmen(t, self.vk.get(t, 0))
 
+    def _nehmen(self, t: str, vk: int) -> None:
+        mods = [m for m in custommacros.MODS if m in self.mods]
+        schon = self._hier(t)
+        if schon and self.zeigt not in [z["id"] for z in schon] or not self.zeigt:
+            self.geklickt.emit(t)
+            return
+        if schon or not vk or not self.pruefen(vk, tuple(mods), self.zeigt):
+            return
+        jetzt = time.monotonic()
+        if self.stand.get(t, ("",))[0] == "gta" and not (self._gefragt[0] == t and jetzt - self._gefragt[1] < 6):
+            self._gefragt = t, jetzt
+            self.fragt.emit(t)
+            return
+        self.mods, self._gefragt = set(), ("", 0.0)
+        self.umgelegt.emit(self.zeigt, vk, mods)
+        self.faerben()
+
+    # --- echte Tasten, solange das Bild den Fokus hat
     def event(self, e) -> bool:
-        if self.nimmt_auf and e.type() == QEvent.Type.KeyPress:
-            t = taste_aus(e)
+        if self.hasFocus() and self.zeigt and e.type() in (QEvent.Type.ShortcutOverride, QEvent.Type.KeyPress):
+            e.accept()
+            t = taste_aus(e) if e.type() == QEvent.Type.KeyPress else None
             if t and t[0] == 0x1B:
-                self.aufnehmen(False)
+                self.mods = set()
+                self.clearFocus()
+                self.faerben()
             elif t and t[0] == 0x08 and not t[1]:
-                self._taste(0, [])
+                self.umgelegt.emit(self.zeigt, 0, [])
             elif t:
-                self._taste(*t)
+                self.mods = set(t[1])
+                self.faerben()
+                self._nehmen(custommacros.gta_taste(t[0]), t[0])
+                self.mods = set()
+                self.faerben()
             return True
         return super().event(e)
+
+    def focusInEvent(self, e) -> None:
+        self.wartet.emit(True)
+        super().focusInEvent(e)
+
+    def focusOutEvent(self, e) -> None:
+        self.wartet.emit(False)
+        super().focusOutEvent(e)
 
 
 class TastenListe(GruppenWahl):

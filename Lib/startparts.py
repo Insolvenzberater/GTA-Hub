@@ -4,7 +4,7 @@ import time
 import weakref
 
 from PySide6.QtCore import QCoreApplication, QPointF, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QBrush, QColor, QFontMetricsF, QLinearGradient, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QBrush, QColor, QFontMetricsF, QPainter, QPainterPath, QPen, QRadialGradient
 from PySide6.QtWidgets import QWidget
 
 from .cards import paar_verlauf, qf, symbol_malen
@@ -406,82 +406,6 @@ class Wahl(QWidget):
         p.end()
 
 
-class WahlKarte(_Flaeche):
-    """Große Auswahl „Was soll GTA machen?“: runder Punkt, Titel, Schildchen, zwei Zeilen Erklärung, ganz unten der Stand."""
-
-    def __init__(self, eltern, x, y, w, h, titel: str, schild: str, gold: bool, unter: str, symbol: str, gr: float = 12):
-        super().__init__(eltern, x, y, w, h)
-        self.titel, self.schild, self.gold, self.unter, self.symbol, self.gr = titel, schild, gold, unter, symbol, gr
-        self.an, self.fest, self.stand = False, False, ""
-
-    def setzen(self, an: bool, stand: str = "", fest: bool = False) -> None:
-        if (an, stand, fest) != (self.an, self.stand, self.fest):
-            self.an, self.stand, self.fest = an, stand, fest
-            self.setCursor(Qt.CursorShape.ArrowCursor if fest else Qt.CursorShape.PointingHandCursor)
-            self.update()
-
-    def paintEvent(self, e) -> None:
-        p, w, h = self._maler(), float(self.width()), float(self.height())
-        r, hv = QRectF(1, 1, w - 2, h - 2), self._hover and not self.fest
-        p.setOpacity(0.45 if self.fest and not self.an else 1.0)
-        p.setPen(QPen(paar_verlauf(r, 255, 220), 1.8) if self.an else QPen(QColor(255, 255, 255, 80 if hv else 34), 1))
-        if self.an:
-            g = QLinearGradient(r.topLeft(), r.bottomRight())
-            g.setColorAt(0, QColor(*A.RGB, 52))
-            g.setColorAt(1, QColor(*A.RGB, 14))
-            p.setBrush(QBrush(g))
-        else:
-            p.setBrush(QColor(255, 255, 255, 14 if hv else 6))
-        p.drawRoundedRect(r, 12, 12)
-        d = min(40.0, h * 0.46)
-        k = QRectF(16, (h - d) / 2, d, d)                   # Symbol links
-        p.setPen(QPen(paar_verlauf(k, 150, 90), 1) if self.an else QPen(QColor(255, 255, 255, 40), 1))
-        p.setBrush(paar_verlauf(k, 60, 24) if self.an else QColor(255, 255, 255, 8))
-        p.drawRoundedRect(k, 10, 10)
-        symbol_malen(p, k, self.symbol, d * 0.5, paar_verlauf(k) if self.an else qf(F.GEDIMMT))
-        o = QRectF(w - 34, 14, 18, 18)                      # runder Auswahlpunkt rechts oben
-        p.setPen(QPen(paar_verlauf(o), 1.6) if self.an else QPen(QColor(255, 255, 255, 90), 1.4))
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawEllipse(o)
-        if self.an:
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(paar_verlauf(o))
-            p.drawEllipse(o.center(), 4.6, 4.6)
-        x, b = k.right() + 14, w - k.right() - 14 - 18
-        f1, f2, f3 = schrift(self.gr, 800), schrift(8.5 if h < 90 else 9, 500), schrift(8, 700)
-        m1, m2, m3 = QFontMetricsF(f1), QFontMetricsF(f2), QFontMetricsF(f3)
-        platz = 2 if h >= m1.height() + 2 * m2.height() + 12 else 1
-        breit = m1.horizontalAdvance(self.titel) + 10 + m3.horizontalAdvance(self.schild) + 16 < b - 22
-        if self.schild and not breit:                       # schmale Karte: Das Schildchen wird zur letzten Zeile
-            platz = 1
-        zeilen = umbrechen(m2, self.unter, b, platz)
-        stand = self.schild + ("  ·  " + self.stand if self.stand else "") if self.schild and not breit else self.stand if h >= m1.height() + (len(zeilen) + 1) * m2.height() + 16 else ""
-        y = (h - m1.height() - len(zeilen) * m2.height() - (m2.height() + 3 if stand else 0)) / 2
-        p.setFont(f1)
-        p.setPen(qf(F.WEISS if self.an or hv else F.TEXT))
-        p.drawText(QRectF(x, y, b, m1.height()), LINKS, self.titel)
-        if self.schild and breit:
-            sx, sb = x + m1.horizontalAdvance(self.titel) + 10, m3.horizontalAdvance(self.schild) + 16
-            s = QRectF(sx, y + (m1.height() - 17) / 2 + 0.5, sb, 17)
-            c = qf(GOLD if self.gold else F.TUERKIS)
-            p.setPen(QPen(QColor(c.red(), c.green(), c.blue(), 150), 1))
-            p.setBrush(QColor(c.red(), c.green(), c.blue(), 26))
-            p.drawRoundedRect(s, 8.5, 8.5)
-            p.setFont(f3)
-            p.setPen(c)
-            p.drawText(s, MITTE, self.schild)
-        y += m1.height()
-        p.setFont(f2)
-        p.setPen(qf(F.TEXT if self.an else F.GEDIMMT))
-        for z in zeilen:
-            p.drawText(QRectF(x, y, b, m2.height()), LINKS, z)
-            y += m2.height()
-        if stand:
-            p.setPen(qf(GOLD if self.gold else F.TUERKIS))
-            p.drawText(QRectF(x, y + 3, b, m2.height()), LINKS, m2.elidedText(stand, Qt.TextElideMode.ElideRight, b))
-        p.end()
-
-
 class Ablauf(QWidget):
     """„So läuft es ab“: nummerierte Schritte nebeneinander. Läuft das Skript, leuchtet der Schritt, in dem es gerade ist."""
 
@@ -536,4 +460,59 @@ class Ablauf(QWidget):
             for z in umbrechen(m2, unter, b, max(1, int((h - y + 2) // m2.height()))):
                 p.drawText(QRectF(x + 1, y, b, m2.height()), LINKS, z)
                 y += m2.height()
+        p.end()
+
+
+class Stand(QWidget):
+    """Ein Ring, der sich füllt, daneben groß, was gerade ist"""
+
+    def __init__(self, eltern, x, y, w, h):
+        super().__init__(eltern)
+        self.setGeometry(int(x), int(y), int(w), int(h))
+        self.wert = ("🌙", "", "", F.GEDIMMT, None, False)
+
+    def setzen(self, symbol, gross, klein, farbe, pct=None, arbeitet=False) -> None:
+        """pct: so weit ist der Ring gefüllt (None = leer), arbeitet = er dreht sich"""
+        neu = (symbol, gross, klein, farbe, pct, arbeitet)
+        if neu != self.wert:
+            if arbeitet != self.wert[5]:
+                dreht(self, arbeitet)
+            self.wert = neu
+            self.update()
+
+    def paintEvent(self, e) -> None:
+        symbol, gross, klein, farbe, pct, arbeitet = self.wert
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        h = float(self.height())
+        r = QRectF(4, 4, h - 8, h - 8)
+        g = QRadialGradient(r.center(), r.width() * .62)
+        g.setColorAt(.3, qf(farbe, 44 if pct is not None or arbeitet else 16))
+        g.setColorAt(1, qf(farbe, 0))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(g)
+        p.drawEllipse(r.adjusted(-4, -4, 4, 4))
+        dick = (7 if h > 90 else 5)
+        ring = r.adjusted(dick / 2 + 2, dick / 2 + 2, -dick / 2 - 2, -dick / 2 - 2)
+        p.setBrush(QColor(0, 0, 0, 70))
+        p.setPen(QPen(QColor(255, 255, 255, 26), dick))
+        p.drawEllipse(ring)
+        if arbeitet:
+            kreisel(p, ring, dick, self)
+        elif pct is not None:
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.setPen(QPen(paar_verlauf(ring) if farbe == F.GRUEN else qf(farbe), dick, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            p.drawArc(ring, 90 * 16, -round(max(1.0, min(100.0, pct)) * 57.6))
+        symbol_malen(p, r, symbol, h * .3, paar_verlauf(r.adjusted(h * .3, h * .3, -h * .3, -h * .3)) if farbe == F.GRUEN or pct is None and not arbeitet else qf(farbe))
+        x, b = h + (22 if h > 90 else 12), self.width() - h - (22 if h > 90 else 12)
+        fg, fk = schrift(24 if h > 90 else 17, 800), schrift(10.5 if h > 90 else 9, 500)
+        mg, mk = QFontMetricsF(fg), QFontMetricsF(fk)
+        hoch = mg.height() + (mk.height() + 3 if klein else 0)
+        y = (h - hoch) / 2
+        p.setFont(fg)
+        p.setPen(qf(F.WEISS))
+        p.drawText(QRectF(x, y, b, mg.height()), LINKS, mg.elidedText(gross, Qt.TextElideMode.ElideRight, b))
+        p.setFont(fk)
+        p.setPen(qf(F.GEDIMMT))
+        p.drawText(QRectF(x, y + mg.height() + 3, b, mk.height()), LINKS, mk.elidedText(klein, Qt.TextElideMode.ElideRight, b))
         p.end()

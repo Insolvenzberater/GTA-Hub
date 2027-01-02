@@ -250,7 +250,6 @@ def konten() -> list:
     """Alle in Steam gespeicherten Konten (Reihenfolge wie bei Steam)."""
     baum = _gelesen(_loginusers()) or []
     users = vdf_holen(baum, "users") or []
-    haupt_login = haupt()
     spieler = {}
     try:
         from Module import arenagrind
@@ -270,7 +269,7 @@ def konten() -> list:
              "persona": vdf_holen(f, "PersonaName") or "",
              "gemerkt": vdf_holen(f, "RememberPassword") == "1",
              "gta_zuletzt": 0, "gta_minuten": 0,
-             "haupt": login == haupt_login,
+             "haupt": False,
              "gestartet": int(ini.lesen(_ini(), a, "Gestartet", "0") or 0),
              "runs": int(ini.lesen(_ini(), a, "Runs", "0") or 0),
              "profil": ini.lesen(_ini(), a, "Profilordner", ""),
@@ -284,6 +283,9 @@ def konten() -> list:
             k["gta_zuletzt"] = int(vdf_holen(app, "LastPlayed") or 0)
             k["gta_minuten"] = int(vdf_holen(app, "Playtime") or 0)
         erg.append(k)
+    if erg:
+        h = ini.lesen(_ini(), "Konten", "Haupt", "")       # bis 1.9.9 von Hand gewählt: das gilt weiter
+        (_finden(erg, h) or max(erg, key=lambda k: k["gta_minuten"]))["haupt"] = True
     return erg
 
 
@@ -332,13 +334,8 @@ def auto_login() -> str:
 # ==============================================================================
 
 def haupt() -> str:
-    return ini.lesen(_ini(), "Konten", "Haupt", "")
-
-
-def haupt_setzen(login: str) -> None:
-    paths.daten_anlegen()
-    ini.schreiben(_ini(), "Konten", "Haupt", login)
-    protokoll(f"Konten: Hauptkonto = {login}")
+    """Dein Hauptkonto: das mit den meisten Spielstunden. Seine Steam-Input-Einstellungen gelten für alle, sein GTA-Profil wird nie geleert."""
+    return next((k["login"] for k in konten() if k["haupt"]), "")
 
 
 def naechstes() -> str:
@@ -508,7 +505,7 @@ def leeren_moeglich(k) -> str:
     if not k:
         return ue("kein Steam-Konto angemeldet")
     if k["haupt"]:
-        return ue("{1} ist das ★ Hauptkonto – sein Profil bleibt", k["name"])
+        return ue("{1} ist dein meistgespieltes Konto, sein Profil bleibt", k["name"])
     if not _PROFIL_NAME.match(k.get("profil") or ""):
         return ue("GTA-Profilordner von {1} noch unbekannt", k["name"])
     return ""
@@ -852,7 +849,7 @@ def pruefen() -> None:
 
 def steam_einstellungen_angleichen(k: dict, alle: list) -> str:
     """Steam ist zu. Steam Input + Startoptionen für GTA vom Hauptkonto in localconfig.vdf von k."""
-    h = _finden(alle, haupt())
+    h = next((x for x in alle if x["haupt"]), None)
     if not h or h["login"] == k["login"]:
         return ""
     quelle, ziel = _gelesen(_localconfig(h["id32"])), _localconfig(k["id32"])

@@ -35,7 +35,7 @@ class WarpListe(QWidget):
             self.update()
 
     def feld(self, i: int) -> QRectF:
-        zh, sb = self.height() / self.REIHEN, (self.width() - 12) / 2
+        zh, sb = self.height() / self.REIHEN, (self.width() - 12) / 2 if len(self.bots) > self.REIHEN else self.width() + 1
         return QRectF(i // self.REIHEN * (sb + 12) + 1, i % self.REIHEN * zh + 2, sb - 2, zh - 4)
 
     def knoepfe(self, i: int) -> dict:

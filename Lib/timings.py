@@ -15,7 +15,6 @@ Alle Zeiten sind echte Millisekunden: Halten = Taste runter bis hoch, Pause = Ta
 """
 import copy
 import json
-import os
 import threading
 
 from . import files, custommacros, paths
@@ -24,7 +23,7 @@ DATEI = paths.daten("timings.json")
 SAETZE = ("60", "120")
 
 # Lesbare Tastennamen -> Tasten-Code (Scan-Codes wie in den Skripten)
-TASTEN = {"Esc": "vk1Bsc001", "q": "vk51sc010", "w": "vk57sc011", "a": "vk41sc01E", "s": "vk53sc01F",
+TASTEN = {"Esc": "vk1Bsc001", "q": "vk51sc010", "e": "vk45sc012", "w": "vk57sc011", "a": "vk41sc01E", "s": "vk53sc01F",
           "d": "vk44sc020", "Enter": "vk0Dsc01C", "Space": "vk20sc039", "BackSpace": "vk08sc00E",
           "Up": "vk26sc148", "Down": "vk28sc150", "Right": "vk27sc14D", "M": "vk4Dsc032", "F5": "vk74sc03F"}
 # Weitere Tasten für die Seite Wartezeiten (Buchstaben/Zahlen ohne Scan-Code: Windows nimmt den deines Layouts)
@@ -91,14 +90,13 @@ def _cashflow_safes():
     return s
 
 
-_TIPP = 5                        # Runter/Hoch im Mechaniker-Menü nur antippen (13.12.: 30 ms ließ die Markierung springen).
-                                 # Handy-Tasten (autos.handy/kontakt) bleiben 30 ms – 5 ms verpasst das Handy (kürzer als ein Bild).
+_T = 12                          # Makros im Interaktionsmenü: gemessen kommt jede Taste ab 9 ms an, mit Reserve. Den Rest sieht Module/menuwalk.py
 
 def _sonder(id_: str, name: str, *schritte) -> tuple:
     """Interaktionsmenü (11 Punkte) -> Sonderfahrzeuge (4.) -> dort weiter -> Menü zu. Bestellen steht überall ganz oben, darum reicht
     2x Enter, nur der Oppressor steckt im Terrorbyte zwei tiefer."""
-    return "makro." + id_, name, "folge", [["BackSpace", 5, 30, 30], ["M", 1, 45, 30], ["Up", 8, 30, 30], ["Enter", 1, 30, 30],
-                                           *([t, n, 30, 30] for t, n in schritte), ["BackSpace", 5, 30, 30]]
+    return "makro." + id_, name, "folge", [["BackSpace", 5, _T, _T], ["M", 1, _T, _T], ["Up", 8, _T, _T], ["Enter", 1, _T, _T],
+                                           *([t, n, _T, _T] for t, n in schritte), ["BackSpace", 5, _T, _T]]
 
 
 # Reihenfolge in GTA: Yacht, Mobile Kommandozentrale, Avenger, Terrorbyte, Kosatka, LSD-Labor – immer der kürzere Weg, von der Yacht aus
@@ -152,54 +150,26 @@ BEREICHE = {
         ("cashflow.sys_nochmal", "Nochmal", "wert", 1500),
         ("cashflow.sys_fokus", "Fokus", "wert", 110),
     ],
-    "autos": [
-        ("autos.anfang", "Menüs zu", "folge", [["BackSpace", 5, _CH, 65]]),
-        ("autos.handy", "Handy auf, zu den Kontakten", "folge", [["Up", 1, _CH, _HANDY], ["Right", 1, _CH, 300],
-                                                                 ["Up", 1, _CH, 300], ["Enter", 1, _CH, 700]]),
-        ("autos.kontakt", "Hoch bis zum Mechaniker (Anzahl = Seite Autos)", "folge", [["Up", 3, _CH, 300]]),
-        ("autos.anrufen", "Mechaniker anrufen", "folge", [["Enter", 1, _CH, 0]]),
-        # Scan (13.12., live erkundet): M -> 9× Hoch = „Fahrzeuge verwalten“ -> Enter -> 2× Hoch = „Fahrzeugstandorte“
-        ("autos.interaktion", "Fahrzeugstandorte öffnen (Interaktionsmenü)", "folge",
-         [["M", 1, _CH, 350], ["Up", 9, _CH, 120], ["Enter", 1, _CH, 700], ["Up", 2, _CH, 150], ["Enter", 1, _CH, 0]]),
-        ("autos.runter", "Eine Zeile runter (Mechaniker)", "folge", [["Down", 1, _TIPP, 150]]),
-        ("autos.hoch", "Eine Zeile hoch (Mechaniker, kürzerer Weg beim Anfordern)", "folge", [["Up", 1, _TIPP, 150]]),
-        # Fahrzeugstandorte: 30 ms landen genau (13.12. live: 7, 6 und 11× Runter jeweils exakt)
-        ("autos.s_runter", "Eine Zeile runter (Fahrzeugstandorte)", "folge", [["Down", 1, _CH, 150]]),
-        ("autos.s_hoch", "Eine Zeile hoch (Fahrzeugstandorte, Listen über 10)", "folge", [["Up", 1, _CH, 150]]),
-        ("autos.vor_enter", "Nach Runter bis Enter", "wert", 300),
-        ("autos.waehlen", "Garage / Auto wählen", "folge", [["Enter", 1, _CH, 0]]),
-        ("autos.zurueck", "Zurück zur Garagenliste", "folge", [["BackSpace", 1, _CH, 0]]),
-        ("autos.schliessen", "Menü schließen", "folge", [["BackSpace", 3, _CH, 300]]),
-        ("autos.fokus", "Nach dem Holen von GTA bis zur ersten Taste", "wert", 150),
-        ("autos.sys_aktivieren", "Aktivieren", "wert", 110),
-        ("autos.sys_fokus", "Fokus", "wert", 110),
-        ("autos.sys_takt", "Prüftakt", "wert", 60),
-        ("autos.sys_anruf", "Anruf", "wert", 20000),
-        ("autos.sys_menue", "Menü", "wert", 4000),
-        ("autos.sys_navi", "Navi", "wert", 1500),
-        ("autos.sys_tipp", "Nachtippen", "wert", 500),
-        ("autos.sys_ruhe", "Ruhe", "wert", 250),
-    ],
     "makros": [
-        ("makro.f1", "F1 Snack-Menü", "folge", [["BackSpace", 2, 30, 30], ["BackSpace", 1, 30, 65], ["M", 1, 125, 30],
-                                                 ["Up", 7, 30, 30], ["Enter", 1, 30, 30], ["Down", 2, 30, 30],
-                                                 ["Enter", 1, 30, 30]]),
-        ("makro.f2", "F2 Panzerungs-Menü", "folge", [["BackSpace", 2, 30, 30], ["BackSpace", 1, 30, 65], ["M", 1, 45, 30],
-                                                      ["Up", 7, 30, 30], ["Enter", 1, 30, 30], ["Down", 1, 30, 30],
-                                                      ["Enter", 1, 30, 30], ["Up", 3, 30, 30]]),
-        ("makro.f3", "F3 Auto einlagern", "folge", [["BackSpace", 3, 30, 30], ["M", 1, 45, 30], ["Up", 9, 30, 30],
-                                                     ["Enter", 1, 30, 30], ["Up", 3, 30, 30], ["Enter", 1, 30, 30],
-                                                     ["BackSpace", 3, 30, 30]]),
-        ("makro.f5", "F5 Sparrow bestellen", "folge", [["BackSpace", 3, 30, 30], ["M", 1, 45, 30], ["Up", 8, 30, 30],
-                                                        ["Enter", 1, 30, 30], ["Up", 2, 30, 30], ["Enter", 1, 30, 30],
-                                                        ["Down", 1, 30, 30], ["Enter", 1, 30, 30]]),
-        ("makro.f6", "F6 Sparrow einlagern", "folge", [["BackSpace", 3, 30, 30], ["M", 1, 45, 30], ["Up", 8, 30, 30],
-                                                        ["Enter", 1, 30, 30], ["Up", 2, 30, 30], ["Enter", 1, 30, 30],
-                                                        ["Down", 3, 30, 30], ["Enter", 1, 30, 30], ["Up", 2, 30, 30],
-                                                        ["Enter", 1, 30, 30], ["BackSpace", 4, 30, 30]]),
-        ("makro.tueren", "Alle Türen öffnen", "folge", [["BackSpace", 5, 30, 30], ["M", 1, 45, 30], ["Up", 9, 30, 30],
-                                                         ["Enter", 1, 30, 30], ["Up", 1, 30, 30], ["Enter", 1, 30, 30],
-                                                         ["Down", 2, 30, 30], ["Enter", 1, 30, 30], ["BackSpace", 5, 30, 30]]),
+        ("makro.f1", "F1 Snack-Menü", "folge", [["BackSpace", 3, _T, _T], ["M", 1, _T, _T],
+                                                 ["Up", 7, _T, _T], ["Enter", 1, _T, _T], ["Down", 2, _T, _T],
+                                                 ["Enter", 1, _T, _T]]),
+        ("makro.f2", "F2 Panzerungs-Menü", "folge", [["BackSpace", 3, _T, _T], ["M", 1, _T, _T],
+                                                      ["Up", 7, _T, _T], ["Enter", 1, _T, _T], ["Down", 1, _T, _T],
+                                                      ["Enter", 1, _T, _T], ["Up", 3, _T, _T]]),
+        ("makro.f3", "F3 Auto einlagern", "folge", [["BackSpace", 3, _T, _T], ["M", 1, _T, _T], ["Up", 9, _T, _T],
+                                                     ["Enter", 1, _T, _T], ["Up", 3, _T, _T], ["Enter", 1, _T, _T],
+                                                     ["BackSpace", 3, _T, _T]]),
+        ("makro.f5", "F5 Sparrow bestellen", "folge", [["BackSpace", 3, _T, _T], ["M", 1, _T, _T], ["Up", 8, _T, _T],
+                                                        ["Enter", 1, _T, _T], ["Up", 2, _T, _T], ["Enter", 1, _T, _T],
+                                                        ["Down", 1, _T, _T], ["Enter", 1, _T, _T]]),
+        ("makro.f6", "F6 Sparrow einlagern", "folge", [["BackSpace", 3, _T, _T], ["M", 1, _T, _T], ["Up", 8, _T, _T],
+                                                        ["Enter", 1, _T, _T], ["Up", 2, _T, _T], ["Enter", 1, _T, _T],
+                                                        ["Down", 3, _T, _T], ["Enter", 1, _T, _T], ["Up", 2, _T, _T],
+                                                        ["Enter", 1, _T, _T], ["BackSpace", 4, _T, _T]]),
+        ("makro.tueren", "Alle Türen öffnen", "folge", [["BackSpace", 5, _T, _T], ["M", 1, _T, _T], ["Up", 9, _T, _T],
+                                                         ["Enter", 1, _T, _T], ["Up", 1, _T, _T], ["Enter", 1, _T, _T],
+                                                         ["Down", 2, _T, _T], ["Enter", 1, _T, _T], ["BackSpace", 5, _T, _T]]),
         *_SONDERFAHRZEUGE,
         ("makro.m3", "M3 GTA Instant Stop", "folge", [["F5", 1, 350, 115], ["Esc", 1, 82, 0]]),
         ("makro.sys_aktivieren", "Aktivieren", "wert", 110),
@@ -226,14 +196,6 @@ SYSTEM_INFO = {
     "cashflow.sys_pruef": "Safes/Personal: So oft prüft der Hub nach dem Einsammeln oder Bestellen, ob es erledigt ist.",
     "cashflow.sys_belegt": "Personal: Steht „erledigt gerade einen Job“ da, wartet der Hub nur so lange statt der langen Pause (Standard 0 = sofort weiter).",
     "makro.sys_aktivieren": "Nach dem Aktivieren von GTA, vor der ersten Taste",
-    "autos.sys_aktivieren": "Nach dem Aktivieren von GTA – nur wenn GTA nicht schon vorne ist",
-    "autos.sys_fokus": "Nachdem GTA wirklich vorne ist – nur wenn es nicht schon vorne war",
-    "autos.sys_takt": "So oft liest der Hub das Menü (Windows-Texterkennung), während er auf GTA wartet",
-    "autos.sys_anruf": "So lange darf der Mechaniker zum Abheben brauchen, bis sein Menü da ist",
-    "autos.sys_menue": "So lange darf ein Menü nach Enter/Zurück zum Aufgehen brauchen",
-    "autos.sys_navi": "So lange darf GTA nach Runter/Hoch brauchen, bis die Markierung weiter ist (letzter Versuch)",
-    "autos.sys_ruhe": "Ist ein neues Menü aufgegangen (Mechaniker, Autoliste, Etagen), wartet der Hub so lange, bevor er die erste Taste drückt.",
-    "autos.sys_tipp": "Hat sich so lange nach einem Tastendruck nichts bewegt, drückt der Hub noch einmal (höchstens zweimal).",
 }
 
 
