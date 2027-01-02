@@ -68,7 +68,15 @@ def _haus() -> QPainterPath:
     return dach.united(_kasten(5.4, 11, 13.2, 10, .8)).subtracted(_kasten(10, 14.4, 4, 7))
 
 
-_ARTEN = ((("AGENCY", "AGENTUR"), _lupe), (("BUNKER",), _bunker), (("CEO", "OFFICE", "BÜRO"), _hochhaus),
+def _auto() -> QPainterPath:
+    p = _vieleck((6.4, 5.6), (17.6, 5.6), (20, 11.6), (4, 11.6)).united(_kasten(2.4, 10.8, 19.2, 7, 1.6))
+    p = p.subtracted(_vieleck((7.7, 7.3), (16.3, 7.3), (17.5, 10.8), (6.5, 10.8)))
+    for x in (4.4, 16.2):
+        p = p.subtracted(_kasten(x, 12.8, 3.4, 1.8, .9)).united(_kasten(x, 17, 3.4, 3, .8))
+    return p
+
+
+_ARTEN = ((("GARAGEN", "GARAGES"), _auto), (("AGENCY", "AGENTUR"), _lupe), (("BUNKER",), _bunker), (("CEO", "OFFICE", "BÜRO"), _hochhaus),
           (("MC", "CLUBHOUSE"), _motorrad), (("PROP", "PROPERTY", "HOUSE", "HAUS", "APARTMENT"), _haus))
 
 

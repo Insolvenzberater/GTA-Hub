@@ -1,5 +1,6 @@
-"""Teleporter-Fenster (1.9.0, Wunsch 01.01.: „nicht im Chat, ein eigenes Fenster links“): steht bei T links über GTA und zeigt alle
-Ziele. Klick = los, Mausrad blättert, am Kopf lässt es sich verschieben. Zu sehen nur, wenn die Skripte freigeschaltet sind. Es nimmt nie
+"""Fenster links bei T (Wunsch 01.01.: „nicht im Chat, ein eigenes Fenster links“): Teleport-Ziele und seit 1.9.0 die eigenen Autos,
+jedes in seinem Reiter. Klick = los, Mausrad blättert, am Kopf lässt es sich verschieben. Teleport gibt es nur mit freigeschalteten Skripten, Autos ab
+dem ersten Scan oder ebenfalls mit Skripten. Es nimmt nie
 den Fokus – geschrieben wird weiter im Chat.
 1.8.7 (Wunsch 01.01.: „Überschriften hervorheben, richtig geiles Design“): jede Kategorie mit Abzeichen, darunter Kacheln zu zweit.
 1.8.11 (Wunsch 01.01.: „leicht wie der Chat“, „Hovern sicher und stabil“): leichtes Glas, Schrift mit Kontur und der Verlauf des
@@ -9,10 +10,10 @@ from PySide6.QtCore import QEasingCurve, QPointF, QPropertyAnimation, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QCursor, QFontMetricsF, QLinearGradient, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QWidget
 
-from Lib import clock, ini, language, teleporticons
+from Lib import clock, ini, language, teleporticons, unlock
 from Lib.chatoverlay import KARTE_DICH, TUERKIS, _T, _Zeiger, farbe_a, gta_schrift, text_malen
 from Lib.language import ue
-from Module import teleport
+from Module import cars, teleport, vehicles
 
 LAGE = (.014, .1)                                        # links oben, Anteil des GTA-Bilds; die Minimap unten bleibt frei
 BREIT, HOCH = 350, .64                                   # Breite bei 1080 Zeilen, größte Höhe als Anteil
@@ -39,16 +40,49 @@ def _gruppiert(ziele: list) -> list:
     return sorted(ziele, key=lambda z: (not teleport.gruppe(z), arten.index(teleport.gruppe(z))))
 
 
+# Ein Eintrag: (Kategorie, Name, zweite Zeile, was beim Klick gemeint ist). Kategorie None = Kachel ohne Überschrift
+def reiter_da() -> list:
+    """Was es gerade zu zeigen gibt"""
+    return ([("teleport", ue("TELEPORT"))] if unlock.an() else []) + ([("autos", ue("AUTOS"))] if unlock.an() or cars.laden().get("garagen") else [])
+
+
+def _garagen(leere: bool) -> list:
+    """Übersicht: eine Kachel je Garage. Leere stehen nur auf Wunsch da, bestellen kann man dort ja nichts."""
+    alle = cars.laden().get("garagen", [])
+    voll = [g for g in alle if cars.anzahl_autos(g)]
+    leer = [g for g in alle if not cars.anzahl_autos(g) and g.get("name")]
+    name = lambda g: g.get("name") or ue("Garage {1}", g["nr"])
+    aus = [(ue("GARAGEN"), name(g), ue("1 Auto") if cars.anzahl_autos(g) == 1 else ue("{1} Autos", cars.anzahl_autos(g)), ("garage", g["nr"])) for g in voll]
+    if leere:
+        aus += [(ue("LEER"), name(g), ue("keine Autos"), ("garage", g["nr"])) for g in leer]
+    if leer and voll:
+        aus.append((None, ue("Leere ausblenden") if leere else ue("Leere Garagen zeigen"), ue("{1} ohne Auto", len(leer)), ("leere", 0)))
+    return aus
+
+
+def _autos(nr: int) -> list:
+    """Eine Garage: ihre Autos, nach Etagen getrennt"""
+    g = next((x for x in cars.laden().get("garagen", []) if x["nr"] == nr), None)
+    aus = [(None, ue("‹  Alle Garagen"), ue("zurück zur Übersicht"), ("garage", 0))]
+    for e in (g or {}).get("etagen") or ([dict(g, nr=0)] if g else []):
+        kopf = (g["name"] if not e["nr"] else e.get("name") or ue("Etage {1}", e["nr"])) or ue("Garage {1}", nr)
+        for i, a in enumerate(e.get("plaetze") or e.get("autos", [])):
+            if a:
+                aus.append((kopf, vehicles.ohne_zustand(a), ue("zerstört") if vehicles.zustand(a) == "zerstört" else ue("Platz {1}", i + 1), ("auto", (nr, e["nr"], i + 1))))
+    return aus
+
+
 class OrtTafel(_Zeiger, QWidget):
-    def __init__(self, gewaehlt):
-        """gewaehlt(Ziel) – None = Jobliste neu einlesen"""
+    def __init__(self, gewaehlt, auto=lambda ziel: None):
+        """gewaehlt(Ziel): dorthin teleportieren, None = Jobliste neu einlesen. auto((Garage, Etage, Platz)): bestellen, None = Garagen scannen"""
         super().__init__(None, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
                          | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.WindowDoesNotAcceptFocus)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.setWindowTitle("GTA Hub Teleporter")
         self.setMouseTracking(True)
-        self._gewaehlt, self._ziele, self._s, self._ab, self._drauf = gewaehlt, [], 1.0, 0.0, None
+        self._gewaehlt, self._auto, self._ziele, self._s, self._ab, self._drauf = gewaehlt, auto, [], 1.0, 0.0, None
+        self._reiter, self._wo, self._garage, self._leere = [], "", 0, False
         self._gta, self._zug = (0, 0, 1920, 1080), None
         self._koepfe, self._kacheln, self._inhalt = [], [], 0.0
         self._licht, self._zuletzt, self._ziel_ab = {}, 0.0, 0.0   # Kachel -> 0…1, wie hell sie gerade leuchtet
@@ -62,13 +96,12 @@ class OrtTafel(_Zeiger, QWidget):
 
     def auf(self, r, s: float) -> None:
         """r = GTA-Bild (x, y, b, h)"""
-        self._s, self._ab, self._ziel_ab, self._drauf, self._ziele, self._gta = s, 0.0, 0.0, None, _gruppiert(teleport.ziele()), r
-        self._bilder = None
-        self._licht.clear()
-        self._legen()
-        h = min(self._kopf() + max(96 * s, self._inhalt) + 12 * s, r[3] * HOCH)
+        self._s, self._gta, self._garage = s, r, 0
+        self._reiter = reiter_da()
+        zuletzt = ini.lesen(language.INI, "Teleporter", "Reiter", "")
+        self._wo = zuletzt if zuletzt in dict(self._reiter) else self._reiter[0][0] if self._reiter else ""
+        self._fuellen()
         ax, ay = self._lage()
-        self.resize(round(BREIT * s), round(h))
         self._hin(r[0] + ax * r[2], r[1] + ay * r[3])
         self._blende.stop()
         self.setWindowOpacity(0.0)
@@ -79,6 +112,45 @@ class OrtTafel(_Zeiger, QWidget):
         self._blende.start()
         self._zuletzt = clock.jetzt()
         self._uhr.start(max(4, round(1000 / max(60.0, self.screen().refreshRate()))))
+
+    def _fuellen(self) -> None:
+        """Inhalt des Reiters (bei Autos: Übersicht oder eine Garage), wieder von oben"""
+        if self._wo == "autos":
+            self._ziele = _autos(self._garage) if self._garage else _garagen(self._leere)
+        else:
+            self._ziele = [(teleport.gruppe(z), teleport.name(z), z["area"], z) for z in _gruppiert(teleport.ziele())]
+        self._ab = self._ziel_ab = 0.0
+        self._drauf, self._bilder = None, None
+        self._licht.clear()
+        self._legen()
+        self.resize(round(BREIT * self._s), round(min(self._kopf() + max(96 * self._s, self._inhalt) + 12 * self._s, self._gta[3] * HOCH)))
+        self.update()
+
+    def _wechseln(self, k: str) -> None:
+        self._garage = 0
+        if k != self._wo:
+            self._wo = k
+            ini.schreiben(language.INI, "Teleporter", "Reiter", k)
+        self._fuellen()
+        self._hin(self.x(), self.y())                    # wird es höher, bleibt es trotzdem ganz im Bild
+
+    def _klick(self, d) -> None:
+        if d == "lesen":
+            return (self._auto if self._wo == "autos" else self._gewaehlt)(None)
+        if isinstance(d, tuple):
+            return self._wechseln(d[1])
+        ziel = self._ziele[d][3]
+        if self._wo != "autos":
+            return self._gewaehlt(ziel)
+        art, wert = ziel
+        if art == "auto":
+            return self._auto(wert)
+        if art == "leere":
+            self._leere = not self._leere
+        else:
+            self._garage = wert
+        self._fuellen()
+        self._hin(self.x(), self.y())
 
     @staticmethod
     def _lage() -> tuple:
@@ -121,11 +193,11 @@ class OrtTafel(_Zeiger, QWidget):
         self._koepfe, self._kacheln = [], []
         gruppen = {}
         for z in self._ziele:
-            gruppen.setdefault(teleport.gruppe(z), []).append(z)
+            gruppen.setdefault(z[0], []).append(z)
         halb = (b - LUECKE * s) / 2
         for g, ziele in gruppen.items():
             y += LUFT * s if y else 0
-            if g or len(gruppen) > 1:
+            if g or g is not None and len(gruppen) > 1:
                 self._koepfe.append((QRectF(0, y, b, KATEGORIE * s), g, len(ziele)))
                 y += KATEGORIE * s
             for i in range(len(ziele)):
@@ -144,13 +216,28 @@ class OrtTafel(_Zeiger, QWidget):
         return self._hier(self._kacheln[i])
 
     def lesen_feld(self) -> QRectF:
-        b = QFontMetricsF(gta_schrift(13 * self._s)).horizontalAdvance(ue("Neu einlesen")) + 20 * self._s
+        b = QFontMetricsF(gta_schrift(13 * self._s)).horizontalAdvance(self._lesen_text()) + 20 * self._s
         return QRectF(self.width() - b - 12 * self._s, 13 * self._s, b, 25 * self._s)
+
+    def _lesen_text(self) -> str:
+        return ue("Neu scannen") if self._wo == "autos" else ue("Neu einlesen")
+
+    def reiter_felder(self) -> list:
+        """[(Kennung, Text, Feld)] der Reiter am Kopf"""
+        fm, x, aus = QFontMetricsF(gta_schrift(24 * self._s, "kopf")), 14 * self._s, []
+        for k, text in self._reiter:
+            b = fm.horizontalAdvance(text)
+            aus.append((k, text, QRectF(x, 8 * self._s, b, 36 * self._s)))
+            x += b + 16 * self._s
+        return aus
 
     def _bei(self, pos):
         """Was liegt hier? Die Lücken zwischen den Kacheln gehören je zur Hälfte dazu, sonst flackert es beim Hinüberfahren."""
         if self.lesen_feld().contains(pos):
             return "lesen"
+        for k, _t, r in self.reiter_felder():
+            if k != self._wo and r.adjusted(-6 * self._s, 0, 6 * self._s, 0).contains(pos):
+                return "reiter", k
         if not self._sicht().contains(pos):
             return None
         k = (LUECKE / 2 + .5) * self._s
@@ -179,8 +266,8 @@ class OrtTafel(_Zeiger, QWidget):
     def _maus(self, pos: QPointF) -> None:
         d = self._bei(pos)
         if d != self._drauf:
-            if "lesen" in (d, self._drauf):
-                self.update(self.lesen_feld().adjusted(-3, -3, 3, 3).toAlignedRect())
+            if not all(isinstance(x, int) or x is None for x in (d, self._drauf)):
+                self.update(QRectF(0, 0, self.width(), self._kopf()).toAlignedRect())
             self._drauf = d
             self.setCursor(Qt.CursorShape.ArrowCursor if d is None else Qt.CursorShape.PointingHandCursor)
 
@@ -194,7 +281,7 @@ class OrtTafel(_Zeiger, QWidget):
         if e.button() != Qt.MouseButton.LeftButton:
             return
         if d is not None:
-            self._gewaehlt(None if d == "lesen" else self._ziele[d])
+            self._klick(d)
         elif e.position().y() < self._kopf():            # am Kopf ziehen
             self._zug = e.globalPosition() - QPointF(self.pos())
 
@@ -211,6 +298,7 @@ class OrtTafel(_Zeiger, QWidget):
         grund, kacheln, hell = self._bilder
         p = QPainter(self)
         p.drawPixmap(0, 0, grund)
+        self._reiter_malen(p)
         self._knopf(p)
         if kacheln is None:
             return
@@ -240,12 +328,12 @@ class OrtTafel(_Zeiger, QWidget):
         s = self._s
         grund, p = self._leer(self.height())
         self._glas(p)
-        _schreiben(p, 14 * s, 34 * s, ue("TELEPORT"), gta_schrift(24 * s, "kopf"), TUERKIS, s, VIOLETT)
         if not self._ziele:
             p.setFont(gta_schrift(15 * s))
             p.setPen(QColor("#DCE2EA"))
             p.drawText(self._sicht().adjusted(2 * s, 4 * s, -2 * s, 0), int(Qt.TextFlag.TextWordWrap),
-                       ue("Noch keine Ziele. Der Hub liest sie aus GTA: deine eigenen Captures und die, die du gespeichert hast. Klick auf „Neu einlesen“."))
+                       ue("Noch keine Autos. Stell dich in GTA nach draußen und klick auf „Neu scannen“: Der Hub geht deine Garagen einmal durch.")
+                       if self._wo == "autos" else ue("Noch keine Ziele. Der Hub liest sie aus GTA: deine eigenen Captures und die, die du gespeichert hast. Klick auf „Neu einlesen“."))
             p.end()
             return grund, None, None
         p.end()
@@ -272,6 +360,18 @@ class OrtTafel(_Zeiger, QWidget):
         p.setPen(QPen(_verlauf(r.left(), r.right(), 120), max(1.0, 1.2 * s)))
         p.drawRoundedRect(r, 14 * s, 14 * s)
 
+    def _reiter_malen(self, p: QPainter) -> None:
+        """Der offene Reiter trägt den Verlauf, die anderen sind grau und hellen unter der Maus auf"""
+        s, f = self._s, gta_schrift(24 * self._s, "kopf")
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        for k, text, r in self.reiter_felder():
+            if k == self._wo:
+                _schreiben(p, r.x(), 34 * s, text, f, TUERKIS, s, VIOLETT)
+                if len(self._reiter) > 1:
+                    p.fillRect(QRectF(r.x(), 41 * s, r.width(), max(1.5, 2 * s)), _verlauf(r.left(), r.right(), 220))
+            else:
+                _schreiben(p, r.x(), 34 * s, text, f, "FFFFFF" if self._drauf == ("reiter", k) else "8F9BAA", s)
+
     def _knopf(self, p: QPainter) -> None:
         s, r, an = self._s, self.lesen_feld(), self._drauf == "lesen"
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -280,7 +380,7 @@ class OrtTafel(_Zeiger, QWidget):
         p.drawRoundedRect(r, r.height() / 2, r.height() / 2)
         p.setFont(gta_schrift(13 * s))
         p.setPen(QColor("#FFFFFF" if an else "#C9D1DC"))
-        p.drawText(r, Qt.AlignmentFlag.AlignCenter, ue("Neu einlesen"))
+        p.drawText(r, Qt.AlignmentFlag.AlignCenter, self._lesen_text())
 
     def _kategorie(self, p: QPainter, r: QRectF, g: str, zahl: int) -> None:
         """Abzeichen, großer Name, zarte Linie und wie viele Ziele es sind"""
@@ -302,7 +402,7 @@ class OrtTafel(_Zeiger, QWidget):
             g2.setColorAt(1, farbe_a(VIOLETT, 0))
             p.fillRect(QRectF(x, y - .75 * s, ende - x, max(1.0, 1.5 * s)), QBrush(g2))
 
-    def _kachel(self, p: QPainter, r: QRectF, z: dict, hell: bool) -> None:
+    def _kachel(self, p: QPainter, r: QRectF, z: tuple, hell: bool) -> None:
         s, innen = self._s, r.adjusted(.75, .75, -.75, -.75)
         if hell:                                         # dunkler Grund, damit die Schrift darunter nicht durchscheint
             p.setPen(Qt.PenStyle.NoPen)
@@ -316,8 +416,8 @@ class OrtTafel(_Zeiger, QWidget):
         p.drawRoundedRect(innen, 10 * s, 10 * s)
         x, b = r.x() + 11 * s, r.width() - (36 if hell else 20) * s
         f1, f2 = gta_schrift(16 * s, "fett"), gta_schrift(12.5 * s)
-        _schreiben(p, x, r.y() + 18.5 * s, QFontMetricsF(f1).elidedText(teleport.name(z), Qt.TextElideMode.ElideRight, b), f1, "FFFFFF", s)
-        _schreiben(p, x, r.y() + 33.5 * s, QFontMetricsF(f2).elidedText(z["area"], Qt.TextElideMode.ElideRight, b), f2, "F1FAFC" if hell else "D0D8E3", s, kontur=.4)
+        _schreiben(p, x, r.y() + 18.5 * s, QFontMetricsF(f1).elidedText(z[1], Qt.TextElideMode.ElideRight, b), f1, "FFFFFF", s)
+        _schreiben(p, x, r.y() + 33.5 * s, QFontMetricsF(f2).elidedText(z[2], Qt.TextElideMode.ElideRight, b), f2, "F1FAFC" if hell else "D0D8E3", s, kontur=.4)
         if hell:
             m = QPointF(r.right() - 14 * s, r.center().y())
             p.setPen(QPen(QColor("#FFFFFF"), 2.2 * s, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))

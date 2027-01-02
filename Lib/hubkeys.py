@@ -23,6 +23,7 @@ TASTEN = {
     "beitreten": ("overlay", "Crew-Lobby beitreten", _F + 10, (), True), "commend": ("overlay", "Crew commenden", _F + 11, (), True),
     "cashflow": ("hub", "Cashflow einmal einsammeln", _F + 8, (), True), "antisave": ("hub", "Anti-Save ausschalten", _F + 9, (), False),
     "jobwarp": ("hub", "Job-Warp", 0x23, (), True),           # Ende
+    "panik": ("hub", "GTA sofort schließen", 0x13, (), True),   # Pause
     "zeigen": ("hub", "Hub zeigen / zurück zu GTA", _F + 11, ("shift",), False),
     "neustart": ("hub", "Hub neu starten + Update", _F + 12, ("shift",), False)}
 # Was die festen Funktionen der Reihe nach tun (Hotkeys-Seite, an derselben Stelle wie die Schritte eines Makros)
@@ -34,6 +35,7 @@ ABLAUF = {
     "cashflow": ("Schaut nach, ob Cashflow schon fällig ist", "Sammelt einmal ein, sonst erinnert dich der Hub später"),
     "antisave": ("Schaltet Anti-Save aus, wenn es an ist",),
     "jobwarp": ("Nur in einem Job drücken", "Tritt über Steam dem ersten Bot aus deiner Liste bei, der in GTA ist", "GTA setzt dich dort ab, wo der Job ist"),
+    "panik": ("Beendet GTA im selben Moment, ohne Nachfrage", "Geht auch, während ein Skript läuft", "Was GTA noch nicht gespeichert hat, ist weg"),
     "zeigen": ("Holt den Hub nach vorne", "Nochmal drücken: zurück zu GTA"),
     "neustart": ("Holt ein neues Update, wenn es eins gibt", "Startet den Hub neu")}
 SKRIPTE = ("cashflow", "antisave", "jobwarp")                         # nur da, wenn die Skripte aktiviert sind

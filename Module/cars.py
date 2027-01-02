@@ -23,7 +23,7 @@ import os
 import re
 import threading
 
-from Lib import phonecall, vision, files, sendkeys, gtascreen, ini, ocr, paths, timings, steamhold, winapi, clock
+from Lib import phonecall, vision, files, sendkeys, gtascreen, ini, ocr, paths, timings, winapi, clock
 from Lib.log import protokoll
 from Lib.language import ue
 from Module import vehicles
@@ -56,6 +56,7 @@ _VERLASSEN = re.compile(r"^\s*(verlassen|leave|exit)\s*$", re.IGNORECASE)   # le
 laeuft = ""                      # "scan" / "anfordern" während eines Ablaufs
 abbruch = False
 meldung, meldung_art = "", "info"
+rueckmeldung = lambda ok, text: None   # vom Hub gesetzt: fertig -> Karte über GTA
 fortschritt = ""                 # z. B. „Garage 4 / 19“
 _lock = threading.Lock()
 
@@ -388,15 +389,8 @@ def ist_untermenue(m) -> bool:
 # ------------------------------------------------------------------------------
 # Tasten und Warten
 # ------------------------------------------------------------------------------
-# Hintergrundmodus (1.4.0): dieselben Menüs mit dem virtuellen Controller, GTA bleibt hinten (Lib\\steamhold.py)
-PADTASTE = {"Up": "Up", "Down": "Down", "Left": "Left", "Right": "Right", "Enter": "A", "BackSpace": "B", "m": "Back"}
-PAD_HALTEN = 60                  # ms, wie Cashflow: kürzere Tipper verschluckt Steam
-PAD_MENUE = 700                  # ms: Interaktionsmenü = Ansicht-Taste gedrückt halten
-_pad = None                      # gesetzt = dieser Ablauf läuft im Hintergrund
-
-
 def _weiter() -> bool:
-    return not abbruch and (_pad is not None or winapi.gta_aktiv())
+    return not abbruch and winapi.gta_aktiv()
 
 
 def _folge(id_: str) -> bool:
@@ -405,11 +399,6 @@ def _folge(id_: str) -> bool:
             if not _weiter():
                 return False
             if not name:
-                clock.schlafen(pause)
-                continue
-            if _pad is not None:
-                p = PADTASTE[name if len(name) > 1 else name.lower()]
-                _pad.tap(p, PAD_MENUE if p == "Back" else max(PAD_HALTEN, halten))
                 clock.schlafen(pause)
                 continue
             k = KEY[name]
@@ -434,7 +423,8 @@ def _warte(g, pruefen, limit_id: str):
         if m and pruefen(m):
             if limit_id in ("autos.sys_menue", "autos.sys_anruf"):   # neues Menü: erst zur Ruhe kommen lassen
                 clock.schlafen(timings.wert("autos.sys_ruhe"))
-                m = _lesen(g) or m
+                n = _lesen(g)                                    # 02.01.: fehlte hier kurz der Zähler „1 / 21“, brach der Scan ab
+                m = n if n and pruefen(n) else m
             return m
         if clock.jetzt() >= ende:
             return None
@@ -766,33 +756,6 @@ def anfordern(garage_nr: int, etage_nr: int, auto_nr: int) -> None:
     threading.Thread(target=_ablauf, args=(lambda g: _anfordern(g, garage_nr, etage_nr, auto_nr),), daemon=True).start()
 
 
-def _hinten_ablauf(g, arbeit) -> bool:
-    """Hintergrundmodus: nichts gesperrt, GTA kommt nicht nach vorne. False = kein Controller -> wie sonst."""
-    global _pad
-    from Module import cashflow
-    if cashflow.modus != "controller" or winapi.ist_aktiv(g) or not cashflow.pad_verbinden():
-        return False
-    klein = winapi.minimiert(g)
-    try:
-        steamhold.festhalten("autos")
-        if klein:                                # minimiert gibt es kein Bild zum Lesen
-            winapi.parken(g)
-            clock.schlafen(900)
-        cashflow.uebergeben()
-        _pad = cashflow.pad
-        arbeit(g)
-    finally:
-        _pad = None
-        try:
-            cashflow.pad.reset()
-        except Exception:
-            pass
-        steamhold.loslassen("autos")
-        if klein and not winapi.ist_aktiv(g):
-            winapi.gta_wegpacken()
-    return True
-
-
 def _ablauf(arbeit) -> None:
     """Gemeinsamer Rahmen: GTA vorne, Eingaben gesperrt (Esc 1 s = Abbruch), danach alles frei."""
     global laeuft, fortschritt
@@ -808,8 +771,6 @@ def _ablauf(arbeit) -> None:
         if b is not None and gtascreen.rausgeworfen_bild(b.bgra):
             _setzen(ue("GTA hat dich wegen Untätigkeit rausgeworfen – erst in GTA mit Enter fortfahren"), "warn")
             return
-        if _hinten_ablauf(g, arbeit):
-            return
         hotkeys.kuerzel.sperren("autos", abbrechen)
         gesperrt = True
         if not _gta_holen(g):
@@ -819,12 +780,16 @@ def _ablauf(arbeit) -> None:
         winapi.eingaben_sperren(True)
         arbeit(g)
     except Exception as e:
+        import traceback
+        protokoll("Autos: " + traceback.format_exc().strip().replace("\n", " | ")[-400:])
         _setzen(ue("Fehler: {1}", repr(e)), "fehler")
     finally:
         winapi.eingaben_sperren(False)
         if gesperrt:
             hotkeys.kuerzel.entsperren("autos")
         laeuft, fortschritt = "", ""
+        if meldung:
+            rueckmeldung(meldung_art == "ok", meldung)
         try:
             from Lib import signals
             signals.aktualisieren()
@@ -903,7 +868,8 @@ def _scan_ablauf(g) -> None:
             fertig = nr
         if nr >= n:
             break
-        m = _lesen(g) or m
+        n_ = _lesen(g)
+        m = n_ if n_ and ist_garagenliste(n_) else m
         neu = _runter(g, m)
         if neu is None or not ist_garagenliste(neu) or neu["zaehler"][0] != nr + 1:
             return _abgebrochen(ue("Weiter runter zur Garage {1} hat nicht geklappt", nr + 1) + " – " + ue("Garage 1–{1} sind gespeichert", fertig))

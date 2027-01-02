@@ -114,6 +114,14 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
   Garage und bestellt genau dieses Auto. Vorher prüft er, dass wirklich Garage und Auto stimmen. Beim ersten Mal fragt er,
   wo der Mechaniker in deinen Handy-Kontakten steht; ändern kannst du das später mit dem Knopf „Mechaniker“.
 
+### 💰 Heist und Einladungen
+
+- **GTA sofort schließen** (Taste Pause, änderbar): beendet GTA im selben Moment, auch mitten in einem Skript. Gedacht für
+  Criminal Mastermind, wenn jemand stirbt. Hat GTA schon gespeichert, hilft das nicht mehr.
+- **Ton bei GTA-Einladung:** klingelt, wenn dich jemand über Rockstar einlädt, auch wenn GTA hinter einem anderen Fenster
+  liegt. Mit „Auch minimiert“ läuft GTA beim Minimieren unsichtbar weiter, sonst gäbe es nichts zu sehen. Steht unter Einstellungen → Hub.
+- **Bei T im Fenster links:** der Reiter „Autos“ zeigt deine Garagen, ein Klick bestellt das Auto. Leere Garagen sind ausgeblendet.
+
 ### 🛠️ Eigene Makros
 
 <p align="center"><img src="docs/de-macros.png" width="760" alt="Hotkeys-Seite mit einem selbst gebauten Makro"></p>
@@ -190,7 +198,7 @@ ein Skript, leuchtet der Schritt, in dem es gerade ist, und aus dem Startknopf w
 - **Arena-Grind:** Arena War mit 2–3 Konten, läuft im Hub mit, gespeicherte Spielerliste.
 - **Bot:** für Zweit-Konten – nimmt Rockstar-Einladungen an, macht sich in Job-Lobbys bereit, belebt schneller wieder,
   likt Jobs und verhindert den AFK-Kick. Jeder Teil ist ein Modul mit eigenem Schalter, du lässt nur laufen, was du brauchst.
-- **Hintergrundmodus:** AFK, Cashflow, die AFK-Bewegung des Bots und die Seite Autos steuern GTA über einen virtuellen
+- **Hintergrundmodus:** AFK, Cashflow und die AFK-Bewegung des Bots steuern GTA über einen virtuellen
   Xbox-Controller statt der Tastatur. GTA kommt dafür nie nach vorne, Maus und Tastatur bleiben frei. Wie das geht, steht
   unter [Hintergrundmodus und Steam](#hintergrundmodus-und-steam).
 - **Strom sparen (60 FPS):** GTA rechnet auch im Hintergrund mit voller Bildrate. Auf Wunsch stellt der Hub es für AFK
@@ -346,6 +354,7 @@ So liegen sie von Haus aus. Ändern kannst du alle auf der Seite Hotkeys, außer
 | F7 | Chat-Overlay zeigen oder verstecken (nur mit GTA vorne) |
 | F8 | Cashflow einmal einsammeln, wie der Knopf „Einmal einsammeln“ (nur mit GTA vorne; Ton hoch = geht los, doppelt = noch nicht fällig, Erinnerung gestellt; tief = geht gerade nicht) |
 | F9 | Anti-Save aus – nur solange Anti-Save an ist (Ton runter = aus, tief = Fehler) |
+| Pause | GTA sofort schließen, ohne Nachfrage – auch während ein Skript läuft |
 | Ende | Job-Warp – nur in einem Job und nur mit aktivierten Skripten; nochmal drücken = abbrechen |
 | F10 | Crew-Lobby beitreten (nur mit GTA vorne) |
 | F11 | Crew commenden (nur mit GTA vorne) |

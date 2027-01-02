@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QFrame, QInpu
 
 from Module import (antisave, arenagrind, arenawar, cars, bot, cashflow, crew, extensions, vehicles, gtasettings, gtawindow, gtastart, jobwarp, teleport, gtakeys, gtasound, channel, webmap,
                     accounts, macros, nightmode, webchannel)
-from . import background, changelog, controller, custommacros, gta, hubkeys, ini, sounds, paths, backup, signals, language, steamhold, timings, unlock, update, winapi, clock
+from . import background, changelog, controller, custommacros, gta, gtastate, hubkeys, ini, sounds, paths, backup, signals, language, steamhold, timings, unlock, update, winapi, clock
 from .version import VERSION
 from .chatoverlay import CommendMeldung, InfoMeldung, KartenGriff, KartenHalter, ChatEingabe, ChatOverlay, KartenLeiste, Minimap, schluessel as chat_schluessel
 from .gtaoptions import GruppenWahl
@@ -32,7 +32,9 @@ from .transition import Uebergang, aufnehmen
 from . import mechanic
 from .carpanel import AutoFeld
 from .mechanic import MechanikerDialog
-from . import ocrsetup
+from . import ocr, ocrsetup
+from .heistpage import HeistSeite
+from .teleportpanel import OrtTafel, reiter_da
 from .hubkeys import mit_tasten
 from .steplist import SchrittListe
 from .log import protokoll
@@ -131,7 +133,7 @@ def groesse_laden() -> None:
 
 
 masse_setzen("mittel")
-AKZENT = {"crew": F.TUERKIS, "cashflow": F.GRUEN, "arena": F.VIOLETT, "makros": F.BLAU, "autos": F.ORANGE_HELL,
+AKZENT = {"crew": F.TUERKIS, "cashflow": F.GRUEN, "arena": F.VIOLETT, "makros": F.BLAU, "autos": F.ORANGE_HELL, "heist": F.GELB,
           "antisave": F.ROT, "konten": F.GELB, "bot": F.TUERKIS,
           "einstellungen": F.ORANGE}
 
@@ -165,6 +167,8 @@ class Bote(QObject):
     jobwarp_taste = Signal()         # Ende in GTA: Job-Warp (Wunsch 01.01.)
     jobwarp_ergebnis = Signal(bool, str, str)
     teleport_ergebnis = Signal(bool, str, str)
+    autos_ergebnis = Signal(bool, str)
+    gta_zustand = Signal()           # 1.9.0: GTA ist jetzt woanders (Lib/gtastate.py)
     jobwarp_liste = Signal(str)      # Profil-Links eingefügt: Meldung
     cashflow_taste = Signal()        # F8 in GTA: Cashflow einmal einsammeln (Wunsch 20.12.)
     commend_ergebnis = Signal(bool, str, str)   # Commend fertig: (gesendet, Titel, Text) -> Ton + Karte über GTA
@@ -2362,6 +2366,7 @@ class HubFenster(QWidget):
         self._seite_arena()
         self._seite_makros()
         self._seite_autos()
+        self.seiten["heist"] = HeistSeite(self, je, CX, GW, OBEN + je(68, 88), AKZENT["heist"])
         self._seite_antisave()
         self._seite_bot()
         self._seite_konten()
@@ -2377,7 +2382,7 @@ class HubFenster(QWidget):
     # --------------------------------------------------------------------------
     # SEITENLEISTE
     # --------------------------------------------------------------------------
-    NAV = (("crew", "Overlay", "💬"), ("makros", "Hotkeys", "⌨️"), ("autos", "Autos", "🚗"),
+    NAV = (("crew", "Overlay", "💬"), ("makros", "Hotkeys", "⌨️"), ("autos", "Autos", "🚗"), ("heist", "Heist", "💸"),
            ("skripte", "Skripte", "⚡"), None, ("einstellungen", "Einstellungen", "⚙️"))
     NAV_ZU = {"cashflow": "skripte", "arena": "skripte", "antisave": "skripte", "bot": "skripte", "zeiten": "einstellungen"}   # Unterseiten -> Eintrag
 
@@ -2679,6 +2684,11 @@ class HubFenster(QWidget):
         links = je(138, 150)
         self.cr_tele_text = s.text(CX + links, y, LW - links - b.width() - 20, 46, "", groesse=je(8.5, 9.5), fg=F.GEDIMMT, mitte=True, kuerzen=True)
         self.cr_tele = (k, b, self.cr_tele_text)
+
+    def taste_zeigen(self, id_: str) -> None:
+        """Seite Hotkeys, diese Funktion gewählt"""
+        self.seite_zeigen("makros")
+        self.mk.db_gruppe_setzen(id_)
 
     def _zum_teleporter(self) -> None:
         self.sk_reiter_setzen("jobwarp")
@@ -3760,6 +3770,7 @@ class HubFenster(QWidget):
         if cars.laeuft or self._autos_skript_laeuft() or not self.hub.text_da():
             return
         cars.scannen()
+        self.hub.autos_karte(False)
         self.aktualisieren()
 
     def autos_anfordern_klick(self) -> None:
@@ -3778,6 +3789,7 @@ class HubFenster(QWidget):
         if not mechanic.gefragt() and not self.autos_mechaniker_klick(True):      # nur beim ersten Mal
             return
         cars.anfordern(*g)
+        self.hub.autos_karte(True)
         self.aktualisieren()
 
     # --------------------------------------------------------------------------
@@ -4503,7 +4515,7 @@ class HubFenster(QWidget):
         self.es_teile, self.es_hoch = [], {}                 # (Reiter, Teil) · Reiter -> Höhe des Feldes
         th, P = je(30, 38), je(16, 24)
         ix, iw, oben = CX + P, GW - 2 * P, y0 + th + je(14, 24)
-        ch, gr, zh = je(28, 32), je(8.5, 9.5), je(46, 58)
+        ch, gr, zh = je(28, 32), je(8.5, 9.5), je(41, 56)
         k1 = zeilenhoehe(schrift(je(13, 16), 800))
 
         def dazu(k, w):
@@ -4534,7 +4546,7 @@ class HubFenster(QWidget):
             return dazu(k, s.text(ix + 14, u, b, zy + zh - 2 - u, unter, groesse=je(8, 9), fg=F.GEDIMMT, umbruch=True))
 
         # --- Hub: Allgemein, Controller, Skripte ------------------------------------------------------------------------
-        luft, y = je(8, 14), gruppe("hub", oben, ue("Allgemein"), 5)
+        luft, y = je(8, 14), gruppe("hub", oben, ue("Allgemein"), 6)
         self.es_upd = Klein(s, 0, 0, ch, ue("Nach Updates suchen"), gr=gr)
         self.es_upd.geklickt.connect(self.hub.update_klick)
         self.es_upd_text = zeile("hub", y, ue("Version"), self.es_upd)
@@ -4550,7 +4562,10 @@ class HubFenster(QWidget):
         self.es_zeiten = Klein(s, 0, 0, ch, ue("Öffnen"), gr=gr)
         self.es_zeiten.geklickt.connect(lambda: self.seite_zeigen("zeiten"))
         zeile("hub", y + 4 * zh, ue("Wartezeiten"), self.es_zeiten, ue("Falls Autos, Skripte oder der Fensterwechsel auf deinem PC zu schnell sind."))
-        y = gruppe("hub", y + 5 * zh + luft, ue("Controller"), 2)
+        self.es_ton = Wahl(s, 0, 0, ch, [("aus", ue("Aus")), ("an", ue("An")), ("immer", ue("Auch minimiert"))], gr, je(9, 13))
+        self.es_ton.gewaehlt.connect(self.es_ton_klick)
+        self.es_ton_text = zeile("hub", y + 5 * zh, ue("Ton bei GTA-Einladung"), self.es_ton)
+        y = gruppe("hub", y + 6 * zh + luft, ue("Controller"), 2)
         self.es_echt = Chip(s, 0, 0, ch, ue("Bleibt immer bei GTA"), steamhold.echt, gr=gr)
         self.es_echt.umgeschaltet.connect(self.hub.controller_bleibt_klick)
         zeile("hub", y, ue("Dein Controller"), self.es_echt,
@@ -4586,6 +4601,15 @@ class HubFenster(QWidget):
         self._es_erweiterungen(s, ix, oben, iw, y0, dazu)
         self.gt.gewechselt.connect(self.es_reiter)
         self.es_reiter(self.gt.reiter.wahl)
+
+    TON_TEXT = {"aus": "Der Hub meldet keine Einladungen.", "an": "Klingelt auch, wenn GTA hinter einem anderen Fenster liegt.",
+                "immer": "Minimiert läuft GTA dafür unsichtbar weiter, mit voller Leistung."}
+
+    def es_ton_klick(self, w: str) -> None:
+        gtastate.ton_setzen(w)
+        if w != "aus":
+            sounds.einladung()                               # gleich hören, wie er klingt
+        self.aktualisieren()
 
     def es_reiter(self, k: str) -> None:
         """Reiter gewechselt: nur seine Teile zeigen. Das Feld ist so hoch, wie sein Inhalt es braucht."""
@@ -4898,6 +4922,12 @@ class HubFenster(QWidget):
     # --------------------------------------------------------------------------
     # ANZEIGE
     # --------------------------------------------------------------------------
+    def gta_zustand_zeigen(self, laeuft=None) -> None:
+        """Rechts oben in der GTA-Kachel: wo GTA gerade ist"""
+        laeuft = gta.gta_da() if laeuft is None else laeuft
+        self.gta_status.setzen("●  " + (ue("läuft") if gtastate.ort == "aus" else gtastate.text()) if laeuft else ue("aus"))
+        self.gta_status.farbe(F.GRUEN if laeuft else F.LEISE)
+
     def aktualisieren(self) -> None:
         self.hub.platz_zurueck()
         punkte = {}
@@ -4909,13 +4939,12 @@ class HubFenster(QWidget):
 
         self._akt_konto_feld()
         {"crew": self._akt_crew, "skripte": self._akt_skripte, "cashflow": self._akt_cashflow, "makros": self._akt_makros, "arena": self._akt_arena,
-         "autos": self._akt_autos,
+         "autos": self._akt_autos, "heist": self.seiten["heist"].akt,
          "antisave": self._akt_antisave, "bot": self._akt_bot, "konten": self._akt_konten,
          "einstellungen": self._akt_einstellungen, "zeiten": self.zt.akt}[self.seite]()
 
         laeuft = gta.gta_da()
-        self.gta_status.setzen(("●  " + ue("läuft")) if laeuft else ue("aus"))
-        self.gta_status.farbe(F.GRUEN if laeuft else F.LEISE)
+        self.gta_zustand_zeigen(laeuft)
         self.gta_an.edel = MODERN and not laeuft
         self.gta_an.farbe(F.AUS if laeuft else (A.TEXT_HELL if MODERN else F.WEISS),
                           F.BG2 if laeuft else F.BTN_START)
@@ -5213,6 +5242,8 @@ class HubFenster(QWidget):
         self.aw_speichern.setzen(ue("Speichern") + "  •" if arenagrind.geaendert else ue("Speichern"))
 
     def _akt_einstellungen(self) -> None:
+        self.es_ton.setzen(gtastate.ton())
+        self.es_ton_text.setzen(ue(self.TON_TEXT[gtastate.ton()]))
         k = self.gt.reiter.wahl
         if k == "erweiterungen":
             self._akt_erweiterungen()
@@ -5457,6 +5488,12 @@ class Hub(QObject):
         jobwarp.rueckmeldung = self.bote.jobwarp_ergebnis.emit
         self.bote.teleport_ergebnis.connect(self.gta_karte)
         teleport.rueckmeldung = self.bote.teleport_ergebnis.emit
+        self.bote.autos_ergebnis.connect(self.autos_ergebnis)
+        cars.rueckmeldung = self.bote.autos_ergebnis.emit
+        self.bote.gta_zustand.connect(lambda: self.fenster.gta_zustand_zeigen())
+        gtastate.geaendert = self.bote.gta_zustand.emit
+        gtastate.bei_einladung = lambda: bot.an or sounds.einladung()      # der Bot nimmt sie selbst an
+        gtastate.beschaeftigt = lambda: cashflow.aktiv() or bot.an or bool(self.skript_grund()) or crew.laeuft or crew.commend_laeuft
         self.bote.commend_ergebnis.connect(self.commend_ergebnis)
         crew.commend_rueckmeldung = self.bote.commend_ergebnis.emit
         self.bote.beitreten_ergebnis.connect(self.beitreten_ergebnis)     # gleiche Karte, eigener weicher Ton (1.1.31)
@@ -5482,8 +5519,7 @@ class Hub(QObject):
         self.chat_overlay = ChatOverlay()
         self.commend_karte = CommendMeldung()        # Wunsch 20.12.: Commend-Ergebnis über GTA
         self.chat_eingabe = ChatEingabe(self.chat_overlay)
-        from .teleportpanel import OrtTafel
-        self.orte = self.chat_eingabe.orte = OrtTafel(self.teleport_klick)   # Teleporter: bei T links
+        self.orte = self.chat_eingabe.orte = OrtTafel(self.teleport_klick, self.auto_klick)   # bei T links: Teleport und Autos
         self.bote.chat_rad.connect(self.chat_overlay.rad)       # Mausrad bei offener Eingabe (Maus-Hook)
         # Karte bei T (Wunsch 18.12.)
         self.karten_leiste = KartenLeiste(self.karte_klick)
@@ -5782,7 +5818,7 @@ class Hub(QObject):
         if r and r[2] >= 400:
             self.chat_eingabe.oeffnen(g, r, chat=channel.an())
             self.karte_auf(r)
-            if unlock.an():
+            if reiter_da():
                 self.orte.auf(r, max(0.6, r[3] / 1080))
                 winapi.immer_oben(int(self.orte.winId()), True)
 
@@ -6226,13 +6262,37 @@ class Hub(QObject):
 
     def teleport_klick(self, ziel) -> None:
         """Ziel im Fenster links angeklickt; None = Jobliste neu einlesen"""
-        g = self.skript_grund() or (ue("der Hub tritt gerade der Crew-Lobby bei") if crew.laeuft else "")
+        g = self.skript_grund() or (ue("der Hub tritt gerade der Crew-Lobby bei") if crew.laeuft else "") or gtastate.nicht_online()
         if g:
             self.gta_karte(False, ue("Teleporter"), ue("Gerade nicht: {1}", g))
             return
         self.chat_eingabe.abbrechen()                    # T zu, GTA nach vorne
         teleport.starten(ziel)
         self.karte_laden(ziel["title"] if ziel else ue("Teleporter"), ue("Suche einen Bot …") if ziel else ue("Öffne deine Jobliste …"), lambda: teleport.meldung, lambda: teleport.laeuft)
+
+    def auto_klick(self, ziel) -> None:
+        """Auto im Fenster links angeklickt: (Garage, Etage, Platz); None = Garagen scannen"""
+        g = self.skript_grund() or (ue("der Hub tritt gerade der Crew-Lobby bei") if crew.laeuft else "") or gtastate.nicht_online()
+        if not g and ocr.sprache_fehlt():
+            g = ue("die Texterkennung fehlt, der Reiter Autos im Hub installiert sie")
+        if g:
+            self.gta_karte(False, ue("Autos"), ue("Gerade nicht: {1}", g))
+            return
+        if ziel and not mechanic.gefragt():
+            self.gta_karte(False, ue("Autos"), ue("Stell im Hub unter „Autos“ einmal ein, wo dein Mechaniker steht"))
+            return
+        self.chat_eingabe.abbrechen()
+        cars.anfordern(*ziel) if ziel else cars.scannen()
+        self.autos_karte(bool(ziel))
+
+    def autos_karte(self, bestellt: bool) -> None:
+        """Was die Autos gerade machen, steht auch über GTA. Das Ergebnis ersetzt die Karte (autos_ergebnis)."""
+        self.karte_laden(ue("Auto bestellen") if bestellt else ue("Garagen scannen"), ue("Esc 1 s halten = Abbruch"),
+                         lambda: cars.meldung if bestellt else cars.fortschritt or cars.meldung, lambda: bool(cars.laeuft))
+
+    def autos_ergebnis(self, ok: bool, text: str) -> None:
+        self.gta_karte(ok, ue("Autos"), text)
+        self.fenster.aktualisieren()
 
     def jobwarp_ergebnis(self, ok: bool, titel: str, text: str) -> None:
         self.gta_karte(ok, titel, text)
@@ -6290,6 +6350,8 @@ class Hub(QObject):
             return ue("der Job-Warp läuft")
         if teleport.laeuft:
             return ue("der Teleporter läuft")
+        if cars.laeuft:
+            return ue("die Autos werden gerade gelesen")
         return ""
 
     def gta_karte(self, ok: bool, titel: str, text: str) -> bool:

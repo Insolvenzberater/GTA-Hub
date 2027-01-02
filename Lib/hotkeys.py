@@ -121,6 +121,7 @@ class Kuerzel:
         self._ids = {}                # Kennung aus Lib/hubkeys.py -> (Nummer in liste, nur mit GTA vorne)
         self.m3_maus = True           # Instant Stop liegt auf der mittleren Maustaste
         self._eigene = 0              # so viele Einträge hinten in liste sind eigene Makros
+        self.notaus = 0, frozenset(), None    # (vk, Zusatztasten, Aktion) – geht auch während der Sperre
         self.pausiert = False         # der Hub wartet auf eine neue Taste: solange gehört dem Hub keine
 
     def eigene_setzen(self, eintraege: list, bedingung) -> None:
@@ -157,6 +158,9 @@ class Kuerzel:
             vk, mods, nur_gta = hubkeys.griff(id_)
             l[nr] = (vk, frozenset(mods), *l[nr][2:4], gta or nur_gta, l[nr][5])
         self.liste = l
+        if "panik" in self._ids:
+            vk, mods, aktion = l[self._ids["panik"][0]][:3]
+            self.notaus = vk, mods, aktion
         maus = hubkeys.taste("m3")[0] == hubkeys.M3
         if maus != self.m3_maus:
             self.m3_maus = maus
@@ -482,7 +486,10 @@ class Kuerzel:
         return user32.CallNextHookEx(None, code, wparam, lparam)
 
     def _gesperrt(self, vk: int, unten: bool) -> int:
-        """Gesperrt: alles schlucken. Esc halten = Abbruch, Notaus-Kürzel gehen durch."""
+        """Gesperrt: alles schlucken. Esc halten = Abbruch, „GTA sofort schließen“ geht durch."""
+        if unten and vk and vk == self.notaus[0] and self.notaus[2] and _modifikatoren() == self.notaus[1]:
+            threading.Thread(target=self._ausfuehren, args=(self.notaus[2],), name="Notaus", daemon=True).start()
+            return 1
         if vk == ESC:
             jetzt = time.monotonic()
             if unten:

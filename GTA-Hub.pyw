@@ -305,6 +305,7 @@ def tasten_anmelden(hub) -> None:
     k.hub("m3", lambda: macros.makro("m3"), lambda: macros.aktiv and macros.m3_bereit(), gta=True)   # wenn er auf einer Taste liegt
     k.maus_m3(lambda: macros.makro("m3"), macros.m3_gehoert_uns, macros.m3_bereit)   # Maustaste 4 = Instant Stop (Wunsch 20.12.: war M3)
     macros.pad_starten()                                   # Controller: Home-Taste = Instant Stop (Wunsch 20.12.)
+    k.hub("panik", gta.sofort_zu, gta=True)                # GTA sofort schließen (Wunsch 02.01.)
     k.hub("zeigen", bote.umschalten.emit)
     k.hub("neustart", bote.neu_laden.emit)
     k.hub("antisave", f9, antisave.aktiv)                  # 1.1.0: F9 nur noch zum Ausschalten, an über „Skripte“
@@ -518,7 +519,7 @@ def main() -> int:
     daten_vorbereiten(app)
 
     import threading
-    from Lib import focus, gta, hotkeys, language, steamhold, textinput, winapi
+    from Lib import focus, gta, gtastate, hotkeys, language, steamhold, textinput, winapi
     from Lib.log import protokoll
     if umzug:
         protokoll("Umzug: " + umzug)
@@ -534,6 +535,7 @@ def main() -> int:
     server = server_starten(hub)
     tasten_anmelden(hub)
     focus.gta_weg.append(lambda: steamhold.echt_takt(gta.gta_laeuft(), winapi.gta_aktiv()))    # Controller bleibt gleich bei GTA
+    gtastate.starten()                                   # 1.9.0: weiß immer, wo GTA gerade ist, und hört Einladungen
     textinput.starten(hotkeys.kuerzel.zustand_pruefen)   # 1.8.9: im Rockstar-Overlay tippt man ganz normal
     focus.starten()                                      # 1.2.12: kein unsichtbarer Browser nimmt GTA den Fokus
     timer = takte_starten(app)

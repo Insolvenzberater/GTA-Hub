@@ -76,3 +76,41 @@ def frisch() -> None:
     """Cache verwerfen (z. B. direkt nach dem Schließen von GTA)."""
     global _stand
     _stand = 0.0
+
+
+def sofort_zu() -> None:
+    """Taste „GTA sofort schließen“ (Wunsch 02.01.): das Spiel im selben Moment beenden, der Rest von GTA folgt. Ohne Umweg über die
+    Oberfläche, damit es auch geht, wenn der Hub gerade rechnet."""
+    import os
+    import time
+    import psutil
+    from . import winapi
+    from .log import protokoll
+    t0, zu = time.perf_counter(), 0
+    pids = {winapi.fenster_pid(h) for h in (winapi.gta_fenster(),) if h}      # das Fenster ist sofort gefunden, die Prozessliste dauert
+    for p in pids:
+        zu += _toeten(p)
+    ms = (time.perf_counter() - t0) * 1000
+    for p in psutil.process_iter(["name"]):
+        if (p.info["name"] or "").lower() in winapi.GTA_EXE and p.pid not in pids:
+            zu += _toeten(p.pid)
+    protokoll(f"GTA sofort geschlossen ({ms:.0f} ms)" if zu else "GTA sofort schließen: GTA läuft nicht")
+    from Module import arenagrind, cars, cashflow, gtastart, teleport
+    winapi.eingaben_sperren(False)
+    for laeuft, halt in ((cashflow.aktiv, cashflow.stopp), (arenagrind.laeuft, arenagrind.beenden), (lambda: cars.laeuft, cars.abbrechen),
+                         (lambda: teleport.laeuft, teleport.stopp)):       # sonst startet der AFK-Modus GTA gleich wieder
+        if laeuft():
+            halt()
+    if zu:
+        gtastart.schliessen()
+
+
+def _toeten(pid: int) -> int:
+    import psutil
+    try:
+        psutil.Process(pid).kill()
+        return 1
+    except (psutil.Error, OSError) as e:
+        from .log import protokoll
+        protokoll(f"GTA sofort schließen: {pid} ging nicht ({e!r})")
+        return 0

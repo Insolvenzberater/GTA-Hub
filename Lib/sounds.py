@@ -181,6 +181,28 @@ def _ruf_samples() -> tuple:
     return _fertig(buf, 0.44, nass=0.30, hoehen=7000)
 
 
+def _einladung_samples() -> tuple:
+    """GTA-Einladung (Wunsch 02.01.): soll auch aus einem anderen Spiel heraus auffallen und klingt deshalb wie ein kurzes Klingeln –
+    dreimal derselbe helle Aufgang (A5, E6, A6), nach einer Pause noch einmal. Keiner der anderen Töne wiederholt sich."""
+    buf = _leer(2.3)
+    marimba = [(1.0, 1.0, 6.5), (4.0, 0.22, 16.0), (9.9, 0.05, 30.0)]
+    for runde, laut in ((0.0, 1.0), (0.62, 0.9)):
+        for i, f in enumerate((880.0, 1318.51, 1760.0)):
+            _ton(buf, runde + i * 0.11, f, marimba, laut * (0.8 + 0.1 * i), einsatz=0.003)
+            _ton(buf, runde + i * 0.11, f / 2, [(1.0, 0.35, 5.0)], laut, einsatz=0.005)
+    return _fertig(buf, 0.55, nass=0.22, hoehen=8000, ausklang=0.3)
+
+
+def einladung() -> None:
+    def los():
+        try:
+            import winsound
+            winsound.PlaySound(_datei("sound-invite-1.wav", _einladung_samples), winsound.SND_FILENAME | winsound.SND_NODEFAULT)
+        except Exception:
+            pass
+    threading.Thread(target=los, name="Sound Einladung", daemon=True).start()
+
+
 def _commend_ok_samples() -> tuple:
     """Commend gesendet (Wunsch 20.12.): freudig, aber sanft – weiche Harfen-Töne steigen über einen Dur-Akkord
     (G-Dur bis zur Oktave), oben ein leiser, gläserner Schimmer. Weicher Einsatz, viel Raum, gerundete Höhen."""

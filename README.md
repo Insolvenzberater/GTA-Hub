@@ -112,6 +112,14 @@ text that stays readable on any background.
   and orders exactly that car. It checks first that garage and car really match. The first time, it asks where the mechanic
   is in your phone contacts; you can change that later with the “Mechanic” button.
 
+### 💰 Heist and invites
+
+- **Close GTA instantly** (Pause key, can be changed): ends GTA that very moment, even in the middle of a script. Meant for
+  Criminal Mastermind when someone dies. If GTA has already saved, it no longer helps.
+- **Sound for GTA invites:** rings when someone invites you through Rockstar, even while GTA is behind another window.
+  With “Even minimized”, GTA keeps running out of sight when you minimize it, otherwise there would be nothing to see. Found under Settings → Hub.
+- **In the window on the left (T):** the “Cars” tab shows your garages, one click requests the car. Empty garages are hidden.
+
 ### 🛠️ Your own macros
 
 <p align="center"><img src="docs/en-macros.png" width="760" alt="Hotkeys page with a self-made macro"></p>
@@ -187,7 +195,7 @@ the step it's on lights up and the start button turns into *Stop*.
 - **Arena Grind:** Arena War with 2–3 accounts, runs inside the hub, saved player list.
 - **Bot:** for second accounts – accepts Rockstar invites, readies up in job lobbies, respawns faster, likes jobs
   and prevents the AFK kick. Each part is a module with its own switch, so only what you need is running.
-- **Background mode:** AFK, Cashflow, the Bot's anti-AFK move and the Cars page control GTA through a virtual Xbox controller
+- **Background mode:** AFK, Cashflow and the Bot's anti-AFK move control GTA through a virtual Xbox controller
   instead of the keyboard. GTA never comes to the front for it, mouse and keyboard stay free. How it works is under
   [Background mode and Steam](#background-mode-and-steam).
 - **Save power (60 FPS):** GTA renders at full frame rate even in the background. If you like, the hub switches it to a small
@@ -333,6 +341,7 @@ These are the defaults. You can change every key on the Hotkeys page, except the
 | F7 | Show or hide the chat overlay (only while GTA is in front) |
 | F8 | Collect cashflow once, like the “Collect once” button (only while GTA is in front; rising tone = starts, double beep = not due yet, a reminder is set; low = busy) |
 | F9 | Anti-Save off – only while Anti-Save is on (falling tone = off, low = error) |
+| Pause | Close GTA instantly, without asking – also while a script is running |
 | End | Job warp – only in a job and only with the scripts enabled; press again = cancel |
 | F10 | Join the crew lobby (only while GTA is in front) |
 | F11 | Commend your crew (only while GTA is in front) |
