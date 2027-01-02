@@ -3,31 +3,46 @@ jedes in seinem Reiter. Klick = los, Mausrad blättert, am Kopf lässt es sich v
 dem ersten Scan oder ebenfalls mit Skripten. Es nimmt nie
 den Fokus – geschrieben wird weiter im Chat.
 1.8.7 (Wunsch 01.01.: „Überschriften hervorheben, richtig geiles Design“): jede Kategorie mit Abzeichen, darunter Kacheln zu zweit.
-1.8.11 (Wunsch 01.01.: „leicht wie der Chat“, „Hovern sicher und stabil“): leichtes Glas, Schrift mit Kontur und der Verlauf des
-Schreibfelds, in beiden Themen gleich. Die Maus fragt das Fenster selbst ab, statt auf Windows-Meldungen zu warten (die über GTA
-ausbleiben), und gezeichnet wird aus drei fertigen Bildern: Grund, Kacheln, leuchtende Kacheln."""
+1.8.11 (Wunsch 01.01.: „leicht wie der Chat“, „Hovern sicher und stabil“): Schrift mit Kontur und ein Verlauf.
+In beiden Themen gleich. Die Maus fragt das Fenster selbst ab, statt auf Windows-Meldungen zu warten (die über GTA
+ausbleiben), und gezeichnet wird aus drei fertigen Bildern: Grund, Kacheln, leuchtende Kacheln.
+1.9.7 (Wunsch 02.01.: „das ganze Menü sieht man kaum“, „die Farben gefallen mir noch nicht“): fast deckend, Nachtblau mit Türkis und Blau."""
 from PySide6.QtCore import QEasingCurve, QPointF, QPropertyAnimation, QRectF, Qt, QTimer
-from PySide6.QtGui import QBrush, QColor, QCursor, QFontMetricsF, QLinearGradient, QPainter, QPen, QPixmap
+from PySide6.QtGui import QBrush, QColor, QCursor, QFontMetricsF, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QWidget
 
 from Lib import clock, ini, language, teleporticons, unlock
-from Lib.chatoverlay import KARTE_DICH, TUERKIS, _T, _Zeiger, farbe_a, gta_schrift, text_malen
+from Lib.chatoverlay import TUERKIS, _T, _Zeiger, farbe_a, gta_schrift, text_malen
 from Lib.language import ue
 from Module import cars, macros, teleport, vehicles
 
 LAGE = (.014, .1)                                        # links oben, Anteil des GTA-Bilds; die Minimap unten bleibt frei
 BREIT, HOCH = 350, .64                                   # Breite bei 1080 Zeilen, größte Höhe als Anteil
 KOPF, KATEGORIE, KACHEL, LUECKE, LUFT = 50, 30, 42, 6, 9   # Höhen bei 1080 Zeilen; LUFT = Abstand vor der nächsten Kategorie
-VIOLETT = KARTE_DICH[1]
+BLAU = "5B9DFF"                                          # Wunsch 02.01.: ruhiger, Nachtblau mit Türkis und Blau statt Violett und Pink
 SONDER_ZEICHEN = {"terrorbyte": "#LKW", "moc": "#LKW", "avenger": "#FLUGZEUG", "kosatka": "#UBOOT", "labor": "#LABOR"}
 AN, AUS, GLEITEN = 70, 160, 90                           # ms: Kachel leuchtet auf, klingt ab; das Blättern gleitet
 
 
+PAAR = ("mk2", "terrorbyte")                             # gehören zusammen: der Oppressor steht im Terrorbyte (Wunsch 02.01.: eine Kachel)
+
+
+def _form(r: QRectF, rund: float, seite: int) -> QPainterPath:
+    """Kachel; seite -1 / 1 = linke / rechte Hälfte eines Paars, innen gerade"""
+    p = QPainterPath()
+    p.addRoundedRect(r, rund, rund)
+    if seite:
+        innen = QPainterPath()
+        innen.addRect(r.adjusted(rund if seite < 0 else 0, 0, -rund if seite > 0 else 0, 0))
+        p = p.united(innen)
+    return p
+
+
 def _verlauf(x0: float, x1: float, a: int = 255) -> QBrush:
-    """Türkis – Violett – Pink wie der Rand des Schreibfelds"""
+    """Türkis – Blau"""
     g = QLinearGradient(x0, 0, x1, 0)
-    for i, f in enumerate(KARTE_DICH):
-        g.setColorAt(i / 2, farbe_a(f, a))
+    g.setColorAt(0, farbe_a(TUERKIS, a))
+    g.setColorAt(1, farbe_a(BLAU, a))
     return QBrush(g)
 
 
@@ -222,6 +237,16 @@ class OrtTafel(_Zeiger, QWidget):
                     y += (KACHEL + LUECKE) * s
             y -= LUECKE * s
         self._inhalt = y
+        for i in range(len(self._ziele) - 1):            # Paar: ohne Lücke, beide Hälften treffen sich in der Mitte
+            if self._seite(i) < 0:
+                a, c = self._kacheln[i], self._kacheln[i + 1]
+                a.setRight((a.right() + c.left()) / 2)
+                c.setLeft(a.right())
+
+    def _seite(self, i: int) -> int:
+        """-1 / 1 = linke / rechte Hälfte der gemeinsamen Kachel, 0 = eigene Kachel"""
+        z = self._ziele[i][3]
+        return {("sonder", PAAR[0]): -1, ("sonder", PAAR[1]): 1}.get(z, 0) if self._wo == "autos" else 0
 
     def _hier(self, r: QRectF) -> QRectF:
         sicht = self._sicht()
@@ -363,23 +388,25 @@ class OrtTafel(_Zeiger, QWidget):
         kacheln, p = self._leer(self._inhalt + 2)
         for r, g, zahl in self._koepfe:
             self._kategorie(p, r.translated(x, 0), g, zahl)
-        for r, z in zip(self._kacheln, self._ziele):
-            self._kachel(p, r.translated(x, 0), z, False)
+        for i, (r, z) in enumerate(zip(self._kacheln, self._ziele)):
+            if self._seite(i) < 0:
+                self._paar_grund(p, r.united(self._kacheln[i + 1]).translated(x, 0))
+            self._kachel(p, r.translated(x, 0), z, False, self._seite(i))
         p.end()
         hell, p = self._leer(self._inhalt + 2)
-        for r, z in zip(self._kacheln, self._ziele):
-            self._kachel(p, r.translated(x, 0), z, True)
+        for i, (r, z) in enumerate(zip(self._kacheln, self._ziele)):
+            self._kachel(p, r.translated(x, 0), z, True, self._seite(i))
         p.end()
         return grund, kacheln, hell
 
     def _glas(self, p: QPainter) -> None:
-        """Leichtes Glas: GTA scheint durch, links etwas dichter. Der Rand ist der des Schreibfelds, nur zarter."""
+        """Dunkles Glas, GTA scheint nur noch leicht durch (Wunsch 02.01.: auch beim Laufen gut zu erkennen)."""
         s, r = self._s, QRectF(self.rect()).adjusted(1, 1, -1, -1)
-        g = QLinearGradient(0, 0, r.width(), 0)
-        g.setColorAt(0, QColor(13, 16, 24, 200))
-        g.setColorAt(1, QColor(24, 18, 34, 172))
+        g = QLinearGradient(0, 0, 0, r.height())
+        g.setColorAt(0, QColor(16, 24, 38, 244))
+        g.setColorAt(1, QColor(10, 15, 25, 240))
         p.setBrush(QBrush(g))
-        p.setPen(QPen(_verlauf(r.left(), r.right(), 120), max(1.0, 1.2 * s)))
+        p.setPen(QPen(_verlauf(r.left(), r.right(), 200), max(1.0, 1.5 * s)))
         p.drawRoundedRect(r, 14 * s, 14 * s)
 
     def _reiter_malen(self, p: QPainter) -> None:
@@ -388,7 +415,7 @@ class OrtTafel(_Zeiger, QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         for k, text, r in self.reiter_felder():
             if k == self._wo:
-                _schreiben(p, r.x(), 34 * s, text, f, TUERKIS, s, VIOLETT)
+                _schreiben(p, r.x(), 34 * s, text, f, TUERKIS, s, BLAU)
                 if len(self._reiter) > 1:
                     p.fillRect(QRectF(r.x(), 41 * s, r.width(), max(1.5, 2 * s)), _verlauf(r.left(), r.right(), 220))
             else:
@@ -421,25 +448,38 @@ class OrtTafel(_Zeiger, QWidget):
         if ende > x:
             g2 = QLinearGradient(x, 0, ende, 0)
             g2.setColorAt(0, farbe_a(TUERKIS, 130))
-            g2.setColorAt(1, farbe_a(VIOLETT, 0))
+            g2.setColorAt(1, farbe_a(BLAU, 0))
             p.fillRect(QRectF(x, y - .75 * s, ende - x, max(1.0, 1.5 * s)), QBrush(g2))
 
-    def _kachel(self, p: QPainter, r: QRectF, z: tuple, hell: bool) -> None:
+    def _paar_grund(self, p: QPainter, r: QRectF) -> None:
+        """Eine Kachel für zwei: gemeinsamer Rand im Verlauf und eine feine Linie in der Mitte"""
         s, innen = self._s, r.adjusted(.75, .75, -.75, -.75)
+        g = QLinearGradient(innen.topLeft(), innen.topRight())
+        g.setColorAt(0, farbe_a(TUERKIS, 46))
+        g.setColorAt(1, farbe_a(BLAU, 58))
+        p.setPen(QPen(_verlauf(r.left(), r.right(), 170), max(1.0, 1.3 * s)))
+        p.setBrush(QBrush(g))
+        p.drawRoundedRect(innen, 10 * s, 10 * s)
+        p.fillRect(QRectF(r.center().x() - .5 * s, r.y() + 9 * s, max(1.0, s), r.height() - 18 * s), QColor(255, 255, 255, 70))
+
+    def _kachel(self, p: QPainter, r: QRectF, z: tuple, hell: bool, seite: int = 0) -> None:
+        s, innen = self._s, r.adjusted(.75, .75, -.75, -.75)
+        form = _form(innen, 10 * s, seite)
         if hell:                                         # dunkler Grund, damit die Schrift darunter nicht durchscheint
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(20, 24, 38, 255))
-            p.drawRoundedRect(innen, 10 * s, 10 * s)
-        p.setPen(QPen(_verlauf(r.left(), r.right()), 1.6 * s) if hell else QPen(QColor(255, 255, 255, 34), 1))
+            p.setBrush(QColor(16, 28, 44, 255))
+            p.drawPath(form)
+        p.setPen(QPen(_verlauf(r.left(), r.right()), 1.6 * s) if hell else QPen(QColor(124, 164, 210, 70), 1))
         g = QLinearGradient(innen.topLeft(), innen.topRight())
-        g.setColorAt(0, farbe_a(TUERKIS, 120))
-        g.setColorAt(1, farbe_a(VIOLETT, 130))
-        p.setBrush(QBrush(g) if hell else QColor(255, 255, 255, 17))
-        p.drawRoundedRect(innen, 10 * s, 10 * s)
+        g.setColorAt(0, farbe_a(TUERKIS, 150))
+        g.setColorAt(1, farbe_a(BLAU, 150))
+        p.setBrush(QBrush(g) if hell else QColor(110, 150, 205, 34))
+        if hell or not seite:                            # ein Paar hat seinen gemeinsamen Grund schon
+            p.drawPath(form)
         x, b = r.x() + 11 * s, r.width() - (36 if hell else 20) * s
         f1, f2 = gta_schrift(16 * s, "fett"), gta_schrift(12.5 * s)
         _schreiben(p, x, r.y() + 18.5 * s, QFontMetricsF(f1).elidedText(z[1], Qt.TextElideMode.ElideRight, b), f1, "FFFFFF", s)
-        farbe, y, fm = "F1FAFC" if hell else "D0D8E3", r.y() + 33.5 * s, QFontMetricsF(f2)
+        farbe, y, fm = "F4FBFF" if hell else "B9C7D8", r.y() + 33.5 * s, QFontMetricsF(f2)
         zeichen, sitze = z[4] if len(z) > 4 else ("", 0)
         if zeichen:
             self._zeichen(p, x, y, 15, zeichen, farbe)
