@@ -57,10 +57,14 @@ def _hochhaus() -> QPainterPath:
 
 
 def _motorrad() -> QPainterPath:
-    p = _dick(_kreis(5.6, 16, 3.3), 2).united(_dick(_kreis(18.4, 16, 3.3), 2))
-    p = p.united(_strich(2.2, (5.6, 16), (9.4, 11.4), (15.4, 11.4), (18.4, 16)))
-    p = p.united(_strich(2, (15.6, 11.6), (14, 6.6), (17, 6.2))).united(_strich(2.8, (5.4, 9.8), (9.6, 10.4)))
-    return p.united(_vieleck((9, 11), (15.6, 11), (13.4, 16.6), (10.4, 16.6)))
+    """Sportmotorrad von der Seite: spitzes Heck, Tank, Verkleidung, zwei große Räder (1.9.4, vorher eher ein Mofa)"""
+    p = _vieleck((1.2, 6.6), (8.2, 8.8), (10.4, 8.8), (13, 6.4), (16.2, 6.2), (17.4, 4.2), (18.6, 4.8), (20.6, 9.4), (17.2, 11.6),
+                 (15.2, 17.4), (9.4, 17.4), (7.6, 12), (4.4, 9.8))
+    for rad in (5, 19):
+        p = p.subtracted(_kreis(rad, 16.6, 5.5))
+    for rad, halter in ((5, (10.5, 15.4)), (19, (17.8, 9.4))):
+        p = p.united(_dick(_kreis(rad, 16.6, 3.6), 2.2)).united(_strich(1.7, halter, (rad, 16.6)))
+    return p
 
 
 def _haus() -> QPainterPath:

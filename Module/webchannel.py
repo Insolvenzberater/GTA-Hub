@@ -608,12 +608,18 @@ def _knoten(e) -> Knoten:
                   klasse if isinstance(klasse, str) else "")
 
 
+def name_fest(name: str) -> str:
+    """Leerzeichen im Namen einer Erwähnung -> geschützte (U+00A0). So bleibt „@Night Rider“ überall ein Wort: im Text steht
+    sonst nicht mehr, wo der Name aufhört. Discord liefert ihn als ein Stück, hier geht das noch sicher (1.9.4)."""
+    return "\u00a0".join(name.split())
+
+
 def _text(k: Knoten) -> str:
     """Sichtbarer Text eines Teilbaums: Text, Knöpfe (@Erwähnungen), Links und Emoji-Bilder in Reihenfolge."""
     if k.typ == T_KNOPF and k.name and len(k.kinder) == 1 and k.kinder[0].typ == T_BILD and k.kinder[0].name == k.name:
         return _text(k.kinder[0])                # Emoji-Knopf (Discord: Knopf mit dem Emoji-Bild darin)
     if k.typ in (T_TEXT, T_KNOPF, T_LINK) and k.name:
-        return k.name
+        return name_fest(k.name) if k.typ == T_KNOPF and k.name.startswith("@") else k.name
     if k.typ == T_BILD:
         if not 0 < len(k.name) <= 40:
             return ""
@@ -766,7 +772,7 @@ def _zitat(k: Knoten) -> tuple:
     """Zeile über einer Antwort -> („@Name Text“, Nummer der zitierten Nachricht)"""
     wer = next((x.name for x in k.alle() if x.typ == T_KNOPF and x.name.startswith("@")), "")
     was = k.finde("message-content-")
-    t = (wer + " " + (BEARBEITET.sub("", _text(was)) if was else "")).strip()
+    t = (name_fest(wer) + " " + (BEARBEITET.sub("", _text(was)) if was else "")).strip()
     return ANTWORT_ANHANG.sub("🖼 …", t), was.aid.rsplit("-", 1)[-1] if was else ""      # „Klicken, um Anhang anzusehen“
 
 

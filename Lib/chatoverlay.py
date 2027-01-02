@@ -1099,7 +1099,7 @@ class ChatOverlay(_Zeiger, QWidget):
         """Wunsch 21.12.: abgeschickte Nachricht sofort unten zeigen – blass, mit kleiner Ladeschnecke –, bis sie
         wirklich im Kanal steht. Dann tritt die echte an ihre Stelle (gleiche Einblendzeit, kein zweites Aufblitzen)."""
         roh = " ".join((text or "").split())
-        text = roh or (ue("🖼 Bild") if bild else "")
+        text = channel.namen_fest(roh) or (ue("🖼 Bild") if bild else "")
         if not text:
             return
         self._warte_nr += 1
@@ -2262,7 +2262,9 @@ class _EingabeFeld(QLineEdit):
     def _stuecke(self, text: str, y: float = 0.0) -> list:
         """[(Anfang, _T)] nebeneinander ab x = 0: Text weiß, @Namen hellblau, Emojis farbig."""
         erg, i, x = [], 0, 0.0
-        for teil in re.split(r"(@[^\s@]+|:[A-Za-z0-9_~\-]{2,40}:)", text):
+        lang = [re.escape(a) for a in self.namen() if " " in a] if "@" in text else []     # „@Night Rider“ gehört ganz dazu
+        namen = f"@(?:{'|'.join(sorted(lang, key=len, reverse=True))})(?!\\w)|" if lang else ""
+        for teil in re.split(rf"((?i:{namen}@[^\s@]+)|:[A-Za-z0-9_~\-]{{2,40}}:)", text):
             sm = self._smiley(teil)
             if sm is not None:
                 erg.append((i, x, sm))
@@ -2275,6 +2277,7 @@ class _EingabeFeld(QLineEdit):
         return erg
 
     bild_einfuegen = staticmethod(lambda: False)         # setzt ChatEingabe: Strg + V mit einem Bild
+    namen = staticmethod(lambda: [])                     # wer im Kanal schreibt, setzt ChatEingabe
     bild = None                                          # (Name, Kante) -> QImage | None, setzt ChatEingabe
 
     def _smiley(self, teil: str):
@@ -2546,6 +2549,7 @@ class ChatEingabe(_Zeiger, QWidget):
         self._bild_feld = QRectF()               # Vorschau im Feld, Klick nimmt das Bild wieder weg
         self._foto = None                        # solange der Bereich aufgezogen wird
         self.feld.bild_einfuegen = self._einfuegen
+        self.feld.namen = lambda: self.overlay.autoren() if self.overlay else []
         self.feld.pfeile = self.tafel.isVisible
         self._smiley_vor = []                    # „:kek“ getippt: passende Smileys als Chips über dem Feld
         self._smiley_chips = []                  # [(QRectF, Name)] fürs Anklicken
@@ -2922,17 +2926,18 @@ class ChatEingabe(_Zeiger, QWidget):
         self.feld.setCursorPosition(_qt_index(t, min(len(t), max(0, i))))
 
     def _wort_am_cursor(self) -> tuple:
-        """-> (Anfang, Ende, Wort) vor dem Cursor. Direkt nach einer Tab-Ergänzung („@Name “) zählt dieser Name."""
+        """-> (Anfang, Ende, Wort) vor dem Cursor. Direkt nach einer Tab-Ergänzung („@Name “) zählt dieser Name, und ein
+        Name mit Leerzeichen zählt ganz, auch halb getippt („@Night Ri“)."""
         t, c = self.feld.text(), self._cursor()
+        at = t.rfind("@", 0, c)
+        if at >= 0 and (at == 0 or t[at - 1] == " ") and " " in t[at:c]:
+            if self._zyklus and t[c - 1] == " " and t[at + 1:c - 1] in self._kandidaten(self._zyklus[0]):
+                return at, c, t[at:c - 1]
+            if any(a.lower().startswith(t[at + 1:c].lower()) for a in self.feld.namen()):
+                return at, c, t[at:c]
         a = c
         while a > 0 and t[a - 1] != " ":
             a -= 1
-        if a == c and self._zyklus and c > 0 and t[c - 1] == " ":
-            a2 = c - 1
-            while a2 > 0 and t[a2 - 1] != " ":
-                a2 -= 1
-            if t[a2:c - 1].startswith("@"):
-                return a2, c, t[a2:c - 1]
         return a, c, t[a:c]
 
     def _kandidaten(self, praefix: str) -> list:

@@ -654,7 +654,7 @@ def an_mich(n: dict) -> bool:
     if wer.startswith("@") and any(_namen_gleich(wer[1:], x) for x in namen):
         return True
     return any(w.startswith("@") and any(_namen_gleich(w[1:], x) for x in namen)
-               for z in (n.get("text") or []) for w in z.split())
+               for z in (n.get("text") or []) for w in z.split(" "))
 
 
 def antwort_an_mich(n: dict) -> bool:
@@ -2412,6 +2412,11 @@ def _erwaehnungen(text: str) -> list:
         erg.append((text[ab:m.start()], m.group(1)))
         ab = m.end()
     return erg + [(text[ab:], "")]
+
+
+def namen_fest(text: str) -> str:
+    """Selbst getippter Text, Erwähnungen so wie in einer Nachricht aus Discord (webchannel.name_fest)"""
+    return "".join(davor + (webchannel.name_fest("@" + name) if name else "") for davor, name in _erwaehnungen(text))
 
 
 def _tippen(h, r, text: str, waehlen: bool = True) -> None:
