@@ -243,6 +243,11 @@ class OrtTafel(_Zeiger, QWidget):
                 a.setRight((a.right() + c.left()) / 2)
                 c.setLeft(a.right())
 
+    @staticmethod
+    def _oeffnet(z: tuple) -> bool:
+        """Geht hier etwas auf? Nur dann ein Pfeil (Wunsch 02.01.: bei Autos wirkte er, als hinge ein Menü dran)"""
+        return isinstance(z[3], tuple) and z[3][0] == "garage" and z[3][1] > 0
+
     def _seite(self, i: int) -> int:
         """-1 / 1 = linke / rechte Hälfte der gemeinsamen Kachel, 0 = eigene Kachel"""
         z = self._ziele[i][3]
@@ -480,7 +485,8 @@ class OrtTafel(_Zeiger, QWidget):
         elif not seite:                                  # ein Paar hat seinen gemeinsamen Grund schon
             self._rahmen(p)
             p.drawPath(form)
-        x, b = r.x() + 11 * s, r.width() - (36 if hell else 20) * s
+        pfeil = hell and self._oeffnet(z)
+        x, b = r.x() + 11 * s, r.width() - (36 if pfeil else 20) * s
         f1, f2 = gta_schrift(16 * s, "fett"), gta_schrift(12.5 * s)
         _schreiben(p, x, r.y() + 18.5 * s, QFontMetricsF(f1).elidedText(z[1], Qt.TextElideMode.ElideRight, b), f1, "FFFFFF", s)
         farbe, y, fm = "FFFFFF" if hell else "B4B8BF", r.y() + 33.5 * s, QFontMetricsF(f2)
@@ -494,7 +500,7 @@ class OrtTafel(_Zeiger, QWidget):
             x += fm.horizontalAdvance(text) + 10 * s
             self._zeichen(p, x, y, 12, "#SITZE", farbe)
             _schreiben(p, x + 14 * s, y, str(sitze), f2, farbe, s, kontur=.4)
-        if hell:
+        if pfeil:
             m = QPointF(r.right() - 14 * s, r.center().y())
             p.setPen(QPen(QColor("#FFFFFF"), 2.2 * s, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
             p.setBrush(Qt.BrushStyle.NoBrush)
