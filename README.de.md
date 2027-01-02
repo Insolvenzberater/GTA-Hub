@@ -272,8 +272,8 @@ Desktop oder ein anderes Spiel. Kommt danach etwas durcheinander, hilft `steam:/
 
 **Dein eigener Xbox-Controller** bleibt die ganze Zeit verbunden. Läuft ein Skript, kommt er nicht in GTA an, und du kannst nebenbei
 ein anderes Spiel damit spielen. Danach steuert er GTA wieder. GTA hört immer nur auf einen Controller, darum reicht der Hub
-deinen an seinen virtuellen weiter, solange GTA läuft. Startest du den Hub erst, wenn du GTA schon mit dem Controller spielst,
-und bewegt sich bei AFK dann nichts, schalte ihn einmal aus und wieder ein. Andere Controller (PlayStation, Switch) reicht der Hub nicht weiter.
+deinen an seinen virtuellen weiter, solange GTA läuft. Hast du GTA vorher mit deinem Controller gespielt
+und bewegt sich bei AFK dann nichts oder steuert er GTA noch mit, schalte ihn einmal aus und wieder ein. Andere Controller (PlayStation, Switch) reicht der Hub nicht weiter.
 Steam meldet ihn einmal, sobald GTA läuft. Die Meldung schaltest du in Steam unter Einstellungen → Benachrichtigungen ab.
 
 Windows 11 lässt sich selbst mit dem Controller bedienen, sobald Taskleiste, Tray, Startmenü oder eine Windows-App vorne ist. Der

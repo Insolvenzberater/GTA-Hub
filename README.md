@@ -262,8 +262,8 @@ controls the desktop or another game. If something gets mixed up afterwards, `st
 
 **Your own Xbox controller** stays connected the whole time. While a script runs, it does not reach GTA, so you can play another
 game with it. Afterwards it controls GTA again. GTA only ever listens to one controller, so the hub passes yours on through its
-virtual one for as long as GTA is running. If you start the hub when you are already playing GTA with the controller and nothing
-moves during AFK, turn it off and on again once. Other controllers (PlayStation, Switch) are not passed on.
+virtual one for as long as GTA is running. If you played GTA with your controller before
+and nothing moves during AFK, or it still controls GTA, turn it off and on again once. Other controllers (PlayStation, Switch) are not passed on.
 Steam announces it once when GTA is running. You can turn that message off in Steam under Settings → Notifications.
 
 Windows 11 itself can be used with a controller whenever the taskbar, tray, Start menu or a Windows app is in front. The virtual

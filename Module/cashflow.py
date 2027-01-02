@@ -1953,31 +1953,26 @@ def pad_takt() -> None:
 
 
 def _pad_vorneweg() -> None:
-    """GTA läuft: Der Hub-Controller geht gleich hinein und meldet sich, bevor deiner etwas drückt."""
+    """GTA läuft: Der Hub-Controller geht gleich hinein. Er bewegt nichts, bis ein Skript läuft."""
     global _pad_fehlt
     if ini.lesen(INI, "Hintergrund", "ControllerErklaert", "0") != "1":              # nur beim allerersten Mal
         ini.schreiben(INI, "Hintergrund", "ControllerErklaert", "1")
         melden(ue("Steam meldet gleich noch einen Controller. Das ist der vom Hub, deiner funktioniert ganz normal weiter."))
-    steamhold.festhalten("vorneweg")                         # GTA soll ihn auch hören, wenn es gerade nicht vorne ist
-    try:
-        with _pad_lock:
-            if pad or padbridge.laeuft():
-                return
-            try:
-                _bruecke().close()
-                pad_durch()
-            except Exception as e:
-                padbridge.beenden()
-                hidhide.aufraeumen()
-                if str(e) != _pad_fehlt:                     # nicht alle 5 s dasselbe ins Protokoll
-                    _pad_fehlt = str(e)
-                    protokoll(f"Controller: Der vom Hub ließ sich nicht einstecken ({e})")
-                return
-        _pad_fehlt = ""
-        protokoll("Controller: Der vom Hub steckt und reicht deinen an GTA durch")
-        clock.schlafen(padbridge.MELDEN * 1000)              # ohne Sperre: ein Skript darf in der Zeit schon starten
-    finally:
-        steamhold.loslassen("vorneweg")
+    with _pad_lock:
+        if pad or padbridge.laeuft():
+            return
+        try:
+            _bruecke().close()
+            pad_durch()
+        except Exception as e:
+            padbridge.beenden()
+            hidhide.aufraeumen()
+            if str(e) != _pad_fehlt:                         # nicht alle 5 s dasselbe ins Protokoll
+                _pad_fehlt = str(e)
+                protokoll(f"Controller: Der vom Hub ließ sich nicht einstecken ({e})")
+            return
+    _pad_fehlt = ""
+    protokoll("Controller: Der vom Hub steckt und reicht deinen an GTA durch")
 
 
 # ==============================================================================

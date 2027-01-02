@@ -10,8 +10,9 @@ GEMESSEN (27./28.12.2026, GTA Online und Hauptmenü)
   Hub steckt still, deiner drückt zuerst     GTA hört auf deinen
   deiner steckt still, Hub drückt zuerst     GTA hört auf den Hub
   Hub bewegt sich gleich nach dem Einstecken GTA hört auf den Hub, deiner kommt nicht an
-  500 von 32767 am Stick bewegen die Kamera nicht, reichen beim GTA-Start aber nicht, wenn deiner gleichzeitig drückt.
-  Darum beim Laden kräftig, danach winzig (28.12.: 20000 mitten im Spiel wackelte sichtbar). Trigger 1 zählt gar nicht
+  Seit 1.9.6 bewegt der Hub von sich aus nichts mehr, solange kein Skript läuft (Wunsch 02.01.: „schalt das Gewackel ab“, vorher
+  90 s lang beim GTA-Start). Nur während eines Skripts meldet er sich winzig, wenn deiner dazukommt, sonst steuerte der GTA mit.
+  Trigger 1 zählt gar nicht
   solange der gewählte an ist               übernimmt niemand mehr, auch nicht frisch eingesteckt (0 von 8, 28.12.). Darum bleibt
                                              der vom Hub drin, bis GTA zu ist, auch bei Hub-Neustart und Update
   Hub reicht deinen durch                    GTA hört auf dich, Verzögerung 1 ms
@@ -49,9 +50,8 @@ NICHTS, DURCH, SKRIPT = range(3)                                # art: dein Cont
 PRODUKT = 0x028E                                                # als solcher meldet sich der vom Hub (Xbox-360-Controller)
 STARTET, STECKT, KAPUTT = range(3)                              # stand
 TAKT = 0.002                                                    # s
-MELDEN = 20.0                                                   # s: so lange meldet er sich nach dem Einstecken. Mit 3,5 hat GTA ihn manchmal verpasst
-KRAEFTIG, WINZIG = 20000, 1000                                  # von 32767: beim Laden sieht man nichts, danach darf die Kamera nicht wackeln
-LADEN = 90.0                                                    # s: beim GTA-Start so lange durchgehend, dann ist das Hauptmenü da
+MELDEN = 20.0                                                   # s: so lange meldet er sich im Skript, wenn deiner dazukommt. Mit 3,5 hat GTA ihn manchmal verpasst
+WINZIG = 1000                                                   # von 32767: die Kamera darf dabei nicht wackeln
 SUCHEN = 0.2                                                    # s: so schnell merkt er, dass deiner dazukommt, und meldet sich vor ihm
 HOEREN = 2500                                                   # ms: so lange braucht GTA nach dem Umstecken, bis es ihn hört
 
@@ -134,9 +134,9 @@ def takt(gta_pid: int, durch: bool) -> None:
 
 
 def erster() -> bool:
-    """GTA hört auf den Hub-Controller. Nein = ungewiss: GTA lief schon, als er dazukam, und deiner war an. Geht deiner einmal
-    aus, steckt sich der vom Hub von selbst um, dann ist es sicher."""
-    return bool(_speicher()["erster"])
+    """GTA hört auf den Hub-Controller. Nein = ungewiss: deiner war an, ohne dass ein Skript lief. Ist deiner aus,
+    steckt sich der vom Hub fürs Skript neu ein (faellig), dann ist es sicher."""
+    return bool(_speicher()["erster"] or _speicher()["faellig"])
 
 
 def loslassen() -> None:
@@ -268,19 +268,6 @@ class _Helfer:
         self.pad._senden()
 
 
-def _alter(pid: int) -> float:
-    """Sekunden seit dem Start des Programms."""
-    h = _k.OpenProcess(0x1000, False, pid)                       # PROCESS_QUERY_LIMITED_INFORMATION
-    if not h:
-        return 0.0
-    try:
-        t = [wintypes.FILETIME() for _ in range(4)]
-        _k.GetProcessTimes(wintypes.HANDLE(h), *map(ctypes.byref, t))
-        return time.time() - ((t[0].dwHighDateTime << 32 | t[0].dwLowDateTime) / 1e7 - 11644473600)
-    finally:
-        _k.CloseHandle(h)
-
-
 def _vorne(pid: int) -> bool:
     n = wintypes.DWORD()
     ctypes.windll.user32.GetWindowThreadProcessId(ctypes.c_void_p(ctypes.windll.user32.GetForegroundWindow()), ctypes.byref(n))
@@ -300,7 +287,7 @@ def _lauf() -> None:
     _k.SetPriorityClass(_k.GetCurrentProcess(), 0x8000)          # etwas über normal
     h.suchen()
     gta = nr = 0
-    war, letzter, hub, geboren, skript = None, bytes(12), True, 0.0, False
+    war, letzter, hub, skript = None, bytes(12), True, False
     langsam = suchen = melden = 0.0
     while not s["ende"]:
         t = time.monotonic()
@@ -309,7 +296,9 @@ def _lauf() -> None:
             suchen = t + SUCHEN
             h.suchen()
             if h.nr and not da:                                  # deiner ist gerade dazugekommen: GTA hört ihn erst in 2 s
-                melden, s["faellig"] = max(melden, t + MELDEN), 0
+                melden, s["faellig"] = t + MELDEN, 0
+                if s["art"] != SKRIPT:
+                    s["erster"] = 0                              # drückt er jetzt etwas, hört GTA auf ihn
         if t >= langsam:                                         # zweimal je Sekunde: Wer ist noch da?
             langsam, hub = t + .5, _lebt(s["hub"])
             if s["gta"] and not _lebt(s["gta"]):
@@ -317,18 +306,16 @@ def _lauf() -> None:
             if not hub and not s["gta"]:
                 break
             if s["gta"] != gta:                                  # neues GTA
-                gta, alter = s["gta"], _alter(s["gta"])
-                geboren = t - alter
-                melden = t + max(MELDEN, LADEN - alter)
-                s["erster"], s["faellig"] = int(alter < 30 or not h.nr), 0
+                gta = s["gta"]
+                s["erster"], s["faellig"] = int(not h.nr), 0
         da = bool(h.nr)
         stand = h.lesen()
         if da and not h.nr:
             s["faellig"] = 1
-        # deiner ist aus: neu hinein, dann nimmt GTA den vom Hub. Mitten im Skript nur, wenn GTA ihn sicher noch nicht hört
+        # deiner ist aus: neu hinein, dann nimmt GTA den vom Hub. Erst wenn ein Skript ihn braucht (Steam meldet jedes Einstecken), mittendrin nur, wenn GTA ihn sicher noch nicht hört
         laeuft_eins = s["art"] == SKRIPT                         # nur einmal lesen: der Hub kann es jederzeit ändern
         beginnt, skript = laeuft_eins and not skript, laeuft_eins
-        if s["faellig"] and not h.nr and (beginnt or not s["erster"]):
+        if s["faellig"] and not h.nr and laeuft_eins and (beginnt or not s["erster"]):
             h.pad.raus()
             time.sleep(.4)
             h.pad.rein()
@@ -337,10 +324,9 @@ def _lauf() -> None:
         art = s["art"]
         if not hub:
             art = DURCH if _vorne(gta) else NICHTS               # ohne Hub hält Steam nichts fest
-        if gta and t < melden:                                   # rechter Stick hin und her, ohne dass man etwas davon sieht
-            r = vigem.XUSB_REPORT.from_buffer_copy(s["bericht"] if art == SKRIPT else letzter if art == DURCH else bytes(12))
-            x = KRAEFTIG if t - geboren < LADEN else WINZIG
-            r.sThumbRX = r.sThumbRX or (x if int(t * 10) % 2 else -x)
+        if gta and art == SKRIPT and t < melden:                 # rechter Stick hin und her, ohne dass man etwas davon sieht
+            r = vigem.XUSB_REPORT.from_buffer_copy(s["bericht"])
+            r.sThumbRX = r.sThumbRX or (WINZIG if int(t * 10) % 2 else -WINZIG)
             h.senden(bytes(r))
             war = None                                           # danach wieder den echten Stand
             time.sleep(.004)
