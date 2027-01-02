@@ -2463,6 +2463,7 @@ EN.update({
     'Erst auf der Seite Overlay Discord einrichten': 'Set up Discord on the Overlay page first',
     'Erst „Chat anzeigen“ einschalten': 'Turn on “Show chat” first',
     '/commend schickt der Hub über den Crew-Chat – erst „Chat anzeigen“ einschalten': 'The hub sends /commend through the crew chat – turn on “Show chat” first',
+    'jetzt bestellen': 'request now',
     'Zum Job teleportieren': 'Teleport to a job',
     'Du spielst selbst: Der Hub tritt über Steam einem Bot aus deiner Liste bei, und GTA setzt dich dort ab, wo der Job ist.': 'You play yourself: the hub joins a bot from your list through Steam, and GTA drops you off where the job is.',
     'Kopierten Link einfügen': 'Paste copied link',

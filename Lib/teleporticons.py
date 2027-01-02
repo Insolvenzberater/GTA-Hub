@@ -76,8 +76,23 @@ def _auto() -> QPainterPath:
     return p
 
 
+def _fahrrad() -> QPainterPath:
+    p = _dick(_kreis(5.6, 15.6, 4), 1.5).united(_dick(_kreis(18.4, 15.6, 4), 1.5))
+    p = p.united(_strich(1.5, (5.6, 15.6), (8.8, 8.8), (15.8, 8.8), (11.4, 15.6), (5.6, 15.6)))
+    p = p.united(_strich(1.5, (18.4, 15.6), (15.2, 6), (17.6, 5.4)))
+    return p.united(_strich(1.5, (11.4, 15.6), (8.2, 6.6))).united(_strich(2, (6.4, 6.4), (10, 6.4)))
+
+
+def _mensch() -> QPainterPath:
+    p = QPainterPath(QPointF(4.4, 21))
+    p.cubicTo(4.4, 10.6, 19.6, 10.6, 19.6, 21)
+    p.closeSubpath()
+    return p.united(_kreis(12, 7.4, 4.4))
+
+
 _ARTEN = ((("GARAGEN", "GARAGES"), _auto), (("AGENCY", "AGENTUR"), _lupe), (("BUNKER",), _bunker), (("CEO", "OFFICE", "BÜRO"), _hochhaus),
-          (("MC", "CLUBHOUSE"), _motorrad), (("PROP", "PROPERTY", "HOUSE", "HAUS", "APARTMENT"), _haus))
+          (("MC", "CLUBHOUSE"), _motorrad), (("PROP", "PROPERTY", "HOUSE", "HAUS", "APARTMENT"), _haus),
+          (("#AUTO",), _auto), (("#MOTORRAD",), _motorrad), (("#FAHRRAD",), _fahrrad), (("#SITZE",), _mensch))   # „#“: kleine Zeichen in den Auto-Kacheln
 
 
 def form(gruppe: str) -> QPainterPath:

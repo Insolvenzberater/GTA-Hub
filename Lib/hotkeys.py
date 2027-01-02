@@ -1,7 +1,9 @@
 """Globale Tastenkürzel und die Eingabe-Sperre – über eigene Low-Level-Hooks.
 
 Tastenkürzel (wie AutoHotkeys #UseHook):
-- Ein Kürzel greift nur ohne zusätzliche Umschalt-/Strg-/Alt-/Win-Taste (wie "F1::").
+- Ein Kürzel greift nur ohne zusätzliche Umschalt-/Strg-/Alt-/Win-Taste (wie "F1::"). Ausnahme: F1–F8
+  gehen in GTA auch mit gehaltener Umschalttaste – damit sprintet man (Wunsch 02.01.: „Shift+W, dann geht F4 nicht“).
+  Auf F9–F12 bleiben „mit“ und „ohne“ Umschalt getrennt, dort liegt jeweils etwas anderes.
 - Mit Bedingung (wie #HotIf): ist sie nicht erfüllt, geht die Taste ganz normal weiter.
 - Eigene, vom Hub gesendete Tasten werden übergangen.
 - GTA (BattlEye) hängt einen eigenen Hook ein, der die F-Tasten schluckt. Windows fragt
@@ -120,17 +122,30 @@ class Kuerzel:
         self._helfer_sperre = None
         self._ids = {}                # Kennung aus Lib/hubkeys.py -> (Nummer in liste, nur mit GTA vorne)
         self.m3_maus = True           # Instant Stop liegt auf der mittleren Maustaste
-        self._eigene = 0              # so viele Einträge hinten in liste sind eigene Makros
+        self._eigene = 0              # so viele Einträge in liste sind eigene Makros, sie stehen hinter den mitgebrachten
+        self._sprint = 0              # so viele ganz hinten sind F1–F8 mit Umschalt (_mit_sprint)
         self.notaus = 0, frozenset(), None    # (vk, Zusatztasten, Aktion) – geht auch während der Sperre
         self.pausiert = False         # der Hub wartet auf eine neue Taste: solange gehört dem Hub keine
 
     def eigene_setzen(self, eintraege: list, bedingung) -> None:
         """Eigene Makros [(vk, mods, aktion)] – nur mit GTA vorne. Gilt sofort, auch im laufenden Betrieb: die Liste wird
         in einem Rutsch getauscht, die mitgebrachten Kürzel davor behalten ihre Nummern."""
-        fest = self.liste[:len(self.liste) - self._eigene]
-        self.liste, self._eigene = fest + [(vk, frozenset(mods), aktion, bedingung, True, None)
-                                           for vk, mods, aktion in eintraege], len(eintraege)
+        fest = self.liste[:len(self.liste) - self._sprint - self._eigene]
+        self._eigene = len(eintraege)
+        self._mit_sprint(fest + [(vk, frozenset(mods), aktion, bedingung, True, None) for vk, mods, aktion in eintraege])
         self.zustand_pruefen()
+
+    @staticmethod
+    def _sprintet(vk: int, mods) -> bool:
+        """Liegt etwas auf dieser Taste, das auch mit gehaltener Umschalttaste gehen soll?"""
+        return VK["F1"] <= vk <= VK["F8"] and not mods
+
+    def _mit_sprint(self, l: list) -> None:
+        """l übernehmen und alles auf F1–F8 nochmal mit Umschalt anhängen, nur mit GTA vorne (sonst fehlte z. B. Umschalt+F5
+        im Browser). Ganz hinten: liegt auf Umschalt+Taste schon etwas anderes, kommt das zuerst dran."""
+        dazu = [(vk, frozenset({"shift"}), aktion, bedingung, True, None) for vk, mods, aktion, bedingung, _g, _m in l
+                if self._sprintet(vk, mods)]
+        self.liste, self._sprint = l + dazu, len(dazu)
 
     def pausieren(self, an: bool) -> None:
         """Während man eine Taste für ein Makro drückt, darf keine ein Makro auslösen."""
@@ -153,11 +168,11 @@ class Kuerzel:
     def umlegen(self) -> None:
         """Tasten aus Lib/hubkeys.py übernehmen: beim Start und nach jeder Änderung, gilt sofort."""
         from . import hubkeys
-        l = list(self.liste)
+        l = self.liste[:len(self.liste) - self._sprint]
         for id_, (nr, gta) in self._ids.items():
             vk, mods, nur_gta = hubkeys.griff(id_)
             l[nr] = (vk, frozenset(mods), *l[nr][2:4], gta or nur_gta, l[nr][5])
-        self.liste = l
+        self._mit_sprint(l)
         if "panik" in self._ids:
             vk, mods, aktion = l[self._ids["panik"][0]][:3]
             self.notaus = vk, mods, aktion
@@ -487,7 +502,8 @@ class Kuerzel:
 
     def _gesperrt(self, vk: int, unten: bool) -> int:
         """Gesperrt: alles schlucken. Esc halten = Abbruch, „GTA sofort schließen“ geht durch."""
-        if unten and vk and vk == self.notaus[0] and self.notaus[2] and _modifikatoren() == self.notaus[1]:
+        if unten and vk and vk == self.notaus[0] and self.notaus[2] and (
+                _modifikatoren() - ({"shift"} if self._sprintet(vk, self.notaus[1]) else set()) == self.notaus[1]):
             threading.Thread(target=self._ausfuehren, args=(self.notaus[2],), name="Notaus", daemon=True).start()
             return 1
         if vk == ESC:

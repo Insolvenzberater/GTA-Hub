@@ -73,7 +73,6 @@ def m3_bereit() -> bool:
 
 def makro(id_: str) -> None:
     """id_ aus hubkeys.MAKROS (läuft im eigenen Thread des Tastenkürzels)"""
-    global laeuft, abbruch
     from Lib import hubkeys
     from Module import cashflow
     protokoll(f"Makro: {hubkeys.text(id_) or 'Home'} gedrückt ({hubkeys.TASTEN[id_][1]})  "
@@ -85,8 +84,20 @@ def makro(id_: str) -> None:
     if id_ == "m3":
         _stopp_ausfuehren()
         return
+    _einzeln(id_)
+
+
+def oppressor() -> None:
+    """Oppressor Mk II übers Interaktionsmenü bestellen: Knopf im Fenster links, Reiter Autos (Wunsch 02.01.), ohne Taste."""
+    protokoll("Makro: Oppressor Mk II bestellen (Knopf)")
+    threading.Thread(target=_einzeln, args=("mk2",), name="Oppressor", daemon=True).start()
+
+
+def _einzeln(id_: str) -> None:
+    """Folge „makro.<id_>“ abspielen, nie zwei gleichzeitig"""
+    global laeuft, abbruch
     with _lock:
-        if id_ == "tueren" and (_stopp_laeuft or clock.jetzt() < _stopp_frei_ab):   # Wunsch 01.01.: nie in Instant Stop hinein
+        if id_ in ("tueren", "mk2") and (_stopp_laeuft or clock.jetzt() < _stopp_frei_ab):   # Wunsch 01.01.: nie in Instant Stop hinein
             protokoll("Makro: übersprungen – Instant Stop läuft gerade")
             return
         if laeuft:                       # läuft schon eins: nie doppelt
@@ -200,6 +211,7 @@ def _gta() -> int:
 #   F6 Sparrow weg:     … wie F5 bis Kosatka, 3x runter, Enter, 2x hoch, Enter, 4x Rücktaste
 #                       (getrennt von F5 – nach dem Einlagern hat GTA einen Cooldown)
 #   F4 Alle Türen:      5x Rücktaste, M, 9x hoch, Enter, hoch, Enter, 2x runter, Enter, 5x Rücktaste (Wunsch 01.01.)
+#   Oppressor Mk II:    5x Rücktaste, M, 8x hoch, Enter, 3x runter, Enter, 2x runter, Enter, 5x Rücktaste (ohne Taste)
 
 def _makro(id_: str) -> None:
     """GTA nach vorne (wie WinActivate), Folge abspielen. Wunsch 01.01.: ohne Eingabesperre und ohne gehaltene Tasten

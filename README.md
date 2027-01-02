@@ -118,7 +118,7 @@ text that stays readable on any background.
   Criminal Mastermind when someone dies. If GTA has already saved, it no longer helps.
 - **Sound for GTA invites:** rings when someone invites you through Rockstar, even while GTA is behind another window.
   With “Even minimized”, GTA keeps running out of sight when you minimize it, otherwise there would be nothing to see. Found under Settings → Hub.
-- **In the window on the left (T):** the “Cars” tab shows your garages, one click requests the car. Empty garages are hidden.
+- **In the window on the left (T):** the “Cars” tab shows your garages, one click requests the car. Small icons show whether it is a car, motorcycle or bicycle and how many seats it has. At the top, one click requests the Oppressor Mk II through the interaction menu. Empty garages are hidden.
 
 ### 🛠️ Your own macros
 
@@ -333,7 +333,7 @@ These are the defaults. You can change every key on the Hotkeys page, except the
 
 | Key | Action |
 |---|---|
-| F1 – F6 | Macros (only while GTA runs and macros are on) |
+| F1 – F6 | Macros (only while GTA runs and macros are on). In GTA, F1 – F8 also work while you hold Shift, so you can use them while sprinting |
 | Your key | Your own macros from the “Hotkeys” page (only while GTA is in front and macros are on), hold Esc for 1 s = cancel |
 | M3 (middle mouse button) | GTA instant stop (F5, Esc) – only while GTA is in front, otherwise a normal click |
 | Controller Home button | GTA instant stop – the Xbox button in the middle (Xbox controller, XInput), only while GTA is in front. If Steam or Game Bar opens an overlay too, turn the button off there |

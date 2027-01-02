@@ -120,7 +120,7 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
   Criminal Mastermind, wenn jemand stirbt. Hat GTA schon gespeichert, hilft das nicht mehr.
 - **Ton bei GTA-Einladung:** klingelt, wenn dich jemand über Rockstar einlädt, auch wenn GTA hinter einem anderen Fenster
   liegt. Mit „Auch minimiert“ läuft GTA beim Minimieren unsichtbar weiter, sonst gäbe es nichts zu sehen. Steht unter Einstellungen → Hub.
-- **Bei T im Fenster links:** der Reiter „Autos“ zeigt deine Garagen, ein Klick bestellt das Auto. Leere Garagen sind ausgeblendet.
+- **Bei T im Fenster links:** der Reiter „Autos“ zeigt deine Garagen, ein Klick bestellt das Auto. Kleine Zeichen zeigen, ob es ein Auto, Motorrad oder Fahrrad ist und wie viele Sitze es hat. Ganz oben bestellt ein Klick den Oppressor Mk II übers Interaktionsmenü. Leere Garagen sind ausgeblendet.
 
 ### 🛠️ Eigene Makros
 
@@ -346,7 +346,7 @@ So liegen sie von Haus aus. Ändern kannst du alle auf der Seite Hotkeys, außer
 
 | Taste | Wirkung |
 |---|---|
-| F1 – F6 | Makros (nur wenn GTA läuft und die Makros an sind) |
+| F1 – F6 | Makros (nur wenn GTA läuft und die Makros an sind). In GTA gehen F1 – F8 auch mit gehaltener Umschalttaste, also beim Sprinten |
 | Deine Taste | Eigene Makros von der Seite „Hotkeys“ (nur wenn GTA vorne ist und die Makros an sind), Esc 1 s halten = abbrechen |
 | M3 (mittlere Maustaste) | GTA Instant Stop (F5, Esc) – nur wenn GTA vorne ist, sonst normaler Klick |
 | Controller Home-Taste | GTA Instant Stop – die Xbox-Taste in der Mitte (Xbox-Controller, XInput), nur wenn GTA vorne ist. Öffnet Steam oder Game Bar dabei ein Overlay, dort die Taste abschalten |
