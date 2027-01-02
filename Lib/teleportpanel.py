@@ -6,20 +6,20 @@ den Fokus – geschrieben wird weiter im Chat.
 1.8.11 (Wunsch 01.01.: „leicht wie der Chat“, „Hovern sicher und stabil“): Schrift mit Kontur und ein Verlauf.
 In beiden Themen gleich. Die Maus fragt das Fenster selbst ab, statt auf Windows-Meldungen zu warten (die über GTA
 ausbleiben), und gezeichnet wird aus drei fertigen Bildern: Grund, Kacheln, leuchtende Kacheln.
-1.9.7 (Wunsch 02.01.: „das ganze Menü sieht man kaum“, „die Farben gefallen mir noch nicht“): fast deckend, Nachtblau mit Türkis und Blau."""
+1.9.7 (Wunsch 02.01.: „das ganze Menü sieht man kaum“, „die Farben gefallen mir noch nicht“): fast deckend. 1.9.8: schwarz und edel, mit Weiß und Silber."""
 from PySide6.QtCore import QEasingCurve, QPointF, QPropertyAnimation, QRectF, Qt, QTimer
 from PySide6.QtGui import QBrush, QColor, QCursor, QFontMetricsF, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QWidget
 
 from Lib import clock, ini, language, teleporticons, unlock
-from Lib.chatoverlay import TUERKIS, _T, _Zeiger, farbe_a, gta_schrift, text_malen
+from Lib.chatoverlay import _T, _Zeiger, farbe_a, gta_schrift, text_malen
 from Lib.language import ue
 from Module import cars, macros, teleport, vehicles
 
 LAGE = (.014, .1)                                        # links oben, Anteil des GTA-Bilds; die Minimap unten bleibt frei
 BREIT, HOCH = 350, .64                                   # Breite bei 1080 Zeilen, größte Höhe als Anteil
 KOPF, KATEGORIE, KACHEL, LUECKE, LUFT = 50, 30, 42, 6, 9   # Höhen bei 1080 Zeilen; LUFT = Abstand vor der nächsten Kategorie
-BLAU = "5B9DFF"                                          # Wunsch 02.01.: ruhiger, Nachtblau mit Türkis und Blau statt Violett und Pink
+HELL, SILBER = "FFFFFF", "AEB4BD"                        # Wunsch 02.01.: „lieber schwarz und edel“ – Schwarz, Weiß und Silber, keine Farbe
 SONDER_ZEICHEN = {"terrorbyte": "#LKW", "moc": "#LKW", "avenger": "#FLUGZEUG", "kosatka": "#UBOOT", "labor": "#LABOR"}
 AN, AUS, GLEITEN = 70, 160, 90                           # ms: Kachel leuchtet auf, klingt ab; das Blättern gleitet
 
@@ -39,10 +39,10 @@ def _form(r: QRectF, rund: float, seite: int) -> QPainterPath:
 
 
 def _verlauf(x0: float, x1: float, a: int = 255) -> QBrush:
-    """Türkis – Blau"""
+    """Weiß – Silber"""
     g = QLinearGradient(x0, 0, x1, 0)
-    g.setColorAt(0, farbe_a(TUERKIS, a))
-    g.setColorAt(1, farbe_a(BLAU, a))
+    g.setColorAt(0, farbe_a(HELL, a))
+    g.setColorAt(1, farbe_a(SILBER, a))
     return QBrush(g)
 
 
@@ -377,7 +377,7 @@ class OrtTafel(_Zeiger, QWidget):
         self._glas(p)
         if self._fehlt():
             p.setFont(gta_schrift(15 * s))
-            p.setPen(QColor("#DCE2EA"))
+            p.setPen(QColor("#E2E3E6"))
             p.drawText(self._sicht().adjusted(2 * s, self._inhalt + (10 if self._inhalt else 4) * s, -2 * s, 0), int(Qt.TextFlag.TextWordWrap),
                        ue("Noch keine Autos. Stell dich in GTA nach draußen und klick auf „Neu scannen“: Der Hub geht deine Garagen einmal durch.")
                        if self._wo == "autos" else ue("Noch keine Ziele. Der Hub liest sie aus GTA: deine eigenen Captures und die, die du gespeichert hast. Klick auf „Neu einlesen“."))
@@ -403,10 +403,10 @@ class OrtTafel(_Zeiger, QWidget):
         """Dunkles Glas, GTA scheint nur noch leicht durch (Wunsch 02.01.: auch beim Laufen gut zu erkennen)."""
         s, r = self._s, QRectF(self.rect()).adjusted(1, 1, -1, -1)
         g = QLinearGradient(0, 0, 0, r.height())
-        g.setColorAt(0, QColor(16, 24, 38, 244))
-        g.setColorAt(1, QColor(10, 15, 25, 240))
+        g.setColorAt(0, QColor(18, 18, 20, 246))
+        g.setColorAt(1, QColor(6, 6, 8, 246))
         p.setBrush(QBrush(g))
-        p.setPen(QPen(_verlauf(r.left(), r.right(), 200), max(1.0, 1.5 * s)))
+        p.setPen(QPen(_verlauf(r.left(), r.right(), 95), max(1.0, 1.2 * s)))
         p.drawRoundedRect(r, 14 * s, 14 * s)
 
     def _reiter_malen(self, p: QPainter) -> None:
@@ -415,11 +415,11 @@ class OrtTafel(_Zeiger, QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         for k, text, r in self.reiter_felder():
             if k == self._wo:
-                _schreiben(p, r.x(), 34 * s, text, f, TUERKIS, s, BLAU)
+                _schreiben(p, r.x(), 34 * s, text, f, HELL, s, SILBER)
                 if len(self._reiter) > 1:
                     p.fillRect(QRectF(r.x(), 41 * s, r.width(), max(1.5, 2 * s)), _verlauf(r.left(), r.right(), 220))
             else:
-                _schreiben(p, r.x(), 34 * s, text, f, "FFFFFF" if self._drauf == ("reiter", k) else "8F9BAA", s)
+                _schreiben(p, r.x(), 34 * s, text, f, "FFFFFF" if self._drauf == ("reiter", k) else "909296", s)
 
     def _knopf(self, p: QPainter) -> None:
         s, r, an = self._s, self.lesen_feld(), self._drauf == "lesen"
@@ -428,7 +428,7 @@ class OrtTafel(_Zeiger, QWidget):
         p.setBrush(QColor(255, 255, 255, 30 if an else 12))
         p.drawRoundedRect(r, r.height() / 2, r.height() / 2)
         p.setFont(gta_schrift(13 * s))
-        p.setPen(QColor("#FFFFFF" if an else "#C9D1DC"))
+        p.setPen(QColor("#FFFFFF" if an else "#CDCFD3"))
         p.drawText(r, Qt.AlignmentFlag.AlignCenter, self._lesen_text())
 
     def _kategorie(self, p: QPainter, r: QRectF, g: str, zahl: int) -> None:
@@ -436,50 +436,54 @@ class OrtTafel(_Zeiger, QWidget):
         s, y = self._s, r.top() + 13 * self._s
         zeichen = QRectF(r.x() + 1 * s, y - 10 * s, 20 * s, 20 * s)
         teleporticons.malen(p, zeichen.translated(0, 1.2 * s), g, QColor(0, 0, 0, 150))
-        teleporticons.malen(p, zeichen, g, farbe_a(TUERKIS, 255))
+        teleporticons.malen(p, zeichen, g, farbe_a(HELL, 255))
         f, fz = gta_schrift(21 * s, "kopf"), gta_schrift(14 * s, "fett")
         bz = QFontMetricsF(fz).horizontalAdvance(str(zahl))
         name = QFontMetricsF(f).elidedText(g or ue("ANDERE"), Qt.TextElideMode.ElideRight, r.width() - 60 * s - bz)
         x = zeichen.right() + 8 * s
         _schreiben(p, x, y + 7.5 * s, name, f, "FFFFFF", s)
-        _schreiben(p, r.right() - bz - 2 * s, y + 5 * s, str(zahl), fz, "C9D1DC", s, kontur=.5)
+        _schreiben(p, r.right() - bz - 2 * s, y + 5 * s, str(zahl), fz, "CDCFD3", s, kontur=.5)
         x += QFontMetricsF(f).horizontalAdvance(name) + 10 * s
         ende = r.right() - bz - 11 * s
         if ende > x:
             g2 = QLinearGradient(x, 0, ende, 0)
-            g2.setColorAt(0, farbe_a(TUERKIS, 130))
-            g2.setColorAt(1, farbe_a(BLAU, 0))
+            g2.setColorAt(0, farbe_a(HELL, 130))
+            g2.setColorAt(1, farbe_a(SILBER, 0))
             p.fillRect(QRectF(x, y - .75 * s, ende - x, max(1.0, 1.5 * s)), QBrush(g2))
 
     def _paar_grund(self, p: QPainter, r: QRectF) -> None:
-        """Eine Kachel für zwei: gemeinsamer Rand im Verlauf und eine feine Linie in der Mitte"""
-        s, innen = self._s, r.adjusted(.75, .75, -.75, -.75)
-        g = QLinearGradient(innen.topLeft(), innen.topRight())
-        g.setColorAt(0, farbe_a(TUERKIS, 46))
-        g.setColorAt(1, farbe_a(BLAU, 58))
-        p.setPen(QPen(_verlauf(r.left(), r.right(), 170), max(1.0, 1.3 * s)))
-        p.setBrush(QBrush(g))
-        p.drawRoundedRect(innen, 10 * s, 10 * s)
-        p.fillRect(QRectF(r.center().x() - .5 * s, r.y() + 9 * s, max(1.0, s), r.height() - 18 * s), QColor(255, 255, 255, 70))
+        """Eine Kachel für zwei: sieht aus wie jede andere, nur mit einer feinen Linie in der Mitte (Wunsch 02.01.: nichts Besonderes)"""
+        s = self._s
+        self._rahmen(p)
+        p.drawRoundedRect(r.adjusted(.75, .75, -.75, -.75), 10 * s, 10 * s)
+        p.fillRect(QRectF(r.center().x() - .5 * s, r.y() + 10 * s, max(1.0, s), r.height() - 20 * s), QColor(255, 255, 255, 40))
+
+    @staticmethod
+    def _rahmen(p: QPainter) -> None:
+        """Rand und Fläche einer Kachel, die nicht leuchtet"""
+        p.setPen(QPen(QColor(255, 255, 255, 34), 1))
+        p.setBrush(QColor(255, 255, 255, 18))
 
     def _kachel(self, p: QPainter, r: QRectF, z: tuple, hell: bool, seite: int = 0) -> None:
         s, innen = self._s, r.adjusted(.75, .75, -.75, -.75)
         form = _form(innen, 10 * s, seite)
         if hell:                                         # dunkler Grund, damit die Schrift darunter nicht durchscheint
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(16, 28, 44, 255))
+            p.setBrush(QColor(22, 22, 25, 255))
             p.drawPath(form)
-        p.setPen(QPen(_verlauf(r.left(), r.right()), 1.6 * s) if hell else QPen(QColor(124, 164, 210, 70), 1))
-        g = QLinearGradient(innen.topLeft(), innen.topRight())
-        g.setColorAt(0, farbe_a(TUERKIS, 150))
-        g.setColorAt(1, farbe_a(BLAU, 150))
-        p.setBrush(QBrush(g) if hell else QColor(110, 150, 205, 34))
-        if hell or not seite:                            # ein Paar hat seinen gemeinsamen Grund schon
+            g = QLinearGradient(innen.topLeft(), innen.topRight())
+            g.setColorAt(0, QColor(255, 255, 255, 74))
+            g.setColorAt(1, QColor(255, 255, 255, 34))
+            p.setPen(QPen(_verlauf(r.left(), r.right()), 1.6 * s))
+            p.setBrush(QBrush(g))
+            p.drawPath(form)
+        elif not seite:                                  # ein Paar hat seinen gemeinsamen Grund schon
+            self._rahmen(p)
             p.drawPath(form)
         x, b = r.x() + 11 * s, r.width() - (36 if hell else 20) * s
         f1, f2 = gta_schrift(16 * s, "fett"), gta_schrift(12.5 * s)
         _schreiben(p, x, r.y() + 18.5 * s, QFontMetricsF(f1).elidedText(z[1], Qt.TextElideMode.ElideRight, b), f1, "FFFFFF", s)
-        farbe, y, fm = "F4FBFF" if hell else "B9C7D8", r.y() + 33.5 * s, QFontMetricsF(f2)
+        farbe, y, fm = "FFFFFF" if hell else "B4B8BF", r.y() + 33.5 * s, QFontMetricsF(f2)
         zeichen, sitze = z[4] if len(z) > 4 else ("", 0)
         if zeichen:
             self._zeichen(p, x, y, 15, zeichen, farbe)
@@ -511,5 +515,5 @@ class OrtTafel(_Zeiger, QWidget):
         h = max(24 * s, sicht.height() * sicht.height() / self._inhalt)
         y = sicht.top() + (sicht.height() - h) * self._ab / (self._inhalt - sicht.height())
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(farbe_a(TUERKIS, 150))
+        p.setBrush(farbe_a(HELL, 150))
         p.drawRoundedRect(QRectF(sicht.right() + 4 * s, y, 3 * s, h), 1.5 * s, 1.5 * s)
