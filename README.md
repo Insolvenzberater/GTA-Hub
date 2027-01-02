@@ -118,7 +118,7 @@ text that stays readable on any background.
   Criminal Mastermind when someone dies. If GTA has already saved, it no longer helps.
 - **Sound for GTA invites:** rings when someone invites you through Rockstar, even while GTA is behind another window.
   With “Even minimized”, GTA keeps running out of sight when you minimize it, otherwise there would be nothing to see. Found under Settings → Hub.
-- **In the window on the left (T):** the “Cars” tab shows your garages, one click requests the car. Small icons show whether it is a car, motorcycle or bicycle and how many seats it has. At the top, one click requests the Oppressor Mk II through the interaction menu. Empty garages are hidden.
+- **In the window on the left (T):** the “Vehicles” tab shows your garages, one click requests the car. Small icons show whether it is a car, motorcycle or bicycle and how many seats it has. At the top, one click requests your special vehicles through the interaction menu: Oppressor Mk II, Terrorbyte, Mobile Operations Center, Avenger, Kosatka and Acid Lab. Empty garages are hidden.
 
 ### 🛠️ Your own macros
 

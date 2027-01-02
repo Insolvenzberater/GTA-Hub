@@ -6155,16 +6155,16 @@ class Hub(QObject):
         self.karte_laden(ziel["title"] if ziel else ue("Teleporter"), ue("Suche einen Bot …") if ziel else ue("Öffne deine Jobliste …"), lambda: teleport.meldung, lambda: teleport.laeuft)
 
     def auto_klick(self, ziel) -> None:
-        """Auto im Fenster links angeklickt: (Garage, Etage, Platz), "mk2" = Oppressor Mk II; None = Garagen scannen"""
+        """Auto im Fenster links angeklickt: (Garage, Etage, Platz) oder ein Sonderfahrzeug ("kosatka" …); None = Garagen scannen"""
         g = self.skript_grund() or (ue("der Hub tritt gerade der Crew-Lobby bei") if crew.laeuft else "") or gtastate.nicht_online()
-        if not g and ziel != "mk2" and ocr.sprache_fehlt():
+        if not g and not isinstance(ziel, str) and ocr.sprache_fehlt():
             g = ue("die Texterkennung fehlt, der Reiter Autos im Hub installiert sie")
         if g:
             self.gta_karte(False, ue("Autos"), ue("Gerade nicht: {1}", g))
             return
-        if ziel == "mk2":                                # übers Interaktionsmenü: ohne Mechaniker und Texterkennung
+        if isinstance(ziel, str):                        # übers Interaktionsmenü: ohne Mechaniker und Texterkennung
             self.chat_eingabe.abbrechen()
-            macros.oppressor()
+            macros.sonderfahrzeug(ziel)
             return
         if ziel and not mechanic.gefragt():
             self.gta_karte(False, ue("Autos"), ue("Stell im Hub unter „Autos“ einmal ein, wo dein Mechaniker steht"))

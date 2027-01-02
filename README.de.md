@@ -120,7 +120,7 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
   Criminal Mastermind, wenn jemand stirbt. Hat GTA schon gespeichert, hilft das nicht mehr.
 - **Ton bei GTA-Einladung:** klingelt, wenn dich jemand über Rockstar einlädt, auch wenn GTA hinter einem anderen Fenster
   liegt. Mit „Auch minimiert“ läuft GTA beim Minimieren unsichtbar weiter, sonst gäbe es nichts zu sehen. Steht unter Einstellungen → Hub.
-- **Bei T im Fenster links:** der Reiter „Autos“ zeigt deine Garagen, ein Klick bestellt das Auto. Kleine Zeichen zeigen, ob es ein Auto, Motorrad oder Fahrrad ist und wie viele Sitze es hat. Ganz oben bestellt ein Klick den Oppressor Mk II übers Interaktionsmenü. Leere Garagen sind ausgeblendet.
+- **Bei T im Fenster links:** der Reiter „Fahrzeuge“ zeigt deine Garagen, ein Klick bestellt das Auto. Kleine Zeichen zeigen, ob es ein Auto, Motorrad oder Fahrrad ist und wie viele Sitze es hat. Ganz oben bestellt ein Klick deine Sonderfahrzeuge übers Interaktionsmenü: Oppressor Mk II, Terrorbyte, Mobile Kommandozentrale, Avenger, Kosatka und LSD-Labor. Leere Garagen sind ausgeblendet.
 
 ### 🛠️ Eigene Makros
 

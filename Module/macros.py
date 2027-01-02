@@ -87,17 +87,22 @@ def makro(id_: str) -> None:
     _einzeln(id_)
 
 
-def oppressor() -> None:
-    """Oppressor Mk II übers Interaktionsmenü bestellen: Knopf im Fenster links, Reiter Autos (Wunsch 02.01.), ohne Taste."""
-    protokoll("Makro: Oppressor Mk II bestellen (Knopf)")
-    threading.Thread(target=_einzeln, args=("mk2",), name="Oppressor", daemon=True).start()
+# Kacheln im Fenster links, Reiter Fahrzeuge (Wunsch 02.01.), ohne Taste. Folgen: Lib/timings.py
+SONDERFAHRZEUGE = {"mk2": "Oppressor Mk II", "terrorbyte": "Terrorbyte", "moc": "Kommandozentrale", "avenger": "Avenger", "kosatka": "Kosatka",
+                   "labor": "LSD-Labor"}
+
+
+def sonderfahrzeug(id_: str) -> None:
+    """Übers Interaktionsmenü bestellen"""
+    protokoll(f"Makro: {SONDERFAHRZEUGE[id_]} bestellen (Kachel)")
+    threading.Thread(target=_einzeln, args=(id_,), name="Sonderfahrzeug", daemon=True).start()
 
 
 def _einzeln(id_: str) -> None:
     """Folge „makro.<id_>“ abspielen, nie zwei gleichzeitig"""
     global laeuft, abbruch
     with _lock:
-        if id_ in ("tueren", "mk2") and (_stopp_laeuft or clock.jetzt() < _stopp_frei_ab):   # Wunsch 01.01.: nie in Instant Stop hinein
+        if (id_ == "tueren" or id_ in SONDERFAHRZEUGE) and (_stopp_laeuft or clock.jetzt() < _stopp_frei_ab):   # Wunsch 01.01.: nie in Instant Stop hinein
             protokoll("Makro: übersprungen – Instant Stop läuft gerade")
             return
         if laeuft:                       # läuft schon eins: nie doppelt
@@ -211,7 +216,6 @@ def _gta() -> int:
 #   F6 Sparrow weg:     … wie F5 bis Kosatka, 3x runter, Enter, 2x hoch, Enter, 4x Rücktaste
 #                       (getrennt von F5 – nach dem Einlagern hat GTA einen Cooldown)
 #   F4 Alle Türen:      5x Rücktaste, M, 9x hoch, Enter, hoch, Enter, 2x runter, Enter, 5x Rücktaste (Wunsch 01.01.)
-#   Oppressor Mk II:    5x Rücktaste, M, 8x hoch, Enter, 3x runter, Enter, 2x runter, Enter, 5x Rücktaste (ohne Taste)
 
 def _makro(id_: str) -> None:
     """GTA nach vorne (wie WinActivate), Folge abspielen. Wunsch 01.01.: ohne Eingabesperre und ohne gehaltene Tasten

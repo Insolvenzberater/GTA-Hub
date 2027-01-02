@@ -13,13 +13,13 @@ from PySide6.QtWidgets import QWidget
 from Lib import clock, ini, language, teleporticons, unlock
 from Lib.chatoverlay import KARTE_DICH, TUERKIS, _T, _Zeiger, farbe_a, gta_schrift, text_malen
 from Lib.language import ue
-from Module import cars, teleport, vehicles
+from Module import cars, macros, teleport, vehicles
 
 LAGE = (.014, .1)                                        # links oben, Anteil des GTA-Bilds; die Minimap unten bleibt frei
 BREIT, HOCH = 350, .64                                   # Breite bei 1080 Zeilen, größte Höhe als Anteil
 KOPF, KATEGORIE, KACHEL, LUECKE, LUFT = 50, 30, 42, 6, 9   # Höhen bei 1080 Zeilen; LUFT = Abstand vor der nächsten Kategorie
 VIOLETT = KARTE_DICH[1]
-MK2 = "Oppressor Mk II"
+SONDER_ZEICHEN = {"terrorbyte": "#LKW", "moc": "#LKW", "avenger": "#FLUGZEUG", "kosatka": "#UBOOT", "labor": "#LABOR"}
 AN, AUS, GLEITEN = 70, 160, 90                           # ms: Kachel leuchtet auf, klingt ab; das Blättern gleitet
 
 
@@ -41,10 +41,10 @@ def _gruppiert(ziele: list) -> list:
     return sorted(ziele, key=lambda z: (not teleport.gruppe(z), arten.index(teleport.gruppe(z))))
 
 
-# Ein Eintrag: (Kategorie, Name, zweite Zeile, was beim Klick gemeint ist[, (Zeichen, Sitze)]). Kategorie None oder 0 = Kachel ohne Überschrift, oben bzw. unten
+# Ein Eintrag: (Kategorie, Name, zweite Zeile, was beim Klick gemeint ist[, (Zeichen, Sitze)]). Kategorie None = Kachel ohne Überschrift
 def reiter_da() -> list:
     """Was es gerade zu zeigen gibt"""
-    return ([("teleport", ue("TELEPORT"))] if unlock.an() else []) + ([("autos", ue("AUTOS"))] if unlock.an() or cars.laden().get("garagen") else [])
+    return ([("teleport", ue("TELEPORT"))] if unlock.an() else []) + ([("autos", ue("FAHRZEUGE"))] if unlock.an() or cars.laden().get("garagen") else [])
 
 
 def _garagen(leere: bool) -> list:
@@ -53,12 +53,13 @@ def _garagen(leere: bool) -> list:
     voll = [g for g in alle if cars.anzahl_autos(g)]
     leer = [g for g in alle if not cars.anzahl_autos(g) and g.get("name")]
     name = lambda g: g.get("name") or ue("Garage {1}", g["nr"])
-    aus = [(None, MK2, ue("jetzt bestellen"), ("mk2", 0), _art(MK2))]      # Wunsch 02.01.: immer ganz oben
+    aus = [(ue("SONDERFAHRZEUGE"), ue(name), ue("jetzt bestellen"), ("sonder", k), (SONDER_ZEICHEN[k], 0) if k in SONDER_ZEICHEN else _art(name))
+           for k, name in macros.SONDERFAHRZEUGE.items()]                  # Wunsch 02.01.: immer ganz oben
     aus += [(ue("GARAGEN"), name(g), ue("1 Auto") if cars.anzahl_autos(g) == 1 else ue("{1} Autos", cars.anzahl_autos(g)), ("garage", g["nr"])) for g in voll]
     if leere:
         aus += [(ue("LEER"), name(g), ue("keine Autos"), ("garage", g["nr"])) for g in leer]
     if leer and voll:
-        aus.append((0, ue("Leere ausblenden") if leere else ue("Leere Garagen zeigen"), ue("{1} ohne Auto", len(leer)), ("leere", 0)))
+        aus.append((None, ue("Leere ausblenden") if leere else ue("Leere Garagen zeigen"), ue("{1} ohne Auto", len(leer)), ("leere", 0)))
     return aus
 
 
@@ -82,7 +83,7 @@ def _autos(nr: int) -> list:
 
 class OrtTafel(_Zeiger, QWidget):
     def __init__(self, gewaehlt, auto=lambda ziel: None):
-        """gewaehlt(Ziel): dorthin teleportieren, None = Jobliste neu einlesen. auto((Garage, Etage, Platz)) oder auto("mk2"): bestellen, None = Garagen scannen"""
+        """gewaehlt(Ziel): dorthin teleportieren, None = Jobliste neu einlesen. auto((Garage, Etage, Platz)) oder auto("kosatka" …): bestellen, None = Garagen scannen"""
         super().__init__(None, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
                          | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.WindowDoesNotAcceptFocus)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
@@ -136,7 +137,7 @@ class OrtTafel(_Zeiger, QWidget):
 
     def _fehlt(self) -> bool:
         """Noch nichts eingelesen: dann steht da, wie es geht"""
-        return not [z for z in self._ziele if z[3] != ("mk2", 0)]
+        return not [z for z in self._ziele if self._wo != "autos" or z[3][0] != "sonder"]
 
     def _wechseln(self, k: str) -> None:
         self._garage = 0
@@ -157,8 +158,8 @@ class OrtTafel(_Zeiger, QWidget):
         art, wert = ziel
         if art == "auto":
             return self._auto(wert)
-        if art == "mk2":
-            return self._auto(art)
+        if art == "sonder":
+            return self._auto(wert)
         if art == "leere":
             self._leere = not self._leere
         else:
@@ -211,7 +212,7 @@ class OrtTafel(_Zeiger, QWidget):
         halb = (b - LUECKE * s) / 2
         for g, ziele in gruppen.items():
             y += LUFT * s if y else 0
-            if g or g == "" and len(gruppen) > 1:
+            if g or g is not None and len(gruppen) > 1:
                 self._koepfe.append((QRectF(0, y, b, KATEGORIE * s), g, len(ziele)))
                 y += KATEGORIE * s
             for i in range(len(ziele)):
@@ -236,9 +237,16 @@ class OrtTafel(_Zeiger, QWidget):
     def _lesen_text(self) -> str:
         return ue("Neu scannen") if self._wo == "autos" else ue("Neu einlesen")
 
+    def _reiter_schrift(self):
+        """Etwas kleiner, falls die Reiter sonst an den Knopf stoßen (andere Sprache, andere Schrift)"""
+        s, f = self._s, gta_schrift(24 * self._s, "kopf")
+        breit = sum(QFontMetricsF(f).horizontalAdvance(t) for _k, t in self._reiter)
+        platz = self.lesen_feld().x() - 24 * s - 16 * s * max(0, len(self._reiter) - 1)
+        return f if breit <= platz else gta_schrift(23.5 * s * platz / breit, "kopf")
+
     def reiter_felder(self) -> list:
         """[(Kennung, Text, Feld)] der Reiter am Kopf"""
-        fm, x, aus = QFontMetricsF(gta_schrift(24 * self._s, "kopf")), 14 * self._s, []
+        fm, x, aus = QFontMetricsF(self._reiter_schrift()), 14 * self._s, []
         for k, text in self._reiter:
             b = fm.horizontalAdvance(text)
             aus.append((k, text, QRectF(x, 8 * self._s, b, 36 * self._s)))
@@ -376,7 +384,7 @@ class OrtTafel(_Zeiger, QWidget):
 
     def _reiter_malen(self, p: QPainter) -> None:
         """Der offene Reiter trägt den Verlauf, die anderen sind grau und hellen unter der Maus auf"""
-        s, f = self._s, gta_schrift(24 * self._s, "kopf")
+        s, f = self._s, self._reiter_schrift()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         for k, text, r in self.reiter_felder():
             if k == self._wo:

@@ -80,6 +80,39 @@ def _auto() -> QPainterPath:
     return p
 
 
+def _lkw() -> QPainterPath:
+    """Sattelzug nach rechts"""
+    p = _kasten(1, 5.4, 13.4, 10.6, .8).united(_vieleck((15.4, 7.4), (19.4, 7.4), (23, 11.8), (23, 16), (15.4, 16)))
+    p = p.united(_kasten(1, 14.6, 22, 2.4, .6)).subtracted(_vieleck((17, 9), (18.8, 9), (21, 11.8), (17, 11.8)))
+    for x in (5, 10.4, 19):
+        p = p.subtracted(_kreis(x, 17.6, 3)).united(_kreis(x, 17.6, 2.2))
+    return p
+
+
+def _flugzeug() -> QPainterPath:
+    """Von oben, Nase nach oben, mit den zwei Rotoren an den Flügeln"""
+    p = _kasten(10, 2, 4, 19, 2).united(_vieleck((1.6, 10), (22.4, 10), (22.4, 13), (14, 14.4), (10, 14.4), (1.6, 13)))
+    p = p.united(_vieleck((7, 19), (17, 19), (17, 21.6), (7, 21.6)))
+    for x in (3, 21):
+        p = p.united(_kasten(x - 1.4, 7.4, 2.8, 7, 1.2)).united(_strich(1.5, (x - 2.2, 6.6), (x + 2.2, 6.6)))
+    return p
+
+
+def _uboot() -> QPainterPath:
+    p = _kasten(3.6, 10.4, 19.4, 8, 4).united(_vieleck((9.6, 11), (10.6, 6.4), (15.4, 6.4), (16, 11))).united(_strich(1.7, (13.4, 7), (13.4, 3), (16.4, 3)))
+    p = p.united(_vieleck((1, 10), (5.4, 12.6), (5.4, 16.2), (1, 18.8)))
+    for x in (10.4, 14.4, 18.4):
+        p = p.subtracted(_kreis(x, 14.4, 1.1))
+    return p
+
+
+def _labor() -> QPainterPath:
+    """Erlenmeyerkolben, halb voll"""
+    glas = _vieleck((9.4, 4), (14.6, 4), (14.6, 9.6), (20.6, 20.6), (3.4, 20.6), (9.4, 9.6))
+    innen = _vieleck((11.2, 4), (12.8, 4), (12.8, 10.1), (14.9, 14), (9.1, 14), (11.2, 10.1))
+    return _dick(glas, 1).united(glas).subtracted(innen).united(_strich(2, (8.2, 3.4), (15.8, 3.4))).subtracted(_kreis(10, 17.4, 1.1)).subtracted(_kreis(14, 16.4, .9))
+
+
 def _fahrrad() -> QPainterPath:
     p = _dick(_kreis(5.6, 15.6, 4), 1.5).united(_dick(_kreis(18.4, 15.6, 4), 1.5))
     p = p.united(_strich(1.5, (5.6, 15.6), (8.8, 8.8), (15.8, 8.8), (11.4, 15.6), (5.6, 15.6)))
@@ -96,6 +129,7 @@ def _mensch() -> QPainterPath:
 
 _ARTEN = ((("GARAGEN", "GARAGES"), _auto), (("AGENCY", "AGENTUR"), _lupe), (("BUNKER",), _bunker), (("CEO", "OFFICE", "BÜRO"), _hochhaus),
           (("MC", "CLUBHOUSE"), _motorrad), (("PROP", "PROPERTY", "HOUSE", "HAUS", "APARTMENT"), _haus),
+          (("SONDERFAHRZEUGE", "SPECIAL", "#LKW"), _lkw), (("#FLUGZEUG",), _flugzeug), (("#UBOOT",), _uboot), (("#LABOR",), _labor),
           (("#AUTO",), _auto), (("#MOTORRAD",), _motorrad), (("#FAHRRAD",), _fahrrad), (("#SITZE",), _mensch))   # „#“: kleine Zeichen in den Auto-Kacheln
 
 

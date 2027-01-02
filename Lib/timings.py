@@ -94,6 +94,21 @@ def _cashflow_safes():
 _TIPP = 5                        # Runter/Hoch im Mechaniker-Menü nur antippen (13.12.: 30 ms ließ die Markierung springen).
                                  # Handy-Tasten (autos.handy/kontakt) bleiben 30 ms – 5 ms verpasst das Handy (kürzer als ein Bild).
 
+def _sonder(id_: str, name: str, *schritte) -> tuple:
+    """Interaktionsmenü (11 Punkte) -> Sonderfahrzeuge (4.) -> dort weiter -> Menü zu. Bestellen steht überall ganz oben, darum reicht
+    2x Enter, nur der Oppressor steckt im Terrorbyte zwei tiefer."""
+    return "makro." + id_, name, "folge", [["BackSpace", 5, 30, 30], ["M", 1, 45, 30], ["Up", 8, 30, 30], ["Enter", 1, 30, 30],
+                                           *([t, n, 30, 30] for t, n in schritte), ["BackSpace", 5, 30, 30]]
+
+
+# Reihenfolge in GTA: Yacht, Mobile Kommandozentrale, Avenger, Terrorbyte, Kosatka, LSD-Labor – immer der kürzere Weg, von der Yacht aus
+_SONDERFAHRZEUGE = (_sonder("mk2", "Oppressor Mk II bestellen", ("Down", 3), ("Enter", 1), ("Down", 2), ("Enter", 1)),
+                    _sonder("terrorbyte", "Terrorbyte bestellen", ("Down", 3), ("Enter", 2)),
+                    _sonder("moc", "Mobile Kommandozentrale bestellen", ("Down", 1), ("Enter", 2)),
+                    _sonder("avenger", "Avenger bestellen", ("Down", 2), ("Enter", 2)),
+                    _sonder("kosatka", "Kosatka bestellen", ("Up", 2), ("Enter", 2)),
+                    _sonder("labor", "LSD-Labor bestellen", ("Up", 1), ("Enter", 2)))
+
 # Bereich -> [(id, Name, Art, Standard)]  Art: "folge" oder "wert"
 BEREICHE = {
     "allgemein": [
@@ -185,9 +200,7 @@ BEREICHE = {
         ("makro.tueren", "Alle Türen öffnen", "folge", [["BackSpace", 5, 30, 30], ["M", 1, 45, 30], ["Up", 9, 30, 30],
                                                          ["Enter", 1, 30, 30], ["Up", 1, 30, 30], ["Enter", 1, 30, 30],
                                                          ["Down", 2, 30, 30], ["Enter", 1, 30, 30], ["BackSpace", 5, 30, 30]]),
-        ("makro.mk2", "Oppressor Mk II bestellen", "folge", [["BackSpace", 5, 30, 30], ["M", 1, 45, 30], ["Up", 8, 30, 30],
-                                                               ["Enter", 1, 30, 30], ["Down", 3, 30, 30], ["Enter", 1, 30, 30],
-                                                               ["Down", 2, 30, 30], ["Enter", 1, 30, 30], ["BackSpace", 5, 30, 30]]),
+        *_SONDERFAHRZEUGE,
         ("makro.m3", "M3 GTA Instant Stop", "folge", [["F5", 1, 350, 115], ["Esc", 1, 82, 0]]),
         ("makro.sys_aktivieren", "Aktivieren", "wert", 110),
     ],
