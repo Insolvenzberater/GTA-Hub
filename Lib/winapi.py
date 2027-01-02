@@ -188,6 +188,11 @@ def hat_besitzer(hwnd) -> bool:
     return bool(user32.GetWindow(HWND(hwnd), 4))                    # GW_OWNER
 
 
+def bedienbar(hwnd) -> bool:
+    """Nimmt das Fenster Klicks und Tasten an? Nicht, solange ein eigener Dialog davor offen ist."""
+    return bool(user32.IsWindowEnabled(HWND(hwnd)))
+
+
 def fenster_titel(hwnd) -> str:
     n = user32.GetWindowTextLengthW(hwnd)
     buf = ctypes.create_unicode_buffer(n + 1)

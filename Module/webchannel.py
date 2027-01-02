@@ -426,9 +426,22 @@ def aufraeumen(h=0) -> int:
         if w == h or winapi.fenster_pid(w) not in pids or not winapi.fenster_titel(w):
             continue
         if winapi.hat_besitzer(w) or winapi.fenster_klasse(w) == "Chrome_WidgetWin_1":
+            protokoll(f"Kanal-Browser: Fenster „{winapi.fenster_titel(w)[:40]}“ ({winapi.fenster_klasse(w)}) geschlossen")
             winapi.schliessen(w)
             n += 1
     return n
+
+
+def frei_machen(h, hoechstens: int = 800) -> bool:
+    """Blockiert ein eigenes Fenster (z. B. die Datei-Auswahl) den unsichtbaren Browser, es schließen und warten, bis er wieder
+    Klicks und Tasten annimmt. -> nimmt er sie an?"""
+    if winapi.bedienbar(h):
+        return True
+    aufraeumen(h)
+    ende = clock.jetzt() + hoechstens
+    while not winapi.bedienbar(h) and clock.jetzt() < ende:
+        clock.schlafen(20)
+    return winapi.bedienbar(h)
 
 
 FRAGE_TITEL = re.compile(r"^(?:https?://)?discord\.com\s+(?:möchte|wants to)\b", re.IGNORECASE)
@@ -2055,6 +2068,16 @@ class Leser:
                 self.doc = None
                 self.liste = None
         return "fehler"
+
+    def fokus_im_feld(self):
+        """Nur nachsehen, nichts setzen: Liegt der Tastatur-Fokus der Seite im Eingabefeld? Geht auch im Hintergrund.
+        None = nicht lesbar."""
+        if not self._feld_lebt() and not self._feld_neu():
+            return None
+        try:
+            return bool(self.feld.GetCurrentPropertyValue(FOKUS))
+        except (OSError, COMError):
+            return None
 
     def feld_mitte(self):
         """Bildschirmpunkt in der Mitte des Eingabefelds (für den Klick im Hintergrund) oder None."""

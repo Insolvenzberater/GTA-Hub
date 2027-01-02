@@ -1005,8 +1005,7 @@ def _browser_bereit(link: str, soll: str) -> int:
         webchannel.verstecken(h)                         # z. B. nach einem Monitorwechsel wieder rausschieben
     if webchannel.gezeigt and _anmelde_modus:
         webchannel.rueckfragen_schliessen(h)
-    if webchannel.aufraeumen(h):
-        protokoll("Kanal-Browser: Rückfrage des Browsers geschlossen")
+    webchannel.aufraeumen(h)
     return h
 
 
@@ -2389,7 +2388,9 @@ def _senden_hinten_los(h, r, text: str, antwort: dict | None, letzter: bool = Tr
         _bild_anhaengen(r, bild)
     clock.schlafen(VOR_ENTER)
     if not _abschicken(h, r, p, bool(bild)):
-        _c_leeren(r)
+        with _leser_lock:
+            p = _leser.feld_mitte() or p
+        _c_leeren(r, p)                              # mit Klick: Der Fokus lag gerade nicht sicher im Feld
         if bild:
             with _leser_lock:
                 _leser.anhaenge_weg()
@@ -2464,9 +2465,9 @@ def _bild_anhaengen(r, bild) -> None:
 
 
 def _abschicken(h, r, p, bild: bool = False) -> bool:
-    """Enter, bis das Feld leer ist. Zweimal gleich (offene Vorschlagsliste: das erste Enter übernimmt nur), danach nach einem
-    neuen Klick ins Feld: Bekommt GTA zwischendurch den Fokus zurück, nimmt Discord Enter nicht an (29.12., drei Nachrichten
-    weg). Solange der Text dasteht, ist er nicht raus – doppelt gesendet wird dabei nichts."""
+    """Enter, bis das Feld leer ist – aber nur, solange der Fokus wirklich im Eingabefeld liegt. Sitzt er
+    auf einem Knopf daneben, schickt Enter nichts ab und kann ein Fenster öffnen, das alles Weitere blockiert (29.12., 02.01.). Zweimal gleich (offene Vorschlagsliste: das erste Enter übernimmt nur), danach nach einem neuen
+    Klick. Solange der Text dasteht, ist er nicht raus – doppelt gesendet wird dabei nichts."""
     def raus() -> bool:
         if _c_feld():
             return False
@@ -2475,20 +2476,34 @@ def _abschicken(h, r, p, bild: bool = False) -> bool:
         with _leser_lock:
             return not _leser.anhaenge()
     for versuch in range(4):
-        if versuch >= 2:
-            webchannel.aufraeumen(h)
-            with _leser_lock:
-                p = _leser.feld_mitte() or p         # ein Bild am Feld verschiebt es
-            _feld_klick(h, r, p, H_NACH_KLICK)
-            if raus():
-                return True
+        webchannel.frei_machen(h)
+        if not _im_feld(h, r, p, versuch >= 2):
+            continue
+        if versuch and raus():
+            return True
         winapi.taste_senden(r, 0x0D)
         ende = clock.jetzt() + ABGESCHICKT_MAX
         while clock.jetzt() < ende:
             if raus():
                 return True
+            if not winapi.bedienbar(h):              # Enter hat ein Fenster geöffnet: gleich zu und neu
+                break
             clock.schlafen(30)
+    webchannel.frei_machen(h)
     return False
+
+
+def _im_feld(h, r, p, klicken: bool) -> bool:
+    """Liegt der Fokus im Eingabefeld? Wenn nicht (oder klicken=True), einmal hineinklicken. Verrät Discord es nicht: ja."""
+    def sitzt():
+        with _leser_lock:
+            return _leser.fokus_im_feld()
+    if not klicken and sitzt() is not False:
+        return True
+    with _leser_lock:
+        p = _leser.feld_mitte() or p                 # ein Bild am Feld verschiebt es
+    _feld_klick(h, r, p, H_NACH_KLICK)
+    return sitzt() is not False
 
 
 def _gleich(a, b) -> bool:
