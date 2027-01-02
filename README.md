@@ -35,7 +35,7 @@ text that stays readable on any background.
   light up blue, Enter sends. A light dark backdrop sits behind the chat while you type.
 - **Scroll back:** ↑, Page↑ or the mouse wheel bring up older messages; at the top Discord loads more.
 - **Set up in two clicks:** “Set up now” opens a Discord window; sign in there (easiest with the QR code) and click your
-  crew channel, then “Use this channel” – done. “Pick in Discord” adds more channels, groups
+  crew channel, then “Use this channel” – done. “Pick in Discord” (behind “⋯”) adds more channels, groups
   and direct messages; switch between them in the list above.
 - **Runs invisibly in the background:** you can do whatever you like in the Discord app meanwhile. The hub picks a
   suitable browser by itself (Windows comes with Edge) and uses its own profile – your normal one stays untouched.
@@ -54,7 +54,7 @@ text that stays readable on any background.
   again. Press F10 again to stop waiting.
 - **Discord still shows *Joined*?** The hub compares it with the player list in GTA. If you are somewhere else by now, it
   waits up to two minutes for Discord to unlock the button and then joins.
-- **Commend (F11):** reads the player list in GTA and sends the `/commend` for everyone in your CEO/MC. If someone has a different Discord name, the hub often finds them by username and remembers it. Otherwise you add them once to the list in the Commend tile, and the hub catches up on the commend right away.
+- **Commend (F11):** reads the player list in GTA and sends the `/commend` for everyone in your CEO/MC. If someone has a different Discord name, the hub often finds them by username and remembers it. Otherwise you match them once under “⋯” next to Commend, and the hub catches up on the commend right away.
 - **You always see what happens:** a small card over GTA shows the current step and then the result, with a sound.
 - **Help requests stand out:** “LF3 coke” or “can we sell acid lab?” get a golden frame with “LF HELP” and their own sound;
   replies to you get a soft shimmer. Both are indented with their own icon on the left.

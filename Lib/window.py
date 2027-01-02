@@ -78,6 +78,14 @@ def masse_setzen(name: str, masse: tuple = None) -> None:
     klein = GROESSE == "klein"
     CX = 204 if klein else 234                      # Inhalt beginnt rechts der Navigation
     CW = BREITE - CX - (28 if klein else 56)        # volle Breite: Listen, Textfelder
+    _spalten()
+    BY = HOEHE - (108 if klein else 132)            # y der Knopf-Reihe unten
+    OBEN = 18 if klein else 34                      # y der Seitentitel
+
+
+def _spalten() -> None:
+    """Aus CX und CW: die Spalten"""
+    global SP, GW, X1, X2, X3, HALB, XH
     # 3 Spalten über die ganze Breite – auch groß (12.12.: eine leere rechte Hälfte sah „leer“ aus).
     # Nur die Breite wächst mit, Knopfhöhen und Schrift bleiben wie im kleinen Fenster.
     SP = (CW - 2 * GAP) // 3                        # Spalte: Knöpfe, Kacheln
@@ -85,8 +93,6 @@ def masse_setzen(name: str, masse: tuple = None) -> None:
     X1, X2, X3 = CX, CX + SP + GAP, CX + 2 * (SP + GAP)
     HALB = (CW - 8) // 2                            # 2er-Knopfreihe
     XH = CX + HALB + 8                              # x des 2. Knopfs darin
-    BY = HOEHE - (108 if klein else 132)            # y der Knopf-Reihe unten
-    OBEN = 18 if klein else 34                      # y der Seitentitel
 
 
 
@@ -133,7 +139,7 @@ def groesse_laden() -> None:
 
 
 masse_setzen("mittel")
-AKZENT = {"crew": F.TUERKIS, "cashflow": F.GRUEN, "arena": F.VIOLETT, "makros": F.BLAU, "autos": F.ORANGE_HELL, "heist": F.GELB,
+AKZENT = {"crew": F.TUERKIS, "cashflow": F.GRUEN, "arena": F.TUERKIS, "makros": F.BLAU, "autos": F.ORANGE_HELL, "heist": F.GELB,
           "antisave": F.ROT, "konten": F.GELB, "bot": F.TUERKIS,
           "einstellungen": F.ORANGE}
 
@@ -308,6 +314,7 @@ def dropdown_zeigen(name: str, m: QMenu, anker: QWidget) -> None:
 class Seite(QWidget):
     """Eine Seite rechts neben der Navigation (Koordinaten wie im ganzen Fenster)."""
     OX = 186
+    einzug = 0                                       # so weit ist der Inhalt gerade eingerückt (HubFenster._im_feld)
 
     def __init__(self, eltern):
         super().__init__(eltern)
@@ -335,6 +342,7 @@ class Seite(QWidget):
     def titel(self, text, unter, akzent, zurueck=None) -> None:
         """Seitenkopf: Akzentstrich, Titel, eine Zeile darunter. zurueck = (Text, Seite) -> Pfeil links
         neben dem Titel (Wunsch 24.12.: nicht mehr rechts oben)."""
+        CX, CW = globals()["CX"] - self.einzug, globals()["CW"] + 2 * self.einzug
         strich = Text(self, CX - 14 - self.OX, OBEN + 6, 4, 38, "")
         if MODERN:                                       # 1.1.34: auf jeder Seite derselbe Strich im Farbverlauf
             strich.setStyleSheet(f"background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #{A.H1}, "
@@ -2362,13 +2370,13 @@ class HubFenster(QWidget):
         self._seitenleiste()
         self._seite_crew()
         self._seite_skripte()
-        self._seite_cashflow()
-        self._seite_arena()
+        self._im_feld("cashflow", self._seite_cashflow)
+        self._im_feld("arena", self._seite_arena)
         self._seite_makros()
         self._seite_autos()
         self.seiten["heist"] = HeistSeite(self, je, CX, GW, OBEN + je(68, 88), AKZENT["heist"])
-        self._seite_antisave()
-        self._seite_bot()
+        self._im_feld("antisave", self._seite_antisave)
+        self._im_feld("bot", self._seite_bot)
         self._seite_konten()
         self._seite_einstellungen()
         self._seite_zeiten()
@@ -2568,214 +2576,161 @@ class HubFenster(QWidget):
     # --------------------------------------------------------------------------
 
     def _seite_crew(self) -> None:
-        """Links vier Karten (1.1.0): Kanal, darunter Crew-Lobby und Karten-Overlay neben Commend. Rechts der Kanal-Spiegel."""
+        """1.9.1 (Wunsch 02.01.: „etwas in die Jahre gekommen“): ein Feld wie bei Hotkeys und Autos. Links, was der Hub über GTA kann,
+        rechts der Chat. Was man selten braucht, steckt hinter „…“."""
         s = self.seiten["crew"] = Seite(self)
         s.titel(ue("Overlay"), ue("Karte, Crew-Chat und Crew-Lobby direkt über GTA"), AKZENT["crew"])
-        LW = 2 * SP + GAP
-        self.cr_status = s.text(CX, je(86, 122, 130), LW, None, ue("● Bereit"), groesse=15, gewicht=700, fg=F.GEDIMMT)
-        y0 = je(132, 186, 210)
-        P, KO = 16, je(44, 52)                          # Innenabstand, Höhe des Kartenkopfs
-        y = self._crew_kanal(s, y0, LW, P, KO)
-        # 1.2.4 (Wunsch 24.12.): rechts die Commend-Kachel mit der Namensliste, links Crew-Lobby und Karten-Overlay darunter
-        hb = je(38, 46)
-        hz, hk2, hf2 = KO + hb + 8 + 20 + P, je(32, 38), je(28, 32)
-        hkk = KO + 2 * hk2 + 6 + 6 + hf2 + P
-        bw2 = (LW - 14) // 2
-        self._crew_lobby(s, y, bw2, hz, hb, P, KO)
-        self._crew_commend(s, CX + bw2 + 14, y, LW - bw2 - 14, hz + 14 + hkk, hb, P, KO)
-        self._crew_karte(s, y + hz + 14, bw2, hkk, hk2, hf2, P, KO)
-        # Im kleinen Fenster ist unten kein Platz: dort steht die Leiste oben, wo sonst „● Bereit“ steht
-        self._crew_teleport(s, 78 if GROESSE == "klein" else y + hz + 14 + hkk + 14, LW)
-        self._crew_spiegel(s, y0)
-        s.fuss(ue("Kein Bot, kein Discord-Token: der Hub liest wie ein Screenreader (Windows-Bedienungshilfen) und tippt wie du"))
-        self._crew_intro(s)                              # zuletzt gebaut = obenauf
+        y0, P, lb = je(74, 106), je(12, 18), je(286, 470, 540)
+        s.karte(CX, y0, GW, HOEHE - y0 - je(16, 30))
+        self._crew_links(s, CX + P, y0 + P, lb)
+        x = CX + P + lb + je(12, 20)
+        s.text(x, y0 + P, 1, HOEHE - y0 - je(16, 30) - 2 * P, "", bg=F.LINIE)
+        x += je(12, 20)
+        self._crew_chat(s, x, y0 + P, CX + GW - P - x, HOEHE - je(16, 30) - P)
 
-    def _crew_kanal(self, s, y, LW, P, KO) -> int:
-        hf = je(30, 36)
-        hk_ = 18 + 2 * hf + 6 + 14 + KO
-        s.karte(CX, y, LW, hk_ + P, ue("Discord-Kanal"), "💬", F.TUERKIS)
-        iw = LW - 2 * P
-        kb = hf + 4                                      # ✎ / 🗑 neben der Auswahl
-        dw = iw - 2 * (kb + 6)
-        ix, iy = CX + P, y + KO
-        self.cr_kwahl = Knopf(s, ix - s.OX, iy, dw, hf, "", groesse=je(9, 10), gewicht=700, fg=F.TEXT, bg=F.BG2,
-                              mitte=True, kuerzen=True)
-        self.cr_kwahl.setIndent(14)
-        self.cr_kwahl.pfeil = True                        # Auswahlfeld: Pfeil nach unten + deutlicher Rand
-        self.cr_kwahl.geklickt.connect(self.crew_kanal_menue)
-        self.cr_kumben = s.knopf(ix + dw + 6, iy, kb, "✎", F.BG2, F.GEDIMMT, hf, je(10, 11))
-        self.cr_kumben.geklickt.connect(self.crew_kanal_umbenennen)
-        self.cr_kumben.setToolTip(ue("Namen ändern (leer = wieder automatisch aus Discord)"))
-        self.cr_kweg = s.knopf(ix + dw + kb + 12, iy, kb, "🗑", F.BG2, F.GEDIMMT, hf, je(10, 11))
-        self.cr_kweg.geklickt.connect(self.crew_kanal_entfernen)
-        self.cr_kweg.setToolTip(ue("Kanal aus der Liste nehmen"))
-        iy += hf + 6
-        wb = je(152, 168)                                 # 1.8.12: Gruppen und Direktnachrichten haben keinen Link zum Kopieren
-        self.cr_kneu = s.knopf(ix, iy, wb, ue("＋  Aus Discord wählen"), F.BG2, F.TEXT, hf, je(8, 9))
-        self.cr_kneu.geklickt.connect(self.crew_kanal_neu)
-        self.cr_kneu.setToolTip(ue("Öffnet Discord: Kanal, Gruppe oder Direktnachricht anklicken und übernehmen"))
-        self.cr_link = Feld(s, ix - s.OX + wb + 6, iy, iw - wb - 6, hf, groesse=je(8, 10))
-        self.cr_link.setStyleSheet(DB_FELD_STIL)
-        self.cr_link.setPlaceholderText(ue("oder Kanal-Link einfügen"))
-        self.cr_link.returnPressed.connect(self.crew_link_speichern)
-        self.cr_link.textChanged.connect(self.crew_link_getippt)
-        iy += hf + 6
-        self.cr_link_info = s.text(ix, iy, iw, None, "", groesse=8, fg=F.LEISE)
-        return y + hk_ + P + 14
+    def _crew_links(self, s, x, y, b) -> None:
+        zh, kh, ch, gr, luft = je(58, 66), je(26, 32), je(28, 32), je(8.5, 9.5), je(8, 16)
+        self.cr_zeilen = {}
 
-    def _crew_lobby(self, s, y, bw2, hz, hb, P, KO) -> None:
-        kl_ = s.karte(CX, y, bw2, hz, ue("Crew-Lobby"), "🎮", F.BLAU)
-        kl_.setzen(rechts=hubkeys.text("beitreten"))
-        self.cr_beitreten = s.knopf(CX + P, y + KO, bw2 - 2 * P, ue("🎮  Crew-Lobby beitreten"), F.BG2, F.AUS, hb,
-                                    je(10, 11))
+        def gruppe(titel, anzahl):
+            nonlocal y
+            Gruppe(s, x - s.OX, y, b, kh, zh, anzahl, titel, je(9, 10.5))
+            y += kh
+
+        def zeile(k, name, *teile):
+            """Links Name und Stand, rechts die Bedienfelder (von rechts nach links) -> der Stand"""
+            nonlocal y
+            nh = zeilenhoehe(schrift(je(9, 10), 700))
+            n = s.text(x + 14, y + je(6, 9), 10, nh, name, groesse=je(9, 10), gewicht=700, fg=F.WEISS)
+            u = s.text(x + 14, y + je(6, 9) + nh, 10, zh - nh - je(8, 12), "", groesse=je(8, 9), fg=F.GEDIMMT, umbruch=True)
+            self.cr_zeilen[k] = (n, u, teile, y)
+            y += zh
+            return u
+        gruppe(ue("Crew"), 2)
+        self.cr_beitreten = Klein(s, 0, 0, ch, " ", gr=gr)
         self.cr_beitreten.setToolTip(mit_tasten(ue("Auch mit F10 in GTA – nochmal F10 bricht ab. Läuft unsichtbar über deine Discord-App")))
-        self.cr_beitreten.geklickt.connect(self.crew_beitreten_klick)
-        self.cr_meldung = s.text(CX + P, y + KO + hb + 8, bw2 - 2 * P, None, "", groesse=9, gewicht=600,
-                                 fg=F.GEDIMMT, kuerzen=True)
-
-    def _crew_commend(self, s, cx2, y, kw, hc, hb, P, KO) -> None:
-        kc_ = s.karte(cx2, y, kw, hc, ue("Commend"), "👏", F.GRUEN)
-        kc_.setzen(rechts=hubkeys.text("commend"))
-        nw = je(80, 130)
-        cw2 = kw - 2 * P - nw - 8
-        self.cr_commend = s.knopf(cx2 + P, y + KO, cw2, ue("Commenden"), F.BG2, F.AUS, hb, je(10, 11))
-        self.cr_commend.geklickt.connect(lambda: self.crew_commend_klick(True))
+        self.cr_beitreten.geklickt.connect(lambda: self.cr_beitreten.geht and self.crew_beitreten_klick())
+        self.cr_meldung = zeile("lobby", ue("Crew-Lobby") + f"  ·  {hubkeys.text('beitreten')}", self.cr_beitreten)
+        self.cr_commend = Klein(s, 0, 0, ch, " ", gr=gr)
+        self.cr_commend.geklickt.connect(lambda: self.cr_commend.geht and self.crew_commend_klick(True))
         self.cr_commend.setToolTip(ue("Liest in GTA die Spielerliste (Z), nimmt alle mit deiner Farbe und schickt /commend "
                                       "unsichtbar im gespiegelten Crew-Kanal"))
-        self.cr_nurlesen = s.knopf(cx2 + P + cw2 + 8, y + KO, nw, ue("Nur lesen"), F.BG2, F.AUS, hb, 9)
-        self.cr_nurlesen.geklickt.connect(lambda: self.crew_commend_klick(False))
-        self.cr_c_meldung = s.text(cx2 + P, y + KO + hb + 8, kw - 2 * P, None, "", groesse=9,
-                                   gewicht=600, fg=F.GEDIMMT, kuerzen=True)
-        from .fixednames import NamenListe
-        y_namen = y + KO + hb + 8 + 24
-        self.cr_namen = NamenListe(s, cx2 + P - s.OX, y_namen, kw - 2 * P, y + hc - P - y_namen, DB_FELD_STIL,
-                                   je(22, 28), je(8, 10))
+        self.cr_c_mehr = Klein(s, 0, 0, ch, "⋯", gr=gr)
+        self.cr_c_mehr.geklickt.connect(self.crew_commend_mehr)
+        self.cr_c_meldung = zeile("commend", ue("Commend") + f"  ·  {hubkeys.text('commend')}", self.cr_c_mehr, self.cr_commend)
+        y += luft
+        gruppe(ue("Chat über GTA"), 2)
+        self.cr_spiegel = Schalter(s, 0, 0)
+        self.cr_spiegel.umgeschaltet.connect(lambda an: self.crew_spiegel_klick() if self.crew_eingerichtet() else self.aktualisieren())
+        self.cr_kanal = zeile("chat", ue("Chat anzeigen"), self.cr_spiegel)
+        self.cr_kanal.geklickt.connect(self.crew_randlos_klick)
+        self.cr_ton = Klein(s, 0, 0, ch, ue("Einstellen"), gr=gr)
+        self.cr_ton.geklickt.connect(self.crew_ton_menue)
+        self.cr_ton_text = zeile("ton", ue("Töne & Bilder"), self.cr_ton)
+        y += luft
+        gruppe(ue("Karte"), 1)
+        self.cr_kt = Schalter(s, 0, 0)
+        self.cr_kt.umgeschaltet.connect(lambda an: an != webmap.an() and self.crew_karte_klick())
+        self.cr_k_mehr = Klein(s, 0, 0, ch, "⋯", gr=gr)
+        self.cr_k_mehr.geklickt.connect(self.crew_karte_mehr)
+        self.cr_karte_text = zeile("karte", ue("Karte") + f"  ·  {hubkeys.text('chat')}", self.cr_kt, self.cr_k_mehr)
+        self._cr_rechts = x + b - 12, zh
 
-    def _crew_karte(self, s, y, bw2, hkk, hk2, hf2, P, KO) -> None:
-        # Karten-Overlay: Webseite bei T über GTA, 📌 = Minimap – Schalter im Kopf schaltet das ganze Modul
-        kk = s.karte(CX, y, bw2, hkk, ue("GTA-Karte") if GROESSE == "klein" else ue("Karten-Overlay"), "🗺️", F.VIOLETT)
-        self.cr_kt = Schalter(kk, bw2 - P - 44, 14, 44, 24)
-        self.cr_kt.umgeschaltet.connect(lambda _w: self.crew_karte_klick())
-        self.cr_kt.setToolTip(ue("Schaltet das ganze Karten-Overlay an oder aus: die Webseite bei T, die angeheftete "
-                                 "Minimap und den Karten-Browser im Hintergrund"))
-        ix, ik = CX + P, bw2 - 2 * P
-        ky2 = y + KO + hk2 + 6
-        self.cr_karte_bereich = s.knopf(ix, y + KO, ik, ue("✂  Bereich einstellen"), F.BG2, F.TEXT, hk2, je(9, 10))
-        self.cr_karte_bereich.geklickt.connect(self.crew_karte_bereich)
-        self.cr_karte_bereich.setToolTip(ue("Welcher Teil der Webseite bei T zu sehen ist – über einem Bild der ganzen Seite"))
-        self.cr_karte_login = s.knopf(ix, ky2, ik, ue("🌐  Seite einrichten"), F.BG2, F.TEXT,
-                                      hk2, je(9, 10))
-        self.cr_karte_login.geklickt.connect(self.crew_karte_login)
-        self.cr_karte_login.setToolTip(ue("Zeigt die Kartenseite als normales Fenster – dort einrichten (z. B. anmelden, "
-                                          "Karte wählen), dann „Fertig“. Alles bleibt gespeichert"))
-        self.cr_karte_link = Feld(s, ix - s.OX, ky2 + hk2 + 6, ik, hf2, groesse=je(8, 10))
-        self.cr_karte_link.setStyleSheet(DB_FELD_STIL)
-        self.cr_karte_link.setPlaceholderText(ue("Link der Karte (leer = {1})", webmap.STANDARD_LINK))
-        self.cr_karte_link.setText(ini.lesen(crew.INI, "Karte", "Link", ""))
-        self.cr_karte_link.textChanged.connect(lambda t: webmap.link_setzen(t))
-        self.cr_karte_teile = (kk, self.cr_kt, self.cr_karte_bereich, self.cr_karte_login, self.cr_karte_link)
+    def _crew_zeilen_legen(self) -> None:
+        """Die Knöpfe sind so breit wie ihr Text: rechts bündig, der Text davor bekommt den Rest."""
+        rechts, zh = self._cr_rechts
+        ox = Seite.OX
+        for n, u, teile, y in self.cr_zeilen.values():
+            x = rechts - ox
+            for w in teile:
+                x -= w.width()
+                w.move(int(x), int(y + (zh - w.height()) // 2))
+                x -= 6
+            for w in (n, u):
+                w.resize(int(x - 8 - n.x()), w.height())
 
-    def _crew_teleport(self, s, y, LW) -> None:
-        """Schmale Leiste: der Teleporter geht auch mit eingerichtetem Discord bei T auf (01.01.: „wo ist der Jobwarp hin?“)"""
-        k = s.karte(CX, y, LW, 46, ue("Teleporter"), "📍", F.GRUEN)
-        b = Klein(s, 0, y + 8, 30, ue("Einrichten"))
-        b.move(CX + LW - 8 - b.width() - s.OX, b.y())
-        b.geklickt.connect(self._zum_teleporter)
-        links = je(138, 150)
-        self.cr_tele_text = s.text(CX + links, y, LW - links - b.width() - 20, 46, "", groesse=je(8.5, 9.5), fg=F.GEDIMMT, mitte=True, kuerzen=True)
-        self.cr_tele = (k, b, self.cr_tele_text)
+    def _crew_chat(self, s, x, y, b, unten) -> None:
+        hf = je(32, 36)
+        self.cr_kwahl = Knopf(s, x - s.OX, y, b - hf - 6, hf, "", groesse=je(9, 10), gewicht=700, fg=F.TEXT, bg=F.BG2, mitte=True, kuerzen=True)
+        self.cr_kwahl.setIndent(14)
+        self.cr_kwahl.pfeil = True
+        self.cr_kwahl.geklickt.connect(self.crew_kanal_menue)
+        self.cr_mehr = Klein(s, 0, y, hf, "⋯", gr=je(9, 10))
+        self.cr_mehr.resize(hf, hf)
+        self.cr_mehr.move(x + b - hf - s.OX, y)
+        self.cr_mehr.geklickt.connect(self.crew_kanal_mehr)
+        self.cr_mehr.setToolTip(ue("Anderen Chat aus Discord wählen, umbenennen, entfernen"))
+        y += hf + je(8, 12)
+        y_feld = unten - hf
+        self.cr_s_meldung = s.text(x, y_feld - 22, b, 18, "", groesse=8, gewicht=600, fg=F.GEDIMMT, kuerzen=True)
+        self.cr_chat = ChatAnsicht(s, x - s.OX, y, b, y_feld - 28 - y, je(8, 9.5))
+        self.cr_karte = StatusKarte(s, x - s.OX, y, b, y_feld - 28 - y)
+        self.cr_karte.geklickt.connect(lambda: channel.daten.get("anmelden") and not webchannel.gezeigt
+                                       and self.crew_kanal_oeffnen_klick())
+        self.cr_einrichten = StartKnopf(self.cr_karte, 0, self.cr_karte.height() // 2 + 104, je(38, 42), je(10, 11))
+        self.cr_einrichten.geklickt.connect(self.crew_einrichten_klick)
+        sk = je(70, 90)
+        self.cr_eingabe = Feld(s, x - s.OX, y_feld, b - sk - 6, hf, groesse=je(8, 10))
+        self.cr_eingabe.setStyleSheet(DB_FELD_STIL)
+        self.cr_eingabe.setPlaceholderText(ue("Nachricht an den Crew-Kanal …"))
+        self.cr_eingabe.setMaxLength(channel.MAX_ZEICHEN)
+        self.cr_eingabe.returnPressed.connect(self.crew_senden_klick)
+        self.cr_senden = s.knopf(x + b - sk, y_feld, sk, ue("Senden"), F.BG2, F.AUS, hf, je(9, 10))
+        self.cr_senden.geklickt.connect(self.crew_senden_klick)
+        self._kanal_stand = -1
+
+    # --- „…“: was man selten braucht
+    def _mehr(self, anker, eintraege, breit: int = 230) -> None:
+        """eintraege = [(Text, Funktion)]"""
+        from .choicesheet import ListenAuswahl
+        ListenAuswahl(self, anker, [(t, f, False) for t, f in eintraege], lambda f: f(), breit=breit).zeigen()
+
+    def crew_commend_mehr(self) -> None:
+        self._mehr(self.cr_c_mehr, [(ue("Namen zuordnen"), self.crew_namen), (ue("Nur lesen, nichts senden"), lambda: self.crew_commend_klick(False))])
+
+    def crew_namen(self) -> None:
+        from .fixednames import NamenDialog
+        NamenDialog(self, DB_FELD_STIL).exec()
+        self.aktualisieren()
+
+    def crew_karte_mehr(self) -> None:
+        if webmap.angemeldet_zeigen:                       # Seite ist zum Einrichten offen: der Knopf heißt „Fertig“
+            return self.crew_karte_login()
+        self._mehr(self.cr_k_mehr, [(ue("Bereich einstellen"), self.crew_karte_bereich), (ue("Seite einrichten"), self.crew_karte_login),
+                                    (ue("Andere Karte"), self.crew_karte_link)])
+
+    def crew_karte_link(self) -> None:
+        link_, ok = QInputDialog.getText(self, ue("Andere Karte"), ue("Link der Karte (leer = {1})", webmap.STANDARD_LINK),
+                                         text=ini.lesen(crew.INI, "Karte", "Link", ""))
+        if ok and not webmap.link_setzen(link_):
+            self.hub.info(ue("Ein Link beginnt mit https://"), 3000)
+
+    def crew_kanal_mehr(self) -> None:
+        da = bool(crew._finden(crew.kanaele(), crew.link()))
+        liste = [(ue("Abbrechen") if channel.einrichten["an"] else ue("Aus Discord wählen"), self.crew_kanal_neu),
+                 (ue("Kopierten Link einfügen"), self.crew_link_einfuegen)]
+        if da:
+            liste += [(ue("Umbenennen"), self.crew_kanal_umbenennen), (ue("Entfernen"), self.crew_kanal_entfernen), (self._fenster_text(), self.crew_kanal_oeffnen_klick)]
+        self._mehr(self.cr_mehr, liste, 250)
+
+    @staticmethod
+    def _fenster_text() -> str:
+        if channel.quelle() != "browser":
+            return ue("Kanal öffnen")
+        return ue("Discord-Fenster verstecken") if webchannel.gezeigt else ue("Discord-Fenster zeigen")
+
+    def crew_link_einfuegen(self) -> None:
+        """Die Zwischenablage wird nur bei diesem Klick gelesen."""
+        text, alt = QApplication.clipboard().text().strip(), crew.link()
+        if not crew.LINK_MUSTER.search(text) or not crew.kanal_hinzufuegen(text):
+            return self.hub.info(ue("Kein Discord-Link kopiert. In Discord: Rechtsklick auf den Kanal → „Link kopieren“"), 4500)
+        self._spiegel_mit_kanal()
+        self._kanal_gewaehlt(alt)
 
     def taste_zeigen(self, id_: str) -> None:
         """Seite Hotkeys, diese Funktion gewählt"""
         self.seite_zeigen("makros")
         self.mk.db_gruppe_setzen(id_)
-
-    def _zum_teleporter(self) -> None:
-        self.sk_reiter_setzen("jobwarp")
-        self.seite_zeigen("skripte")
-
-    def _crew_spiegel(self, s, y) -> None:
-        """Rechts: der Chat des Kanals im Hub (Wunsch 13.12.)"""
-        s.label(X3, y, SP, ue("KANAL-SPIEGEL"))
-        hk = je(32, 40)
-        halb = (SP - 8) // 2
-        self.cr_spiegel = s.knopf(X3, y + 18, halb, "", F.BG2, F.AUS, hk, je(9, 10))   # 20.12.: halb – daneben Töne
-        self.cr_spiegel.geklickt.connect(self.crew_spiegel_klick)
-        self.cr_spiegel.setToolTip(ue("Holt den Chat deines Crew-Kanals unsichtbar in den Hub und über GTA – deine Discord-App bleibt dabei in Ruhe"))
-        # Wunsch 20.12.: Chat-Töne – leiser „Plopp“ bei neuen Nachrichten, Glocke bei @Erwähnung / Antwort an dich
-        self.cr_ton = s.knopf(X3 + halb + 8, y + 18, SP - halb - 8, "", F.BG2, F.AUS, hk, je(9, 10))
-        # Wunsch 20.12.: einladender – ein normaler Klick öffnet das Menü mit allem (an/aus + beide Ton-Listen)
-        self.cr_ton.geklickt.connect(lambda: self.crew_ton_menue(None))
-        self.cr_ton.setToolTip(ue("Töne über GTA bei neuen Nachrichten und wenn dich jemand erwähnt oder dir antwortet – "
-                                  "Klick: an/aus, Töne auswählen und anhören, Bilder, Smileys und GIFs im Chat"))
-        self.cr_ton.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-        self.cr_ton.customContextMenuRequested.connect(self.crew_ton_menue)
-        y += 18 + hk + 6
-        hz = je(24, 28)
-        self.cr_kanal = s.text(X3, y, SP, hz, "", groesse=8, gewicht=600, fg=F.GEDIMMT, kuerzen=True)
-        self.cr_kanal.geklickt.connect(self.crew_randlos_klick)
-        y += hz + 2
-        self.cr_oeffnen = s.knopf(X3, y, SP, "", F.BG2, F.AUS, hz, 8)     # 1.1.67: keine Quelle mehr zum Auswählen
-        self.cr_oeffnen.geklickt.connect(self.crew_kanal_oeffnen_klick)
-        y += hz + 8
-        y_tipp = HOEHE - je(56, 74)
-        y_meld = y_tipp - je(18, 22)
-        hs = je(30, 36)
-        y_feld = y_meld - 6 - hs
-        self.cr_chat = ChatAnsicht(s, X3 - s.OX, y, SP, y_feld - 8 - y, je(8, 9))
-        self.cr_karte = StatusKarte(s, X3 - s.OX, y, SP, y_feld - 8 - y)
-        self.cr_karte.geklickt.connect(lambda: channel.daten.get("anmelden") and not webchannel.gezeigt
-                                       and self.crew_kanal_oeffnen_klick())
-        sk = je(70, 90)
-        self.cr_eingabe = Feld(s, X3 - s.OX, y_feld, SP - sk - 6, hs, groesse=je(8, 10))
-        self.cr_eingabe.setStyleSheet(DB_FELD_STIL)
-        self.cr_eingabe.setPlaceholderText(ue("Nachricht an den Crew-Kanal …"))
-        self.cr_eingabe.setMaxLength(channel.MAX_ZEICHEN)
-        self.cr_eingabe.returnPressed.connect(self.crew_senden_klick)
-        self.cr_senden = s.knopf(X3 + SP - sk, y_feld, sk, ue("Senden"), F.BG2, F.AUS, hs, je(9, 10))
-        self.cr_senden.geklickt.connect(self.crew_senden_klick)
-        self.cr_senden.setToolTip(ue("Holt Discord kurz nach vorne, tippt die Nachricht ins leere Eingabefeld und "
-                                     "schickt sie ab – nur im gemerkten Crew-Kanal"))
-        self.cr_s_meldung = s.text(X3, y_meld, SP, None, "", groesse=8, gewicht=600, fg=F.GEDIMMT, kuerzen=True)
-        self._kanal_stand = -1
-
-    def _crew_intro(self, s) -> None:
-        """Noch kein Discord-Kanal (1.8.2): oben der Hauptteil, die Discord-Module mit Schloss und dem Knopf zum Einrichten, darunter
-        alles, was ohne Discord geht. Deckt die normale Seite ab (zuletzt gebaut = obenauf); nichts startet von selbst."""
-        P, KO = 16, je(44, 52)
-        y = je(74, 122, 130)
-        self.cr_intro = [s.text(CX, y, BREITE - CX, HOEHE - y, "", bg=F.BG)]
-        self.cr_intro.append(s.label(CX, y, GW, ue("BRAUCHT DISCORD")))
-        y += je(20, 26)
-        mh, hk = je(82, 88), je(40, 46)
-        self.cr_intro.append(s.karte(CX, y, GW, KO + mh + 12 + hk + P, ue("Discord"), "💬", F.TUERKIS))
-        self.cr_intro_titel = self.cr_intro[-1]
-        from .lockedparts import GesperrteModule
-        self.cr_intro.append(GesperrteModule(s, CX + P - s.OX, y + KO, GW - 2 * P, mh, (
-            (ue("Crew-Chat"), ue("Den Discord-Kanal deiner Crew in GTA lesen und schreiben"), hubkeys.text("chat")),
-            (ue("Crew-Lobby"), ue("Der neuesten Einladung mit einer Taste beitreten"), hubkeys.text("beitreten")),
-            (ue("Commend"), ue("Deine ganze Crew auf einmal commenden"), hubkeys.text("commend"))), je(9.5, 10.5)))
-        y += KO + mh + 12
-        bw = je(190, 250)
-        self.cr_intro_text = s.text(CX + P, y, GW - 2 * P - bw - 16, hk, "", groesse=je(8.5, 9.5), fg=F.GEDIMMT, umbruch=True, mitte=True)
-        self.cr_intro_knopf = s.text(CX + GW - P - bw, y, bw, hk, ue("Discord einrichten"),
-                                     groesse=je(10, 11), gewicht=700, fg=F.WEISS, bg=F.BTN_BLAU, ausrichtung="mitte", mitte=True)
-        self.cr_intro.append(self.cr_intro_text)
-        y += hk + P + je(14, 24)
-        self.cr_intro.append(s.label(CX, y, GW, ue("OHNE DISCORD")))
-        y += je(20, 26)
-        halb = (GW - 14) // 2
-        kh = self.cr_karte_teile[0].height()
-        self.cr_teleport = [s.karte(CX, y, halb, kh, ue("Teleporter"), "📍", F.GRUEN),
-                            s.text(CX + P, y + KO, halb - 2 * P, kh - KO - 2 * P - je(32, 38), "", groesse=je(9, 10), fg=F.TEXT, umbruch=True)]
-        b = s.knopf(CX + P, y + kh - P - je(32, 38), halb - 2 * P, ue("Ziele und Bots einrichten"), F.BG2, F.TEXT, je(32, 38), je(9, 10))
-        b.geklickt.connect(self._zum_teleporter)
-        self.cr_teleport.append(b)
-        # Die Karten-Kachel gibt es nur einmal: hier rückt sie nach oben, mit Discord-Kanal steht sie wieder an ihrem Platz
-        self._karte_heim = [(w, w.pos(), w.size()) for w in self.cr_karte_teile if w is not self.cr_kt]
-        self._karte_intro = (CX - s.OX, y, CX - s.OX + halb + 14, halb)
-        self.cr_intro_knopf.geklickt.connect(self.crew_einrichten_klick)
-        self.cr_intro.append(self.cr_intro_knopf)
 
     def crew_eingerichtet(self) -> bool:
         return bool(crew.link())                          # 1.1.67: ohne Kanal führt der Einrichten-Knopf hin
@@ -2803,146 +2758,64 @@ class HubFenster(QWidget):
             self.hub.info(channel.einrichten["fehler"], 4000)
         self.aktualisieren()
 
-    def _intro_texte(self) -> None:
-        if channel.einrichten["an"]:
-            self.cr_intro_text.setzen(ue("Weiter geht es im Discord-Fenster: anmelden, Crew-Kanal anklicken, übernehmen."))
-            self.cr_intro_knopf.setzen(ue("Abbrechen"))
-        elif webchannel.chrome_laedt:
-            self.cr_intro_text.setzen(ue("Chrome wird installiert – das dauert ein, zwei Minuten. Danach geht es von selbst weiter."))
-            self.cr_intro_knopf.setzen(ue("Installiert …"))
-        elif not webchannel.browser()[1]:
-            self.cr_intro_text.setzen(ue("Der Chat braucht einmal Google Chrome, das fehlt auf diesem PC. Mit dem Klick installiert der "
-                                         "Hub es und du akzeptierst die Bedingungen von Google. Danach meldest du dich nur noch an."))
-            self.cr_intro_knopf.setzen(ue("Chrome installieren"))
-        else:
-            self.cr_intro_text.setzen(ue("Nur wenn du magst: einmal bei Discord anmelden und deinen Kanal anklicken, dann sind alle drei frei."))
-            self.cr_intro_knopf.setzen(ue("Discord einrichten"))
-
     def _akt_crew(self) -> None:
-        intro = not self.crew_eingerichtet()
-        for w in self.cr_intro:
-            w.setVisible(intro)
-        for w in self.cr_teleport:                         # Teil der Skripte: nur zu sehen, wenn sie aktiviert sind
-            w.setVisible(intro and unlock.an())
-        self._karte_platz(intro)
-        tele = not intro and unlock.an()
-        for w in self.cr_tele:
-            w.setVisible(tele)
-        if GROESSE == "klein":
-            self.cr_status.setVisible(not tele)
-        stand = ue("{1} Ziele  ·  {2} Bots", len(teleport.ziele()), len(jobwarp.bots()))
-        self.cr_tele_text.setzen((hubkeys.text("chat") if GROESSE == "klein" else ue("{1} in GTA drücken", hubkeys.text("chat"))) + "  ·  " + stand)
-        if intro:
-            self._intro_texte()
-        self._akt_beitreten()
-        self._akt_kanalwahl()
+        self._akt_lobby()
         self._akt_commend()
         self._akt_karte()
         self._akt_spiegel()
         self._akt_chat()
-
-    def _karte_platz(self, intro: bool) -> None:
-        """Karten-Kachel: ohne Discord oben (neben dem Teleporter bzw. allein), sonst an ihrem Platz in der Seite"""
-        links, oben, daneben, breit = self._karte_intro
-        kk, heim = self._karte_heim[0][0], self._karte_heim[0][1]
-        x = (daneben if unlock.an() else links) if intro else heim.x()
-        y = oben if intro else heim.y()
-        for w, p, g in self._karte_heim:
-            w.setGeometry(x + p.x() - heim.x(), y + p.y() - heim.y(), g.width() + (breit - self._karte_heim[0][2].width() if intro else 0), g.height())
-            if intro:
-                w.raise_()
-        self.cr_kt.move(kk.width() - 16 - 44, self.cr_kt.y())
-        if intro and unlock.an():
-            self.cr_teleport[1].setzen(ue("Drück {1} in GTA: Links stehen deine Ziele, ein Klick bringt dich hin.", hubkeys.text("chat"))
-                                       + "\n" + ue("{1} Ziele  ·  {2} Bots", len(teleport.ziele()), len(jobwarp.bots())))
+        self._crew_zeilen_legen()
 
     MELDEFARBEN = {"ok": F.GRUEN, "warn": F.GELB, "fehler": F.ROT}        # sonst gedimmt
 
-    def _akt_beitreten(self) -> None:
-        beitritt = crew.laeuft or crew.wartet_auf_platz
-        geht = not beitritt and bool(crew.link())
-        self.cr_beitreten.edel = MODERN and geht           # 1.1.24: edel wie gewählte Felder, Abbrechen scharf rot
-        self.cr_beitreten.scharf = MODERN and beitritt
-        self.cr_beitreten.farbe(("FCA5A5" if beitritt else A.TEXT_HELL) if MODERN and (geht or beitritt)
-                                else F.WEISS if geht or beitritt else F.AUS,
-                                F.BTN_STOPP if beitritt else F.BTN_BLAU if geht else F.BG2)
-        self.cr_beitreten.setzen(ue("■  Abbrechen") if beitritt else ue("🎮  Beitreten") if GROESSE == "klein"
-                                 else ue("🎮  Crew-Lobby beitreten"))
-        self.cr_meldung.setzen(crew.meldung)
-        self.cr_meldung.farbe(self.MELDEFARBEN.get(crew.meldung_art, F.GEDIMMT))
-        self.cr_status.setzen(ue("● Tritt bei …") if crew.laeuft else ue("● Liest die Spielerliste …") if crew.commend_laeuft
-                              else crew.platz_status if crew.wartet_auf_platz else ue("● Bereit"))
-        self.cr_status.farbe(F.TUERKIS if beitritt or crew.commend_laeuft else F.GEDIMMT)
+    def _stand(self, text, meldung: str, art: str, sonst: str) -> None:
+        """Zweite Zeile: die letzte Meldung, sonst was es tut"""
+        text.setzen(meldung or sonst)
+        text.setToolTip(meldung)
+        text.farbe(self.MELDEFARBEN.get(art, F.GEDIMMT) if meldung else F.GEDIMMT)
 
-    def _akt_kanalwahl(self) -> None:
-        liste, hat = crew.kanaele(), bool(crew.link())
-        gew = crew._finden(liste, crew.link())
-        self.cr_kwahl.setzen(crew.kanal_anzeige(gew) if gew else ue("Noch kein Kanal – Link unten einfügen"))
-        self.cr_kwahl.farbe(F.TEXT if gew else F.GELB)
-        self.cr_kneu.setzen(ue("Abbrechen") if channel.einrichten["an"] else ue("＋  Aus Discord wählen"))
-        self.cr_kwahl.setToolTip(gew["link"] if gew else "")
-        for k in (self.cr_kumben, self.cr_kweg):
-            k.farbe(F.TEXT if gew else F.AUS, F.BG2)          # 1.1.3: wie das Kanal-Feld daneben
-        self.cr_link_info.setzen(ue("{1} Kanäle gespeichert – oben wechseln", len(liste)) if len(liste) > 1
-                                 else ue("Gespeichert – öffnet direkt die Discord-App") if hat
-                                 else ue("Noch kein Link – ohne ihn weiß der Hub nicht, welcher Kanal"))
-        self.cr_link_info.farbe(F.GRUEN if hat else F.GELB)
+    def _akt_lobby(self) -> None:
+        da, beitritt = self.crew_eingerichtet(), crew.laeuft or crew.wartet_auf_platz
+        self.cr_beitreten.beschriften(ue("Abbrechen") if beitritt else ue("Beitreten"), hell=da and not beitritt)
+        self.cr_beitreten.setzen(da)
+        text = crew.platz_status.lstrip("● ") if crew.wartet_auf_platz and not crew.laeuft else crew.meldung
+        self._stand(self.cr_meldung, text if da else "", crew.meldung_art, ue("Der neuesten Einladung im Chat beitreten") if da else ue("Braucht den Chat"))
 
     def _akt_commend(self) -> None:
-        geht = not crew.commend_laeuft and not crew.laeuft
-        self.cr_commend.edel = MODERN and geht
-        self.cr_commend.farbe((A.TEXT_HELL if MODERN else F.WEISS) if geht else F.TUERKIS if crew.commend_laeuft else F.AUS,
-                              F.BTN_BLAU if geht else F.BG2)
-        self.cr_commend.setzen(ue("●  Liest …") if crew.commend_laeuft else ue("●  Sendet …") if channel._commend
-                               else ue("Commenden") if GROESSE == "klein" else ue("👏  Crew commenden"))
-        self.cr_nurlesen.farbe(F.TEXT if geht else F.AUS, F.BTN_NORM if geht else F.BG2)
-        self.cr_c_meldung.setzen(crew.commend_meldung)
-        self.cr_c_meldung.setToolTip(crew.commend_meldung)
-        self.cr_c_meldung.farbe(self.MELDEFARBEN.get(crew.commend_art, F.GEDIMMT))
-        self.cr_namen.auffrischen()
+        da = self.crew_eingerichtet()
+        geht = da and not crew.commend_laeuft and not crew.laeuft
+        self.cr_commend.beschriften(ue("Liest …") if crew.commend_laeuft else ue("Sendet …") if channel._commend else ue("Commenden"), hell=geht)
+        self.cr_commend.setzen(geht)
+        fehlt = len(crew.offene_namen())
+        self.cr_c_mehr.beschriften("⋯", hell=bool(fehlt) and da)
+        self.cr_c_mehr.setToolTip(ue("{1} nicht gefunden – hier zuordnen", fehlt) if fehlt else ue("Namen zuordnen"))
+        self._stand(self.cr_c_meldung, crew.commend_meldung if da else "", crew.commend_art, ue("Deine ganze CEO oder dein MC auf einmal") if da else ue("Braucht den Chat"))
 
     def _akt_karte(self) -> None:
-        self.cr_kt.blockSignals(True)
         self.cr_kt.setzen(webmap.an())
-        self.cr_kt.blockSignals(False)
         fertig = webmap.angemeldet_zeigen                  # Wunsch 20.12.: Anmelden mit „Fertig“ abschließen
-        self.cr_karte_login.setzen(ue("✓  Fertig") if fertig else ue("🌐  Seite einrichten"))
-        self.cr_karte_login.farbe(*(F.WEISS, F.BTN_START) if fertig else (F.TEXT, F.BG2))
+        self.cr_k_mehr.beschriften(ue("Fertig") if fertig else "⋯", hell=fertig)
+        self.cr_karte_text.setzen(ue("Richte die Seite im Browser ein, dann hier „Fertig“") if fertig else ue("Webseite deiner Wahl, geht mit dem Chat auf"))
 
     def _akt_spiegel(self) -> None:
-        """Rechts oben: an/aus, Töne, was der Spiegel gerade tut und der Knopf zum Discord-Fenster"""
-        sp, ton = channel.an(), channel.ton_an()
-        self.cr_spiegel.setzen(ue("●  Spiegeln") if sp else ue("○  Spiegeln"))
-        if not sp and crew.link():                         # 1.1.52: Kanal da, Spiegel aus -> Knopf lädt zum Klicken ein
-            self.cr_spiegel.farbe(F.WEISS, F.BTN_START)
-        else:
-            self.cr_spiegel.farbe(F.TUERKIS if sp else F.GEDIMMT, F.TUERKIS_BG if sp else F.BG2)
-        self.cr_ton.setzen(ue("🔔  Töne & Bilder") if ton else ue("🔕  Töne & Bilder"))
-        self.cr_ton.farbe(F.TUERKIS if ton else F.GEDIMMT, F.TUERKIS_BG if ton else F.BG2)
+        """Was der Chat gerade tut, und der Kanal rechts oben"""
+        sp, gew = channel.an(), crew._finden(crew.kanaele(), crew.link())
+        self.cr_spiegel.setzen(sp and bool(gew))
         self._exklusiv_hinweis = sp and channel.overlay_an() and getattr(self.hub, "gta_exklusiv", False)
-        text, farbe = self._spiegel_stand(sp)
+        text, farbe = self._spiegel_stand(sp) if gew else (ue("Erst rechts Discord einrichten"), F.GEDIMMT)
         self.cr_kanal.setzen(text)
         self.cr_kanal.farbe(farbe)
         self.cr_kanal.setToolTip(text)
-        geht, blau = bool(crew.link()) and not channel.sendet and not crew.laeuft, False
-        if channel.quelle() == "browser":
-            geht = geht and sp
-            anmelden = not webchannel.gezeigt and channel.daten.get("anmelden")
-            blau = bool(anmelden and geht)
-            self.cr_oeffnen.setzen(ue("Discord-Fenster verstecken") if webchannel.gezeigt else ue("Bei Discord anmelden") if anmelden
-                                   else ue("Discord-Fenster zeigen"))
-            self.cr_oeffnen.setToolTip(ue("Zeigt das Fenster, aus dem der Chat kommt (zum Anmelden oder Nachsehen), bzw. "
-                                          "versteckt es wieder"))
-        else:
-            self.cr_oeffnen.setzen(ue("Kanal öffnen"))
-            self.cr_oeffnen.setToolTip(ue("Öffnet den Crew-Kanal über deinen Link in der Discord-App"))
-        self.cr_oeffnen.farbe(F.WEISS if geht else F.AUS, F.BTN_BLAU if blau else F.BTN_NORM if geht else F.BG2)
+        self.cr_ton_text.setzen(ue("Ton bei neuen Nachrichten") if channel.ton_an() else ue("Ton ist aus"))
+        self.cr_kwahl.setzen(crew.kanal_anzeige(gew) if gew else ue("Noch kein Kanal"))
+        self.cr_kwahl.farbe(F.TEXT if gew else F.GEDIMMT)
+        self.cr_kwahl.setToolTip(gew["link"] if gew else "")
 
     def _spiegel_stand(self, sp: bool) -> tuple:
-        """(Text, Farbe) der Zeile unter „Spiegeln“"""
+        """(Text, Farbe) der Zeile unter „Chat anzeigen“"""
         d = channel.daten
         if not sp:
-            return ue("Aus – „Spiegeln“ einschalten"), F.LEISE
+            return ue("Aus"), F.LEISE
         if channel.ruht():
             return (ue("⏸  Pausiert, solange du AFK bist") if channel.afk_ruht()
                     else ue("⏸  Pausiert – startet von selbst mit GTA")), F.GEDIMMT
@@ -2955,9 +2828,15 @@ class HubFenster(QWidget):
 
     def _akt_chat(self) -> None:
         """Rechts unten: Nachrichten oder die große Status-Karte, darunter das Feld zum Schreiben"""
-        sp, d = channel.an(), channel.daten
-        self.cr_karte.setzen(*self._chat_karte(sp))
-        self.cr_karte.setVisible(not (sp and d["nachrichten"]) or channel.ruht())
+        sp, d, da = channel.an(), channel.daten, self.crew_eingerichtet()
+        self.cr_karte.setzen(*(self._chat_karte(sp) if da else self._einrichten_karte()))
+        self.cr_karte.setVisible(not da or not (sp and d["nachrichten"]) or channel.ruht())
+        self.cr_einrichten.setVisible(not da)
+        self.cr_einrichten.setzen(ue("Abbrechen") if channel.einrichten["an"] else ue("Installiert …") if webchannel.chrome_laedt
+                                  else ue("Discord einrichten") if webchannel.browser()[1] else ue("Chrome installieren"), "warten" if webchannel.chrome_laedt else "ok")
+        self.cr_einrichten.move((self.cr_karte.width() - self.cr_einrichten.width()) // 2, self.cr_einrichten.y())
+        for w in (self.cr_eingabe, self.cr_senden):
+            w.setVisible(da)
         if d["stand"] != self._kanal_stand:
             self._kanal_stand = d["stand"]
             self.cr_chat.setzen(channel.als_html(d["nachrichten"], CHAT_FARBEN) if sp else "")
@@ -2968,11 +2847,24 @@ class HubFenster(QWidget):
         self.cr_s_meldung.farbe(self.MELDEFARBEN.get(channel.meldung_art, F.GEDIMMT))
 
     @staticmethod
+    def _einrichten_karte() -> tuple:
+        """Noch kein Kanal: was es bringt und was der Knopf darunter tut"""
+        if channel.einrichten["an"]:
+            unter = ue("Weiter geht es im Discord-Fenster: anmelden, Chat anklicken, übernehmen.")
+        elif webchannel.chrome_laedt:
+            unter = ue("Chrome wird installiert – das dauert ein, zwei Minuten. Danach geht es von selbst weiter.")
+        elif not webchannel.browser()[1]:
+            unter = ue("Braucht einmal Google Chrome. Mit dem Klick installiert der Hub es und du akzeptierst die Bedingungen von Google.")
+        else:
+            unter = ue("Einmal anmelden und deinen Kanal anklicken. Dann gehen auch Crew-Lobby und Commend.")
+        return "💬", ue("Dein Crew-Chat direkt in GTA"), unter, F.TEXT, False
+
+    @staticmethod
     def _chat_karte(sp: bool) -> tuple:
         """(Symbol, Titel, Text, Farbe, lädt) – solange keine Nachrichten zu sehen sind"""
         d = channel.daten
         if not sp:
-            return ("💬", ue("Kanal-Spiegel ist aus"), ue("„Spiegeln“ oben einschalten – dann zeigt der Hub hier deinen Crew-Kanal"),
+            return ("💬", ue("Chat ist aus"), ue("Schalte links „Chat anzeigen“ ein, dann steht dein Kanal hier und in GTA"),
                     F.GEDIMMT, False)
         if channel.ruht():                                 # 19.12.: ruhig, ohne Ladebalken – es lädt ja nichts
             return ("⏸", ue("Chat pausiert"), ue("Ein AFK-Skript läuft – der Chat ruht und spart Leistung. Danach ist er von selbst wieder da.")
@@ -2986,18 +2878,6 @@ class HubFenster(QWidget):
             return "⚠", d["hinweis"], "", F.GELB if d["art"] == "warn" else F.ROT, False
         return ("⏳", d["hinweis"] or ue("Verbinde mit Discord …"),
                 ue("Beim ersten Mal kann das bis zu einer Minute dauern – bitte warten"), F.TUERKIS, True)
-
-    def crew_link_getippt(self, text: str) -> None:
-        """Wunsch 14.12./15.12.: ein eingefügter Link gilt sofort – ohne Enter: kommt in die Liste und wird gewählt."""
-        t = text.strip()
-        if t and crew.LINK_MUSTER.search(t):
-            alt = crew.link()
-            if crew.kanal_hinzufuegen(t):
-                self.cr_link.blockSignals(True)
-                self.cr_link.clear()
-                self.cr_link.blockSignals(False)
-                self._spiegel_mit_kanal()
-                self._kanal_gewaehlt(alt)
 
     def _spiegel_mit_kanal(self) -> None:
         """1.1.52 (Wunsch 21.12.: Einrichten wirkte komisch – Spiegeln musste man extra finden): neuer Kanal
@@ -3022,7 +2902,7 @@ class HubFenster(QWidget):
         jetzt = crew._kid(crew.link())
         eintraege = [(crew.kanal_anzeige(e), e["link"], crew._kid(e["link"]) == jetzt) for e in crew.kanaele()]
         ListenAuswahl(self, self.cr_kwahl, eintraege, self.crew_kanal_waehlen,
-                      ue("Noch kein Kanal – Link unten einfügen")).zeigen()
+                      ue("Noch kein Kanal – über „⋯“ daneben wählen")).zeigen()
 
     def crew_kanal_waehlen(self, link_: str) -> None:
         if crew.laeuft or channel.sendet:
@@ -3060,15 +2940,6 @@ class HubFenster(QWidget):
         crew.kanal_entfernen(e["link"])
         crew._setzen(ue("„{1}“ aus der Liste genommen", crew.kanal_anzeige(e)), "info")
         self._kanal_gewaehlt(alt)
-
-    def crew_link_speichern(self, leise: bool = False) -> None:
-        if not self.cr_link.text().strip():
-            return
-        if crew.kanal_hinzufuegen(self.cr_link.text()):
-            self._spiegel_mit_kanal()
-        elif not leise:
-            self.hub.info(ue("Das ist kein Discord-Kanal-Link (https://discord.com/channels/…)"), 3000)
-        self.aktualisieren()
 
     def crew_randlos_klick(self) -> None:
         """Wunsch 18.12.: Overlay im Vollbild – GTA auf „Randloses Fenster“ stellen (Windows zeigt nur darüber etwas an).
@@ -3123,7 +2994,7 @@ class HubFenster(QWidget):
             crew._setzen(ue("Erst aus GTA heraus (Alt+Tab) – das Fenster käme sonst über GTA"), "warn")
             return
         threading.Thread(target=webmap.anmelden, daemon=True, name="Karte-Anmelden").start()
-        crew._setzen(ue("Karte geht auf – auf der Webseite anmelden und einrichten, dann hier „✓ Fertig“"), "ok")
+        crew._setzen(ue("Karte geht auf – auf der Webseite anmelden und einrichten, dann hier „Fertig“"), "ok")
         self.aktualisieren()
 
     def crew_commend_klick(self, senden: bool = False) -> None:
@@ -3145,7 +3016,7 @@ class HubFenster(QWidget):
             alt.activateWindow()
             return
         if webmap.angemeldet_zeigen:
-            self.hub.info(ue("Erst das Einrichten mit „✓ Fertig“ abschließen"), 3000)
+            self.hub.info(ue("Erst das Einrichten mit „Fertig“ abschließen"), 3000)
             return
         if self._karte_wartet():
             return
@@ -3199,13 +3070,12 @@ class HubFenster(QWidget):
         self.aktualisieren()
 
     def crew_kanal_oeffnen_klick(self) -> None:
-        self.crew_link_speichern(leise=True)
         if not crew.link():
-            self.hub.info(ue("Erst den Link zum Discord-Kanal eintragen"), 3000)
+            self.hub.info(ue("Erst auf der Seite Overlay Discord einrichten"), 3000)
             return
         if channel.quelle() == "browser":
             if not channel.an():
-                self.hub.info(ue("Erst „Spiegeln“ einschalten"), 3000)
+                self.hub.info(ue("Erst „Chat anzeigen“ einschalten"), 3000)
                 return
             channel.browser_knopf()
         else:
@@ -3238,7 +3108,7 @@ class HubFenster(QWidget):
         if not t:
             return
         if not channel.an():
-            self.hub.info(ue("Erst „Spiegeln“ einschalten"), 3000)
+            self.hub.info(ue("Erst „Chat anzeigen“ einschalten"), 3000)
             return
         if cashflow.sequenz_aktiv or arenagrind.laeuft() or gtastart.laeuft or gtawindow.laeuft or cars.laeuft:
             self.hub.info(ue("Geht nicht, solange ein Skript Tasten schickt"), 3000)
@@ -3259,9 +3129,8 @@ class HubFenster(QWidget):
         if aus_gta and crew.frage_offen():
             self.hub.einladung_erfragen()
             return
-        self.crew_link_speichern(leise=True)
         if not crew.link():
-            self.hub.info(ue("Erst den Link zum Discord-Kanal eintragen"), 3000)
+            self.hub.info(ue("Erst auf der Seite Overlay Discord einrichten"), 3000)
             return
         grund = self.hub.skript_grund()
         if grund:
@@ -4015,6 +3884,21 @@ class HubFenster(QWidget):
                          jobwarp.meldung or (grund + "." if grund else
                          ue("Nur in einem Job drücken, sonst wechselst du wirklich die Lobby. GTA fragt vorher nach, und der Hub bestätigt.")))
 
+    def _im_feld(self, name: str, bauen) -> None:
+        """1.9.1: auch die Unterseiten der Skripte liegen in einem Feld wie Hotkeys, Autos und Overlay. Der Inhalt rückt dafür ein."""
+        global CX, CW
+        merk, rand = (CX, CW), je(12, 18)
+        CX, CW, Seite.einzug = CX + rand, CW - 2 * rand, rand
+        _spalten()
+        try:
+            bauen()
+        finally:
+            CX, CW = merk
+            Seite.einzug = 0
+            _spalten()
+        y = je(70, 102)
+        self.seiten[name].karte(CX, y, GW, HOEHE - y - je(12, 26)).lower()
+
     def _seite_cashflow(self) -> None:
         s = self.seiten["cashflow"] = Seite(self)
         s.titel("Cashflow", ue("Braucht GTA+  ·  Personal losschicken (Hangar, Lager, Agenten), Safes leeren, Anti-AFK"), AKZENT["cashflow"],
@@ -4118,7 +4002,7 @@ class HubFenster(QWidget):
         s.titel(ue("Arena-Grind"), ue("AP farmen mit 2–3 Accounts im Arena War"),
                 zurueck=(ue("Skripte"), "skripte"), akzent=
                 AKZENT["arena"])
-        self.aw_status = s.text(CX, je(72, 110, 120), CW, None, ue("○ Aus"), groesse=13, gewicht=700, fg=F.GEDIMMT)
+        self.aw_status = s.text(CX, je(80, 118, 128), CW, None, ue("○ Aus"), groesse=13, gewicht=700, fg=F.GEDIMMT)
 
         self.aw_seg = []
 
@@ -4129,7 +4013,7 @@ class HubFenster(QWidget):
             self.aw_seg.append((sc, gruppe, wert))
         ly = je(106, 158, 178)
         if GROESSE == "klein":
-            xl, xr, xs, wl, wr, ws = CX, CX + 206, CX + 544, 92, 104, 40
+            xl, xr, xs, wl, wr, ws = CX, CX + 196, CX + CW - 84, 86, (CW - 84 - 196 - 24) // 3, 40
         else:                                         # groß: Launcher · Rolle · Spieler in den 3 Spalten
             xl, xr, xs = X1, X2, X3
             wl, wr, ws = (SP - 4) // 2, (SP - 8) // 3, (SP - 4) // 2
@@ -4152,8 +4036,8 @@ class HubFenster(QWidget):
             lb = s.label(x, y, kw, titel_text)
             name = s.text(x, y + 18, kw - 38, 32, "", groesse=11, gewicht=600, fg=F.TEXT, bg=F.BG2, mitte=True)
             name.geklickt.connect(lambda: self.hub.arena_spieler_menue(slot))
-            wahl = s.text(x + kw - 34, y + 18, 34, 32, "▾", groesse=10, gewicht=700, fg=F.VIOLETT_HELL,
-                          bg=F.VIOLETT_BG, ausrichtung="mitte", mitte=True)
+            wahl = s.text(x + kw - 34, y + 18, 34, 32, "▾", groesse=10, gewicht=700, fg=F.TUERKIS,
+                          bg=F.TUERKIS_BG, ausrichtung="mitte", mitte=True)
             wahl.geklickt.connect(lambda: self.hub.arena_spieler_menue(slot))
             st = StringFeld(s, x - s.OX, y + 54, kw, je(66, 80, 110))
             return [lb, name, wahl, st]
@@ -4162,7 +4046,7 @@ class HubFenster(QWidget):
 
         y = je(336, 432, 494)
         s.label(CX, y, 300, ue("GESPEICHERTE SPIELER"))
-        neu = s.knopf(CX + CW - 300, y - 8, 96, ue("+  Neu"), F.VIOLETT_BG, F.VIOLETT_HELL, 26, 9)
+        neu = s.knopf(CX + CW - 300, y - 8, 96, ue("+  Neu"), F.TUERKIS_BG, F.TUERKIS, 26, 9)
         bearb = s.knopf(CX + CW - 198, y - 8, 108, ue("Bearbeiten"), F.BTN_NORM, F.TEXT, 26, 9)
         loesch = s.knopf(CX + CW - 84, y - 8, 84, ue("Löschen"), F.BTN_NORM, F.TEXT, 26, 9)
         neu.geklickt.connect(lambda: self.hub.spieler_dialog())
@@ -4183,10 +4067,10 @@ class HubFenster(QWidget):
         self.aw_stopp.geklickt.connect(lambda: (arenagrind.beenden(), self.aktualisieren()))
         self.aw_speichern.geklickt.connect(self.hub.arena_speichern_klick)
 
-        y = HOEHE - je(34, 46)
-        lk1 = s.text(CX, y, 100, None, ue("FindText öffnen"), groesse=8, gewicht=600, fg=F.VIOLETT)
-        lk2 = s.text(CX + 118, y, 100, None, ue("Voraussetzungen"), groesse=8, gewicht=600, fg=F.VIOLETT)
-        lk3 = s.text(CX + 236, y, 90, None, ue("Ordner öffnen"), groesse=8, gewicht=600, fg=F.VIOLETT)
+        y = HOEHE - je(36, 52)
+        lk1 = s.text(CX, y, 100, None, ue("FindText öffnen"), groesse=8, gewicht=600, fg=F.TUERKIS)
+        lk2 = s.text(CX + 118, y, 100, None, ue("Voraussetzungen"), groesse=8, gewicht=600, fg=F.TUERKIS)
+        lk3 = s.text(CX + 236, y, 90, None, ue("Ordner öffnen"), groesse=8, gewicht=600, fg=F.TUERKIS)
         s.text(CX + CW - 176, y, 176, None, ue("Esc 1 s halten = beenden"), groesse=8, fg=F.LEISE,
                ausrichtung="rechts")
         lk1.geklickt.connect(self.hub.findtext_oeffnen)
@@ -5203,7 +5087,7 @@ class HubFenster(QWidget):
         an = arenagrind.laeuft()
         if an:
             seit = time.strftime("%H:%M", time.localtime(arenawar.seit)) if arenawar.seit else ""
-            t, f = ue("● Läuft seit {1}   ·   Esc 1 s halten = Beenden", ue("{1} Uhr", seit) if seit else ue("eben")), F.VIOLETT
+            t, f = ue("● Läuft seit {1}   ·   Esc 1 s halten = Beenden", ue("{1} Uhr", seit) if seit else ue("eben")), F.TUERKIS
         elif arenagrind.geaendert:
             t, f = ue("✎ Ungespeicherte Änderungen"), F.GELB
         else:
@@ -5213,7 +5097,7 @@ class HubFenster(QWidget):
         form = arenagrind.form
         for sc, gruppe, wert in self.aw_seg:
             aktiv = form[gruppe] == wert
-            sc.farbe(F.VIOLETT_HELL if aktiv else F.LEISE, F.VIOLETT_BG if aktiv else F.BG2)
+            sc.farbe(F.TUERKIS if aktiv else F.LEISE, F.TUERKIS_BG if aktiv else F.BG2)
         for name, string, block in ((form["h1_name"], form["h1_string"], self.aw_block_h1),
                                     (form["h2_name"], form["h2_string"], self.aw_block_h2)):
             block[1].farbe(F.TEXT if name else F.LEISE, F.BG2)

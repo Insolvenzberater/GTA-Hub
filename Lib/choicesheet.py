@@ -929,8 +929,10 @@ class ListenAuswahl(_Blatt):
             self.setCursor(Qt.CursorShape.PointingHandCursor if h is not None else Qt.CursorShape.ArrowCursor)
             self.update(self.neu_malen())
 
-    def __init__(self, eltern: QWidget, anker: QWidget, eintraege, gewaehlt, leer_text: str = ""):
+    def __init__(self, eltern: QWidget, anker: QWidget, eintraege, gewaehlt, leer_text: str = "", breit: int = 0):
+        """breit: für kleine Knöpfe – so breit, rechts bündig mit dem Knopf"""
         super().__init__(eltern)
+        self.breit = breit
         self.anker, self.eintraege, self.gewaehlt, self.leer_text = anker, list(eintraege), gewaehlt, leer_text
         self.zu_seit = 0.0
 
@@ -945,7 +947,8 @@ class ListenAuswahl(_Blatt):
         tl = self.anker.mapTo(self.parentWidget(), self.anker.rect().bottomLeft())
         n = max(1, len(self.eintraege))
         h = n * self._zeile() + 12
-        r = QRectF(tl.x(), tl.y() + 4, self.anker.width(), h)
+        b = max(self.anker.width(), self.breit)
+        r = QRectF(tl.x() + self.anker.width() - b, tl.y() + 4, b, h)
         if r.bottom() > self.height() - 10:                # unten kein Platz: über dem Feld öffnen
             ob = self.anker.mapTo(self.parentWidget(), self.anker.rect().topLeft())
             r.moveBottom(ob.y() - 4)

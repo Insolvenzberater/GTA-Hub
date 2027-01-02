@@ -34,8 +34,8 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 - **Schreiben mit T:** ↑/↓ wählt eine Nachricht zum Antworten (echte Discord-Antwort), @ + Tab ergänzt Namen,
   Erwähnungen leuchten blau, Enter schickt ab. Hinter dem Chat liegt dabei eine leichte dunkle Fläche.
 - **Zurückblättern:** ↑, Bild↑ oder das Mausrad holen ältere Nachrichten, ganz oben lädt Discord nach.
-- **In zwei Klicks eingerichtet:** „Jetzt einrichten“ öffnet ein Discord-Fenster, dort meldest du dich an (am einfachsten
-  per QR-Code) und klickst deinen Crew-Kanal an, dann „Diesen Kanal nehmen“ – fertig. Mit „Aus Discord wählen“
+- **In zwei Klicks eingerichtet:** „Discord einrichten“ öffnet ein Discord-Fenster, dort meldest du dich an (am einfachsten
+  per QR-Code) und klickst deinen Crew-Kanal an, dann „Diesen Kanal nehmen“ – fertig. Mit „Aus Discord wählen“ (hinter „⋯“)
   kommen weitere Kanäle, Gruppen und Direktnachrichten dazu, gewechselt wird oben in der Liste.
 - **Läuft unsichtbar im Hintergrund:** in der Discord-App kannst du dabei machen, was du willst. Den passenden Browser
   dafür sucht sich der Hub selbst (Windows bringt Edge mit) und nutzt ein eigenes Profil – dein normales bleibt
@@ -54,7 +54,7 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
   dann mit einem Ton neu. Nochmal F10 bricht das Warten ab.
 - **Discord zeigt noch „Beigetreten“?** Der Hub vergleicht mit der Spielerliste in GTA. Bist du längst woanders, wartet er
   bis zu zwei Minuten, bis Discord den Knopf freigibt, und tritt dann bei.
-- **Commenden (F11):** liest die Spielerliste in GTA und schickt den `/commend` für alle in deiner CEO/MC. Wer in Discord anders heißt, den findet der Hub oft selbst über den Benutzernamen und merkt ihn sich. Sonst trägst du ihn einmal in der Liste in der Commend-Kachel ein, und der Hub holt den Commend gleich nach.
+- **Commenden (F11):** liest die Spielerliste in GTA und schickt den `/commend` für alle in deiner CEO/MC. Wer in Discord anders heißt, den findet der Hub oft selbst über den Benutzernamen und merkt ihn sich. Sonst trägst du ihn einmal hinter „⋯“ neben Commend ein, und der Hub holt den Commend gleich nach.
 - **Du siehst immer, was passiert:** eine kleine Karte über GTA zeigt den aktuellen Schritt und danach das Ergebnis, mit
   Ton.
 - **Helfer-Gesuche fallen auf:** „LF3 coke“ oder „can we sell acid lab?“ bekommen einen goldenen Rahmen mit
@@ -73,7 +73,7 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 <summary><b>Mehr zu Chat, Tönen und Karte</b></summary>
 
 - **Töne:** ein sehr leiser Tropfen bei neuen Nachrichten, zwei Kristall-Glocken, wenn dich jemand erwähnt oder dir
-  antwortet. Unter „🔔 Töne & Bilder“ wählst du Ton und Lautstärke getrennt für Nachrichten, Erwähnungen und
+  antwortet. Unter „Töne & Bilder“ wählst du Ton und Lautstärke getrennt für Nachrichten, Erwähnungen und
   Helfer-Gesuche – Tropfen, Kristall, Ruf oder eigene WAV/MP3-Dateien (bleiben nur bei dir). Eigene Nachrichten klingen
   nicht.
 - **Abgeschickt = sofort zu sehen:** deine Nachricht steht gleich im Chat, blass mit kleiner Ladeschnecke, bis sie
@@ -85,7 +85,7 @@ mit Kontur, damit er auf jedem Hintergrund lesbar bleibt.
 - **Chat bleibt beim Raustabben:** weg ist er nur, wenn GTA minimiert ist oder ein anderes Fenster über der Chat-Fläche
   liegt. F7 klappt ihn ganz ein.
 - **Karten-Overlay:** eine Webseite (z. B. eine Sammel-Karte) bei T neben dem Chat, angeheftet als Minimap über GTA.
-  „✂ Bereich einstellen“ auf der Seite Overlay wählt den sichtbaren Teil, „✂ Ausschnitt“ über der Karte die Minimap.
+  „Bereich einstellen“ (Seite Overlay, hinter „⋯“ bei der Karte) wählt den sichtbaren Teil, „✂ Ausschnitt“ über der Karte die Minimap.
 - **Hinweise nie am Mauszeiger:** mit GTA vorne kommen sie als Karte über GTA, sonst unten im Hub-Fenster.
 - **Dein Name in GTA ist dein Rockstar-Name**, nicht der Steam-Name: der Hub liest ihn aus dem Log des Rockstar
   Launchers und merkt ihn sich je Steam-Konto.

@@ -1,15 +1,15 @@
-"""„Heißt in Discord anders“ – Liste in der Commend-Kachel (Wunsch 24.12., vorher ein eigenes Fenster): links der Name in
+"""„Heißt in Discord anders“ – eigenes Fenster hinter dem Knopf „⋯“ beim Commenden (Wunsch 02.01.): links der Name in
 GTA, rechts der in Discord. Unten eintragen, Zeile anklicken = ändern, ✕ = löschen. Wer beim letzten Commend fehlte, steht
 gelb oben; mit „Speichern & commenden“ holt der Hub ihn gleich nach."""
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QFrame, QScrollArea, QWidget
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtWidgets import QDialog, QFrame, QScrollArea, QWidget
 
 from Module import crew, channel
 from .cards import Knopf
 from .language import ue
-from .ui import A, F, Feld, Text
+from .ui import A, F, Feld, Text, dunkel
 
-KOPF, FELD, LUFT = 18, 28, 6
+FELD, LUFT = 30, 6
 
 
 class NamenListe(QWidget):
@@ -18,11 +18,10 @@ class NamenListe(QWidget):
         self.setGeometry(int(x), int(y), int(w), int(h))
         self.zeile, self.groesse, self.w = zeile, groesse, int(w)
         self.aendert, self._sig, self.zeilen = "", None, {}
-        Text(self, 0, 0, w, None, ue("HEISST IN DISCORD ANDERS"), groesse=8, gewicht=600, fg=F.LEISE)
         y_knopf = int(h) - FELD
         y_feld = y_knopf - LUFT - FELD
         self.rolle = QScrollArea(self)
-        self.rolle.setGeometry(0, KOPF, int(w), max(zeile, y_feld - LUFT - KOPF))
+        self.rolle.setGeometry(0, 0, int(w), max(zeile, y_feld - LUFT))
         self.rolle.setFrameShape(QFrame.Shape.NoFrame)
         self.rolle.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.rolle.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -153,3 +152,32 @@ class NamenListe(QWidget):
             self.ed_gta.clear()
             self.ed_dc.clear()
         self.auffrischen()
+
+
+class NamenDialog(QDialog):
+    """Die Liste in ihrem Fenster. Es bleibt offen, während commendet wird, und zeigt dann gleich, wer gefehlt hat."""
+    BREIT, RAND = 520, 26
+
+    def __init__(self, eltern, stil: str):
+        super().__init__(eltern)
+        self.setWindowTitle(ue("Namen zuordnen"))
+        self.setStyleSheet(f"QDialog {{ background: #{F.BG}; }}")
+        b = self.BREIT - 2 * self.RAND
+        kopf = Text(self, self.RAND, 24, b, None, ue("Wer heißt in Discord anders?"), groesse=15, gewicht=800, fg=F.WEISS)
+        y = 24 + kopf.height() + 6
+        was = Text(self, self.RAND, y, b, None, ue("Der Hub findet die meisten von selbst. Trag hier nur ein, wen er beim Commenden nicht gefunden hat."),
+                   groesse=9.5, fg=F.TEXT, umbruch=True)
+        was.resize(b, was.heightForWidth(b))
+        y += was.height() + 16
+        self.liste = NamenListe(self, self.RAND, y, b, 300, stil, 28, 10)
+        self.meldung = Text(self, self.RAND, y + 308, b, 20, "", groesse=9, gewicht=600, fg=F.GEDIMMT, kuerzen=True)
+        self.setFixedSize(self.BREIT, y + 308 + 20 + 18)
+        self._uhr = QTimer(self)
+        self._uhr.timeout.connect(self.auffrischen)
+        self._uhr.start(400)
+        self.auffrischen()
+        dunkel(self)
+
+    def auffrischen(self) -> None:
+        self.liste.auffrischen()
+        self.meldung.setzen(crew.commend_meldung)

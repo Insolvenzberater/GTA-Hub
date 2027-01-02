@@ -87,3 +87,4 @@ Lib/carmasks/cyclone-ii.png
 Lib/carmasks/s95.png
 Lib/carmasks/weaponized-ignus.png
 Lib/gtamap.py
+Lib/lockedparts.py

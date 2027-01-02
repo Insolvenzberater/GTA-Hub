@@ -1504,7 +1504,7 @@ def _commend_hindernis(h) -> str:
     if not webchannel.kanal_id(crew.link()):
         return ue("Erst einen Crew-Kanal eintragen (Seite Crew)")
     if not (an() and quelle() == "browser"):
-        return ue("/commend schickt der Hub über den Crew-Chat – erst „Spiegeln“ einschalten")
+        return ue("/commend schickt der Hub über den Crew-Chat – erst „Chat anzeigen“ einschalten")
     if not h or webchannel.gezeigt or sendet or _beitritt:
         return ue("Der Chat ist gerade nicht bereit. Versuch es gleich noch einmal.")
     return ""
